@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -24,10 +25,10 @@ func TestFixPlanCarriesLiteralShellActionStructure(t *testing.T) {
 		t.Fatalf("typed action missing: %#v", plan.Remediations)
 	}
 	action := plan.Remediations[0].Actions[0]
-	if action.Code != ActionRunCommand || action.Kind != ActionKindShell {
+	if action.Code != ActionRunCommand || action.Kind != ActionKindArgv {
 		t.Fatalf("action identity = %#v", action)
 	}
-	if action.Shell != command || len(action.Argv) != 0 || action.Cwd != report.RepoRoot {
+	if action.Shell != "" || !reflect.DeepEqual(action.Argv, []string{"reconc", "exec", report.RepoRoot, "--shell", "--", command}) || action.Cwd != report.RepoRoot {
 		t.Fatalf("shell action changed literal values: %#v", action)
 	}
 	if action.Authorization != "operator_approval" || len(action.RequiredEvidence) != 1 || action.RequiredEvidence[0] != "command_executed" {
@@ -48,7 +49,7 @@ func TestFixPlanCarriesLiteralShellActionStructure(t *testing.T) {
 		t.Fatalf("legacy compatibility output changed shape: %s", legacy)
 	}
 	text := RenderFixPlanText(plan)
-	for _, want := range []string{"Action: run_command (shell)", "Shell (literal):", "$HOME", "operator_approval"} {
+	for _, want := range []string{"Action: run_command (argv)", "Argv:", "$HOME", "operator_approval"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("text rendering missing %q: %s", want, text)
 		}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"reconc.dev/reconc/internal/runtime"
@@ -101,7 +102,7 @@ func TestDirectNextKeepsFullCheckAndFailedCommandEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	if secondAction.RuleID != "tests-pass" || len(secondAction.Actions) == 0 ||
-		secondAction.Actions[0].Kind != runtime.ActionKindShell || secondAction.Actions[0].Shell != "go test ./..." ||
+		secondAction.Actions[0].Kind != runtime.ActionKindArgv || !reflect.DeepEqual(secondAction.Actions[0].Argv, []string{"reconc", "exec", repo, "--shell", "--", "go test ./..."}) ||
 		secondAction.Actions[0].Cwd != repo ||
 		secondAction.Actions[0].Authorization != "operator_approval" ||
 		len(secondAction.Actions[0].RequiredEvidence) != 1 || secondAction.Actions[0].RequiredEvidence[0] != "command_success" {

@@ -3149,7 +3149,9 @@ the `require_command_success` write-epoch freshness contract binds instead of
 silently reading zero. In `ci --staged`, `require_command_success` violations
 name the exact index-bound remediation (`reconc exec <repo> --staged --shell
 -- '<command>'`) because the staged gate accepts only index-bound proofs,
-never session command history. The staged gate also requires readable Git status
+never session command history. Persisted staged decisions retain this evidence
+scope in their executable Next action and in the command used to replay a stale
+decision. The staged gate also requires readable Git status
 and a worktree matching the index, with no unstaged or untracked changes, so live
 content checks evaluate the same
 contents as the staged candidate. Its write paths are that candidate's dirty
@@ -3171,6 +3173,18 @@ semantics, so authors opt in deliberately. Ordering semantics differ by
 design: `require_command` is presence-only (the command may have run before
 the triggering write), while `require_command_success` additionally enforces
 the write-epoch freshness contract.
+
+Command requirements recommend `reconc exec . --shell -- '<command>'` to record
+the actual execution in the active session. Their typed actions use `argv` with
+the entire configured shell command in one argument, preserving quotes,
+pipelines, expansions and redirects without reparsing it. Session success
+requirements still accept authoritative host outcomes, including consistent
+structured Codex exit metadata and Claude command results. Output text alone
+does not certify execution or success. `--staged` additionally binds success to
+HEAD and the exact index; it is required for staged commit proof rather than
+ordinary session evidence. Later relevant writes invalidate session success,
+and candidate changes invalidate staged proof. Presence-only command rules
+retain their existing ordering semantics.
 
 Glob patterns are configuration text and trim surrounding whitespace before
 matching. Repository path evidence is normalized to slash separators but never

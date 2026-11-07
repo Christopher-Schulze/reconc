@@ -68,11 +68,11 @@ func TestSessionBriefingPreservesShellRemediation(t *testing.T) {
 	if briefing.Status != "current" {
 		t.Fatalf("report is not current: %s", stdout.String())
 	}
-	if strings.Contains(briefing.Text, "'go test ./...'") || !strings.Contains(briefing.Text, "go test ./...") {
-		t.Errorf("shell script rendered as one executable: %q", briefing.Text)
+	if !strings.Contains(briefing.Text, "go test ./...") || !strings.Contains(briefing.Text, "reconc") {
+		t.Errorf("evidence route omitted: %q", briefing.Text)
 	}
-	if briefing.Action.Kind != runtime.ActionKindShell || briefing.Action.Shell != "go test ./..." ||
-		len(briefing.Action.Argv) != 0 || briefing.Action.Cwd != repo || briefing.Action.Authorization != "operator_approval" {
+	if briefing.Action.Kind != runtime.ActionKindArgv || briefing.Action.Shell != "" ||
+		!reflect.DeepEqual(briefing.Action.Argv, []string{"reconc", "exec", repo, "--shell", "--", "go test ./..."}) || briefing.Action.Cwd != repo || briefing.Action.Authorization != "operator_approval" {
 		t.Errorf("typed action lost: %+v", briefing.Action)
 	}
 	if !strings.Contains(briefing.Text, "operator_approval") || !strings.Contains(briefing.Text, repo) {

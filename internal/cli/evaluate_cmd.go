@@ -435,6 +435,9 @@ func runPersistedNext(args []string, stdout io.Writer) (resultErr error) {
 
 	if candidate.Fingerprint != record.CandidateFingerprint {
 		replayCommand := renderPolicyReplayCommand(record.Report)
+		if record.Event == stagedCIDecisionEvent {
+			replayCommand = renderDirectCommand([]string{"reconc", "ci", candidate.RepoRoot, "--staged"})
+		}
 		nextAction := replayCommand + " && " + renderDirectCommand([]string{"reconc", "next", candidate.RepoRoot})
 		if jsonOut {
 			payload := map[string]string{
@@ -453,6 +456,9 @@ func runPersistedNext(args []string, stdout io.Writer) (resultErr error) {
 	}
 
 	attachClaimRemediation(record.Report, candidate.RepoRoot)
+	if record.Event == stagedCIDecisionEvent {
+		runtime.AttachStagedCommandRemediation(record.Report)
+	}
 	plan := runtime.BuildFixPlan(record.Report)
 	next := nextRemediation(plan)
 	if next == nil {

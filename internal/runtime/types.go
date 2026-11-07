@@ -105,14 +105,15 @@ type CheckReport struct {
 	Actions []string `json:"actions"`
 	// RuleIDs mirrors the rule ids from Violations for fast filtering
 	// without decoding Actions or Violations. Index-aligned with Actions.
-	RuleIDs                []string        `json:"rule_ids"`
-	NextAction             string          `json:"next_action,omitempty"`
-	Inputs                 ExecutionInputs `json:"inputs"`
-	ViolationCount         int             `json:"violation_count"`
-	BlockingViolationCount int             `json:"blocking_violation_count"`
-	Violations             []Violation     `json:"violations"`
-	cacheableDecision      bool
-	claimRemediation       ClaimRemediationContext
+	RuleIDs                  []string        `json:"rule_ids"`
+	NextAction               string          `json:"next_action,omitempty"`
+	Inputs                   ExecutionInputs `json:"inputs"`
+	ViolationCount           int             `json:"violation_count"`
+	BlockingViolationCount   int             `json:"blocking_violation_count"`
+	Violations               []Violation     `json:"violations"`
+	cacheableDecision        bool
+	claimRemediation         ClaimRemediationContext
+	stagedCommandRemediation bool
 }
 
 // CacheableDecision reports whether the result came from a complete policy

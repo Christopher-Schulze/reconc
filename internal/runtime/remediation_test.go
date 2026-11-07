@@ -251,8 +251,8 @@ func TestBuildFixPlanBoundsCurrentOutputAndReportsOmissions(t *testing.T) {
 	if len(first.SuggestedCommands) != MaxFixPlanFieldItems || first.SuggestedCommands[0] != commands[0] {
 		t.Fatalf("suggested command bounds changed exact values: len=%d first=%q", len(first.SuggestedCommands), first.SuggestedCommands[0])
 	}
-	if len(first.Actions) != MaxFixPlanActions || first.Actions[0].Shell != commands[0] {
-		t.Fatalf("action bounds changed exact values: len=%d first=%q", len(first.Actions), first.Actions[0].Shell)
+	if len(first.Actions) != MaxFixPlanActions || len(first.Actions[0].Argv) != 6 || first.Actions[0].Argv[5] != commands[0] {
+		t.Fatalf("action bounds changed exact values: len=%d first=%v", len(first.Actions), first.Actions[0].Argv)
 	}
 	if plan.Omissions.RemediationItems == 0 || plan.Omissions.ActionItems == 0 {
 		t.Fatalf("nested omissions missing: %#v", plan.Omissions)

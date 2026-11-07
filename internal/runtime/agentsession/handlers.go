@@ -1387,17 +1387,6 @@ func repositoryRunStatusLine(repoRoot string) string {
 	return "Repository run: disabled"
 }
 
-func firstLinesForViolationsWithReport(violations []runtime.Violation, title, reportPath string) string {
-	var b strings.Builder
-	b.WriteString(title)
-	if reportPath != "" {
-		b.WriteString("\nReport: ")
-		b.WriteString(reportPath)
-	}
-	writeViolationLines(&b, violations, stopFeedbackLineMaxRunes)
-	return b.String()
-}
-
 func writeViolationLines(b *strings.Builder, violations []runtime.Violation, lineLimit int) {
 	n := len(violations)
 	upto := n

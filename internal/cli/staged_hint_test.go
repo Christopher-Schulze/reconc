@@ -15,12 +15,13 @@ import (
 // untouched.
 func TestAnnotateStagedCommandViolationsNamesTheProofCommand(t *testing.T) {
 	report := &runtime.CheckReport{
+		RepoRoot: "/workspace/repo",
 		Violations: []runtime.Violation{
 			{
 				RuleID:            "root-gate",
 				Kind:              policy.KindRequireCommandSuccess,
 				RecommendedAction: "Run one of the required commands successfully before finishing: x.",
-				RequiredCommands:  []string{"codebase/scripts/tests/run-root-tests.sh build"},
+				RequiredCommands:  []string{"scripts/check-source.sh build"},
 			},
 			{
 				RuleID:            "claims",
@@ -29,10 +30,10 @@ func TestAnnotateStagedCommandViolationsNamesTheProofCommand(t *testing.T) {
 			},
 		},
 	}
-	annotateStagedCommandViolations(report, "/workspace/repo")
+	runtime.AttachStagedCommandRemediation(report)
 
 	commandAction := report.Violations[0].RecommendedAction
-	if !strings.Contains(commandAction, "reconc exec /workspace/repo --staged --shell -- \"codebase/scripts/tests/run-root-tests.sh build\"") {
+	if !strings.Contains(commandAction, "reconc exec '/workspace/repo' '--staged' '--shell' '--' 'scripts/check-source.sh build'") {
 		t.Fatalf("staged hint must name the exact proof command, got %q", commandAction)
 	}
 	if !strings.Contains(commandAction, "index-bound") {
@@ -45,12 +46,12 @@ func TestAnnotateStagedCommandViolationsNamesTheProofCommand(t *testing.T) {
 	report.Violations[0].RecommendedAction = strings.Repeat("界", runtime.MaxViolationTextBytes)
 	report.Violations[0].RequiredCommands = []string{strings.Repeat("界", runtime.MaxViolationTextBytes)}
 	report.NextAction = report.Violations[0].RecommendedAction
-	annotateStagedCommandViolations(report, "/workspace/repo")
+	runtime.AttachStagedCommandRemediation(report)
 	commandAction = report.Violations[0].RecommendedAction
 	if len(commandAction) > runtime.MaxViolationTextBytes || !utf8.ValidString(commandAction) ||
 		!strings.Contains(commandAction, "index-bound") || commandAction != report.Actions[0] || commandAction != report.NextAction {
 		t.Fatalf("bounded staged hint = %d bytes, valid=%t, actions=%t, next=%t", len(commandAction), utf8.ValidString(commandAction), commandAction == report.Actions[0], commandAction == report.NextAction)
 	}
 
-	annotateStagedCommandViolations(nil, "/workspace/repo")
+	runtime.AttachStagedCommandRemediation(nil)
 }

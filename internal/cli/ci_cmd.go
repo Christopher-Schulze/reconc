@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
-	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
+
+const stagedCIDecisionEvent = "ci-staged"
 
 // runCI implements `reconc ci [repo] (--staged | --base REF [--head REF])
 // [--read PATH ...] [--command CMD ...] [--claim NAME ...] [--json]`.
@@ -54,10 +54,12 @@ func runCI(args []string, reconcVersion string, stdout, stderr io.Writer) (resul
 }
 
 func finishCIDecision(reconcVersion, repo string, format policyReportFormat, outputPath string, staged bool, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, gitMeta runtime.GitDiffMetadata, report *runtime.CheckReport, start time.Time) error {
+	decisionEvent := "ci"
 	if staged {
-		annotateStagedCommandViolations(report, candidate.RepoRoot)
+		runtime.AttachStagedCommandRemediation(report)
+		decisionEvent = stagedCIDecisionEvent
 	}
-	if err := persistPolicyDecision("ci", candidate, report); err != nil {
+	if err := persistPolicyDecision(decisionEvent, candidate, report); err != nil {
 		return writeCINativeFailure("ci", reconcVersion, repo, format, outputPath, stdout, candidate, fmt.Errorf("persist decision proof: %w", err))
 	}
 	if err := maybeAudit("ci", report, reconcVersion, start); err != nil {
@@ -104,46 +106,4 @@ func writeLegacyCIReport(format policyReportFormat, outputPath string, stdout io
 		renderCheckText(report, out)
 	}
 	return nil
-}
-
-// annotateStagedCommandViolations explains the staged evidence contract on
-// require_command_success violations. The staged gate deliberately accepts
-// only index-bound command proofs (reconc exec --staged) and never plain
-// session command results, because a session run does not prove it executed
-// against the exact staged tree. Without this note agents burn cycles
-// re-running already-green commands that can never satisfy the gate.
-func annotateStagedCommandViolations(report *runtime.CheckReport, repoRoot string) {
-	if report == nil {
-		return
-	}
-	changed := false
-	nextActionIndex := -1
-	for i := range report.Violations {
-		violation := &report.Violations[i]
-		if violation.Kind != policy.KindRequireCommandSuccess {
-			continue
-		}
-		previousAction := violation.RecommendedAction
-		example := "<command>"
-		if len(violation.RequiredCommands) > 0 {
-			example = violation.RequiredCommands[0]
-		}
-		example = truncateWithSuffix(strings.ToValidUTF8(example, "�"), 2<<10, "...[truncated]")
-		boundedRoot := truncateWithSuffix(strings.ToValidUTF8(repoRoot, "�"), 2<<10, "...[truncated]")
-		hint := fmt.Sprintf(
-			" Staged commits accept only index-bound command proofs, not session command history; record one with: reconc exec %s --staged --shell -- %q.",
-			boundedRoot, example)
-		violation.RecommendedAction = truncateWithSuffix(previousAction, runtime.MaxViolationTextBytes-len(hint), "...[truncated]") + hint
-		if report.NextAction == previousAction {
-			nextActionIndex = i
-		}
-		changed = true
-	}
-	if !changed {
-		return
-	}
-	report.Finalize()
-	if nextActionIndex >= 0 {
-		report.NextAction = report.Violations[nextActionIndex].RecommendedAction
-	}
 }

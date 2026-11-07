@@ -219,7 +219,7 @@ func buildFixPlan(report *CheckReport, includeActions bool, schemaURL, formatVer
 			omissions.Remediations++
 			continue
 		}
-		remediations = append(remediations, buildRemediation(v, report.RepoRoot, includeActions, omissions, report.claimRemediation))
+		remediations = append(remediations, buildRemediation(v, report.RepoRoot, includeActions, omissions, report.claimRemediation, report.stagedCommandRemediation))
 	}
 	if omissions.empty() {
 		omissions = nil
@@ -241,7 +241,7 @@ func buildFixPlan(report *CheckReport, includeActions bool, schemaURL, formatVer
 	}
 }
 
-func buildRemediation(v Violation, repoRoot string, includeActions bool, omissions *FixPlanOmissions, ctx ClaimRemediationContext) Remediation {
+func buildRemediation(v Violation, repoRoot string, includeActions bool, omissions *FixPlanOmissions, ctx ClaimRemediationContext, staged bool) Remediation {
 	priority := "non-blocking"
 	if v.IsBlocking() {
 		priority = "blocking"
@@ -295,12 +295,12 @@ func buildRemediation(v Violation, repoRoot string, includeActions bool, omissio
 		rem.Steps = buildClaimSteps(ctx, repoRoot, v.RequiredClaims)
 	}
 	if includeActions {
-		rem.Actions = buildActionsForViolation(v, repoRoot, omissions, ctx)
+		rem.Actions = buildActionsForViolation(v, repoRoot, omissions, ctx, staged)
 	}
 	return rem
 }
 
-func buildActionsForViolation(v Violation, repoRoot string, omissions *FixPlanOmissions, ctx ClaimRemediationContext) []RemediationAction {
+func buildActionsForViolation(v Violation, repoRoot string, omissions *FixPlanOmissions, ctx ClaimRemediationContext, staged bool) []RemediationAction {
 	actions := make([]RemediationAction, 0, 2)
 	appendAction := func(action RemediationAction) {
 		if len(actions) >= MaxFixPlanActions {
@@ -318,8 +318,9 @@ func buildActionsForViolation(v Violation, repoRoot string, omissions *FixPlanOm
 		commands := boundedFixPlanStrings(v.RequiredCommands, MaxFixPlanActions, &omissions.ActionItems)
 		for _, command := range commands {
 			appendAction(RemediationAction{
-				Code: ActionRunCommand, Kind: ActionKindShell, Shell: command,
-				Cwd: repoRoot, Authorization: "operator_approval",
+				Code: ActionRunCommand, Kind: ActionKindArgv,
+				Argv: commandRemediationArgv(command, repoRoot, staged && v.Kind == policy.KindRequireCommandSuccess),
+				Cwd:  repoRoot, Authorization: "operator_approval",
 				RequiredEvidence: []string{evidence},
 			})
 		}
@@ -525,15 +526,10 @@ func buildStepsForKind(v Violation) []string {
 			"Read at least one file matching: " + joinForHumans(v.RequiredPaths),
 			"Then re-attempt the write to: " + joinForHumans(v.MatchedPaths),
 		}
-	case policy.KindRequireCommand:
+	case policy.KindRequireCommand, policy.KindRequireCommandSuccess:
 		return []string{
-			"Run one of: " + joinForHumans(v.RequiredCommands),
-			"Then assert the command via --command flag (or run `reconc check` again)",
-		}
-	case policy.KindRequireCommandSuccess:
-		return []string{
-			"Run one of: " + joinForHumans(v.RequiredCommands) + " AND ensure success",
-			"Assert the success outcome via --command-success flag",
+			v.RecommendedAction,
+			"Rerun the policy check after recording the command outcome",
 		}
 	case policy.KindForbidCommand:
 		hits := joinForHumans(v.MatchedCommands)
