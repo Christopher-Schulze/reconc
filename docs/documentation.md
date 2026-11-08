@@ -202,7 +202,7 @@ partial audit, run-log, checksum, release, or provenance snapshot.
 | Surface | Current read contract |
 | --- | --- |
 | Policy and deep doctor sources | 8 MiB per source, 64 MiB aggregate, at most 4,096 policy sources. One rooted filesystem handle anchors each complete policy-source load; every opened file is revalidated against that root and its stable identity before and after the bounded read. Runtime-plan freshness independently derives digest, size, mode, modification time, filesystem identity, and aggregate-byte admission from one stable opened snapshot; path replacement after open invalidates the observation. Deep doctor derives freshness, parsed rules, conflicts, and references from one immutable snapshot. If full loading fails, a narrower bounded raw-reference fallback keeps source, preset, and template errors independently reportable. |
-| CLI lockfiles, reports, and extraction | Lockfile summaries are capped at 16 MiB; saved `why` reports at 32 MiB; session-briefing reports at 1 MiB; `extract --from` at 8 MiB and repository-relative only. |
+| CLI lockfiles, reports, and extraction | Lockfile summaries are capped at 16 MiB; saved session reports, `why` reports, and session-briefing report reads at 32 MiB; `extract --from` at 8 MiB and repository-relative only. |
 | Adoption and overlays | Root manifests are capped at 1 MiB, `.reconc.yml`, user presets, and user templates at 8 MiB; workflow, preset, and template directories stop at 4,096 entries and report incomplete inspection. Manifest marker detection searches the already validated byte snapshots directly without copying each complete input into a string. |
 | Run decisions | Each live or archived JSONL file is capped at 2 MiB and each record at 32 KiB. Two archives are retained. Writer and retention use the same 30-second lock-layout identity. `.reconc/run` uses `0700`, and state, live, archive, lock, journal, and backup files use `0600`; Windows applies the protected current-user-only DACL contract to the directory and every file. Existing exposed run directories fail closed without permission repair or data movement. `run log -n N` validates the full retained ring while keeping only the requested tail in memory. Follow mode validates one complete baseline, then reuses unchanged file identities and decodes only appended suffixes or changed ring members. Its cursor binds the exact file occurrence, byte range, and record digest; retained rotations remain continuous, while a lost or modified cursor fails closed. |
 | Audit evidence | Each live or archived JSONL file is capped at 2 MiB, each record at 32 KiB, the detached head at 16 KiB, and the ring at two archives. Audit files remain direct children of the shareable `.reconc` root; live/archive/head/lock/journal/backup members use `0600` and protected current-user-only Windows DACLs installed before publication. They are identity- and security-validated before reads or writes. Layout security validation receives the same opened descriptor whose bounded snapshot supplies the bytes, and post-read identity checks reject replacement or symlink substitution. Existing legacy file modes and ACLs are migrated in place only after regular-file checks; the root directory is never narrowed. Symlinks, special files, wrong owners, and invalid lock aliases are rejected without discarding evidence. Same-process append bursts serialize per audit directory before the bounded cross-process lock; the file lock remains authoritative across processes, and its descriptor-to-path lease is revalidated before protected mutations and release so lock unlink/replacement fails closed. Context-aware append, maintenance, read, export, and verification APIs propagate caller cancellation through both the process gate and file lock; compatibility entry points retain the explicit five-minute process-gate and two-minute file-lock budgets. Snapshot readers decode archives incrementally with 32 KiB line, 2 MiB file, and 6 MiB aggregate bounds; strict JSON decoding rejects duplicate object keys at every nesting level before chain and digest verification; final-newline and source-line diagnostics remain deterministic. Export streams only after the complete chain verifies and preserves valid source bytes. Portable workflow-audit files are strict non-symlink regular reads capped at 64 MiB; directory walks stop at 100,000 entries, task schemas and legacy prune policies at 1 MiB, and legacy retention directories at 4,096 entries. |
@@ -2654,9 +2654,12 @@ and `SessionEnd` run a cross-process-safe due check with a six-hour interval;
 Stop never prunes. `reconc prune [repo] [--dry-run] [--json]` runs the same
 core explicitly. A not-due check reads the atomically published marker without
 taking any lock; a due answer is confirmed again under the project retention
-lock before a pass runs. A successful real run from either path publishes the same
-monotonic durable completion marker while holding the project retention lock;
-dry runs and runs with any reported error leave it unchanged. Unchanged session
+lock before a pass runs. A completed real scan from either path publishes the
+same monotonic durable completion marker while holding the project retention
+lock. A remaining protected-state budget overrun is reported, and explicit
+prune still exits nonzero, but the completed scan observes the normal interval
+instead of repeating on every event. Dry runs and scans with operational errors
+leave the marker unchanged. Unchanged session
 files, active-session pointers, reports, command proofs, and run state are
 byte-compared and never republished. Session
 mutations normalize once, compare the normalized result once, and skip atomic
@@ -2979,6 +2982,21 @@ per-session ceilings already bound, so a concurrent session never loses
 referenced evidence. They are removed only together with their state file, in
 the same pass and under its session lease. Unreferenced objects and
 directories remain subject to the class and total budgets.
+Valid, unexpired command receipts for the exact current HEAD and Git index are
+protected in both the command-proof class and total-state passes. Retention
+uses the evidence loader's receipt validation, including digest and filename,
+and reuses the publisher's freshly verified candidate when available. Other
+candidates are checked against the live index without writing it.
+The comparison includes submodules, ignores object replacements, and does not
+run external diff drivers or text converters.
+Deletion rechecks whether a receipt has become current. Unreadable candidate
+state preserves receipts and reports an error. Receipt expiry uses its recorded
+completion time even if the file modification time is newer.
+If protected files alone exceed a class or total budget, retention still removes
+expired and orphaned data but preserves recent usable state that cannot close
+the budget gap. Saved session reports and unresolved policy decisions use
+compact JSON; readers accept both compact and indented JSON, with unchanged
+canonical report hashes and evidence binding.
 Malformed, oversized, irregular, or concurrently leased chains are reported
 and preserved. The active session's
 pre-decision cache is protected. All taint-resolution receipts are protected

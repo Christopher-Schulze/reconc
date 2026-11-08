@@ -6,12 +6,9 @@ package commandproof
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +18,7 @@ import (
 
 	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/commandreceipt"
 	"reconc.dev/reconc/internal/filelock"
 	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/pathidentity"
@@ -29,9 +27,9 @@ import (
 )
 
 const (
-	proofSchema       = "reconc.command-proof/v1"
-	proofScope        = "staged-index"
-	maxProofSize      = 16 * 1024
+	proofSchema       = commandreceipt.Schema
+	proofScope        = commandreceipt.Scope
+	maxProofSize      = commandreceipt.MaxSize
 	maxProofFiles     = 4096
 	maxGitOutputBytes = 16 << 20
 	gitCommandTimeout = 30 * time.Second
@@ -45,22 +43,6 @@ type Snapshot struct {
 	RepoRoot  string `json:"repo_root"`
 	Head      string `json:"head"`
 	IndexTree string `json:"index_tree"`
-}
-
-// Proof is a tamper-evident successful command receipt.
-type Proof struct {
-	Schema        string    `json:"schema"`
-	Scope         string    `json:"scope"`
-	RepoRoot      string    `json:"repo_root"`
-	Head          string    `json:"head"`
-	IndexTree     string    `json:"index_tree"`
-	Command       string    `json:"command"`
-	ExecutionMode string    `json:"execution_mode"`
-	Outcome       string    `json:"outcome"`
-	ExitCode      int       `json:"exit_code"`
-	StartedAt     time.Time `json:"started_at"`
-	CompletedAt   time.Time `json:"completed_at"`
-	Digest        string    `json:"digest"`
 }
 
 // CaptureCurrent captures a stable HEAD and index-tree identity without
@@ -83,20 +65,6 @@ func CaptureCurrent(repoRoot string) (Snapshot, error) {
 		return Snapshot{}, errors.New("git HEAD or staged index changed while capturing command proof candidate")
 	}
 	return first, nil
-}
-
-type proofPayload struct {
-	Schema        string    `json:"schema"`
-	Scope         string    `json:"scope"`
-	RepoRoot      string    `json:"repo_root"`
-	Head          string    `json:"head"`
-	IndexTree     string    `json:"index_tree"`
-	Command       string    `json:"command"`
-	ExecutionMode string    `json:"execution_mode"`
-	Outcome       string    `json:"outcome"`
-	ExitCode      int       `json:"exit_code"`
-	StartedAt     time.Time `json:"started_at"`
-	CompletedAt   time.Time `json:"completed_at"`
 }
 
 // CaptureStagedClean captures HEAD and the index tree only when the working
@@ -143,8 +111,8 @@ func VerifyStagedClean(before Snapshot) error {
 // The caller has just verified snapshot with VerifyStagedClean, and a proof
 // binds only that HEAD and index tree, so publication needs no fresh capture
 // beforehand; one capture afterwards reports a candidate that moved on.
-func StoreSuccess(snapshot Snapshot, command, executionMode string, startedAt, completedAt time.Time) (Proof, error) {
-	proof := Proof{
+func StoreSuccess(snapshot Snapshot, command, executionMode string, startedAt, completedAt time.Time) (commandreceipt.Proof, error) {
+	proof := commandreceipt.Proof{
 		Schema:        proofSchema,
 		Scope:         proofScope,
 		RepoRoot:      snapshot.RepoRoot,
@@ -157,44 +125,46 @@ func StoreSuccess(snapshot Snapshot, command, executionMode string, startedAt, c
 		StartedAt:     startedAt.UTC(),
 		CompletedAt:   completedAt.UTC(),
 	}
-	if err := validateProof(proof, snapshot, completedAt.UTC(), 0); err != nil {
-		return Proof{}, err
+	if err := proof.Validate(snapshot.RepoRoot, snapshot.Head, snapshot.IndexTree, completedAt.UTC(), 0); err != nil {
+		return commandreceipt.Proof{}, err
 	}
-	digest, err := proofDigest(proof)
+	digest, err := proof.ComputeDigest()
 	if err != nil {
-		return Proof{}, err
+		return commandreceipt.Proof{}, err
 	}
 	proof.Digest = digest
 	data, err := json.MarshalIndent(proof, "", "  ")
 	if err != nil {
-		return Proof{}, fmt.Errorf("marshal command proof: %w", err)
+		return commandreceipt.Proof{}, fmt.Errorf("marshal command proof: %w", err)
 	}
 	data = append(data, '\n')
 	if len(data) > maxProofSize {
-		return Proof{}, fmt.Errorf("command proof exceeds %d bytes", maxProofSize)
+		return commandreceipt.Proof{}, fmt.Errorf("command proof exceeds %d bytes", maxProofSize)
 	}
 	dir := proofDir(snapshot.RepoRoot)
 	if err := privatefs.RepairDirectory(dir); err != nil {
-		return Proof{}, fmt.Errorf("secure command proof directory: %w", err)
+		return commandreceipt.Proof{}, fmt.Errorf("secure command proof directory: %w", err)
 	}
-	path := filepath.Join(dir, proofIdentity(proof)+".json")
+	path := filepath.Join(dir, proof.Identity()+".json")
 	if _, err := privatefs.WritePrivateIfChanged(path, data, 0o600); err != nil {
-		return Proof{}, fmt.Errorf("write command proof: %w", err)
+		return commandreceipt.Proof{}, fmt.Errorf("write command proof: %w", err)
 	}
 	confirmed, err := capture(snapshot.RepoRoot)
 	if err != nil {
-		return Proof{}, fmt.Errorf("confirm command proof candidate after publication: %w", err)
+		return commandreceipt.Proof{}, fmt.Errorf("confirm command proof candidate after publication: %w", err)
 	}
 	if confirmed != snapshot {
-		return Proof{}, errors.New("git HEAD or staged index changed after command proof publication")
+		return commandreceipt.Proof{}, errors.New("git HEAD or staged index changed after command proof publication")
 	}
-	retention.RunIfDue(retention.Options{RepoRoot: snapshot.RepoRoot, StateRoot: retention.ResolveStateRoot()})
+	retention.RunIfDue(retention.Options{
+		RepoRoot: snapshot.RepoRoot, StateRoot: retention.ResolveStateRoot(), VerifiedCommandProof: &proof,
+	})
 	return proof, nil
 }
 
 // LoadCurrentSuccesses returns only unexpired, untampered successes for the
 // current HEAD and staged index. Invalid receipts never become policy evidence.
-func LoadCurrentSuccesses(repoRoot string, now time.Time) ([]Proof, error) {
+func LoadCurrentSuccesses(repoRoot string, now time.Time) ([]commandreceipt.Proof, error) {
 	root, err := canonicalRepoRoot(repoRoot)
 	if err != nil {
 		return nil, err
@@ -203,20 +173,20 @@ func LoadCurrentSuccesses(repoRoot string, now time.Time) ([]Proof, error) {
 	// capture's write-tree would take index.lock for nothing.
 	entries, err := boundedio.ReadDirNoSymlink(proofDir(root), maxProofFiles)
 	if errors.Is(err, os.ErrNotExist) {
-		return []Proof{}, nil
+		return []commandreceipt.Proof{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read command proofs: %w", err)
 	}
 	if !slices.ContainsFunc(entries, proofReceiptEntry) {
-		return []Proof{}, nil
+		return []commandreceipt.Proof{}, nil
 	}
 	current, err := capture(root)
 	if err != nil {
 		return nil, err
 	}
 	maxAge := retention.DefaultPolicy().CommandProofs.MaxAge
-	proofs := make([]Proof, 0, len(entries))
+	proofs := make([]commandreceipt.Proof, 0, len(entries))
 	for _, entry := range entries {
 		if !proofReceiptEntry(entry) {
 			continue
@@ -229,20 +199,8 @@ func LoadCurrentSuccesses(repoRoot string, now time.Time) ([]Proof, error) {
 		if readErr != nil {
 			continue
 		}
-		var proof Proof
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		decoder.DisallowUnknownFields()
-		if decodeErr := decoder.Decode(&proof); decodeErr != nil {
-			continue
-		}
-		if trailingErr := decoder.Decode(&struct{}{}); !errors.Is(trailingErr, io.EOF) {
-			continue
-		}
-		if validateProof(proof, current, now.UTC(), maxAge) != nil {
-			continue
-		}
-		digest, digestErr := proofDigest(proof)
-		if digestErr != nil || !equalDigest(proof.Digest, digest) || entry.Name() != proofIdentity(proof)+".json" {
+		proof, decodeErr := commandreceipt.Decode(data, entry.Name(), now.UTC(), maxAge)
+		if decodeErr != nil || proof.Validate(current.RepoRoot, current.Head, current.IndexTree, now.UTC(), maxAge) != nil {
 			continue
 		}
 		proofs = append(proofs, proof)
@@ -489,54 +447,3 @@ func (e *gitCommandError) Error() string {
 }
 
 func (e *gitCommandError) Unwrap() error { return e.cause }
-
-func validateProof(proof Proof, snapshot Snapshot, now time.Time, maxAge time.Duration) error {
-	switch {
-	case proof.Schema != proofSchema:
-		return errors.New("unsupported command proof schema")
-	case proof.Scope != proofScope:
-		return errors.New("unsupported command proof scope")
-	case proof.RepoRoot != snapshot.RepoRoot || proof.Head != snapshot.Head || proof.IndexTree != snapshot.IndexTree:
-		return errors.New("command proof does not match the current staged state")
-	case strings.TrimSpace(proof.Command) == "":
-		return errors.New("command proof command is empty")
-	case proof.ExecutionMode != "direct" && proof.ExecutionMode != "shell":
-		return errors.New("command proof execution mode is invalid")
-	case proof.Outcome != "success" || proof.ExitCode != 0:
-		return errors.New("command proof is not a successful execution")
-	case proof.StartedAt.IsZero() || proof.CompletedAt.IsZero() || proof.CompletedAt.Before(proof.StartedAt):
-		return errors.New("command proof timestamps are invalid")
-	case proof.CompletedAt.After(now.Add(time.Minute)):
-		return errors.New("command proof completion is in the future")
-	case maxAge > 0 && now.Sub(proof.CompletedAt) > maxAge:
-		return errors.New("command proof expired")
-	}
-	return nil
-}
-
-func proofDigest(proof Proof) (string, error) {
-	payload := proofPayload{
-		Schema: proof.Schema, Scope: proof.Scope, RepoRoot: proof.RepoRoot,
-		Head: proof.Head, IndexTree: proof.IndexTree, Command: proof.Command,
-		ExecutionMode: proof.ExecutionMode, Outcome: proof.Outcome, ExitCode: proof.ExitCode,
-		StartedAt: proof.StartedAt, CompletedAt: proof.CompletedAt,
-	}
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("marshal command proof digest: %w", err)
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
-}
-
-func proofIdentity(proof Proof) string {
-	data := strings.Join([]string{proof.Schema, proof.Scope, proof.RepoRoot, proof.Head, proof.IndexTree, proof.Command, proof.ExecutionMode}, "\x00")
-	sum := sha256.Sum256([]byte(data))
-	return hex.EncodeToString(sum[:])
-}
-
-func equalDigest(left, right string) bool {
-	leftBytes, leftErr := hex.DecodeString(left)
-	rightBytes, rightErr := hex.DecodeString(right)
-	return leftErr == nil && rightErr == nil && bytes.Equal(leftBytes, rightBytes)
-}

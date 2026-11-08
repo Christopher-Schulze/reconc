@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -2423,7 +2424,7 @@ func TestRunSessionBriefingReportsOversizedSavedPolicyReport(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &briefing); err != nil {
 		t.Fatalf("decode briefing: %v\n%s", err, stdout.String())
 	}
-	if briefing.Status != string(agentsession.SessionReportUnavailable) || briefing.Error != "saved report exceeds 1048576 bytes" || briefing.ReportPath != state.ReportPath {
+	if briefing.Status != string(agentsession.SessionReportUnavailable) || briefing.Error != fmt.Sprintf("saved report exceeds %d bytes", maxBriefingReportBytes) || briefing.ReportPath != state.ReportPath {
 		t.Fatalf("oversized report diagnostic = %+v", briefing)
 	}
 }

@@ -16,12 +16,14 @@ import (
 const (
 	stopPolicyFingerprintVersion = "stop-policy-report-v13"
 	stopPolicyUntrackedModeEnv   = "RECONC_STOP_FINGERPRINT_UNTRACKED"
-	maxStopReportBytes           = 32 << 20
 	maxGitControlFileBytes       = 1 << 20
 	maxPackedRefsBytes           = 64 << 20
 	maxStopGitOutputBytes        = 32 << 20
 	maxStopPolicyStabilityRuns   = 3
 )
+
+// MaxSavedReportBytes bounds persisted session reports and every report reader.
+const MaxSavedReportBytes = 32 << 20
 
 type stopPolicyFingerprintInput struct {
 	Version            string            `json:"version"`

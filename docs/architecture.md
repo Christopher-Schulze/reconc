@@ -78,8 +78,8 @@ contract are documented in
 Proof self-digests hash one compact canonical payload per generation or
 verification; indented JSON and Markdown remain separate presentation encodings.
 Policy-decision receipts reuse the one canonical report encoding for both the
-report hash and enclosing-record digest, while their indented private file is a
-separate publication encoding.
+report hash and enclosing-record digest. Private saved reports and policy
+decisions use compact JSON without changing their canonical identities.
 Host-native MCP events and configured generic MCP identities enter through the
 same compiled lockfile. Exact selectors classify a call as repository read,
 repository write, command, or external before session evidence is considered;
@@ -124,6 +124,7 @@ internal/
   cli/            command dispatch plus responsibility-owned command modules
   commandmeta/    canonical dependency-neutral command, flag, help, and output contract
   commandproof/   staged candidate-bound command-success receipts
+  commandreceipt/ shared receipt validation, canonical payload digests and file identities
   compiler/       lockfile builder: digest, writer, conflicts, migrations, lock
   completion/     bash / zsh / fish completion generators
   completiongate/ exact final-completion report over policy, candidate, evidence, and TASK state

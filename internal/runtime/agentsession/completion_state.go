@@ -293,7 +293,7 @@ var errCorruptSessionReport = errors.New("corrupt session report")
 
 func readLatestReport(repoRoot, sessionID string) (*runtime.CheckReport, string, error) {
 	path := sessionReportPath(repoRoot, sessionID)
-	body, err := boundedio.ReadRegularFile(path, maxStopReportBytes)
+	body, err := boundedio.ReadRegularFile(path, MaxSavedReportBytes)
 	if err != nil {
 		return nil, "", err
 	}

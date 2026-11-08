@@ -23,7 +23,7 @@ import (
 
 const agentBriefingFormatVersion = "2"
 
-const maxBriefingReportBytes = 1 << 20
+const maxBriefingReportBytes = agentsession.MaxSavedReportBytes
 
 // runSessionBriefing emits one bounded, versioned machine handshake for
 // session entry and reentry. It combines policy, typed TASK, and repository-run

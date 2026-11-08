@@ -1151,13 +1151,13 @@ func writeLatestReport(repoRoot, sessionID string, report *runtime.CheckReport) 
 	if err := ensurePrivateStateDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("mkdir reports dir: %w", err)
 	}
-	body, err := json.MarshalIndent(report, "", "  ")
+	body, err := json.Marshal(report)
 	if err != nil {
 		return fmt.Errorf("marshal report: %w", err)
 	}
 	body = append(body, '\n')
-	if len(body) > maxStopReportBytes {
-		return fmt.Errorf("report exceeds %d bytes", maxStopReportBytes)
+	if len(body) > MaxSavedReportBytes {
+		return fmt.Errorf("report exceeds %d bytes", MaxSavedReportBytes)
 	}
 	if _, err := atomicfile.WritePrivateOrderedIfChanged(path, body, 0o600); err != nil {
 		return fmt.Errorf("write report: %w", err)

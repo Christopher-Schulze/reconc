@@ -17,7 +17,7 @@ func TestLatestReportReadAndWriteAreBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	const sessionID = "bounded-report"
-	report := &runtime.CheckReport{RepoRoot: root, Summary: strings.Repeat("x", maxStopReportBytes)}
+	report := &runtime.CheckReport{RepoRoot: root, Summary: strings.Repeat("x", MaxSavedReportBytes)}
 	if err := writeLatestReport(root, sessionID, report); err == nil {
 		t.Fatal("oversized report write must fail closed")
 	}
@@ -26,7 +26,7 @@ func TestLatestReportReadAndWriteAreBounded(t *testing.T) {
 	if err := ensurePrivateStateDir(filepath.Dir(path)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(strings.Repeat("x", maxStopReportBytes+1)), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", MaxSavedReportBytes+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := readLatestReport(root, sessionID); err == nil {

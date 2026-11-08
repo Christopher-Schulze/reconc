@@ -491,18 +491,16 @@ func TestDryAndFailedRunsDoNotRecordCompletion(t *testing.T) {
 		{
 			name: "failed manual run",
 			prepare: func(t *testing.T, repo, stateRoot string, policy *Policy) {
-				path := filepath.Join(ProjectDir(stateRoot, repo), "policy-decisions", "latest.json")
-				writeTimed(t, path, []byte("unresolved-block"), time.Now().Add(-time.Hour))
-				policy.StateTotalBytes = 0
+				path := filepath.Join(ProjectDir(stateRoot, repo), "sessions")
+				writeTimed(t, path, []byte("not a directory"), time.Now())
 			},
 		},
 		{
 			name: "failed due run",
 			due:  true,
 			prepare: func(t *testing.T, repo, stateRoot string, policy *Policy) {
-				path := filepath.Join(ProjectDir(stateRoot, repo), "policy-decisions", "latest.json")
-				writeTimed(t, path, []byte("unresolved-block"), time.Now().Add(-time.Hour))
-				policy.StateTotalBytes = 0
+				path := filepath.Join(ProjectDir(stateRoot, repo), "sessions")
+				writeTimed(t, path, []byte("not a directory"), time.Now())
 			},
 		},
 	} {

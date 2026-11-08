@@ -32,6 +32,10 @@ func TestRetentionDoesNotDeleteStateWhenActivePointerIsInvalid(t *testing.T) {
 	if err := os.WriteFile(statePath, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	orphanPath := filepath.Join(sessionDir, "orphan.command-"+strings.Repeat("a", 64)+".txt")
+	if err := os.WriteFile(orphanPath, []byte("uncertain session evidence"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	old := time.Now().Add(-60 * 24 * time.Hour)
 	if err := os.Chtimes(statePath, old, old); err != nil {
 		t.Fatal(err)
@@ -49,6 +53,9 @@ func TestRetentionDoesNotDeleteStateWhenActivePointerIsInvalid(t *testing.T) {
 	}
 	if _, err := os.Stat(statePath); err != nil {
 		t.Fatalf("state was deleted under an untrusted active pointer: %v", err)
+	}
+	if _, err := os.Stat(orphanPath); err != nil {
+		t.Fatalf("command evidence was deleted under an untrusted active pointer: %v", err)
 	}
 }
 

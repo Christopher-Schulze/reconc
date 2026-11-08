@@ -18,6 +18,7 @@ import (
 )
 
 func enforceStateTotal(
+	ctx context.Context,
 	options Options,
 	project, activeID string,
 	hasActive bool,
@@ -38,6 +39,12 @@ func enforceStateTotal(
 	ownership := sessionOwnership{owners: owners, known: ownersKnown}
 	dependents := map[string][]candidate{}
 	stateIDs := map[string]string{}
+	maxAges := map[string]time.Duration{
+		"sessions": options.Policy.Sessions.MaxAge, "reports": options.Policy.Reports.MaxAge,
+		"locks": options.Policy.Locks.MaxAge, "command-proofs": options.Policy.CommandProofs.MaxAge,
+		"policy-decisions": options.Policy.PolicyDecisions.MaxAge, "pre-decisions": options.Policy.PreDecisions.MaxAge,
+		"evidence-taint-resolutions": options.Policy.TaintResolutions.MaxAge,
+	}
 	for _, dir := range []string{"sessions", "reports", "locks", "command-proofs", "policy-decisions", "pre-decisions", "evidence-taint-resolutions"} {
 		path := filepath.Join(project, dir)
 		entries, err := boundedio.ReadDirNoSymlink(path, maxRetentionDirectoryEntries)
@@ -70,12 +77,15 @@ func enforceStateTotal(
 			item := candidate{
 				path: filepath.Join(path, entry.Name()), name: dir + "/" + entry.Name(), size: info.Size(), mtime: info.ModTime(),
 				active: active, probeLock: dir == "locks", info: info,
+				expired: maxAges[dir] > 0 && options.Now.Sub(info.ModTime()) > maxAges[dir],
 			}
 			if dir == "sessions" {
 				protectCommandText(&item, project, evidenceProtected, taintProtection.evidenceAll)
 				if id, ok := commandTextSessionID(entry.Name()); ok && ownership.owns(id) {
 					dependents[id] = append(dependents[id], item)
 					continue
+				} else if ok && ownership.known {
+					item.orphaned = true
 				}
 				if id, ok := sessionStateID(entry.Name()); ok {
 					stateIDs[item.path] = id
@@ -83,17 +93,24 @@ func enforceStateTotal(
 			}
 			var inspect stateArtifactInspector
 			switch dir {
+			case "command-proofs":
+				inspect = inspectCommandProof(ctx, options)
 			case "pre-decisions":
 				inspect = inspectPreDecisionArtifact
 			case "evidence-taint-resolutions":
 				inspect = inspectTaintResolutionArtifact(options.RepoRoot)
 			}
 			if inspect != nil && !item.active {
+				item.validate = inspect
 				if err := inspect(item.path, entry.Name(), info); err != nil {
-					report.Errors = append(report.Errors, fmt.Sprintf("inspect state entry %s: %v", item.path, err))
-					item.active = true
-				} else {
-					item.validate = inspect
+					if errors.Is(err, errExpiredStateArtifact) {
+						item.expired = true
+					} else {
+						item.active = true
+						if !errors.Is(err, errProtectedStateArtifact) {
+							report.Errors = append(report.Errors, fmt.Sprintf("inspect state entry %s: %v", item.path, err))
+						}
+					}
 				}
 			}
 			candidates = append(candidates, item)
@@ -112,11 +129,22 @@ func enforceStateTotal(
 			continue
 		}
 		item.name = "evidence/" + item.name
+		item.orphaned = ownership.known
 		candidates = append(candidates, item)
 		class.BytesBefore += item.size
 	}
 	class.BytesAfter = class.BytesBefore
 	class.FilesKept = len(candidates)
+	var protectedBytes int64
+	for _, item := range candidates {
+		if item.active {
+			protectedBytes += item.size
+		}
+	}
+	report.protectedStateBytes = protectedBytes
+	// Class passes already reclaim expired data. If protected bytes alone fill
+	// the total, deleting more recent state cannot meet the budget.
+	unreachable := protectedBytes > options.Policy.StateTotalBytes
 	if class.BytesAfter <= options.Policy.StateTotalBytes {
 		return class
 	}
@@ -131,7 +159,7 @@ func enforceStateTotal(
 		if class.BytesAfter <= options.Policy.StateTotalBytes {
 			break
 		}
-		if item.active || !removeCandidate(item, options.DryRun, report) {
+		if item.active || unreachable && !item.expired && !item.orphaned || !removeCandidate(item, options.DryRun, report) {
 			continue
 		}
 		class.BytesAfter -= item.size

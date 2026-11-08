@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/audit"
+	"reconc.dev/reconc/internal/commandreceipt"
 )
 
 const (
@@ -103,6 +104,10 @@ type Report struct {
 	OwnedTempBytes     int64         `json:"owned_temp_bytes_after"`
 	OwnedTempBudget    int64         `json:"owned_temp_byte_budget"`
 	Errors             []string      `json:"errors,omitempty"`
+	// Expected protected-state pressure completes a scan; operational errors do
+	// not. Keeping the count private preserves the public diagnostic contract.
+	budgetErrors        int
+	protectedStateBytes int64
 }
 
 // Options configures one pass. Now and TempRoot exist for deterministic tests;
@@ -115,4 +120,7 @@ type Options struct {
 	Now           time.Time
 	TempRoot      string
 	DryRun        bool
+	// VerifiedCommandProof carries the candidate just confirmed by its publisher.
+	// It only preserves receipts; other candidates still require live inspection.
+	VerifiedCommandProof *commandreceipt.Proof
 }

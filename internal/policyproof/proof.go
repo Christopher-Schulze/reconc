@@ -63,7 +63,7 @@ func Store(repoRoot, event, candidateFingerprint string, report *runtime.CheckRe
 	if record.Report.Decision != runtime.DecisionBlock {
 		return clear(repoRoot)
 	}
-	body, err := json.MarshalIndent(record, "", "  ")
+	body, err := json.Marshal(record)
 	if err != nil {
 		return fmt.Errorf("marshal policy decision proof: %w", err)
 	}

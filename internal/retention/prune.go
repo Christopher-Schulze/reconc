@@ -25,6 +25,8 @@ type candidate struct {
 	size             int64
 	mtime            time.Time
 	active           bool
+	expired          bool
+	orphaned         bool
 	dir              bool
 	probeLock        bool
 	probeProjectRoot bool
@@ -52,7 +54,7 @@ var publishRetentionMarker = func(path string, completedAt time.Time) error {
 }
 
 // Run executes an immediate, cross-process-serialized retention pass and
-// records a successful real pass for the shared due schedule.
+// records a completed real scan for the shared due schedule.
 func Run(options Options) Report {
 	return RunContext(context.Background(), options)
 }
@@ -108,7 +110,7 @@ func RunIfDueContext(ctx context.Context, options Options) Report {
 }
 
 func recordRetentionCompletion(options Options, report Report) Report {
-	if options.DryRun || !report.Ran || len(report.Errors) != 0 {
+	if options.DryRun || !report.Ran || len(report.Errors) != report.budgetErrors {
 		return report
 	}
 	marker := retentionMarkerPath(options)
@@ -225,14 +227,14 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 			activeID + ".lock":             active != "",
 			activeID + ".stop-policy.lock": active != "",
 		}, nil, &report),
-		pruneClass("command-proofs", commandProofs, stateOptions.Policy.CommandProofs, options.Now, options.DryRun, nil, nil, &report),
+		pruneClassInspected("command-proofs", commandProofs, stateOptions.Policy.CommandProofs, options.Now, options.DryRun, nil, nil, inspectCommandProof(ctx, stateOptions), &report),
 		pruneClass("policy-decisions", policyDecisions, stateOptions.Policy.PolicyDecisions, options.Now, options.DryRun, map[string]bool{"latest.json": true}, nil, &report),
 		pruneClassInspected("pre-decisions", preDecisions, stateOptions.Policy.PreDecisions, options.Now, options.DryRun, map[string]bool{activeID + ".json": active != ""}, nil, inspectPreDecisionArtifact, &report),
 		pruneClassInspected("evidence-taint-resolutions", taintResolutions, stateOptions.Policy.TaintResolutions, options.Now, options.DryRun, taintProtection.names, nil, inspectTaintResolutionArtifact(options.RepoRoot), &report),
 		pruneEvidenceSegmentDirectories(evidenceSegments, stateOptions.Policy.EvidenceSegments, options.Now, options.DryRun, evidenceProtected, taintProtection.evidenceAll, sessionOwnership{owners: segmentOwners, known: segmentOwnersKnown, removed: removedSessionOwners}, &report),
 	)
 	projectedStateBefore, projectedStateAfter := classTotals(report.Classes, "sessions", "reports", "locks", "command-proofs", "policy-decisions", "pre-decisions", "evidence-taint-resolutions", "evidence-segments")
-	stateTotal := enforceStateTotal(stateOptions, project, activeID, active != "", taintProtection, &report)
+	stateTotal := enforceStateTotal(ctx, stateOptions, project, activeID, active != "", taintProtection, &report)
 	if options.DryRun {
 		stateTotal.BytesBefore = projectedStateBefore
 		stateTotal.BytesAfter = minInt64(stateTotal.BytesAfter, projectedStateAfter)
@@ -276,7 +278,12 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 		report.ProjectStateBytes = projectRootsClass.BytesAfter
 	}
 	if report.StateBytesAfter > policy.StateTotalBytes {
-		report.Errors = append(report.Errors, fmt.Sprintf("protected state uses %d bytes above %d-byte total budget", report.StateBytesAfter, policy.StateTotalBytes))
+		protectedBytes := report.StateBytesAfter
+		if report.protectedStateBytes > policy.StateTotalBytes {
+			protectedBytes = report.protectedStateBytes
+		}
+		report.Errors = append(report.Errors, fmt.Sprintf("protected state uses %d bytes above %d-byte total budget; %d bytes remain", protectedBytes, policy.StateTotalBytes, report.StateBytesAfter))
+		report.budgetErrors++
 	}
 	if report.RepoBytesAfter > policy.RepoRuntimeBytes {
 		report.Errors = append(report.Errors, fmt.Sprintf("protected repo runtime uses %d bytes above %d-byte total budget", report.RepoBytesAfter, policy.RepoRuntimeBytes))
@@ -665,15 +672,23 @@ func pruneClassRemovingOwners(
 				protectCommandText(&item, filepath.Dir(dir), map[string]bool{id: activeNames[id+".json"]}, false)
 				if owners[id] {
 					item.owner = id
+				} else {
+					item.orphaned = true
 				}
 			}
 		}
 		if inspect != nil {
+			item.validate = inspect
 			if err := inspect(item.path, entry.Name(), info); err != nil {
-				report.Errors = append(report.Errors, fmt.Sprintf("inspect %s entry %s: %v", name, item.path, err))
-				item.active = true
-			} else {
-				item.validate = inspect
+				switch {
+				case errors.Is(err, errExpiredStateArtifact):
+					item.expired = true
+				case errors.Is(err, errProtectedStateArtifact):
+					item.active = true
+				default:
+					report.Errors = append(report.Errors, fmt.Sprintf("inspect %s entry %s: %v", name, item.path, err))
+					item.active = true
+				}
 			}
 		}
 		candidates = append(candidates, item)
@@ -685,8 +700,16 @@ func pruneClassRemovingOwners(
 		}
 		return candidates[i].mtime.After(candidates[j].mtime)
 	})
-	keptBytes := int64(0)
-	keptFiles := 0
+	var protectedBytes int64
+	protectedFiles := 0
+	for _, item := range candidates {
+		if item.active && item.owner == "" {
+			protectedBytes += item.size
+			protectedFiles++
+		}
+	}
+	unreachable := policy.MaxBytes >= 0 && protectedBytes > policy.MaxBytes || policy.MaxFiles >= 0 && protectedFiles > policy.MaxFiles
+	keptBytes, keptFiles := protectedBytes, protectedFiles
 	dependents := map[string][]candidate{}
 	for _, item := range candidates {
 		if item.owner != "" {
@@ -696,9 +719,9 @@ func pruneClassRemovingOwners(
 			class.BytesAfter += item.size
 			continue
 		}
-		expired := policy.MaxAge > 0 && now.Sub(item.mtime) > policy.MaxAge
+		expired := item.expired || policy.MaxAge > 0 && now.Sub(item.mtime) > policy.MaxAge
 		exceeds := policy.MaxFiles >= 0 && keptFiles >= policy.MaxFiles || policy.MaxBytes >= 0 && keptBytes+item.size > policy.MaxBytes
-		if !item.active && (expired || exceeds) {
+		if !item.active && (expired || exceeds && (!unreachable || item.orphaned)) {
 			if removeCandidate(item, dryRun, report) {
 				class.FilesDeleted++
 				class.BytesFreed += item.size
@@ -710,8 +733,10 @@ func pruneClassRemovingOwners(
 		}
 		class.FilesKept++
 		class.BytesAfter += item.size
-		keptFiles++
-		keptBytes += item.size
+		if !item.active {
+			keptFiles++
+			keptBytes += item.size
+		}
 	}
 	for id := range removedOwners {
 		for _, item := range dependents[id] {
@@ -767,8 +792,11 @@ func removeCandidateWithHooks(item candidate, dryRun bool, report *Report, hooks
 		return false
 	}
 	if item.validate != nil {
-		if err := item.validate(item.path, filepath.Base(item.path), item.info); err != nil {
+		if err := item.validate(item.path, filepath.Base(item.path), item.info); err != nil && !errors.Is(err, errExpiredStateArtifact) {
 			closeErr := root.Close()
+			if errors.Is(err, errProtectedStateArtifact) && closeErr == nil {
+				return false
+			}
 			report.Errors = append(report.Errors, fmt.Sprintf("remove %s: revalidate content: %v", item.path, errors.Join(err, closeErr)))
 			return false
 		}
@@ -785,8 +813,11 @@ func removeCandidateWithHooks(item candidate, dryRun bool, report *Report, hooks
 			return false
 		}
 		if item.validate != nil {
-			if err := item.validate(item.path, filepath.Base(item.path), item.info); err != nil {
+			if err := item.validate(item.path, filepath.Base(item.path), item.info); err != nil && !errors.Is(err, errExpiredStateArtifact) {
 				closeErr := root.Close()
+				if errors.Is(err, errProtectedStateArtifact) && closeErr == nil {
+					return false
+				}
 				report.Errors = append(report.Errors, fmt.Sprintf("remove %s: revalidate content: %v", item.path, errors.Join(err, closeErr)))
 				return false
 			}

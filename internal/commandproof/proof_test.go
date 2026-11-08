@@ -53,7 +53,7 @@ func TestTamperedAndExpiredProofsAreNotEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(proofDir(snapshot.RepoRoot), proofIdentity(proof)+".json")
+	path := filepath.Join(proofDir(snapshot.RepoRoot), proof.Identity()+".json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

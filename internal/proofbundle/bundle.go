@@ -22,6 +22,7 @@ import (
 
 	"reconc.dev/reconc/buildprovenance"
 	"reconc.dev/reconc/internal/commandproof"
+	"reconc.dev/reconc/internal/commandreceipt"
 	"reconc.dev/reconc/internal/completiongate"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policyproof"
@@ -292,7 +293,7 @@ func violations(root string, values []runtime.Violation) []Violation {
 	return result
 }
 
-func commandProofs(values []commandproof.Proof, snapshot commandproof.Snapshot, candidate completiongate.CandidateBinding) []CommandProof {
+func commandProofs(values []commandreceipt.Proof, snapshot commandproof.Snapshot, candidate completiongate.CandidateBinding) []CommandProof {
 	result := make([]CommandProof, 0, min(len(values), maxItems))
 	for _, value := range values {
 		if len(result) == maxItems {

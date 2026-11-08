@@ -1,6 +1,7 @@
 package policyproof_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,8 +35,15 @@ func TestStoreLoadAndTamperDetection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tampered := strings.Replace(string(body), `"event": "check"`, `"event": "ci"`, 1)
-	if err := os.WriteFile(path, []byte(tampered), 0o600); err != nil {
+	if err := json.Unmarshal(body, &record); err != nil {
+		t.Fatal(err)
+	}
+	record.Event = "ci"
+	tampered, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, tampered, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := policyproof.LoadLatest(repo); err == nil || !strings.Contains(err.Error(), "digest mismatch") {

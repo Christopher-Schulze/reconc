@@ -119,7 +119,15 @@ func TestEvaluateFailsClosedOnTamperedDecisionProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body = []byte(strings.Replace(string(body), `"event": "check"`, `"event": "ci"`, 1))
+	var record policyproof.Record
+	if err := json.Unmarshal(body, &record); err != nil {
+		t.Fatal(err)
+	}
+	record.Event = "ci"
+	body, err = json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
