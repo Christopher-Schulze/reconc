@@ -17,8 +17,8 @@ func runProof(args []string, version string, stdout io.Writer) error {
 }
 
 func runProofExport(args []string, version string, stdout io.Writer) error {
-	options, help, err := parseProofExportOptions(args, stdout)
-	if err != nil || help {
+	options, err := parseProofExportOptions(args)
+	if err != nil {
 		return err
 	}
 	bundle, err := proofbundle.Generate(options.repo, version)
@@ -45,48 +45,36 @@ type proofExportOptions struct {
 	repoSet    bool
 }
 
-func parseProofExportOptions(args []string, stdout io.Writer) (proofExportOptions, bool, error) {
-	options := proofExportOptions{repo: ".", format: "json"}
+func parseProofExportOptions(args []string) (proofExportOptions, error) {
+	options := proofExportOptions{repo: repositoryRoot("."), format: "json"}
 	for index := 0; index < len(args); index++ {
 		switch argument := args[index]; argument {
-		case "-h", "--help":
-			writeProofExportHelp(stdout)
-			return options, true, nil
 		case "--format":
 			value, ok := nextArgValue(args, &index, argument, argValueNoLeadingDash)
 			if !ok {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc proof: --format requires json or markdown"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof: --format requires json or markdown"}
 			}
 			if value != "json" && value != "markdown" {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc proof: --format must be json or markdown"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof: --format must be json or markdown"}
 			}
 			options.format = value
 		case "--output":
 			value, ok := nextArgValue(args, &index, argument, argValueNoLeadingDash)
 			if !ok || value == "" {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc proof: --output requires a path"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof: --output requires a path"}
 			}
 			options.outputPath = value
 		default:
 			if len(argument) > 0 && argument[0] == '-' {
-				return options, false, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc proof: unknown flag %q", argument)}
+				return options, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc proof: unknown flag %q", argument)}
 			}
 			if options.repoSet {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc proof: expected at most one repo path"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof: expected at most one repo path"}
 			}
-			options.repo, options.repoSet = argument, true
+			options.repo, options.repoSet = repositoryRoot(argument), true
 		}
 	}
-	return options, false, nil
-}
-
-func writeProofExportHelp(output io.Writer) {
-	fmt.Fprintln(output, "Usage: reconc proof [repo] [--format json|markdown] [--output PATH]")
-	fmt.Fprintln(output, "       reconc proof verify FILE [--repo REPO] [--json]")
-	fmt.Fprintln(output, "")
-	fmt.Fprintln(output, "Export a deterministic, portable completion proof for the current candidate.")
-	fmt.Fprintln(output, "Evaluation is read-only. Exit 0 = pass, 2 = blocked, 1 = error.")
-	fmt.Fprintln(output, "--output writes an artifact; use a destination outside the evaluated repository to preserve its candidate.")
+	return options, nil
 }
 
 func renderProofExport(bundle *proofbundle.Bundle, format string) ([]byte, error) {

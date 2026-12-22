@@ -30,12 +30,6 @@ func runPolicy(args []string, version string, input io.Reader, terminal bool, st
 	if len(args) == 0 {
 		return policyAuthorError("expected subcommand author")
 	}
-	if isHelpFlag(args[0]) {
-		fmt.Fprintln(stdout, "Usage: reconc policy author [repo] (--candidate FILE | --detected) [authoring flags]")
-		fmt.Fprintln(stdout, "Validate, explain, and explicitly adopt a repository policy fragment.")
-		fmt.Fprintln(stdout, "\nSubcommands:\n  author           validate, explain, and explicitly adopt a policy")
-		return nil
-	}
 	if args[0] != "author" {
 		return policyAuthorError(fmt.Sprintf("unknown subcommand %q", args[0]))
 	}

@@ -23,11 +23,6 @@ func runActionKey(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
 		return actionLogCLIError("action key", "missing subcommand (init)")
 	}
-	if len(args) == 1 && isHelpFlag(args[0]) {
-		fmt.Fprintln(stdout, "Usage: reconc action key init [--reconc-home PATH] [--json]")
-		fmt.Fprintln(stdout, "Initialize the private operator-owned action identity key exactly once.")
-		return nil
-	}
 	if args[0] != "init" {
 		return actionLogCLIError("action key", fmt.Sprintf("unknown subcommand %q (expected init)", args[0]))
 	}

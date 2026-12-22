@@ -98,7 +98,7 @@ func runActionEvidenceVerify(args []string, stdout io.Writer) (resultErr error) 
 
 func parseActionEvidenceOptions(command string, args []string, export bool) (actionEvidenceOptions, error) {
 	options := actionEvidenceOptions{
-		repository: ".", since: time.Unix(0, 0).UTC(), format: "json",
+		repository: repositoryRoot("."), since: time.Unix(0, 0).UTC(), format: "json",
 		corpusPaths: []string{}, packPaths: []string{}, packDigests: []string{}, packSignatures: []string{},
 	}
 	seen := make(map[string]bool)
@@ -137,7 +137,7 @@ func parseActionEvidenceOptions(command string, args []string, export bool) (act
 		if repositorySeen {
 			return options, actionLogCLIError(command, "expected at most one repository path")
 		}
-		options.repository, repositorySeen = argument, true
+		options.repository, repositorySeen = repositoryRoot(argument), true
 	}
 	if err := validateActionEvidenceOptions(options, export); err != nil {
 		return options, actionLogCLIError(command, err.Error())

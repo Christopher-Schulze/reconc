@@ -27,8 +27,8 @@ func runCI(args []string, reconcVersion string, stdout, stderr io.Writer) (resul
 	if len(args) > 0 && args[0] == "verify-evidence" {
 		return runCIVerifyEvidence(args[1:], stdout)
 	}
-	options, help, err := parseCIOptions(args, stdout)
-	if err != nil || help {
+	options, err := parseCIOptions(args)
+	if err != nil {
 		return err
 	}
 	if pause, pauseErr := agentsession.ReadHookPauseStatus(options.repo, time.Now()); pauseErr == nil && pause.Active {

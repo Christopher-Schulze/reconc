@@ -68,7 +68,7 @@ func TestRunTaskHelpListsEveryMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, command := range []string{"check-done", "new", "claim", "block", "resume", "split", "promote", "archive", "recover"} {
-		if !strings.Contains(stdout.String(), "task "+command) {
+		if !strings.Contains(stdout.String(), "\n  "+command+" ") {
 			t.Fatalf("task help missing %s: %s", command, stdout.String())
 		}
 	}

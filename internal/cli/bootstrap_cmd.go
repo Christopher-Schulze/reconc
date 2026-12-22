@@ -27,18 +27,14 @@ type bootstrapRequestFlags struct {
 	outputSet     bool
 	replaceOutput bool
 	jsonOut       bool
-	help          bool
 }
 
 func runBootstrap(args []string, version string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		printBootstrapHelp(stdout)
+		printCommandHelp(stdout, "bootstrap")
 		return nil
 	}
 	switch args[0] {
-	case "-h", "--help":
-		printBootstrapHelp(stdout)
-		return nil
 	case "profiles":
 		return runBootstrapProfiles(args[1:], stdout)
 	case "inspect":
@@ -56,36 +52,12 @@ func runBootstrap(args []string, version string, stdout, stderr io.Writer) error
 	}
 }
 
-func printBootstrapHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Usage: reconc bootstrap inspect [repo] [--json]")
-	fmt.Fprintln(stdout, "       reconc bootstrap profiles [--json]")
-	fmt.Fprintln(stdout, "       reconc bootstrap plan [repo] --profile existing|minimal|governed|advanced [selection flags]")
-	fmt.Fprintln(stdout, "       reconc bootstrap apply --plan PATH [--json]")
-	fmt.Fprintln(stdout, "       reconc bootstrap apply [repo] --profile existing|minimal|governed|advanced [selection flags]")
-	fmt.Fprintln(stdout, "       reconc bootstrap remove --plan PATH [--json]")
-	fmt.Fprintln(stdout, "       reconc bootstrap verify --plan PATH [--json]")
-	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Selection flags:")
-	fmt.Fprintln(stdout, "  --pack NAME             Add an applicable policy pack; repeatable")
-	fmt.Fprintln(stdout, "  --hook KIND             Add a registered hook kind; repeatable; 'all' expands")
-	fmt.Fprintln(stdout, "  --install-binary        Install the running Reconc binary for this platform")
-	fmt.Fprintln(stdout, "  --binary PATH           Install an explicit local binary artifact")
-	fmt.Fprintln(stdout, "  --checksum SHA256       Required with --binary")
-	fmt.Fprintln(stdout, "  --platform OS/ARCH      Target for --binary; defaults to the running platform")
-	fmt.Fprintln(stdout, "  --output PATH           Create the deterministic plan file; plan only")
-	fmt.Fprintln(stdout, "  --replace-output        Replace only a valid stale Reconc plan for the same repository")
-	fmt.Fprintln(stdout, "  --json                  Emit deterministic machine-readable output")
-}
-
 func runBootstrapProfiles(args []string, stdout io.Writer) error {
 	jsonOut := false
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc bootstrap profiles [--json]")
-			return nil
 		default:
 			return bootstrapCLIError("profiles", fmt.Sprintf("unknown argument %q", arg))
 		}
@@ -102,16 +74,13 @@ func runBootstrapProfiles(args []string, stdout io.Writer) error {
 }
 
 func runBootstrapInspect(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := checkoutRoot()
 	repoSet := false
 	jsonOut := false
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc bootstrap inspect [repo] [--json]")
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return bootstrapCLIError("inspect", fmt.Sprintf("unknown flag %q", arg))
@@ -177,10 +146,6 @@ func runBootstrapPlan(args []string, version string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if flags.help {
-		printBootstrapHelp(stdout)
-		return nil
-	}
 	request, err := flags.request()
 	if err != nil {
 		return bootstrapCLIError("plan", err.Error())
@@ -232,9 +197,6 @@ func runBootstrapApply(args []string, version string, stdout io.Writer) error {
 			planSet = true
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			printBootstrapHelp(stdout)
-			return nil
 		default:
 			selectionArgs = append(selectionArgs, args[index])
 		}
@@ -311,9 +273,6 @@ func runBootstrapVerify(args []string, stdout io.Writer) error {
 			planSet = true
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc bootstrap verify --plan PATH [--json]")
-			return nil
 		default:
 			return bootstrapCLIError("verify", fmt.Sprintf("unknown argument %q", args[index]))
 		}
@@ -361,10 +320,6 @@ func runBootstrapRemove(args []string, stdout io.Writer) error {
 			planPath = value
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc bootstrap remove --plan PATH [--json]")
-			fmt.Fprintln(stdout, "Removes only receipt-owned files and marker-delimited managed blocks.")
-			return nil
 		default:
 			return bootstrapCLIError("remove", fmt.Sprintf("unknown argument %q", args[index]))
 		}
@@ -394,7 +349,7 @@ func runBootstrapRemove(args []string, stdout io.Writer) error {
 }
 
 func parseBootstrapRequestFlags(command string, args []string, allowOutput bool) (bootstrapRequestFlags, error) {
-	flags := bootstrapRequestFlags{repo: "."}
+	flags := bootstrapRequestFlags{repo: checkoutRoot()}
 	repoSet := false
 	for index := 0; index < len(args); index++ {
 		arg := args[index]
@@ -473,8 +428,6 @@ func parseBootstrapRequestFlags(command string, args []string, allowOutput bool)
 			flags.replaceOutput = true
 		case "--json":
 			flags.jsonOut = true
-		case "-h", "--help":
-			flags.help = true
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return flags, bootstrapCLIError(command, fmt.Sprintf("unknown flag %q", arg))

@@ -20,26 +20,6 @@ func runHook(args []string, version string, stdout, stderr io.Writer) error {
 		return &CLIError{ExitCode: 1, Message: "reconc hook: missing subcommand (generate | install | uninstall | status | verify | bridge | conform | sync-scaffold | claim | evidence-status | evidence-resolve | pause | resume | pause-status)"}
 	}
 	switch args[0] {
-	case "-h", "--help":
-		fmt.Fprintln(stdout, "Usage: reconc hook generate <kind> [--json] [--output PATH]")
-		fmt.Fprintln(stdout, "       reconc hook install  <kind> [repo] [--force] [--json] [--output PATH]")
-		fmt.Fprintln(stdout, "       reconc hook uninstall <kind> [repo] [--json] [--output PATH]")
-		fmt.Fprintln(stdout, "       reconc hook status   [repo] [--json]")
-		fmt.Fprintln(stdout, "       reconc hook verify   [--host KIND [--surface SURFACE]] [--json]")
-		fmt.Fprintln(stdout, "       reconc hook verify   --live --host KIND --surface SURFACE --allow-authenticated [--json]")
-		fmt.Fprintln(stdout, "       reconc hook bridge  <runtime> <host-event> [repo]   (reads host JSON from stdin)")
-		fmt.Fprintln(stdout, "       reconc hook conform <manifest.json> <fixtures.json> [--json]")
-		fmt.Fprintln(stdout, "       reconc hook sync-scaffold <repo-root-scaffold> [--json]")
-		fmt.Fprintln(stdout, "       reconc hook claim    <repo> <claim-name> [--session ID] [--json] [--output PATH]")
-		fmt.Fprintln(stdout, "       reconc hook evidence-status [repo] [--json]")
-		fmt.Fprintln(stdout, "       reconc hook evidence-resolve <repo> --token TOKEN --reason TEXT [--json]")
-		fmt.Fprintln(stdout, "       reconc hook pause [repo] --for DURATION --reason TEXT [--json]")
-		fmt.Fprintln(stdout, "       reconc hook resume [repo] [--json]")
-		fmt.Fprintln(stdout, "       reconc hook pause-status [repo] [--json]")
-		fmt.Fprintln(stdout, "")
-		fmt.Fprintf(stdout, "Kinds: %s (all installable)\n", strings.Join(hooks.SupportedKinds(), ", "))
-		fmt.Fprintln(stdout, "Kimi Code hooks are user-global; install or uninstall kimi-code without a repo argument.")
-		return nil
 	case "generate":
 		return runHookGenerate(args[1:], stdout, stderr)
 	case "install":
@@ -89,16 +69,13 @@ func runHook(args []string, version string, stdout, stderr io.Writer) error {
 }
 
 func runHookEvidenceStatus(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	repoSet := false
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc hook evidence-status [repo] [--json]")
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook evidence-status: unknown flag %q", arg)}
@@ -106,7 +83,7 @@ func runHookEvidenceStatus(args []string, stdout io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc hook evidence-status: accepts at most one repo path"}
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}
@@ -140,9 +117,6 @@ func runHookEvidenceResolve(args []string, stdout, stderr io.Writer) error {
 		switch args[index] {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc hook evidence-resolve <repo> --token TOKEN --reason TEXT [--json]")
-			return nil
 		case "--token":
 			if index+1 >= len(args) {
 				return &CLIError{ExitCode: 1, Message: "reconc hook evidence-resolve: --token requires a value"}
@@ -162,7 +136,7 @@ func runHookEvidenceResolve(args []string, stdout, stderr io.Writer) error {
 			if repo != "" {
 				return &CLIError{ExitCode: 1, Message: "reconc hook evidence-resolve: accepts exactly one repo path"}
 			}
-			repo = args[index]
+			repo = repositoryRoot(args[index])
 		}
 	}
 	if repo == "" || token == "" || reason == "" {
@@ -191,16 +165,13 @@ func runHookEvidenceResolve(args []string, stdout, stderr io.Writer) error {
 }
 
 func runHookStatus(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc hook status [repo] [--json]")
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook status: unknown flag %q", arg)}
@@ -208,7 +179,7 @@ func runHookStatus(args []string, stdout io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc hook status: accepts at most one repo path"}
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}

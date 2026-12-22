@@ -76,8 +76,8 @@ type offlineHookKindResult struct {
 }
 
 func runHookVerify(args []string, stdout, stderr io.Writer) error {
-	options, help, err := parseHookVerifyOptions(args, stdout)
-	if err != nil || help {
+	options, err := parseHookVerifyOptions(args)
+	if err != nil {
 		return err
 	}
 	surfaces, err := selectHookVerificationSurfaces(options.host, options.surface)
@@ -94,19 +94,19 @@ func runHookVerify(args []string, stdout, stderr io.Writer) error {
 	return writeHookVerificationReport(report, options.jsonOutput, stdout)
 }
 
-func parseHookVerifyOptions(args []string, stdout io.Writer) (hookVerifyOptions, bool, error) {
+func parseHookVerifyOptions(args []string) (hookVerifyOptions, error) {
 	var options hookVerifyOptions
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
 		case "--host":
 			if index+1 >= len(args) {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc hook verify: --host requires a value"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc hook verify: --host requires a value"}
 			}
 			index++
 			options.host = args[index]
 		case "--surface":
 			if index+1 >= len(args) {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc hook verify: --surface requires a value"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc hook verify: --surface requires a value"}
 			}
 			index++
 			options.surface = args[index]
@@ -116,41 +116,27 @@ func parseHookVerifyOptions(args []string, stdout io.Writer) (hookVerifyOptions,
 			options.live = true
 		case "--allow-authenticated":
 			options.allowAuthenticated = true
-		case "-h", "--help":
-			writeHookVerifyHelp(stdout)
-			return options, true, nil
 		default:
-			return options, false, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook verify: unknown flag %q", args[index])}
+			return options, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook verify: unknown flag %q", args[index])}
 		}
 	}
 	return validateHookVerifyOptions(options)
 }
 
-func validateHookVerifyOptions(options hookVerifyOptions) (hookVerifyOptions, bool, error) {
+func validateHookVerifyOptions(options hookVerifyOptions) (hookVerifyOptions, error) {
 	if options.surface != "" && options.host == "" {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc hook verify: --surface requires --host"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc hook verify: --surface requires --host"}
 	}
 	if options.live && (options.host == "" || options.surface == "") {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc hook verify: --live requires --host and --surface"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc hook verify: --live requires --host and --surface"}
 	}
 	if options.live && !options.allowAuthenticated {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc hook verify: --live requires explicit --allow-authenticated approval"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc hook verify: --live requires explicit --allow-authenticated approval"}
 	}
 	if !options.live && options.allowAuthenticated {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc hook verify: --allow-authenticated is valid only with --live"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc hook verify: --allow-authenticated is valid only with --live"}
 	}
-	return options, false, nil
-}
-
-func writeHookVerifyHelp(output io.Writer) {
-	fmt.Fprintln(output, "Usage: reconc hook verify [--host KIND [--surface SURFACE]] [--json]")
-	fmt.Fprintln(output, "       reconc hook verify --live --host KIND --surface SURFACE --allow-authenticated [--json]")
-	fmt.Fprintln(output, "")
-	fmt.Fprintln(output, "Offline mode uses a disposable repository and no model, account, cloud service, or caller repository.")
-	fmt.Fprintln(output, "Live mode uses an isolated repository and a five-minute deadline. Qualified Codex CLI runs four native write/shell controls.")
-	fmt.Fprintln(output, "Other surfaces currently require an operator-assisted exercise. Missing native evidence remains incomplete.")
-	fmt.Fprintln(output, "JSON mode never waits for Enter. Route observations alone cannot prove native enforcement.")
-	fmt.Fprintln(output, "A fully rendered incomplete verification exits 2; input, runtime, and output failures exit 1.")
+	return options, nil
 }
 
 func selectHookVerificationSurfaces(kind, surface string) ([]hooks.VerificationSurface, error) {

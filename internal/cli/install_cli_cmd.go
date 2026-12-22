@@ -42,12 +42,6 @@ func runInstallCLI(args []string, version string, stdout io.Writer) error {
 				return &CLIError{ExitCode: 1, Message: "reconc install-cli: --skill-dir requires one path"}
 			}
 			skillDir = value
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc install-cli [--install-dir PATH] [--skill-dir PATH] [--no-skill | --skill-only] [--json]")
-			fmt.Fprintln(stdout, "Install the running executable and owned portable skill; --no-skill skips the skill.")
-			fmt.Fprintln(stdout, "--skill-only installs the skill for an already owned, current binary.")
-			fmt.Fprintln(stdout, "The command fails with exact remediation when the installed CLI is not current on PATH.")
-			return nil
 		default:
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc install-cli: unknown argument %q", args[index])}
 		}

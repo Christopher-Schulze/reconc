@@ -31,10 +31,6 @@ func runAgentIntro(args []string, stdout, stderr io.Writer) error {
 	for i < len(args) {
 		a := args[i]
 		switch a {
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc agent-intro [--section NAME] [--list-sections] [--json]")
-			fmt.Fprintln(stdout, "Print the compact guide; fetch stable lazy sections by id.")
-			return nil
 		case "--section":
 			if i+1 >= len(args) {
 				return &CLIError{ExitCode: 1, Message: "reconc agent-intro: --section requires a name argument"}
@@ -107,7 +103,7 @@ func runAgentIntro(args []string, stdout, stderr io.Writer) error {
 // runPrune performs the same bounded cleanup that SessionStart/SessionEnd
 // invoke on a six-hour interval. The explicit CLI always runs immediately.
 func runPrune(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	dryRun := false
 	jsonOut := false
@@ -119,10 +115,6 @@ func runPrune(args []string, stdout io.Writer) error {
 			jsonOut = true
 		case "--force":
 			// Hidden parser compatibility with the old harness utility.
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc prune [repo] [--dry-run] [--json]")
-			fmt.Fprintln(stdout, "Bound project state, sessions, reports, locks, decision caches, taint-resolution receipts, audit/run JSONL, generated audit binaries, and owned temp residue.")
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc prune: unknown flag %q", arg)}
@@ -130,7 +122,7 @@ func runPrune(args []string, stdout io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc prune: expected at most one repo path"}
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}
@@ -196,20 +188,6 @@ func runAudit(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc audit: missing subcommand (tail | stats | export | verify)"}
 	}
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage:")
-			fmt.Fprintln(stdout, "  reconc audit tail [repo] [-n N] [--rule ID] [--since RFC3339]")
-			fmt.Fprintln(stdout, "                     [--decision pass|warn|block] [--json] [--compact]")
-			fmt.Fprintln(stdout, "  reconc audit stats [repo] [--json]")
-			fmt.Fprintln(stdout, "  reconc audit export [repo]   # JSONL to stdout")
-			fmt.Fprintln(stdout, "  reconc audit verify [repo] [--json]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Enable logging: RECONC_AUDIT=1 reconc check ...")
-			fmt.Fprintln(stdout, "Log location:   .reconc/audit.jsonl (repo-local, 2 MiB live + two archives)")
-			return nil
-		}
-	}
 	sub := args[0]
 	rest := args[1:]
 	switch sub {
@@ -227,7 +205,7 @@ func runAudit(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAuditTail(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	compact := false
 	opts := audit.TailOptions{N: 20}
@@ -275,7 +253,7 @@ func runAuditTail(args []string, stdout, stderr io.Writer) error {
 			if repoSeen {
 				return &CLIError{ExitCode: 1, Message: "reconc audit tail: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSeen = true
 		}
 		i++
@@ -317,7 +295,7 @@ func runAuditTail(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAuditStats(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	repoSeen := false
 	for _, a := range args {
@@ -331,7 +309,7 @@ func runAuditStats(args []string, stdout, stderr io.Writer) error {
 			if repoSeen {
 				return &CLIError{ExitCode: 1, Message: "reconc audit stats: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSeen = true
 		}
 	}
@@ -377,7 +355,7 @@ func runAuditStats(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAuditExport(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSeen := false
 	for _, a := range args {
 		if len(a) > 0 && a[0] == '-' {
@@ -386,7 +364,7 @@ func runAuditExport(args []string, stdout, stderr io.Writer) error {
 		if repoSeen {
 			return &CLIError{ExitCode: 1, Message: "reconc audit export: expected at most one repo path"}
 		}
-		repo = a
+		repo = repositoryRoot(a)
 		repoSeen = true
 	}
 	abs, err := filepath.Abs(repo)
@@ -400,7 +378,7 @@ func runAuditExport(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAuditVerify(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	repoSeen := false
 	for _, arg := range args {
@@ -412,7 +390,7 @@ func runAuditVerify(args []string, stdout io.Writer) error {
 		case repoSeen:
 			return &CLIError{ExitCode: 1, Message: "reconc audit verify: expected at most one repo path"}
 		default:
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSeen = true
 		}
 	}

@@ -15,12 +15,6 @@ func runTask(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc task: missing subcommand (status | validate | check-done | new | claim | block | resume | split | promote | archive | recover)"}
 	}
-	for _, arg := range args {
-		if arg == "-h" || arg == "--help" {
-			printTaskUsage(stdout)
-			return nil
-		}
-	}
 	subcommand := args[0]
 	rest := args[1:]
 	switch subcommand {
@@ -47,25 +41,8 @@ func runTask(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-func printTaskUsage(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Usage:")
-	fmt.Fprintln(stdout, "  reconc task status [repo] [--json]")
-	fmt.Fprintln(stdout, "  reconc task validate [repo] [--json]")
-	fmt.Fprintln(stdout, "  reconc task check-done [repo] [--task ID] [--json]")
-	fmt.Fprintln(stdout, "  reconc task new [repo] --title TEXT [--id ID] [--json]")
-	fmt.Fprintln(stdout, "  reconc task claim <ID> [repo] [--json]")
-	fmt.Fprintln(stdout, "  reconc task block [repo] --reason TEXT [--next ID | --no-next] [--json]")
-	fmt.Fprintln(stdout, "  reconc task resume <ID> [repo] [--json]")
-	fmt.Fprintln(stdout, "  reconc task split [repo] --children ID,ID [--json]")
-	fmt.Fprintln(stdout, "  reconc task promote [repo] [--next ID] [--json]")
-	fmt.Fprintln(stdout, "  reconc task archive [repo] [--json]")
-	fmt.Fprintln(stdout, "  reconc task recover [repo] [--json]")
-	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Profiles: sections-v1 and logbook-v1, selected by task_lifecycle.profile or exact auto-detection.")
-}
-
 func runTaskNew(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	title := ""
 	id := ""
 	jsonOut := false
@@ -91,7 +68,7 @@ func runTaskNew(args []string, stdout io.Writer) error {
 			if seenRepo {
 				return taskCLIError("new", fmt.Errorf("unexpected argument %q", args[index]))
 			}
-			repo = args[index]
+			repo = repositoryRoot(args[index])
 			seenRepo = true
 		}
 	}
@@ -125,7 +102,7 @@ func runTaskRead(subcommand string, args []string, stdout io.Writer) error {
 }
 
 func runTaskCheckDone(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	seenRepo := false
 	id := ""
 	jsonOut := false
@@ -146,7 +123,7 @@ func runTaskCheckDone(args []string, stdout io.Writer) error {
 			if seenRepo {
 				return taskCLIError("check-done", fmt.Errorf("unexpected argument %q", args[index]))
 			}
-			repo = args[index]
+			repo = repositoryRoot(args[index])
 			seenRepo = true
 		}
 	}
@@ -184,7 +161,7 @@ func runTaskByID(subcommand string, args []string, stdout io.Writer) error {
 }
 
 func runTaskBlock(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	seenRepo := false
 	reason := ""
 	next := ""
@@ -213,7 +190,7 @@ func runTaskBlock(args []string, stdout io.Writer) error {
 			if seenRepo {
 				return taskCLIError("block", fmt.Errorf("unexpected argument %q", args[index]))
 			}
-			repo = args[index]
+			repo = repositoryRoot(args[index])
 			seenRepo = true
 		}
 	}
@@ -231,7 +208,7 @@ func runTaskBlock(args []string, stdout io.Writer) error {
 }
 
 func runTaskSplit(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	seenRepo := false
 	children := []string{}
 	jsonOut := false
@@ -252,7 +229,7 @@ func runTaskSplit(args []string, stdout io.Writer) error {
 			if seenRepo {
 				return taskCLIError("split", fmt.Errorf("unexpected argument %q", args[index]))
 			}
-			repo = args[index]
+			repo = repositoryRoot(args[index])
 			seenRepo = true
 		}
 	}
@@ -261,7 +238,7 @@ func runTaskSplit(args []string, stdout io.Writer) error {
 }
 
 func runTaskPromote(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	seenRepo := false
 	next := ""
 	jsonOut := false
@@ -282,7 +259,7 @@ func runTaskPromote(args []string, stdout io.Writer) error {
 			if seenRepo {
 				return taskCLIError("promote", fmt.Errorf("unexpected argument %q", args[index]))
 			}
-			repo = args[index]
+			repo = repositoryRoot(args[index])
 			seenRepo = true
 		}
 	}
@@ -324,7 +301,7 @@ func runTaskRecover(args []string, stdout io.Writer) error {
 }
 
 func parseTaskRepoJSON(args []string) (string, bool, error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	seenRepo := false
 	for _, arg := range args {
@@ -336,7 +313,7 @@ func parseTaskRepoJSON(args []string) (string, bool, error) {
 		case seenRepo:
 			return "", false, fmt.Errorf("unexpected argument %q", arg)
 		default:
-			repo = arg
+			repo = repositoryRoot(arg)
 			seenRepo = true
 		}
 	}

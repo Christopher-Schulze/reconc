@@ -12,8 +12,8 @@ import (
 )
 
 func runRepo(args []string, version string, stdout io.Writer) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
-		printRepoHelp(stdout)
+	if len(args) == 0 {
+		printCommandHelp(stdout, "repo")
 		return nil
 	}
 	if args[0] != "sync" {
@@ -33,28 +33,13 @@ func runRepo(args []string, version string, stdout io.Writer) error {
 		return runRepoSyncVerify(args[2:], version, stdout)
 	case "recover":
 		return runRepoSyncRecover(args[2:], stdout)
-	case "-h", "--help":
-		printRepoHelp(stdout)
-		return nil
 	default:
 		return repoCLIError(fmt.Sprintf("unknown sync subcommand %q", args[1]))
 	}
 }
 
-func printRepoHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Usage: reconc repo sync plan [repo] [--output PATH [--replace-output]] [--json]")
-	fmt.Fprintln(stdout, "       reconc repo sync apply --plan PATH --digest SHA256 [--json]")
-	fmt.Fprintln(stdout, "       reconc repo sync resolve --plan PATH --digest SHA256 --path RELATIVE --strategy keep-current|use-target|use-binary [binary flags] [--json]")
-	fmt.Fprintln(stdout, "         binary flags: --binary PATH --checksum SHA256 --platform OS/ARCH")
-	fmt.Fprintln(stdout, "       reconc repo sync verify [repo] [--json]")
-	fmt.Fprintln(stdout, "       reconc repo sync recover [repo] [--json]")
-	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Planning is read-only unless --output is supplied. Apply requires the exact")
-	fmt.Fprintln(stdout, "saved plan digest and mutates only receipt-owned bytes.")
-}
-
 func runRepoSyncPlan(args []string, version string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	output := ""
 	replaceOutput := false
@@ -74,9 +59,6 @@ func runRepoSyncPlan(args []string, version string, stdout io.Writer) error {
 			replaceOutput = true
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			printRepoHelp(stdout)
-			return nil
 		default:
 			if strings.HasPrefix(args[index], "-") {
 				return repoCLIError(fmt.Sprintf("unknown flag %q", args[index]))
@@ -84,7 +66,7 @@ func runRepoSyncPlan(args []string, version string, stdout io.Writer) error {
 			if repoSet {
 				return repoCLIError(fmt.Sprintf("unexpected argument %q", args[index]))
 			}
-			repo = args[index]
+			repo = repositoryRoot(args[index])
 			repoSet = true
 		}
 	}
@@ -145,9 +127,6 @@ func runRepoSyncApply(args []string, version string, stdout io.Writer) error {
 			digest = value
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			printRepoHelp(stdout)
-			return nil
 		default:
 			return repoCLIError(fmt.Sprintf("unknown argument %q", args[index]))
 		}
@@ -217,9 +196,6 @@ func runRepoSyncResolve(args []string, version string, stdout io.Writer) error {
 			*target = value
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			printRepoHelp(stdout)
-			return nil
 		default:
 			return repoCLIError(fmt.Sprintf("unknown argument %q", flag))
 		}
@@ -276,16 +252,13 @@ func runRepoSyncResolve(args []string, version string, stdout io.Writer) error {
 }
 
 func runRepoSyncVerify(args []string, version string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			printRepoHelp(stdout)
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return repoCLIError(fmt.Sprintf("unknown flag %q", arg))
@@ -293,7 +266,7 @@ func runRepoSyncVerify(args []string, version string, stdout io.Writer) error {
 			if repoSet {
 				return repoCLIError(fmt.Sprintf("unexpected argument %q", arg))
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}
@@ -328,16 +301,13 @@ func runRepoSyncVerify(args []string, version string, stdout io.Writer) error {
 }
 
 func runRepoSyncRecover(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	for _, arg := range args {
 		switch arg {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			printRepoHelp(stdout)
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return repoCLIError(fmt.Sprintf("unknown flag %q", arg))
@@ -345,7 +315,7 @@ func runRepoSyncRecover(args []string, stdout io.Writer) error {
 			if repoSet {
 				return repoCLIError(fmt.Sprintf("unexpected argument %q", arg))
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}

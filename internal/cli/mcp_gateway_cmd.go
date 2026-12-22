@@ -47,17 +47,8 @@ func runMCP(args []string, version string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc mcp: missing required subcommand"}
 	}
-	if isHelpFlag(args[0]) {
-		fmt.Fprintln(stdout, "Usage: reconc mcp gateway [repo] [flags] -- COMMAND [ARG...]")
-		fmt.Fprintln(stdout, "Run an enforcing tools-only MCP stdio gateway.")
-		return nil
-	}
 	if args[0] != "gateway" {
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc mcp: unknown subcommand %q", args[0])}
-	}
-	if len(args) == 2 && isHelpFlag(args[1]) {
-		fmt.Fprintln(stdout, "Usage: reconc mcp gateway [repo] --server LABEL (--expect-lock-digest SHA256 | --allow-repository-managed-policy) --principal LABEL [trusted-context flags] -- COMMAND [ARG...]")
-		return nil
 	}
 	return runMCPGateway(args[1:], version, stdout, stderr)
 }
@@ -145,7 +136,7 @@ func parseMCPGatewayOptions(args []string) (mcpGatewayOptions, error) {
 			break
 		}
 	}
-	options := mcpGatewayOptions{repository: ".", timeout: mcpgateway.DefaultCallTimeout}
+	options := mcpGatewayOptions{repository: repositoryRoot("."), timeout: mcpgateway.DefaultCallTimeout}
 	if separator < 0 {
 		if err := parseMCPGatewayFlags(args, &options); err != nil {
 			return mcpGatewayOptions{}, err
@@ -175,7 +166,7 @@ func parseMCPGatewayFlags(args []string, options *mcpGatewayOptions) error {
 			if repositorySet {
 				return fmt.Errorf("at most one repository path is accepted")
 			}
-			options.repository, repositorySet = argument, true
+			options.repository, repositorySet = repositoryRoot(argument), true
 			continue
 		}
 		if _, duplicate := seenFlags[argument]; duplicate &&

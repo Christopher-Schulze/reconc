@@ -16,7 +16,7 @@ import (
 )
 
 func runExec(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	staged := false
 	shell := false
@@ -31,9 +31,6 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 			staged = true
 		case "--shell":
 			shell = true
-		case "-h", "--help":
-			printExecHelp(stdout)
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc exec: unknown flag %q", arg)}
@@ -41,7 +38,7 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc exec: pass at most one repo before --"}
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}
@@ -122,7 +119,7 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 		return &CLIError{ExitCode: 1, Message: message}
 	}
 	if runErr != nil {
-		return &CLIError{ExitCode: exitCode, Message: fmt.Sprintf("reconc exec: command failed with exit code %d", exitCode)}
+		return &CLIError{ExitCode: exitCode, Message: fmt.Sprintf("reconc exec: command failed with exit code %d; the failure is recorded, fix the cause and run it again", exitCode)}
 	}
 	if postconditionErr != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc exec: staged postcondition: " + postconditionErr.Error()}
@@ -133,16 +130,10 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 			return &CLIError{ExitCode: 1, Message: "reconc exec: store command proof: " + err.Error()}
 		}
 		fmt.Fprintf(stderr, "reconc exec: verified staged index %s with proof %s\n", proof.IndexTree[:12], proof.Digest[:12])
+	} else if writerIsTerminal(stderr) {
+		fmt.Fprintln(stderr, "reconc exec: recorded; run `reconc done`")
 	}
 	return nil
-}
-
-func printExecHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Usage: reconc exec [repo] [--staged] [--shell] -- COMMAND [ARG ...]")
-	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Execute a command from the repo root and record its real exit status.")
-	fmt.Fprintln(stdout, "  --staged  require a clean staged-only tree and bind success to HEAD + index")
-	fmt.Fprintln(stdout, "  --shell   execute one literal command through the platform shell")
 }
 
 func commandExitCode(err error) int {

@@ -10,14 +10,12 @@ import (
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
 
-const hookPauseUsage = "Usage: reconc hook pause [repo] --for DURATION --reason TEXT [--json]"
-
 // runHookPause is the operator's sanctioned valve: blocking hook events pass
 // for a bounded time instead of hooks being removed or stubbed. Agent tool
 // calls cannot reach it; the pre-tool guard refuses them before execution.
 func runHookPause(args []string, stdout, stderr io.Writer) error {
-	repo, jsonOut, values, err := parseHookAdminArgs("pause", hookPauseUsage, args, stdout, "--for", "--reason")
-	if err != nil || values == nil {
+	repo, jsonOut, values, err := parseHookAdminArgs("pause", args, "--for", "--reason")
+	if err != nil {
 		return err
 	}
 	if values["--for"] == "" || values["--reason"] == "" {
@@ -41,8 +39,8 @@ func runHookPause(args []string, stdout, stderr io.Writer) error {
 // pause it needs no operator confirmation; agent tool calls still cannot reach
 // it through the operator-only command guard.
 func runHookResume(args []string, stdout io.Writer) error {
-	repo, jsonOut, values, err := parseHookAdminArgs("resume", "Usage: reconc hook resume [repo] [--json]", args, stdout)
-	if err != nil || values == nil {
+	repo, jsonOut, _, err := parseHookAdminArgs("resume", args)
+	if err != nil {
 		return err
 	}
 	status, err := agentsession.ResumeHooks(repo, time.Now())
@@ -53,8 +51,8 @@ func runHookResume(args []string, stdout io.Writer) error {
 }
 
 func runHookPauseStatus(args []string, stdout io.Writer) error {
-	repo, jsonOut, values, err := parseHookAdminArgs("pause-status", "Usage: reconc hook pause-status [repo] [--json]", args, stdout)
-	if err != nil || values == nil {
+	repo, jsonOut, _, err := parseHookAdminArgs("pause-status", args)
+	if err != nil {
 		return err
 	}
 	status, err := agentsession.ReadHookPauseStatus(repo, time.Now())
@@ -65,9 +63,9 @@ func runHookPauseStatus(args []string, stdout io.Writer) error {
 }
 
 // parseHookAdminArgs accepts one optional repo operand, --json, and the named
-// value flags. A nil map with a nil error means help was printed.
-func parseHookAdminArgs(name, usage string, args []string, stdout io.Writer, valueFlags ...string) (string, bool, map[string]string, error) {
-	repo := "."
+// value flags.
+func parseHookAdminArgs(name string, args []string, valueFlags ...string) (string, bool, map[string]string, error) {
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	values := map[string]string{}
@@ -80,9 +78,6 @@ func parseHookAdminArgs(name, usage string, args []string, stdout io.Writer, val
 		switch {
 		case arg == "--json":
 			jsonOut = true
-		case arg == "-h" || arg == "--help":
-			fmt.Fprintln(stdout, usage)
-			return "", false, nil, nil
 		case allowed[arg]:
 			if index+1 >= len(args) {
 				return "", false, nil, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook %s: %s requires a value", name, arg)}
@@ -94,7 +89,7 @@ func parseHookAdminArgs(name, usage string, args []string, stdout io.Writer, val
 		case repoSet:
 			return "", false, nil, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook %s: accepts at most one repo path", name)}
 		default:
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}

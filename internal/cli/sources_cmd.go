@@ -25,23 +25,19 @@ type sourceInspectionRecord struct {
 }
 
 func runSources(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSeen := false
 	jsonOut := false
 	for _, arg := range args {
 		switch {
 		case arg == "--json":
 			jsonOut = true
-		case arg == "-h" || arg == "--help":
-			fmt.Fprintln(stdout, "Usage: reconc sources [repo] [--json]")
-			fmt.Fprintln(stdout, "Inspect effective policy-source provenance and SHA-256 digests without source bodies.")
-			return nil
 		case strings.HasPrefix(arg, "-"):
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc sources: unknown flag %q", arg)}
 		case repoSeen:
 			return &CLIError{ExitCode: 1, Message: "reconc sources: expected at most one repo path"}
 		default:
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSeen = true
 		}
 	}

@@ -26,18 +26,7 @@ import (
 // All suggested rules default to mode: warn so adoption doesn't
 // immediately break workflows; --enforce blocks on the test command.
 func runAdopt(args []string, stdout, stderr io.Writer) error {
-	// --help short-circuit.
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage: reconc adopt [repo] [--yaml|--json|--apply] [--enforce]")
-			fmt.Fprintln(stdout, "Scan the repo for existing tooling and suggest reconc rules.")
-			fmt.Fprintln(stdout, "warn reports an unmet rule; block also stops the agent until it is met.")
-			fmt.Fprintln(stdout, "All suggestions are warn-mode by default; --enforce blocks on the tests.")
-			return nil
-		}
-	}
-
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	yamlOut := false
 	jsonOut := false
@@ -60,7 +49,7 @@ func runAdopt(args []string, stdout, stderr io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc adopt: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 	}

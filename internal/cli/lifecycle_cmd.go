@@ -21,16 +21,12 @@ func runUpdate(args []string, version string, stdout io.Writer) error {
 		command += " " + subcommand
 		requestArgs = args[1:]
 	}
-	request, jsonOut, help, err := parseUpdateRequest(subcommand, command, requestArgs)
+	request, jsonOut, err := parseUpdateRequest(subcommand, command, requestArgs)
 	if err != nil {
 		if hasExactArgument(requestArgs, "--json") {
 			return writeLifecycleFailure(stdout, "update."+subcommand, version, err.Error())
 		}
 		return err
-	}
-	if help {
-		printUpdateHelp(stdout)
-		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -65,46 +61,43 @@ func runUpdate(args []string, version string, stdout io.Writer) error {
 	return nil
 }
 
-func parseUpdateRequest(subcommand string, command string, args []string) (usercli.UpdateRequest, bool, bool, error) {
+func parseUpdateRequest(subcommand string, command string, args []string) (usercli.UpdateRequest, bool, error) {
 	request := usercli.UpdateRequest{}
 	jsonOut := false
-	help := false
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
 		case "--version":
 			value, ok := nextArgValue(args, &index, "--version", argValueNoLeadingDash)
 			if !ok {
-				return request, jsonOut, false, &CLIError{ExitCode: 1, Message: "reconc update: --version requires a value"}
+				return request, jsonOut, &CLIError{ExitCode: 1, Message: "reconc update: --version requires a value"}
 			}
 			if request.Version != "" {
-				return request, jsonOut, false, &CLIError{ExitCode: 1, Message: "reconc update: --version may be specified only once"}
+				return request, jsonOut, &CLIError{ExitCode: 1, Message: "reconc update: --version may be specified only once"}
 			}
 			request.Version = value
 		case "--from-dir":
 			value, ok := nextArgValue(args, &index, "--from-dir", argValueNoLeadingDash)
 			if !ok {
-				return request, jsonOut, false, &CLIError{ExitCode: 1, Message: "reconc update: --from-dir requires a path"}
+				return request, jsonOut, &CLIError{ExitCode: 1, Message: "reconc update: --from-dir requires a path"}
 			}
 			if request.FromDir != "" {
-				return request, jsonOut, false, &CLIError{ExitCode: 1, Message: "reconc update: --from-dir may be specified only once"}
+				return request, jsonOut, &CLIError{ExitCode: 1, Message: "reconc update: --from-dir may be specified only once"}
 			}
 			request.FromDir = value
 		case "--allow-downgrade":
 			if subcommand != "apply" {
-				return request, jsonOut, false, &CLIError{ExitCode: 1, Message: command + `: unknown argument "--allow-downgrade"`}
+				return request, jsonOut, &CLIError{ExitCode: 1, Message: command + `: unknown argument "--allow-downgrade"`}
 			}
 			request.AllowDowngrade = true
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			help = true
 		default:
-			return request, jsonOut, false, &CLIError{
+			return request, jsonOut, &CLIError{
 				ExitCode: 1, Message: fmt.Sprintf("%s: unknown argument %q", command, args[index]),
 			}
 		}
 	}
-	return request, jsonOut, help, nil
+	return request, jsonOut, nil
 }
 
 func runUninstall(args []string, version string, stdout io.Writer) error {
@@ -119,10 +112,6 @@ func runUninstall(args []string, version string, stdout io.Writer) error {
 			request.RemoveSkill = true
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc uninstall [--purge-state] [--remove-skill] [--json]")
-			fmt.Fprintln(stdout, "Remove the receipt-owned CLI; preserve the skill unless --remove-skill verifies and removes it.")
-			return nil
 		default:
 			if jsonRequested {
 				return writeLifecycleFailure(stdout, "uninstall", version, fmt.Sprintf("unknown argument %q", argument))
@@ -233,10 +222,4 @@ func hasExactArgument(args []string, value string) bool {
 		}
 	}
 	return false
-}
-
-func printUpdateHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Usage: reconc update [--version VERSION] [--allow-downgrade] [--from-dir PATH] [--json]")
-	fmt.Fprintln(stdout, "Check the binary and owned skill independently; leave both unchanged when already current, or update stale owned components together.")
-	fmt.Fprintln(stdout, "A missing skill is proposed as an explicit install-cli --skill-only action, never installed by update.")
 }

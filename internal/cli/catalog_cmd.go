@@ -19,17 +19,6 @@ func runTemplate(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc template: missing subcommand (list | show)"}
 	}
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage:")
-			fmt.Fprintln(stdout, "  reconc template list [--json]")
-			fmt.Fprintln(stdout, "  reconc template show <name> [--json]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Templates live in $RECONC_HOME/templates/ (user) and the embedded")
-			fmt.Fprintln(stdout, "builtin/ set. User templates override builtins on name collision.")
-			return nil
-		}
-	}
 	sub := args[0]
 	rest := args[1:]
 	switch sub {
@@ -132,10 +121,6 @@ func runPreset(args []string, stdout, stderr io.Writer) error {
 		return &CLIError{ExitCode: 1, Message: "reconc preset: missing subcommand (list | show)"}
 	}
 	switch args[0] {
-	case "-h", "--help":
-		fmt.Fprintln(stdout, "Usage: reconc preset list [--json]")
-		fmt.Fprintln(stdout, "       reconc preset show <name>")
-		return nil
 	case "list":
 		return runPresetList(args[1:], stdout, stderr)
 	case "show":
@@ -159,9 +144,6 @@ func runPresetList(args []string, stdout, stderr io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc preset list: --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc preset list [--json] [--output PATH]")
-			return nil
 		default:
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc preset list: unknown flag %q", a)}
 		}
@@ -206,10 +188,6 @@ func runPresetShow(args []string, stdout, stderr io.Writer) (resultErr error) {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc preset show: missing preset name"}
 	}
-	if args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintln(stdout, "Usage: reconc preset show <name> [--json] [--output PATH]")
-		return nil
-	}
 	name := args[0]
 	jsonOut := false
 	outputPath := ""
@@ -225,9 +203,6 @@ func runPresetShow(args []string, stdout, stderr io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc preset show: --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc preset show <name> [--json] [--output PATH]")
-			return nil
 		default:
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc preset show: unknown flag %q", a)}
 		}

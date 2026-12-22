@@ -415,7 +415,9 @@ recorded evidence. `next` returns the one step that brings `done` closer. `done`
 is the final evidence-complete gate. With evidence flags such as `--write`,
 `check` and `next` answer a what-if question that is never recorded. Detailed static help stays on demand through
 `reconc agent-intro --section <section-id>`, `reconc help <command>`, and
-`reconc <command> --help`.
+`reconc <command> --help`. `reconc --help` lists the six everyday commands,
+`reconc help --all` the complete surface. All commands also work from a
+subdirectory of the repository.
 
 Inspection and enforcement commands never compile policy implicitly. If a
 policy source changes, run `reconc refresh .` as its own explicit command,

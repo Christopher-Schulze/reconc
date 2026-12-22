@@ -18,19 +18,15 @@ type initCLIOptions struct {
 }
 
 func runInit(args []string, version string, stdout, stderr io.Writer) error {
-	options, help, err := parseInitOptions(args)
+	options, err := parseInitOptions(args)
 	if err != nil {
 		return err
-	}
-	if help {
-		printInitHelp(stdout)
-		return nil
 	}
 	return runInitOperation(options, version, stdout, stderr)
 }
 
-func parseInitOptions(args []string) (initCLIOptions, bool, error) {
-	options := initCLIOptions{request: reconbootstrap.InitRequest{RepoRoot: "."}}
+func parseInitOptions(args []string) (initCLIOptions, error) {
+	options := initCLIOptions{request: reconbootstrap.InitRequest{RepoRoot: checkoutRoot()}}
 	repoSet := false
 	profileSet := false
 	outputSet := false
@@ -41,44 +37,44 @@ func parseInitOptions(args []string) (initCLIOptions, bool, error) {
 			options.jsonOut = true
 		case "--output":
 			if outputSet {
-				return options, false, initCLIError("--output may be specified only once")
+				return options, initCLIError("--output may be specified only once")
 			}
 			value, ok := nextArgValue(args, &index, arg, argValueNoLeadingDash)
 			if !ok {
-				return options, false, initCLIError("--output requires a path")
+				return options, initCLIError("--output requires a path")
 			}
 			options.outputPath = value
 			outputSet = true
 		case "--profile":
 			if profileSet {
-				return options, false, initCLIError("--profile may be specified only once")
+				return options, initCLIError("--profile may be specified only once")
 			}
 			value, ok := nextArgValue(args, &index, arg, argValueNoLeadingDash)
 			if !ok {
-				return options, false, initCLIError("--profile requires a value")
+				return options, initCLIError("--profile requires a value")
 			}
 			options.request.Profile = reconbootstrap.ProfileName(value)
 			profileSet = true
 		case "--pack":
 			value, ok := nextArgValue(args, &index, arg, argValueNoLeadingDash)
 			if !ok {
-				return options, false, initCLIError("--pack requires a value")
+				return options, initCLIError("--pack requires a value")
 			}
 			options.request.Packs = append(options.request.Packs, value)
 		case "--hook":
 			value, ok := nextArgValue(args, &index, arg, argValueNoLeadingDash)
 			if !ok {
-				return options, false, initCLIError("--hook requires a value")
+				return options, initCLIError("--hook requires a value")
 			}
 			options.request.Hooks = append(options.request.Hooks, value)
 			options.request.HooksExplicit = true
 		case "--tests":
 			value, ok := nextArgValue(args, &index, arg, argValueNoLeadingDash)
 			if !ok || strings.TrimSpace(value) == "" {
-				return options, false, initCLIError("--tests requires a command")
+				return options, initCLIError("--tests requires a command")
 			}
 			if options.request.Tests != "" {
-				return options, false, initCLIError("--tests may be specified only once")
+				return options, initCLIError("--tests may be specified only once")
 			}
 			options.request.Tests = strings.TrimSpace(value)
 		case "--no-tests":
@@ -88,49 +84,33 @@ func parseInitOptions(args []string) (initCLIOptions, bool, error) {
 		case "--accept-managed-blocks":
 			options.request.AcceptManagedBlocks = true
 		case "--force":
-			return options, false, initCLIError("--force is unsupported; Reconc never overwrites user-owned content. Review hash-addressed candidates or use --accept-managed-blocks for byte-verified marker-only updates")
+			return options, initCLIError("--force is unsupported; Reconc never overwrites user-owned content. Review hash-addressed candidates or use --accept-managed-blocks for byte-verified marker-only updates")
 		case "--preset":
 			value, ok := nextArgValue(args, &index, arg, argValueNoLeadingDash)
 			if !ok {
-				return options, false, initCLIError("--preset requires a value")
+				return options, initCLIError("--preset requires a value")
 			}
 			options.request.Packs = append(options.request.Packs, value)
 			options.request.CompatibilityWarning = append(options.request.CompatibilityWarning,
 				"--preset is deprecated and was mapped to --pack; use --pack on the next run")
-		case "-h", "--help":
-			return options, true, nil
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return options, false, initCLIError(fmt.Sprintf("unknown flag %q", arg))
+				return options, initCLIError(fmt.Sprintf("unknown flag %q", arg))
 			}
 			if repoSet {
-				return options, false, initCLIError(fmt.Sprintf("unexpected argument %q", arg))
+				return options, initCLIError(fmt.Sprintf("unexpected argument %q", arg))
 			}
 			options.request.RepoRoot = arg
 			repoSet = true
 		}
 	}
 	if options.request.NoHooks && options.request.HooksExplicit {
-		return options, false, initCLIError("--hook and --no-hooks are mutually exclusive")
+		return options, initCLIError("--hook and --no-hooks are mutually exclusive")
 	}
 	if options.request.NoTests && options.request.Tests != "" {
-		return options, false, initCLIError("--tests and --no-tests are mutually exclusive")
+		return options, initCLIError("--tests and --no-tests are mutually exclusive")
 	}
-	return options, false, nil
-}
-
-func printInitHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Usage: reconc init [repo] [--profile existing|minimal|governed|advanced]")
-	fmt.Fprintln(stdout, "                   [--pack NAME ...] [--hook KIND ... | --no-hooks]")
-	fmt.Fprintln(stdout, "                   [--tests COMMAND | --no-tests]")
-	fmt.Fprintln(stdout, "                   [--accept-managed-blocks] [--json] [--output PATH]")
-	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Canonical repository onboarding. A new policy requires the detected test")
-	fmt.Fprintln(stdout, "command to pass before an agent may finish; a terminal asks once, default yes.")
-	fmt.Fprintln(stdout, "The command inspects, plans, applies, records, and verifies one create-only")
-	fmt.Fprintln(stdout, "transaction. Existing user content is never overwritten.")
-	fmt.Fprintln(stdout, "Fresh repositories default to minimal. Existing unreceipted control state")
-	fmt.Fprintln(stdout, "requires an explicit profile and performs no repository write.")
+	return options, nil
 }
 
 func runInitOperation(options initCLIOptions, version string, stdout, stderr io.Writer) (resultErr error) {

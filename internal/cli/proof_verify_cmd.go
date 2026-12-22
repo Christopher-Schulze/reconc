@@ -35,8 +35,8 @@ type proofVerifyOptions struct {
 }
 
 func runProofVerify(args []string, stdout io.Writer) error {
-	options, help, err := parseProofVerifyOptions(args, stdout)
-	if err != nil || help {
+	options, err := parseProofVerifyOptions(args)
+	if err != nil {
 		return err
 	}
 	report, exitCode := verifyProofFile(options)
@@ -49,46 +49,35 @@ func runProofVerify(args []string, stdout io.Writer) error {
 	return nil
 }
 
-func parseProofVerifyOptions(args []string, stdout io.Writer) (proofVerifyOptions, bool, error) {
+func parseProofVerifyOptions(args []string) (proofVerifyOptions, error) {
 	var options proofVerifyOptions
 	for index := 0; index < len(args); index++ {
 		switch argument := args[index]; argument {
-		case "-h", "--help":
-			writeProofVerifyHelp(stdout)
-			return options, true, nil
 		case "--repo":
 			if options.bindRepo {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc proof verify: --repo may be provided only once"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof verify: --repo may be provided only once"}
 			}
 			value, ok := nextArgValue(args, &index, argument, argValueNoLeadingDash)
 			if !ok || strings.TrimSpace(value) == "" || strings.HasPrefix(value, "-") {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc proof verify: --repo requires a path"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof verify: --repo requires a path"}
 			}
 			options.repo, options.bindRepo = value, true
 		case "--json":
 			options.jsonOutput = true
 		default:
 			if strings.HasPrefix(argument, "-") {
-				return options, false, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc proof verify: unknown flag %q", argument)}
+				return options, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc proof verify: unknown flag %q", argument)}
 			}
 			if options.filePath != "" {
-				return options, false, &CLIError{ExitCode: 1, Message: "reconc proof verify: expected exactly one bundle file"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof verify: expected exactly one bundle file"}
 			}
 			options.filePath = argument
 		}
 	}
 	if options.filePath == "" {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc proof verify: bundle file is required"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc proof verify: bundle file is required"}
 	}
-	return options, false, nil
-}
-
-func writeProofVerifyHelp(output io.Writer) {
-	fmt.Fprintln(output, "Usage: reconc proof verify FILE [--repo REPO] [--json]")
-	fmt.Fprintln(output, "")
-	fmt.Fprintln(output, "Strictly verify one received proof bundle offline; --repo binds it to a fresh local candidate.")
-	fmt.Fprintln(output, "Exit 0 = valid passing proof, 2 = valid block or candidate mismatch, 1 = invalid input or operational error.")
-	fmt.Fprintln(output, proofVerificationTrust)
+	return options, nil
 }
 
 func verifyProofFile(options proofVerifyOptions) (proofVerificationReport, int) {

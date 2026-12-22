@@ -18,7 +18,6 @@ import (
 const (
 	actionReconcileCommand      = "action reconcile"
 	actionReconcileReportFormat = "1"
-	actionReconcileUsage        = "Usage: reconc action reconcile [repo] [--reconc-home PATH] [--json]"
 )
 
 type actionReconcileReport struct {
@@ -39,9 +38,6 @@ func runActionReconcile(args []string, stdout io.Writer) error {
 	for index := 0; index < len(args); index++ {
 		argument := args[index]
 		switch {
-		case isHelpFlag(argument):
-			_, err := fmt.Fprintf(stdout, "%s\nClose calls that a stopped MCP gateway left open and return their concurrency slots.\n", actionReconcileUsage)
-			return err
 		case argument == "--json" || argument == "--reconc-home":
 			if seen[argument] {
 				return actionLogCLIError(actionReconcileCommand, argument+" may be specified only once")
@@ -67,7 +63,7 @@ func runActionReconcile(args []string, stdout io.Writer) error {
 	if repository == "" {
 		repository = "."
 	}
-	report, err := reconcileAbandonedActions(context.Background(), repository, home)
+	report, err := reconcileAbandonedActions(context.Background(), repositoryRoot(repository), home)
 	if errors.Is(err, actionstate.ErrGatewayActive) {
 		return actionLogCLIError(actionReconcileCommand, err.Error()+"; stop it, then run this command again")
 	}

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 
 	"reconc.dev/reconc/internal/impactlab"
 	"reconc.dev/reconc/internal/runtime"
@@ -26,58 +25,54 @@ type impactCompareOptions struct {
 	hasEvidence   bool
 }
 
-func parseImpactCompareOptions(args []string, output io.Writer) (impactCompareOptions, bool, error) {
-	options := impactCompareOptions{repo: ".", caseID: "explicit", inputs: runtime.Empty()}
+func parseImpactCompareOptions(args []string) (impactCompareOptions, error) {
+	options := impactCompareOptions{repo: repositoryRoot("."), caseID: "explicit", inputs: runtime.Empty()}
 	for index := 0; index < len(args); index++ {
-		help, err := options.consume(args, &index, output)
-		if err != nil || help {
-			return options, help, err
+		if err := options.consume(args, &index); err != nil {
+			return options, err
 		}
 	}
 	if (options.candidateFile == "") == (options.pack == "") {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: specify exactly one of --candidate FILE or --pack NAME"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc impact: specify exactly one of --candidate FILE or --pack NAME"}
 	}
 	if len(options.corpusPaths) == 0 && !options.hasEvidence {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: provide --corpus/--fixture or explicit evidence flags"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc impact: provide --corpus/--fixture or explicit evidence flags"}
 	}
 	if (options.reviewDeltas == "") != (options.rationale == "") || options.reviewDeltas == "" && options.expires != "" {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: --review-deltas FILE requires --rationale TEXT and accepts --expires UTC"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc impact: --review-deltas FILE requires --rationale TEXT and accepts --expires UTC"}
 	}
 	if options.reviewDeltas != "" && options.deltaManifest != "" {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: --review-deltas and --delta-manifest are mutually exclusive"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc impact: --review-deltas and --delta-manifest are mutually exclusive"}
 	}
 	if options.jsonOutput && options.format != "" {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: --json and --format are mutually exclusive"}
+		return options, &CLIError{ExitCode: 1, Message: "reconc impact: --json and --format are mutually exclusive"}
 	}
 	if _, err := resolveImpactReportFormat(options.format, options.jsonOutput); err != nil {
-		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: " + err.Error()}
+		return options, &CLIError{ExitCode: 1, Message: "reconc impact: " + err.Error()}
 	}
-	return options, false, nil
+	return options, nil
 }
 
-func (options *impactCompareOptions) consume(args []string, index *int, output io.Writer) (bool, error) {
+func (options *impactCompareOptions) consume(args []string, index *int) error {
 	flag := args[*index]
 	switch flag {
-	case "-h", "--help":
-		writeImpactHelp(output)
-		return true, nil
 	case "--json":
 		options.jsonOutput = true
 	case "--candidate", "--pack", "--corpus", "--fixture", "--case-id", "--output", "--format", "--delta-manifest",
 		"--review-deltas", "--rationale", "--expires":
-		return false, options.consumeValue(flag, args, index)
+		return options.consumeValue(flag, args, index)
 	case "--read", "--write", "--command", "--command-success", "--command-failure", "--claim":
-		return false, consumeImpactEvidence(flag, args, index, &options.inputs, &options.hasEvidence)
+		return consumeImpactEvidence(flag, args, index, &options.inputs, &options.hasEvidence)
 	default:
 		if len(flag) > 0 && flag[0] == '-' {
-			return false, &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc impact: unknown flag %q", flag)}
+			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc impact: unknown flag %q", flag)}
 		}
 		if options.repoSet {
-			return false, &CLIError{ExitCode: 1, Message: "reconc impact: expected at most one repo path"}
+			return &CLIError{ExitCode: 1, Message: "reconc impact: expected at most one repo path"}
 		}
-		options.repo, options.repoSet = flag, true
+		options.repo, options.repoSet = repositoryRoot(flag), true
 	}
-	return false, nil
+	return nil
 }
 
 func (options *impactCompareOptions) consumeValue(flag string, args []string, index *int) error {
@@ -122,7 +117,7 @@ type impactExportOptions struct {
 }
 
 func parseImpactExportOptions(args []string) (impactExportOptions, error) {
-	options := impactExportOptions{repo: ".", caseID: "explicit", inputs: runtime.Empty()}
+	options := impactExportOptions{repo: repositoryRoot("."), caseID: "explicit", inputs: runtime.Empty()}
 	for index := 0; index < len(args); index++ {
 		flag := args[index]
 		switch flag {
@@ -143,7 +138,7 @@ func parseImpactExportOptions(args []string) (impactExportOptions, error) {
 			if options.repoSet {
 				return options, &CLIError{ExitCode: 1, Message: "reconc impact export: expected at most one repo path"}
 			}
-			options.repo, options.repoSet = flag, true
+			options.repo, options.repoSet = repositoryRoot(flag), true
 		}
 	}
 	if !options.session && !options.hasEvidence {
@@ -221,17 +216,6 @@ func parseImpactEventClasses(value string) ([]impactlab.EventClass, error) {
 		out = append(out, class)
 	}
 	return out, nil
-}
-
-func writeImpactHelp(output io.Writer) {
-	fmt.Fprintln(output, "Usage: reconc impact [repo] (--candidate FILE | --pack NAME) [--corpus FILE | --fixture FILE] [evidence flags] [--delta-manifest FILE | --review-deltas FILE --rationale TEXT [--expires UTC]] [--format text|json|sarif|junit|github | --json] [--output PATH]")
-	fmt.Fprintln(output, "       reconc impact export [repo] (--session | evidence flags) [--complete CLASS] [--case-id ID] [--output PATH]")
-	fmt.Fprintln(output, "")
-	fmt.Fprintln(output, "Compile an additive candidate in memory and compare it with the fresh current policy over bounded replay evidence.")
-	fmt.Fprintln(output, "Evidence: --read PATH --write PATH --command CMD --command-success CMD --command-failure CMD --claim NAME")
-	fmt.Fprintln(output, "Unreviewed newly allowed or newly blocked action deltas exit 2 after rendering the report.")
-	fmt.Fprintln(output, "--review-deltas acknowledges every one of them with one rationale and writes the manifest for --delta-manifest.")
-	fmt.Fprintln(output, "Unmatched always means unmatched in this corpus, never a dead or safe rule.")
 }
 
 type impactReportFormat string

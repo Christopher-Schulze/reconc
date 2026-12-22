@@ -89,7 +89,7 @@ func TestProofHelp(t *testing.T) {
 	if err := Run([]string{"proof", "--help"}, "test", &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Usage: reconc proof", "proof verify FILE", "--format json|markdown", "--output PATH", "read-only", "Exit 0 = pass, 2 = blocked"} {
+	for _, expected := range []string{"Usage: reconc proof", "proof verify FILE", "--format json|markdown", "--output PATH", "read-only", "0 = pass, 2 = blocked"} {
 		if !strings.Contains(stdout.String(), expected) {
 			t.Errorf("help omitted %q", expected)
 		}

@@ -21,7 +21,6 @@ func TestHookEvidenceStatusCLIParsesEverySupportedShape(t *testing.T) {
 	}{
 		{name: "default text", args: []string{repo}, wantOutput: "evidence taint: none\n"},
 		{name: "json", args: []string{repo, "--json"}, wantOutput: `"present": false`},
-		{name: "help", args: []string{"--help"}, wantOutput: "Usage: reconc hook evidence-status"},
 		{name: "unknown flag", args: []string{"--unknown"}, wantError: `unknown flag "--unknown"`},
 		{name: "extra repo", args: []string{repo, repo}, wantError: "accepts at most one repo path"},
 	}
@@ -62,7 +61,6 @@ func TestHookEvidenceResolveCLIRejectsIncompleteAndUnresolvableRequests(t *testi
 		wantOutput string
 		wantError  string
 	}{
-		{name: "help", args: []string{"--help"}, wantOutput: "Usage: reconc hook evidence-resolve"},
 		{name: "missing token value", args: []string{repo, "--token"}, wantError: "--token requires a value"},
 		{name: "missing reason value", args: []string{repo, "--reason"}, wantError: "--reason requires a value"},
 		{name: "unknown flag", args: []string{repo, "--unknown"}, wantError: `unknown flag "--unknown"`},

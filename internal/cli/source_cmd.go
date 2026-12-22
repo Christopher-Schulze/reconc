@@ -28,7 +28,7 @@ const maxExtractSourceBytes = 8 << 20
 // Deterministic. Pure heuristic. No LLM. False negatives by design:
 // when in doubt, skip.
 func runExtract(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	from := ""
 	yamlOut := false
@@ -47,12 +47,6 @@ func runExtract(args []string, stdout, stderr io.Writer) error {
 			}
 			from = args[i+1]
 			i++
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc extract [repo] [--from PATH] [--yaml|--json]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Heuristic scan of AGENTS.md / CLAUDE.md prose for rule hints.")
-			fmt.Fprintln(stdout, "Defaults to AGENTS.md; use --from to pick a specific file.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc extract: unknown flag %q", a)}
@@ -60,7 +54,7 @@ func runExtract(args []string, stdout, stderr io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc extract: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++
@@ -167,11 +161,6 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 		switch a {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc diff <lockfile-a> <lockfile-b> [--json]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Compare two compiled lockfiles. Reports rule, source, envelope, and provenance changes.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc diff: unknown flag %q", a)}

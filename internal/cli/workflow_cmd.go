@@ -30,17 +30,16 @@ const maxBriefingReportBytes = agentsession.MaxSavedReportBytes
 // state without starting Git, loading audit history, or mutating repository
 // state. Project-specific reference material remains explicitly on demand.
 func runSessionBriefing(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
+	withAudit := false
 	for _, a := range args {
 		switch a {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc session-briefing [repo] [--json]")
-			fmt.Fprintln(stdout, "Compact session-start delta: current TASK, policy blockers, evidence, and remediation.")
-			return nil
+		case "--audit":
+			withAudit = true
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc session-briefing: unknown flag %q", a)}
@@ -48,13 +47,16 @@ func runSessionBriefing(args []string, stdout, stderr io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc session-briefing: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 	}
 	abs, err := filepath.Abs(repo)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc session-briefing: " + err.Error()}
+	}
+	if withAudit {
+		return writeStartPage("session-briefing", abs, jsonOut, false, stdout)
 	}
 
 	briefing := compactSessionBriefing(buildSessionBriefing(abs))
@@ -535,18 +537,6 @@ func runContext(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc context: missing subcommand (size)"}
 	}
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage:")
-			fmt.Fprintln(stdout, "  reconc context size [repo] [--limit N] [--files PATH[,PATH...]] [--json]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Check canonical session entrypoints plus the active TASK against a token budget.")
-			fmt.Fprintln(stdout, "Default budget: 20000 approximate tokens (bytes / 4, rounded up per file).")
-			fmt.Fprintln(stdout, "--files replaces the default list; paths must stay inside the repository.")
-			fmt.Fprintln(stdout, "Exit 1 when budget is exceeded.")
-			return nil
-		}
-	}
 	sub := args[0]
 	rest := args[1:]
 	switch sub {
@@ -558,7 +548,7 @@ func runContext(args []string, stdout, stderr io.Writer) error {
 }
 
 func runContextSize(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	limit := contextsize.DefaultTokenBudget
@@ -592,7 +582,7 @@ func runContextSize(args []string, stdout, stderr io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc context size: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++
@@ -678,7 +668,7 @@ func defaultContextFiles(repoRoot string) []string {
 // "welcome + status" page that composes session-briefing + audit
 // tail + links to agent-intro.
 func runStart(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSeen := false
 	jsonOut := false
 	minimal := false
@@ -688,11 +678,6 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 			jsonOut = true
 		case "--minimal":
 			minimal = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc start [repo] [--json | --minimal]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Render canonical onboarding context to stdout without mutating the repository.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc start: unknown flag %q", a)}
@@ -700,7 +685,7 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 			if repoSeen {
 				return &CLIError{ExitCode: 1, Message: "reconc start: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSeen = true
 		}
 	}
@@ -712,9 +697,15 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc start: " + err.Error()}
 	}
-	data, err := buildStartData(abs)
+	return writeStartPage("start", abs, jsonOut, minimal, stdout)
+}
+
+// writeStartPage renders the briefing with its audit fields. It serves start
+// and session-briefing --audit.
+func writeStartPage(command, repoRoot string, jsonOut, minimal bool, stdout io.Writer) error {
+	data, err := buildStartData(repoRoot)
 	if err != nil {
-		return &CLIError{ExitCode: 1, Message: "reconc start: " + err.Error()}
+		return &CLIError{ExitCode: 1, Message: "reconc " + command + ": " + err.Error()}
 	}
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
@@ -868,7 +859,7 @@ func renderStartMinimal(d map[string]interface{}) string {
 // runPostTaskCheck exposes the same evidence-complete contract as `done`, but
 // retains exit 1 on a failed gate for compatibility with existing hook loops.
 func runPostTaskCheck(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	requireCleanGit := false
 	windowMinutes := 0
@@ -900,7 +891,7 @@ func runPostTaskCheck(args []string, stdout, stderr io.Writer) error {
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc post-task-check: unknown flag %q", a)}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 		}
 		i++
 	}
@@ -933,7 +924,7 @@ func runPostTaskCheck(args []string, stdout, stderr io.Writer) error {
 }
 
 func runDone(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	requireCleanGit := false
@@ -959,12 +950,6 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 				return &CLIError{ExitCode: 1, Message: "reconc done: --window must be a positive integer"}
 			}
 			windowMinutes = n
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc done [repo] [--strict] [--require-clean-git] [--json]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Open warnings are listed and do not block; --strict makes them block.")
-			fmt.Fprintln(stdout, "Evidence-complete task-finish gate. Exit 0 = done, 2 = blocked, 1 = error.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc done: unknown flag %q", a)}
@@ -972,7 +957,7 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc done: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++

@@ -13,10 +13,6 @@ func runHookGenerate(args []string, stdout, stderr io.Writer) (resultErr error) 
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook generate: missing kind (one of: %v)", hooks.SupportedKinds())}
 	}
-	if args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintf(stdout, "Usage: reconc hook generate <kind> [--json] [--output PATH]\nKinds: %v\n", hooks.SupportedKinds())
-		return nil
-	}
 	kind := args[0]
 	jsonOut := false
 	outputPath := ""
@@ -32,9 +28,6 @@ func runHookGenerate(args []string, stdout, stderr io.Writer) (resultErr error) 
 				return &CLIError{ExitCode: 1, Message: "reconc hook generate: --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintf(stdout, "Usage: reconc hook generate <kind> [--json] [--output PATH]\nKinds: %v\n", hooks.SupportedKinds())
-			return nil
 		default:
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook generate: unknown flag %q", a)}
 		}
@@ -66,12 +59,8 @@ func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook install: missing kind (one of: %v)", hooks.InstallableKinds())}
 	}
-	if args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintf(stdout, "Usage: reconc hook install <kind> [repo] [--force] [--json] [--output PATH]\nInstallable: %v\n", hooks.InstallableKinds())
-		return nil
-	}
 	kind := args[0]
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	force := false
 	jsonOut := false
@@ -89,9 +78,6 @@ func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc hook install: --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintf(stdout, "Usage: reconc hook install <kind> [repo] [--force] [--json] [--output PATH]\nInstallable: %v\n", hooks.InstallableKinds())
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook install: unknown flag %q", a)}
@@ -99,7 +85,7 @@ func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc hook install: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 	}
@@ -184,12 +170,8 @@ func runHookUninstall(args []string, stdout io.Writer) (resultErr error) {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook uninstall: missing kind (one of: %v)", hooks.InstallableKinds())}
 	}
-	if args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintf(stdout, "Usage: reconc hook uninstall <kind> [repo] [--json] [--output PATH]\nUninstallable: %v\n", hooks.InstallableKinds())
-		return nil
-	}
 	kind := args[0]
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	outputPath := ""
@@ -204,9 +186,6 @@ func runHookUninstall(args []string, stdout io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc hook uninstall: --output requires a path"}
 			}
 			outputPath = value
-		case "-h", "--help":
-			fmt.Fprintf(stdout, "Usage: reconc hook uninstall <kind> [repo] [--json] [--output PATH]\nUninstallable: %v\n", hooks.InstallableKinds())
-			return nil
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook uninstall: unknown flag %q", arg)}
@@ -214,7 +193,7 @@ func runHookUninstall(args []string, stdout io.Writer) (resultErr error) {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc hook uninstall: accepts at most one repo path"}
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}
@@ -264,10 +243,6 @@ func runHookSyncScaffold(args []string, stdout, stderr io.Writer) error {
 		switch a {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc hook sync-scaffold <repo-root-scaffold> [--json]")
-			fmt.Fprintln(stdout, "Writes every registry-managed hook artifact into a repo-root scaffold.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook sync-scaffold: unknown flag %q", a)}

@@ -1,0 +1,14 @@
+reconc test -- Repository Control Compiler
+
+Usage: reconc <command> [repo] [options]
+
+  init     set up this repository
+  status   is everything all right?
+  next     what is missing? shows the exact command
+  done     may this be called finished?
+  exec     run a command and record its real result
+  doctor   inspect the installation and how to repair it
+
+The repository defaults to the current one, also from a subdirectory.
+One command in detail: reconc help <command>
+All commands: reconc help --all

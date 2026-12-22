@@ -90,7 +90,7 @@ func TestParseMCPGatewayOptionsRejectsAmbiguousAuthorityAndUnknownFlag(t *testin
 
 func TestMCPGatewayHelpDoesNotStartGateway(t *testing.T) {
 	stdout := &bytes.Buffer{}
-	if err := runMCP([]string{"gateway", "--help"}, "test", stdout, &bytes.Buffer{}); err != nil {
+	if err := Run([]string{"mcp", "gateway", "--help"}, "test", stdout, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(stdout.String(), "Usage: reconc mcp gateway") {

@@ -774,9 +774,8 @@ func TestRunHookAndPresetValidationPaths(t *testing.T) {
 	if err := Run([]string{"hook", "--help"}, "0.5.0-test", &stdout, &stderr); err != nil {
 		t.Fatalf("hook --help: %v", err)
 	}
-	if !strings.Contains(stdout.String(), "Usage: reconc hook generate") ||
-		!strings.Contains(stdout.String(), "sync-scaffold") ||
-		!strings.Contains(stdout.String(), "--output PATH") {
+	if !strings.Contains(stdout.String(), "Usage: reconc hook <subcommand>") ||
+		!strings.Contains(stdout.String(), "sync-scaffold") {
 		t.Fatalf("expected hook help output, got %q", stdout.String())
 	}
 
@@ -796,7 +795,7 @@ func TestRunHookAndPresetValidationPaths(t *testing.T) {
 	if err := Run([]string{"preset", "--help"}, "0.5.0-test", &stdout, &stderr); err != nil {
 		t.Fatalf("preset --help: %v", err)
 	}
-	if !strings.Contains(stdout.String(), "Usage: reconc preset list") {
+	if !strings.Contains(stdout.String(), "Usage: reconc preset <list|show>") {
 		t.Fatalf("expected preset help output, got %q", stdout.String())
 	}
 

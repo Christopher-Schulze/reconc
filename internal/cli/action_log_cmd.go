@@ -49,11 +49,6 @@ func runAction(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
 		return actionLogCLIError("action", "missing subcommand (evidence | key | log | reconcile)")
 	}
-	if len(args) == 1 && isHelpFlag(args[0]) {
-		fmt.Fprintln(stdout, "Usage: reconc action <evidence|key|log|reconcile>")
-		fmt.Fprintln(stdout, "Initialize or recover action state, inspect its ledger, or produce local technical control evidence.")
-		return nil
-	}
 	switch args[0] {
 	case "evidence":
 		return runActionEvidence(args[1:], stdout)
@@ -220,7 +215,7 @@ func parseActionLogOptions(
 	args []string,
 	mode actionLogParseMode,
 ) (actionLogOptions, error) {
-	options := actionLogOptions{repository: ".", limit: actionledger.DefaultTailRecords}
+	options := actionLogOptions{repository: repositoryRoot("."), limit: actionledger.DefaultTailRecords}
 	seen := make(map[string]bool)
 	repositorySeen := false
 	for index := 0; index < len(args); index++ {
@@ -270,7 +265,7 @@ func parseActionLogOptions(
 		if repositorySeen {
 			return options, actionLogCLIError(command, "expected at most one repository path")
 		}
-		options.repository, repositorySeen = argument, true
+		options.repository, repositorySeen = repositoryRoot(argument), true
 	}
 	if err := options.filter.Validate(); err != nil {
 		return options, actionLogCLIError(command, err.Error())

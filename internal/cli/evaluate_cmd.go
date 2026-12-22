@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,8 +22,8 @@ import (
 // Returns *CLIError exit 2 on a blocking decision, exit 1 on runtime
 // errors, exit 0 on pass/warn.
 func runCheck(args []string, reconcVersion string, stdout, stderr io.Writer) (resultErr error) {
-	options, help, err := parseCheckOptions(args, stdout)
-	if err != nil || help {
+	options, err := parseCheckOptions(args)
+	if err != nil {
 		return err
 	}
 	format, err := resolvePolicyReportFormat(options.format, options.jsonOutput, options.terse, true)
@@ -98,7 +99,7 @@ func runAssert(args []string, reconcVersion string, stdout, stderr io.Writer) er
 		return &CLIError{ExitCode: 1, Message: "reconc assert: missing required <rule-id> argument"}
 	}
 	ruleID := ""
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	vars := map[string]string{}
@@ -106,17 +107,6 @@ func runAssert(args []string, reconcVersion string, stdout, stderr io.Writer) er
 
 	// First positional is the rule id.
 	ruleID = args[0]
-	if ruleID == "-h" || ruleID == "--help" {
-		fmt.Fprintln(stdout, "Usage: reconc assert <rule-id> [repo] [--var key=value]")
-		fmt.Fprintln(stdout, "                     [--read PATH] [--write PATH] [--command CMD]")
-		fmt.Fprintln(stdout, "                     [--command-success CMD] [--command-failure CMD]")
-		fmt.Fprintln(stdout, "                     [--claim NAME] [--json]")
-		fmt.Fprintln(stdout, "")
-		fmt.Fprintln(stdout, "Evaluate ONE rule by id. --var binds template variables for substitution.")
-		fmt.Fprintln(stdout, "Synthesizes write_paths from rule.when_paths so the rule triggers.")
-		fmt.Fprintln(stdout, "Exit codes: 0 = pass/warn, 1 = error, 2 = blocking violation.")
-		return nil
-	}
 
 	i := 1
 	for i < len(args) {
@@ -183,7 +173,7 @@ func runAssert(args []string, reconcVersion string, stdout, stderr io.Writer) er
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc assert: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++
@@ -233,7 +223,7 @@ func runFix(args []string, reconcVersion string, stdout, stderr io.Writer) (resu
 }
 
 func runFixCommand(command string, args []string, nextOnly bool, reconcVersion string, stdout, stderr io.Writer) (resultErr error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	outputPath := ""
@@ -252,15 +242,6 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 				return &CLIError{ExitCode: 1, Message: prefix + "--output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc fix [repo] [--read PATH] [--write PATH]")
-			fmt.Fprintln(stdout, "                  [--command CMD] [--command-success CMD]")
-			fmt.Fprintln(stdout, "                  [--command-failure CMD] [--claim NAME] [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Same scope as `reconc check` but emits a structured remediation plan")
-			fmt.Fprintln(stdout, "with per-violation steps + suggested commands/claims/files. Exit codes")
-			fmt.Fprintln(stdout, "match check (0 = pass/warn, 2 = block).")
-			return nil
 		case "--read":
 			val, ok := nextArgValue(args, &i, a, argValueLeadingDashAfterSeparator)
 			if !ok {
@@ -310,7 +291,7 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: prefix + "expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++
@@ -388,16 +369,10 @@ type whatIfRemediation struct {
 	WhatIf bool `json:"what_if"`
 }
 
+// runNext shows the first open step, or with --all the plan of every step.
 func runNext(args []string, reconcVersion string, stdout, stderr io.Writer) error {
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage: reconc next [repo] [--read PATH] [--write PATH]")
-			fmt.Fprintln(stdout, "                   [--command CMD] [--command-success CMD]")
-			fmt.Fprintln(stdout, "                   [--command-failure CMD] [--claim NAME] [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Print the one next step that brings `reconc done` closer, or answer a what-if question for the given flags.")
-			return nil
-		}
+	if index := slices.Index(args, "--all"); index >= 0 {
+		return runFixCommand("next", slices.Delete(slices.Clone(args), index, index+1), false, reconcVersion, stdout, stderr)
 	}
 	if hasExplicitNextEvidence(args) {
 		return runFixCommand("next", args, true, reconcVersion, stdout, stderr)
@@ -416,7 +391,7 @@ func hasExplicitNextEvidence(args []string) bool {
 }
 
 func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	outputPath := ""
@@ -438,7 +413,7 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc next: accepts at most one repo path"}
 			}
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSet = true
 		}
 	}
@@ -475,7 +450,7 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 			encoder.SetIndent("", "  ")
 			return encoder.Encode(map[string]interface{}{"state": "clear", "remediation": nil})
 		}
-		fmt.Fprintln(out, "No remediation needed.")
+		fmt.Fprintln(out, "No remediation needed. Finish with `reconc done`.")
 		return nil
 	}
 	failed := completion.FirstFailure()
@@ -527,21 +502,12 @@ func writeNextStep(out io.Writer, closeOutput func(bool) error, report *runtime.
 //
 // Exit codes: 0 = yes, 2 = no, 1 = error.
 func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error {
-	// Handle --help before arg-count check so `reconc can --help` works.
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage: reconc can write <path> [repo] [--why] [--json]")
-			fmt.Fprintln(stdout, "Binary yes/no for a single proposed write.")
-			fmt.Fprintln(stdout, "Exit codes: 0 = yes, 2 = no, 1 = error.")
-			return nil
-		}
-	}
 	if len(args) < 2 {
 		return &CLIError{ExitCode: 1, Message: "reconc can: usage: reconc can write <path> [repo] [--why|--json]"}
 	}
 	action := args[0]
 	path := args[1]
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	showWhy := false
 	jsonOut := false
@@ -552,11 +518,6 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 			showWhy = true
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc can write <path> [repo] [--why] [--json]")
-			fmt.Fprintln(stdout, "Binary yes/no for a single proposed write.")
-			fmt.Fprintln(stdout, "Exit codes: 0 = yes, 2 = no, 1 = error.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc can: unknown flag %q", a)}
@@ -564,7 +525,7 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc can: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 	}

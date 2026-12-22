@@ -79,9 +79,6 @@ func runHookConform(args []string, stdout io.Writer) error {
 	paths := []string{}
 	for _, arg := range args {
 		switch arg {
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc hook conform <manifest.json> <fixtures.json> [--json]")
-			return nil
 		case "--json":
 			jsonOutput = true
 		default:
@@ -148,10 +145,6 @@ func conformanceCapabilities(values []customruntime.ConformanceCapability) []str
 
 func runHookBridge(args []string, input io.Reader, stdout, stderr io.Writer) error {
 	started := time.Now()
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(stdout, "Usage: reconc hook bridge <runtime> <host-event> [repo]   (reads host JSON from stdin)")
-		return nil
-	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook bridge: unknown flag %q", arg)}

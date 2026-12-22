@@ -30,7 +30,7 @@ const maxExplainReportBytes = 32 << 20
 //
 // Always exits 0 (it's a renderer, not an enforcement command).
 func runExplain(args []string, stdout, stderr io.Writer) (resultErr error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	outputPath := ""
@@ -65,15 +65,6 @@ func runExplain(args []string, stdout, stderr io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc explain: --format must be text or markdown"}
 			}
 			format = val
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc explain [repo] [--read PATH] [--write PATH] [--command CMD]")
-			fmt.Fprintln(stdout, "                         [--claim NAME] [--format text|markdown] [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "       reconc explain --report-file PATH [--format text|markdown] [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Render a policy check report in human-readable form. Source can be fresh")
-			fmt.Fprintln(stdout, "evidence (same flags as `reconc check`) or a previously-saved JSON report.")
-			fmt.Fprintln(stdout, "Always exits 0 (renderer, not enforcement).")
-			return nil
 		case "--read":
 			val, ok := nextArgValue(args, &i, a, argValueLeadingDashAfterSeparator)
 			if !ok {
@@ -105,7 +96,7 @@ func runExplain(args []string, stdout, stderr io.Writer) (resultErr error) {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc explain: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++
@@ -160,19 +151,11 @@ func runExplain(args []string, stdout, stderr io.Writer) (resultErr error) {
 // targeting fields, source provenance. Useful when a violation
 // surfaces a rule id and the agent needs context.
 func runWhy(args []string, stdout, stderr io.Writer) error {
-	// Handle --help before requiring a rule-id so `reconc why --help` works.
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage: reconc why <rule-id|action|mcp> [repo] [--json|--terse]")
-			fmt.Fprintln(stdout, "Show one repository rule, the canonical action plan, or its MCP compatibility view.")
-			return nil
-		}
-	}
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc why: missing required <rule-id|action|mcp> argument"}
 	}
 	ruleID := args[0]
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	terse := false
@@ -183,10 +166,6 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 			jsonOut = true
 		case "--terse":
 			terse = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc why <rule-id|action|mcp> [repo] [--json|--terse]")
-			fmt.Fprintln(stdout, "Show one repository rule, the canonical action plan, or its MCP compatibility view.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc why: unknown flag %q", a)}
@@ -194,7 +173,7 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc why: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 	}

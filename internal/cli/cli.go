@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"sync"
 
 	"reconc.dev/reconc/internal/commandmeta"
@@ -62,27 +61,13 @@ func Run(argv []string, version string, stdout, stderr io.Writer) (runErr error)
 		printUsage(stdout, version)
 		return nil
 	}
-	strictHelpTarget := false
-	if argv[0] == "help" {
-		if len(argv) == 1 || len(argv) == 2 && isHelpFlag(argv[1]) {
-			printUsage(stdout, version)
-			return nil
-		}
-		strictHelpTarget = true
-		target := append([]string(nil), argv[1:]...)
-		argv = append(target, "--help")
-	} else if isHelpFlag(argv[0]) {
-		if len(argv) == 1 {
-			printUsage(stdout, version)
-			return nil
-		}
-		strictHelpTarget = true
-		target := append([]string(nil), argv[1:]...)
-		argv = append(target, "--help")
-	}
-	if handled, err := printTargetHelp(argv, stdout, strictHelpTarget); handled {
+	if handled, err := runHelp(argv, version, stdout); handled {
 		return err
 	}
+	return withNextStep(argv, dispatch(argv, version, stdout, stderr))
+}
+
+func dispatch(argv []string, version string, stdout, stderr io.Writer) error {
 	switch argv[0] {
 	case "--version", "-V", "version":
 		return runVersion(argv[1:], version, stdout)
@@ -179,7 +164,7 @@ func Run(argv []string, version string, stdout, stderr io.Writer) (runErr error)
 	case "manpage":
 		return runManpage(argv[1:], version, stdout)
 	default:
-		message := fmt.Sprintf("reconc: unknown subcommand %q; run `reconc --help` for the current surface", argv[0])
+		message := fmt.Sprintf("reconc: unknown subcommand %q; run `reconc help --all` for the complete list", argv[0])
 		if suggestion := commandmeta.Suggest(argv[0]); suggestion != "" {
 			message = fmt.Sprintf("reconc: unknown subcommand %q; did you mean %q?", argv[0], suggestion)
 		}
@@ -187,103 +172,6 @@ func Run(argv []string, version string, stdout, stderr io.Writer) (runErr error)
 			ExitCode: 1,
 			Message:  message,
 		}
-	}
-}
-
-func isHelpFlag(value string) bool {
-	return value == "-h" || value == "--help"
-}
-
-func printTargetHelp(argv []string, stdout io.Writer, strictTarget bool) (bool, error) {
-	helpIndex := -1
-	for index, arg := range argv {
-		if isHelpFlag(arg) {
-			helpIndex = index
-			break
-		}
-	}
-	if helpIndex < 0 || len(argv) == 0 {
-		return false, nil
-	}
-	// CI retains its positional repository and evidence flags alongside the
-	// explicit verification subcommand. Its legacy parser owns those arguments.
-	if !strictTarget && argv[0] == "ci" && (len(argv) < 2 || argv[1] != "verify-evidence") {
-		return false, nil
-	}
-	command, ok := commandmeta.Lookup(argv[0])
-	if !ok {
-		return false, nil
-	}
-	synopsis := command.Synopsis
-	summary := command.Summary
-	commandFlags := command.Flags
-	children := command.Subcommands
-	path := []string{command.Name}
-	matchedDepth := 0
-	for _, token := range argv[1:helpIndex] {
-		if strings.HasPrefix(token, "-") {
-			continue
-		}
-		if len(children) == 0 {
-			if strictTarget {
-				return true, unknownHelpTarget(append(path, token))
-			}
-			continue
-		}
-		found := false
-		for _, child := range children {
-			if child.Name != token {
-				continue
-			}
-			synopsis = child.Synopsis
-			summary = child.Summary
-			commandFlags = child.Flags
-			children = child.Subcommands
-			path = append(path, child.Name)
-			matchedDepth++
-			found = true
-			break
-		}
-		if !found {
-			return true, unknownHelpTarget(append(path, token))
-		}
-	}
-	if matchedDepth == 0 {
-		return false, nil
-	}
-	fmt.Fprintln(stdout, "Usage: "+synopsis)
-	fmt.Fprintln(stdout, summary)
-	if len(commandFlags) > 0 {
-		fmt.Fprintln(stdout, "")
-		fmt.Fprintln(stdout, "Options:")
-		for _, flag := range commandFlags {
-			option := flag.Name
-			if flag.Value != "" {
-				option += " " + flag.Value
-			}
-			fmt.Fprintln(stdout, "  "+option)
-		}
-	}
-	publicChildren := make([]commandmeta.Subcommand, 0, len(children))
-	for _, child := range children {
-		if child.Stability == commandmeta.StabilityStable {
-			publicChildren = append(publicChildren, child)
-		}
-	}
-	if len(publicChildren) > 0 {
-		fmt.Fprintln(stdout, "")
-		fmt.Fprintln(stdout, "Subcommands:")
-		for _, child := range publicChildren {
-			fmt.Fprintf(stdout, "  %-16s %s\n", child.Name, child.Summary)
-		}
-	}
-	return true, nil
-}
-
-func unknownHelpTarget(path []string) error {
-	return &CLIError{
-		ExitCode: 1,
-		Message:  fmt.Sprintf("reconc help: unknown target %q", strings.Join(path, " ")),
 	}
 }
 
@@ -317,29 +205,4 @@ func (w *trackedOutputWriter) Err() error {
 
 func (w *trackedOutputWriter) Unwrap() io.Writer {
 	return w.writer
-}
-
-func printUsage(w io.Writer, version string) {
-	fmt.Fprintf(w, `reconc %s -- Repository Control Compiler
-
-Usage:
-  reconc [flags] <subcommand> [args...]
-
-Flags:
-  --version, -V    Print version and exit
-  --help, -h       Print this help and exit
-
-Help:
-  reconc help [command [subcommand...]]
-`, version)
-	commands := commandmeta.Public()
-	for _, category := range commandmeta.Categories() {
-		fmt.Fprintf(w, "\n%s:\n", category.Title)
-		for _, command := range commands {
-			if command.Category == category.ID {
-				fmt.Fprintf(w, "  %-16s %s\n", command.Name, command.Summary)
-			}
-		}
-	}
-	fmt.Fprintln(w, "\nreconc is the standalone Go implementation in this repository.")
 }

@@ -20,14 +20,6 @@ import (
 //	sudo mandb  # or `man -w reconc` to verify
 func runManpage(args []string, version string, stdout io.Writer) error {
 	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage: reconc manpage")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Emit a groff man(1) page on stdout.")
-			fmt.Fprintln(stdout, "Install with:")
-			fmt.Fprintln(stdout, "  reconc manpage | sudo tee /usr/local/share/man/man1/reconc.1")
-			return nil
-		}
 		if len(a) > 0 && a[0] == '-' {
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc manpage: unknown flag %q", a)}
 		}
@@ -44,9 +36,6 @@ func runVersion(args []string, version string, stdout io.Writer) error {
 		switch a {
 		case "--json":
 			jsonOut = true
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc version [--json]")
-			return nil
 		default:
 			return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc version: unknown argument %q", a)}
 		}
@@ -88,18 +77,6 @@ var runtimeVersion = defaultRuntimeVersion
 func runCompletion(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc completion: missing shell (bash | zsh | fish)"}
-	}
-	for _, a := range args {
-		if a == "-h" || a == "--help" {
-			fmt.Fprintln(stdout, "Usage: reconc completion <bash|zsh|fish>")
-			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Emits a shell completion script to stdout.")
-			fmt.Fprintln(stdout, "Install:")
-			fmt.Fprintln(stdout, "  bash:  reconc completion bash > /usr/local/etc/bash_completion.d/reconc")
-			fmt.Fprintln(stdout, "  zsh:   reconc completion zsh  > /usr/local/share/zsh/site-functions/_reconc")
-			fmt.Fprintln(stdout, "  fish:  reconc completion fish > ~/.config/fish/completions/reconc.fish")
-			return nil
-		}
 	}
 	if len(args) != 1 {
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc completion: unexpected argument %q", args[1])}

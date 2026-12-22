@@ -71,6 +71,7 @@ type Command struct {
 	Category    Category
 	Synopsis    string
 	Summary     string
+	Details     string
 	Flags       []Flag
 	Arguments   []Argument
 	Subcommands []Subcommand
@@ -103,7 +104,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 	return []Command{
 		command("status", CategoryDaily, "reconc status [repo] [--json] [--output PATH]", "one-line policy health summary", flags(f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
 		command("check", CategoryDaily, "reconc check [repo] [evidence flags] [--format text|json|terse|sarif|junit]", "evaluate runtime evidence against compiled policy", append(evidenceFlags(true, true), f("--format", "FORMAT", "text", "json", "terse", "sarif", "junit")), nil, modes(OutputText, OutputJSON, OutputSARIF, OutputJUnit, OutputFile)),
-		command("next", CategoryDaily, "reconc next [repo] [evidence flags]", "show the next remediation", flags(f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
+		command("next", CategoryDaily, "reconc next [repo] [--all] [evidence flags] [--json]", "show the next open step, or all of them", flags(f("--all", ""), f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
 		command("done", CategoryDaily, "reconc done [repo] [--strict] [--require-clean-git] [--json]", "evidence-complete task-finish gate", flags(f("--strict", ""), f("--require-clean-git", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		command("proof", CategoryDaily, "reconc proof [repo] [--format json|markdown] [--output PATH] | reconc proof verify FILE [--repo REPO] [--json]", "export or strictly verify a portable completion proof bundle", flags(f("--format", "FORMAT", "json", "markdown"), f("--output", "PATH")), []Subcommand{
 			sub("verify", "reconc proof verify FILE [--repo REPO] [--json]", "strictly verify a received proof offline; unsigned self-digest proves integrity, not identity; Exit 0 valid, 2 blocking or mismatch, 1 invalid", flags(f("--repo", "REPO"), f("--json", "")), []Argument{{Name: "file"}}, modes(OutputText, OutputJSON)),
@@ -130,7 +131,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 		command("skill-manifest", CategoryBootstrap, "reconc skill-manifest --json", "print the running binary's embedded portable skill identity", flags(f("--json", "")), nil, modes(OutputJSON)),
 		command("update", CategoryBootstrap, "reconc update [check|apply] [--version VERSION] [--allow-downgrade] [--from-dir PATH] [--json]", "inspect and update the owned binary and portable skill", flags(f("--version", "VERSION"), f("--allow-downgrade", ""), f("--from-dir", "PATH"), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		command("uninstall", CategoryBootstrap, "reconc uninstall [--purge-state] [--remove-skill] [--json]", "remove the owned CLI and optionally its verified skill", flags(f("--purge-state", ""), f("--remove-skill", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
-		command("init", CategoryBootstrap, "reconc init [repo] [--profile PROFILE] [selection flags]", "transactionally onboard a repository", flags(f("--profile", "PROFILE", bootstrapProfiles...), repeat("--pack", "NAME"), repeatValues("--hook", "KIND", bootstrapHookKinds...), f("--no-hooks", ""), f("--tests", "COMMAND"), f("--no-tests", ""), f("--accept-managed-blocks", ""), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
+		command("init", CategoryBootstrap, "reconc init [repo] [--profile PROFILE] [selection flags]", "set up a repository in one transaction", flags(f("--profile", "PROFILE", bootstrapProfiles...), repeat("--pack", "NAME"), repeatValues("--hook", "KIND", bootstrapHookKinds...), f("--no-hooks", ""), f("--tests", "COMMAND"), f("--no-tests", ""), f("--accept-managed-blocks", ""), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
 		command("adopt", CategoryBootstrap, "reconc adopt [repo] [--yaml | --json | --apply] [--enforce]", "detect tooling and suggest rules", flags(f("--yaml", ""), f("--json", ""), f("--apply", ""), f("--enforce", "")), nil, modes(OutputText, OutputYAML, OutputJSON)),
 		command("extract", CategoryBootstrap, "reconc extract [repo] [--from PATH] [--yaml | --json]", "scan instruction prose for rule hints", flags(f("--from", "PATH"), f("--yaml", ""), f("--json", "")), nil, modes(OutputText, OutputYAML, OutputJSON)),
 		command("doctor", CategoryBootstrap, "reconc doctor [repo] [--deep] [--json] [--output PATH] | reconc doctor --global [--json] [--output PATH]", "inspect repository or global installation state", flags(f("--deep", ""), f("--global", ""), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
@@ -150,7 +151,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 		command("can", CategoryCompile, "reconc can write <path> [repo] [--why] [--json]", "return an ultra-terse yes/no policy decision", flags(f("--why", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		command("diff", CategoryCompile, "reconc diff <lockfile-a> <lockfile-b> [--json]", "compare two compiled lockfiles", flags(f("--json", "")), nil, modes(OutputText, OutputJSON)),
 
-		command("explain", CategoryExplain, "reconc explain [repo] [evidence flags] | --report-file PATH", "render a check report as text or Markdown", flags(f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--claim", "NAME"), f("--format", "FORMAT", "text", "markdown"), f("--report-file", "PATH"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputMarkdown, OutputJSON, OutputFile)),
+		command("explain", CategoryExplain, "reconc explain [repo] [evidence flags] | reconc explain --report-file PATH", "render a check report as text or Markdown", flags(f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--claim", "NAME"), f("--format", "FORMAT", "text", "markdown"), f("--report-file", "PATH"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputMarkdown, OutputJSON, OutputFile)),
 		command("fix", CategoryExplain, "reconc fix [repo] [evidence flags]", "build a structured remediation plan", flags(f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
 		command("why", CategoryExplain, "reconc why <rule-id|action|mcp> [repo] [--terse] [--json]", "print one compiled rule, the canonical action plan, or its MCP compatibility view", flags(f("--json", ""), f("--terse", "")), nil, modes(OutputText, OutputJSON)),
 
@@ -238,7 +239,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 			sub("recover", "reconc task recover [repo] [--json]", "recover an interrupted TASK transaction", flags(f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		}, modes(OutputText, OutputJSON)),
 		command("prune", CategoryMaintenance, "reconc prune [repo] [--dry-run] [--json]", "bound runtime state and owned temporary residue", flags(f("--dry-run", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
-		command("session-briefing", CategoryMaintenance, "reconc session-briefing [repo] [--json]", "print the versioned session and reentry delta with bound report status", flags(f("--json", "")), nil, modes(OutputText, OutputJSON)),
+		command("session-briefing", CategoryMaintenance, "reconc session-briefing [repo] [--audit] [--json]", "print the versioned session and reentry delta with bound report status", flags(f("--audit", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		command("context", CategoryMaintenance, "reconc context size [repo] [flags]", "check canonical session files against a token budget", nil, []Subcommand{
 			sub("size", "reconc context size [repo] [--limit N] [--files PATH,...] [--json]", "measure canonical session context", flags(f("--limit", "N"), f("--files", "PATH,..."), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		}, modes(OutputText, OutputJSON)),
@@ -309,7 +310,7 @@ func command(name string, category Category, synopsis, summary string, commandFl
 }
 
 func commandArgs(name string, category Category, synopsis, summary string, commandFlags []Flag, arguments []Argument, subcommands []Subcommand, outputModes []OutputMode) Command {
-	return Command{Name: name, Category: category, Synopsis: synopsis, Summary: summary, Flags: commandFlags, Arguments: arguments, Subcommands: subcommands, Stability: StabilityStable, OutputModes: outputModes}
+	return Command{Name: name, Category: category, Synopsis: synopsis, Summary: summary, Details: commandDetails[name], Flags: commandFlags, Arguments: arguments, Subcommands: subcommands, Stability: StabilityStable, OutputModes: outputModes}
 }
 
 func sub(name, synopsis, summary string, subcommandFlags []Flag, arguments []Argument, outputModes []OutputMode) Subcommand {

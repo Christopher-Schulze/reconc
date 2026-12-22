@@ -6,7 +6,6 @@ import (
 	"io"
 
 	"reconc.dev/reconc/internal/compiler"
-	"reconc.dev/reconc/internal/ingest"
 )
 
 // runCompile implements `reconc compile [repo] [--json]`.
@@ -26,7 +25,7 @@ func runRefresh(args []string, version string, stdout, stderr io.Writer) error {
 }
 
 func runCompileCommand(command string, args []string, version string, stdout, stderr io.Writer) (resultErr error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	strictConflicts := false
@@ -45,12 +44,6 @@ func runCompileCommand(command string, args []string, version string, stdout, st
 				return &CLIError{ExitCode: 1, Message: "reconc " + command + ": --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintf(stdout, "Usage: reconc %s [repo] [--json] [--strict-conflicts] [--output PATH]\n", command)
-			fmt.Fprintf(stdout, "Explicitly compile policy sources into %s.\n", ingest.LockfilePath)
-			fmt.Fprintln(stdout, "--strict-conflicts: exit 1 if any rule conflicts are detected.")
-			fmt.Fprintln(stdout, "--output PATH: write the primary output to stdout and PATH.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc %s: unknown flag %q", command, a)}
@@ -58,7 +51,7 @@ func runCompileCommand(command string, args []string, version string, stdout, st
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc " + command + ": expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++

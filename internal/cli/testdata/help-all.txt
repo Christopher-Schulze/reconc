@@ -1,0 +1,69 @@
+reconc test -- Repository Control Compiler
+
+Usage:
+  reconc [flags] <subcommand> [args...]
+
+Flags:
+  --version, -V    Print version and exit
+  --help, -h       Print the everyday commands and exit
+
+Help:
+  reconc help [command [subcommand...]]
+
+Daily:
+  status           one-line policy health summary
+  check            evaluate runtime evidence against compiled policy
+  next             show the next open step, or all of them
+  done             evidence-complete task-finish gate
+  proof            export or strictly verify a portable completion proof bundle
+
+Bootstrap & inspection:
+  bootstrap        inspect, plan, apply, verify, or remove repository onboarding
+  repo             plan, apply, resolve, verify, or recover receipt-owned repository upgrades
+  install-cli      install the running build and owned portable skill
+  skill-manifest   print the running binary's embedded portable skill identity
+  update           inspect and update the owned binary and portable skill
+  uninstall        remove the owned CLI and optionally its verified skill
+  init             set up a repository in one transaction
+  adopt            detect tooling and suggest rules
+  extract          scan instruction prose for rule hints
+  doctor           inspect repository or global installation state
+
+Compile & evaluate:
+  refresh          explicitly refresh the policy lockfile
+  sources          inspect effective policy-source provenance without source bodies
+  ci               evaluate Git-derived changes under policy or verify signed CI evidence
+  impact           compare an in-memory additive policy candidate over privacy-bounded replay evidence
+  policy           validate, explain, and explicitly adopt a repository policy fragment
+  exec             execute and record real command evidence
+  assert           evaluate one rule by id
+  can              return an ultra-terse yes/no policy decision
+  diff             compare two compiled lockfiles
+
+Explain & remediate:
+  explain          render a check report as text or Markdown
+  fix              build a structured remediation plan
+  why              print one compiled rule, the canonical action plan, or its MCP compatibility view
+
+Packs & wiring:
+  mcp              run an enforcing tools-only MCP stdio gateway
+  preset           list or show bundled and user presets
+  template         list or show bundled and user rule templates
+  hook             manage, inspect, or execute agent runtime hooks
+
+Workflow maintenance:
+  agent-intro      print the compact guide or one lazy reference section
+  audit            inspect, export, or cryptographically verify decision evidence
+  action           initialize or recover action state, inspect decisions, or produce technical control evidence
+  run              operate durable repository run control
+  task             inspect or mutate the typed TASK lifecycle
+  prune            bound runtime state and owned temporary residue
+  session-briefing print the versioned session and reentry delta with bound report status
+  context          check canonical session files against a token budget
+  start            render canonical onboarding context without mutation
+  tui              render the terminal policy and completion dashboard
+
+Meta:
+  completion       emit a shell completion script
+  manpage          emit a groff man(1) page
+  version          print the build version

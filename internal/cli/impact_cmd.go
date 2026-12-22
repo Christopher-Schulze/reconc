@@ -24,8 +24,8 @@ func runImpact(args []string, version string, stdout io.Writer) error {
 	if len(args) > 0 && args[0] == "export" {
 		return runImpactExport(args[1:], stdout)
 	}
-	options, help, err := parseImpactCompareOptions(args, stdout)
-	if err != nil || help {
+	options, err := parseImpactCompareOptions(args)
+	if err != nil {
 		return err
 	}
 	candidate, body, err := compileImpactCandidate(options, version)

@@ -53,7 +53,7 @@ func TestMainErrorExitCodeAndStderr(t *testing.T) {
 	if exitErr.ExitCode() != 1 {
 		t.Fatalf("expected exit code 1, got %d", exitErr.ExitCode())
 	}
-	if !strings.Contains(string(out), "run `reconc --help` for the current surface") {
+	if !strings.Contains(string(out), "run `reconc help --all` for the complete list") {
 		t.Fatalf("expected stderr to point to current help surface, got %q", string(out))
 	}
 }

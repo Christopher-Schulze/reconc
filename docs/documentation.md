@@ -1328,6 +1328,7 @@ explicit or normally discovered repository and prints its first step. A blocking
 `reconc ci` decision for exactly this candidate is replayed first. It succeeds
 with the explicit clear state `No remediation needed.` or
 `{"state":"clear","remediation":null}` exactly when `reconc done` passes.
+`reconc next --all` prints the complete remediation plan of `reconc fix`.
 
 `status`, `doctor`, `sources`, `repo sync plan`, `repo sync verify`, `check`,
 `ci`, `assert`, `can`, `why`, `audit tail|stats|export|verify`,
@@ -2323,6 +2324,16 @@ Meta:
 - `completion`
 - `manpage`
 - `version`
+
+`reconc --help` shows only `init`, `status`, `next`, `done`, `exec`, and
+`doctor`; `reconc help --all` shows every command. Help pages are generated from
+the same command catalog as shell completion and the man page.
+
+Without a repository operand, or with `.`, a command works on the repository
+that contains the current directory. Inside the Git checkout, the nearest
+directory with a Reconc configuration or lockfile wins over a nested directory
+that only has its own `AGENTS.md` or `CLAUDE.md`. An unknown flag names the
+closest valid one, and an error ends with one command to run next.
 
 For exact flags, run `reconc help <command>` or
 `reconc <command> --help`; nested targets such as

@@ -11,7 +11,7 @@ func TestTopLevelHelpReflectsCurrentSurface(t *testing.T) {
 	var stdout strings.Builder
 	var stderr strings.Builder
 
-	if err := Run([]string{"--help"}, "0.5.0-test", &stdout, &stderr); err != nil {
+	if err := Run([]string{"help", "--all"}, "0.5.0-test", &stdout, &stderr); err != nil {
 		t.Fatalf("--help: %v", err)
 	}
 
@@ -22,15 +22,12 @@ func TestTopLevelHelpReflectsCurrentSurface(t *testing.T) {
 	if strings.Contains(out, "The Go port is in progress") {
 		t.Fatalf("expected stale porting text to be removed, got:\n%s", out)
 	}
-	if !strings.Contains(out, "reconc is the standalone Go implementation in this repository") {
-		t.Fatalf("expected current implementation note, got:\n%s", out)
-	}
 }
 
 func TestTopLevelHelpContainsCanonicalInventoryExactlyOnce(t *testing.T) {
 	var stdout strings.Builder
 	var stderr strings.Builder
-	if err := Run([]string{"--help"}, "test-version", &stdout, &stderr); err != nil {
+	if err := Run([]string{"help", "--all"}, "test-version", &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	out := stdout.String()

@@ -20,23 +20,19 @@ type checkOptions struct {
 	automaticClaims []string
 }
 
-func parseCheckOptions(args []string, output io.Writer) (checkOptions, bool, error) {
-	options := checkOptions{repo: ".", inputs: runtime.Empty()}
+func parseCheckOptions(args []string) (checkOptions, error) {
+	options := checkOptions{repo: repositoryRoot("."), inputs: runtime.Empty()}
 	for index := 0; index < len(args); index++ {
-		help, err := options.consume(args, &index, output)
-		if err != nil || help {
-			return options, help, err
+		if err := options.consume(args, &index); err != nil {
+			return options, err
 		}
 	}
-	return options, false, nil
+	return options, nil
 }
 
-func (options *checkOptions) consume(args []string, index *int, output io.Writer) (bool, error) {
+func (options *checkOptions) consume(args []string, index *int) error {
 	argument := args[*index]
 	switch argument {
-	case "-h", "--help":
-		writeCheckHelp(output)
-		return true, nil
 	case "--json":
 		options.jsonOutput = true
 	case "--terse":
@@ -46,13 +42,13 @@ func (options *checkOptions) consume(args []string, index *int, output io.Writer
 			options.automaticClaims = append(options.automaticClaims, "ci-green")
 		}
 	case "--format", "--output":
-		return false, options.consumeOutputFlag(argument, args, index)
+		return options.consumeOutputFlag(argument, args, index)
 	case "--read", "--write", "--command", "--command-success", "--command-failure", "--claim":
-		return false, options.consumeEvidenceFlag(argument, args, index)
+		return options.consumeEvidenceFlag(argument, args, index)
 	default:
-		return false, options.consumeRepo(argument)
+		return options.consumeRepo(argument)
 	}
-	return false, nil
+	return nil
 }
 
 func (options *checkOptions) consumeOutputFlag(flag string, args []string, index *int) error {
@@ -106,23 +102,8 @@ func (options *checkOptions) consumeRepo(argument string) error {
 	if options.repoSet {
 		return &CLIError{ExitCode: 1, Message: "reconc check: expected at most one repo path"}
 	}
-	options.repo, options.repoSet = argument, true
+	options.repo, options.repoSet = repositoryRoot(argument), true
 	return nil
-}
-
-func writeCheckHelp(output io.Writer) {
-	fmt.Fprintln(output, "Usage: reconc check [repo] [--read PATH] [--write PATH]")
-	fmt.Fprintln(output, "                    [--command CMD] [--command-success CMD] [--command-failure CMD]")
-	fmt.Fprintln(output, "                    [--claim NAME] [--auto-claim] [--json | --terse]")
-	fmt.Fprintln(output, "                    [--format text|json|terse|sarif|junit] [--output PATH]")
-	fmt.Fprintln(output, "")
-	fmt.Fprintln(output, "Judge everything that differs from HEAD with the recorded evidence. Evidence\nflags ask a what-if question instead: only they count, and nothing is recorded.")
-	fmt.Fprintln(output, "  --json / --terse  compatibility aliases for full or minimal JSON")
-	fmt.Fprintln(output, "  --format sarif     deterministic SARIF 2.1.0 for code scanning")
-	fmt.Fprintln(output, "  --format junit     deterministic JUnit XML for test-report consumers")
-	fmt.Fprintln(output, "  --auto-claim       assert ci-green when a known CI environment is present")
-	fmt.Fprintln(output, "  --output PATH      atomically write SARIF/JUnit; other formats retain existing output behavior")
-	fmt.Fprintln(output, "Exit codes: 0 = pass/warn, 1 = error, 2 = blocking violation.")
 }
 
 func writeLegacyCheckReport(format policyReportFormat, outputPath string, output io.Writer, report *runtime.CheckReport) (resultErr error) {

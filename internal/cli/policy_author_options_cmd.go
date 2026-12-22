@@ -23,7 +23,7 @@ type policyAuthorOptions struct {
 
 func parsePolicyAuthorOptions(args []string) (policyAuthorOptions, error) {
 	options := policyAuthorOptions{
-		repo: ".", target: policyauthor.DefaultTarget, caseID: "policy-author",
+		repo: repositoryRoot("."), target: policyauthor.DefaultTarget, caseID: "policy-author",
 		inputs: runtime.Empty(),
 	}
 	for index := 0; index < len(args); index++ {
@@ -61,7 +61,7 @@ func parsePolicyAuthorOptions(args []string) (policyAuthorOptions, error) {
 			if options.repoSet {
 				return options, policyAuthorError("expected at most one repo path")
 			}
-			options.repo, options.repoSet = flag, true
+			options.repo, options.repoSet = repositoryRoot(flag), true
 		}
 	}
 	if (options.candidateFile == "") == !options.detected {

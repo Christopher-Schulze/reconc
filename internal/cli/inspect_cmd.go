@@ -27,7 +27,7 @@ const maxCLILockfileBytes = 16 << 20
 // The default doctor path runs discovery checks. Deep mode adds source parsing,
 // lockfile validation, hook checks, and release-readiness diagnostics.
 func runDoctor(args []string, version string, stdout, stderr io.Writer) (resultErr error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	deep := false
 	global := false
@@ -49,13 +49,6 @@ func runDoctor(args []string, version string, stdout, stderr io.Writer) (resultE
 				return &CLIError{ExitCode: 1, Message: "reconc doctor: --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc doctor [repo] [--deep] [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "       reconc doctor --global [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "Inspect policy discovery state. `--deep` adds lockfile, hook, audit, ref, claim, and conflict diagnostics.")
-			fmt.Fprintln(stdout, "`--global` inspects CLI ownership, PATH identity, receipt, checksum, and provenance without repository discovery.")
-			fmt.Fprintln(stdout, "--output PATH: write the primary output to stdout and PATH.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc doctor: unknown flag %q", a)}
@@ -63,7 +56,7 @@ func runDoctor(args []string, version string, stdout, stderr io.Writer) (resultE
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc doctor: unexpected argument %q", a)}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++
@@ -170,7 +163,7 @@ func renderGlobalDoctorText(stdout io.Writer, report *usercli.GlobalDiagnostic) 
 // One-line policy health summary. Returns exit 0 always (it's a
 // diagnostic, not an enforcement command).
 func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	outputPath := ""
@@ -186,10 +179,6 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc status: --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc status [repo] [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "Quick policy health summary (one-liner). Always exits 0.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc status: unknown flag %q", a)}
@@ -197,7 +186,7 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc status: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++
@@ -294,7 +283,7 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 // This is a dependency-free terminal dashboard: it gives a useful inspection
 // view without pulling in a framework or making daily usage heavier.
 func runTUI(args []string, stdout, stderr io.Writer) (resultErr error) {
-	repo := "."
+	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
 	outputPath := ""
@@ -310,10 +299,6 @@ func runTUI(args []string, stdout, stderr io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc tui: --output requires a path"}
 			}
 			outputPath = val
-		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc tui [repo] [--json] [--output PATH]")
-			fmt.Fprintln(stdout, "Render a lightweight terminal dashboard for policy, completion, sources, rules, audit, and active session state.")
-			return nil
 		default:
 			if len(a) > 0 && a[0] == '-' {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc tui: unknown flag %q", a)}
@@ -321,7 +306,7 @@ func runTUI(args []string, stdout, stderr io.Writer) (resultErr error) {
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc tui: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSet = true
 		}
 		i++

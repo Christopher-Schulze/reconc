@@ -1,9 +1,18 @@
 # reconc -- Command Reference
 
-Reference for the complete command surface. See `reconc help <subcommand>` or
+Reference for the complete command surface. `reconc --help` lists the everyday
+commands `init`, `status`, `next`, `done`, `exec`, and `doctor`;
+`reconc help --all` lists every command. See `reconc help <subcommand>` or
 `reconc <subcommand> --help` for the exact flag details emitted by the
 installed binary. Nested help works the same way, for example
 `reconc help task recover`.
+
+A command that takes a repository uses the current one when the operand is
+missing or `.`, also from a subdirectory. The nearest directory with a Reconc
+configuration or lockfile inside the Git checkout is that repository. Any other
+path is taken as given. `reconc init` and `reconc bootstrap` without an operand
+use the root of the Git checkout; an explicit `.` means the current directory.
+An error names the closest valid flag for a typo and one command to run next.
 
 <!-- BEGIN RECONC GENERATED COMMAND REFERENCE -->
 ## Canonical command catalog
@@ -14,7 +23,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 |---|---|---|---|
 | `reconc status` | `reconc status [repo] [--json] [--output PATH]` | one-line policy health summary | text, json, file |
 | `reconc check` | `reconc check [repo] [evidence flags] [--format text\|json\|terse\|sarif\|junit]` | evaluate runtime evidence against compiled policy | text, json, sarif, junit, file |
-| `reconc next` | `reconc next [repo] [evidence flags]` | show the next remediation | text, json, file |
+| `reconc next` | `reconc next [repo] [--all] [evidence flags] [--json]` | show the next open step, or all of them | text, json, file |
 | `reconc done` | `reconc done [repo] [--strict] [--require-clean-git] [--json]` | evidence-complete task-finish gate | text, json |
 | `reconc proof` | `reconc proof [repo] [--format json\|markdown] [--output PATH] \| reconc proof verify FILE [--repo REPO] [--json]` | export or strictly verify a portable completion proof bundle | text, json, markdown, file |
 | `reconc proof verify` | `reconc proof verify FILE [--repo REPO] [--json]` | strictly verify a received proof offline; unsigned self-digest proves integrity, not identity; Exit 0 valid, 2 blocking or mismatch, 1 invalid | text, json |
@@ -36,7 +45,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc skill-manifest` | `reconc skill-manifest --json` | print the running binary's embedded portable skill identity | json |
 | `reconc update` | `reconc update [check\|apply] [--version VERSION] [--allow-downgrade] [--from-dir PATH] [--json]` | inspect and update the owned binary and portable skill | text, json |
 | `reconc uninstall` | `reconc uninstall [--purge-state] [--remove-skill] [--json]` | remove the owned CLI and optionally its verified skill | text, json |
-| `reconc init` | `reconc init [repo] [--profile PROFILE] [selection flags]` | transactionally onboard a repository | text, json, file |
+| `reconc init` | `reconc init [repo] [--profile PROFILE] [selection flags]` | set up a repository in one transaction | text, json, file |
 | `reconc adopt` | `reconc adopt [repo] [--yaml \| --json \| --apply] [--enforce]` | detect tooling and suggest rules | text, yaml, json |
 | `reconc extract` | `reconc extract [repo] [--from PATH] [--yaml \| --json]` | scan instruction prose for rule hints | text, yaml, json |
 | `reconc doctor` | `reconc doctor [repo] [--deep] [--json] [--output PATH] \| reconc doctor --global [--json] [--output PATH]` | inspect repository or global installation state | text, json, file |
@@ -52,7 +61,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc assert` | `reconc assert <rule-id> [repo] [evidence flags]` | evaluate one rule by id | text, json |
 | `reconc can` | `reconc can write <path> [repo] [--why] [--json]` | return an ultra-terse yes/no policy decision | text, json |
 | `reconc diff` | `reconc diff <lockfile-a> <lockfile-b> [--json]` | compare two compiled lockfiles | text, json |
-| `reconc explain` | `reconc explain [repo] [evidence flags] \| --report-file PATH` | render a check report as text or Markdown | text, markdown, json, file |
+| `reconc explain` | `reconc explain [repo] [evidence flags] \| reconc explain --report-file PATH` | render a check report as text or Markdown | text, markdown, json, file |
 | `reconc fix` | `reconc fix [repo] [evidence flags]` | build a structured remediation plan | text, json, file |
 | `reconc why` | `reconc why <rule-id\|action\|mcp> [repo] [--terse] [--json]` | print one compiled rule, the canonical action plan, or its MCP compatibility view | text, json |
 | `reconc mcp` | `reconc mcp gateway [repo] [flags] -- COMMAND [ARG...]` | run an enforcing tools-only MCP stdio gateway | mcp |
@@ -115,7 +124,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc task archive` | `reconc task archive [repo] [--json]` | archive the terminal current TASK | text, json |
 | `reconc task recover` | `reconc task recover [repo] [--json]` | recover an interrupted TASK transaction | text, json |
 | `reconc prune` | `reconc prune [repo] [--dry-run] [--json]` | bound runtime state and owned temporary residue | text, json |
-| `reconc session-briefing` | `reconc session-briefing [repo] [--json]` | print the versioned session and reentry delta with bound report status | text, json |
+| `reconc session-briefing` | `reconc session-briefing [repo] [--audit] [--json]` | print the versioned session and reentry delta with bound report status | text, json |
 | `reconc context` | `reconc context size [repo] [flags]` | check canonical session files against a token budget | text, json |
 | `reconc context size` | `reconc context size [repo] [--limit N] [--files PATH,...] [--json]` | measure canonical session context | text, json |
 | `reconc start` | `reconc start [repo] [--minimal \| --json]` | render canonical onboarding context without mutation | text, json |
@@ -1236,20 +1245,22 @@ Render the check report in human-readable form. The scope is that of
 `reconc check`; a saved `CheckReport` JSON can replace the evaluation.
 
 ### `reconc fix [repo] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--json] [--output PATH]`
-Structured remediation plan per violation in the scope of `reconc check`, with
+The same plan as `reconc next --all`: a structured remediation per violation in
+the scope of `reconc check`, with
 per-kind steps,
 suggested commands / claims, and files-to-inspect. Claim actions are
 `reconc check --claim` for standalone evaluation and
 `reconc hook claim <repo> <name> --session <id>` when an agent session is active.
 
-### `reconc next [repo] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--json] [--output PATH]`
+### `reconc next [repo] [--all] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--json] [--output PATH]`
 Without evidence flags, prints the one step that brings `reconc done` closer.
 A policy violation yields its typed remediation. Any other failed completion
 check yields `{"state":"blocked","check","detail","next_action"}`. A blocking
 `reconc ci` decision for exactly this candidate comes first, because it judged a
 range or an index that the current evaluation does not see. The command is clear
-exactly when `reconc done` passes: `No remediation needed.` or JSON
-`{"state":"clear","remediation":null}`.
+exactly when `reconc done` passes: `No remediation needed.` with the command to
+finish, or JSON `{"state":"clear","remediation":null}`.
+`--all` prints the complete plan of `reconc fix` instead of the first step.
 With evidence flags, answers a what-if question with its highest-priority
 remediation, marked `"what_if": true` in JSON.
 
@@ -1905,7 +1916,7 @@ that same due interval. Dry runs and runs with any reported error never advance
 the durable completion marker. Historical parser compatibility is not part of
 the public command surface.
 
-### `reconc session-briefing [repo] [--json]`
+### `reconc session-briefing [repo] [--audit] [--json]`
 Compact delta-oriented session state: current TASK/Sub-Task, bounded blockers,
 current policy delta, required evidence, durable repository-run status, saved
 report path, and one exact next action. JSON includes `format_version` for
@@ -1924,7 +1935,8 @@ queued TASK remains claimable even when an unrelated TASK is blocked, while
 dependency-waiting and resumable blocked states carry the exact selected TASK
 ID and detail path in their claim or resume action. One invocation shares one
 validated discovery/source/lock/TASK snapshot across these sections and does
-not retain it after rendering.
+not retain it after rendering. `--audit` prints the page of `reconc start`,
+which adds the verified audit summary.
 
 ### `reconc context size [repo] [--limit N] [--files PATH,PATH,...] [--json]`
 Guards the auto-loaded session-file token budget (default 20000 tokens).
@@ -1941,6 +1953,7 @@ budget-growing PRs.
 ### `reconc start [repo] [--json | --minimal]`
 Renders canonical onboarding and reentry context to stdout without mutating
 the repository. It combines session briefing and verified audit summary data.
+`reconc session-briefing --audit` gives the same output.
 `--minimal` emits a compact three-line summary; `--json` and `--minimal` are
 mutually exclusive.
 
@@ -1953,10 +1966,11 @@ snapshot as structured data. Bounded audit-log and active-session observation
 failures appear in `errors`; they never masquerade as an empty audit or absent
 session. It never refreshes policy implicitly.
 
-### `reconc help [command [subcommand...]]`
-Print root help or the exact canonical synopsis and summary for one command
-path, including nested paths such as `reconc help task recover`. The equivalent
-suffix form is `reconc task recover --help`. Unknown command paths fail instead
+### `reconc help [--all | command [subcommand...]]`
+Print the everyday commands, with `--all` the complete list, or the help page of
+one command path, including nested paths such as `reconc help task recover`. A
+page shows synopsis, summary, options, and subcommands from the command catalog.
+The equivalent suffix form is `reconc task recover --help`. Unknown command paths fail instead
 of silently falling back to broader help.
 
 ### `reconc completion <bash|zsh|fish>`

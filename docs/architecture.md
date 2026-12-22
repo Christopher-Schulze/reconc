@@ -179,7 +179,9 @@ internal/
 `cmd/reconc/main.go` parses argv, delegates to
 `cli.Run`, and translates the returned error into an exit code.
 Within `internal/cli`, `cli.go` owns only public errors, top-level
-dispatch, and canonical usage. Compile, evaluate, inspect, explain, CI,
+dispatch. `help.go` renders every help page from `internal/commandmeta` before
+dispatch and completes errors with a flag suggestion and one next command;
+`repository_root.go` resolves the repository of the current directory. Compile, evaluate, inspect, explain, CI,
 bootstrap, canonical init, source analysis, quality, maintenance, catalog, metadata,
 hook, workflow/session, TASK lifecycle, repository-run, and deep-doctor logic
 live in responsibility-owned files without a second router or compatibility
@@ -877,8 +879,9 @@ and byte-compares the notice before checksums and provenance are accepted.
    Message}` for typed failures.
 2. Add a `case "foo": return runFoo(argv[1:], ...)` to the dispatcher
    switch.
-3. Add one complete entry to `internal/commandmeta/catalog.go`; root help,
-   shell completion, and the man page consume that canonical contract.
+3. Add one complete entry to `internal/commandmeta/catalog.go`; help pages,
+   shell completion, and the man page consume that canonical contract. Text
+   beyond synopsis and options belongs in `internal/commandmeta/details.go`.
 4. Write tests in `internal/cli/cli_test.go`: happy path + at least
    one error path + `--help`.
 5. Document in `docs/commands.md` under the right category.

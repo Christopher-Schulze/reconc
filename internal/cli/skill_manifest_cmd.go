@@ -8,10 +8,6 @@ import (
 )
 
 func runSkillManifest(args []string, stdout io.Writer) error {
-	if len(args) == 1 && isHelpFlag(args[0]) {
-		_, err := fmt.Fprintln(stdout, "Usage: reconc skill-manifest --json")
-		return err
-	}
 	jsonOut := false
 	for _, arg := range args {
 		if arg == "--json" {

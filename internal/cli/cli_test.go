@@ -56,7 +56,7 @@ func TestRunHelpFlag(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			out := stdout.String()
-			for _, want := range []string{"init", "refresh", "sources", "check", "doctor", "why", "can"} {
+			for _, want := range []string{"init", "status", "next", "done", "exec", "doctor", "reconc help --all"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("help output missing %q; got:\n%s", want, out)
 				}
@@ -74,7 +74,7 @@ func TestRunUnknownSubcommandReturnsCLIError(t *testing.T) {
 	if code := ExitCode(err); code != 1 {
 		t.Errorf("expected exit code 1, got %d", code)
 	}
-	if !strings.Contains(err.Error(), "unknown subcommand") || !strings.Contains(err.Error(), "--help") {
+	if !strings.Contains(err.Error(), "unknown subcommand") || !strings.Contains(err.Error(), "`reconc help --all`") {
 		t.Errorf("error message should identify the unknown command and recovery; got: %s", err.Error())
 	}
 }

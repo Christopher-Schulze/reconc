@@ -20,12 +20,6 @@ import (
 
 // runRunControl implements the canonical AI-operated repository run switch.
 func runRunControl(args []string, stdout, stderr io.Writer) error {
-	for _, arg := range args {
-		if arg == "-h" || arg == "--help" {
-			printRunControlHelp(stdout)
-			return nil
-		}
-	}
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: "reconc run: missing subcommand (on | off | reset | status | log)"}
 	}
@@ -45,20 +39,8 @@ func runRunControl(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-func printRunControlHelp(stdout io.Writer) {
-	fmt.Fprintln(stdout, "Usage:")
-	fmt.Fprintln(stdout, "  reconc run on [repo] [--force] [--json]")
-	fmt.Fprintln(stdout, "  reconc run off [repo] [--json]")
-	fmt.Fprintln(stdout, "  reconc run reset [repo] [--json]")
-	fmt.Fprintln(stdout, "  reconc run status [repo] [--verbose | --json]")
-	fmt.Fprintln(stdout, "  reconc run log [repo] [-n N] [--branch B] [--session S] [--follow] [--json]")
-	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "AI-operated repository run control. On keeps every supported agent runtime")
-	fmt.Fprintln(stdout, "working while the typed TASK plane has executable work; off releases Stop.")
-}
-
 func runRunSwitch(args []string, enabled bool, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	force := false
 	repoSeen := false
@@ -73,7 +55,7 @@ func runRunSwitch(args []string, enabled bool, stdout io.Writer) error {
 		case repoSeen:
 			return &CLIError{ExitCode: 1, Message: "reconc run: expected at most one repo path"}
 		default:
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSeen = true
 		}
 	}
@@ -124,7 +106,7 @@ func preflightRepositoryRun(repoRoot string) error {
 }
 
 func runRunReset(args []string, stdout io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	repoSeen := false
 	for _, arg := range args {
@@ -136,7 +118,7 @@ func runRunReset(args []string, stdout io.Writer) error {
 		case repoSeen:
 			return &CLIError{ExitCode: 1, Message: "reconc run reset: expected at most one repo path"}
 		default:
-			repo = arg
+			repo = repositoryRoot(arg)
 			repoSeen = true
 		}
 	}
@@ -161,7 +143,7 @@ func runRunReset(args []string, stdout io.Writer) error {
 }
 
 func runRunStatus(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	verbose := false
 	repoSeen := false
@@ -176,7 +158,7 @@ func runRunStatus(args []string, stdout, stderr io.Writer) error {
 		case repoSeen:
 			return &CLIError{ExitCode: 1, Message: "reconc run status: expected at most one repo path"}
 		default:
-			repo = a
+			repo = repositoryRoot(a)
 			repoSeen = true
 		}
 	}
@@ -212,7 +194,7 @@ func runRunStatus(args []string, stdout, stderr io.Writer) error {
 }
 
 func runRunLog(args []string, stdout, stderr io.Writer) error {
-	repo := "."
+	repo := repositoryRoot(".")
 	jsonOut := false
 	follow := false
 	branch := ""
@@ -256,7 +238,7 @@ func runRunLog(args []string, stdout, stderr io.Writer) error {
 			if repoSeen {
 				return &CLIError{ExitCode: 1, Message: "reconc run log: expected at most one repo path"}
 			}
-			repo = a
+			repo = repositoryRoot(a)
 			repoSeen = true
 		}
 		i++
