@@ -35,7 +35,8 @@ func TestExecKeepsItsStartSessionAndWriteEpoch(t *testing.T) {
 		{name: "write after start"},
 		{name: "session switched after start"},
 		{name: "session created after start", noSession: true},
-		{name: "bound session ended before record", wantExit: 1},
+		{name: "verified session ended before record", wantExit: 1},
+		{name: "unverified session ended before record"},
 		{name: "same session ID restarted before record", wantExit: 1},
 	}
 	for _, test := range tests {
@@ -47,7 +48,11 @@ func TestExecKeepsItsStartSessionAndWriteEpoch(t *testing.T) {
 					t.Fatal(err)
 				}
 				if _, err := agentsession.MutateSessionState(repo, "original", func(state agentsession.SessionState) agentsession.SessionState {
-					return agentsession.RecordWriteEvent(state, []string{"src/main.go"})
+					state = agentsession.RecordWriteEvent(state, []string{"src/main.go"})
+					if test.name == "verified session ended before record" {
+						state.VerifiedEpoch = state.EvidenceEpoch
+					}
+					return state
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -65,8 +70,14 @@ func TestExecKeepsItsStartSessionAndWriteEpoch(t *testing.T) {
 						return agentsession.RecordWriteEvent(state, []string{"src/main.go"})
 					})
 					return err
-				case "bound session ended before record":
+				case "verified session ended before record":
 					return agentsession.CleanupSessionState(repo, "original")
+				case "unverified session ended before record":
+					if err := agentsession.CleanupSessionState(repo, "original"); err != nil {
+						return err
+					}
+					_, err := agentsession.InitializeSessionState(repo, "replacement")
+					return err
 				case "same session ID restarted before record":
 					if _, err := agentsession.InitializeSessionState(repo, "original"); err != nil {
 						return err

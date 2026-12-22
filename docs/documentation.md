@@ -110,7 +110,8 @@ process-outcome recording boundary. Reconc-owned command results bind to the
 session generation and write epoch captured before process start. A later write
 cannot refresh an older run, a session switch cannot reassign it, and a restarted
 or ended owner cannot accept its late result. The small generation marker is
-created once on the first owned execution and cleared by SessionStart; legacy
+created once on the first owned execution and ends with the session state, so a
+resumed session still accepts it; legacy
 state remains readable. A non-zero Unix signal termination is
 recorded and returned as the conventional `128 + signal` status; normal exit
 codes and launch errors retain their existing mappings.
@@ -2733,8 +2734,8 @@ one, and the session state records the new chain start. Only that state
 publication switches chains, so an interrupted compaction leaves the old chain
 authoritative; superseded segments are removed after publication and retried
 by the next compaction. Only genuinely unique evidence that no longer fits a
-compacted chain of fewer than 64 segments ends rotation. Clean SessionEnd removes its raw segments after
-verifying the chain. Each full replay builds its string and command-result
+compacted chain of fewer than 64 segments ends rotation. SessionEnd verifies the chain and removes its raw
+segments unless the session keeps unverified writes. Each full replay builds its string and command-result
 identity indexes once, so deduplication remains linear in total evidence across
 all sealed and live segments.
 
@@ -3270,6 +3271,35 @@ directory accepts it. A directory outside the repository satisfies no rule. The
 directory is the one the host reports before the run. When the host reports
 none, the command counts as run at the root. `forbid_command`,
 `require_command`, and approvals see the text the agent ran.
+
+### Evidence across resume, clear, and fork
+
+The `source` of SessionStart decides what happens to recorded evidence. A host
+repeats the session ID when it resumes. It opens a new ID for `clear` and `fork`
+without naming the session before it, and it may report a SessionEnd first.
+
+| Source | A state exists for the ID | No state exists |
+| --- | --- | --- |
+| `startup`, `resume`, `compact`, missing, or unknown | It continues | An empty state opens |
+| `clear` | A new state inherits its unverified writes | A new state inherits the unverified writes of the session before it |
+| `fork` | It continues | As for `clear`; the parent stays unchanged |
+
+- **Continuing** keeps reads, writes, epochs, command results, and claims. Only
+  pending tool calls and the loop guards of the ended host process go, so a
+  violation blocks again after a resume.
+- **Unverified writes** are recorded writes since the last Stop that passed
+  whose path still differs from HEAD. Outside Git, every such write counts.
+  Verified work is never inherited, so a new conversation is not asked again
+  for the reads, commands, or claims of finished work.
+- **The session before** is the one of the same host in the same worktree that
+  was active or ended last.
+- **SessionEnd** keeps a state with unverified writes and removes every other.
+  A kept state is not active, its operator claims expire, its revocations stay
+  in force, and retention bounds it like any session.
+
+A test on identical content satisfies the parent and the fork, because its
+receipt belongs to the content. If a recorded state is unreadable, the session
+starts empty with a warning.
 
 ### Recording commands
 

@@ -133,18 +133,21 @@ type PendingToolCall struct {
 // evidence. Every field is JSON-tagged so adding a new one is strictly
 // additive for back-compat.
 type SessionState struct {
-	RepoRoot       string            `json:"repo_root"`
-	SessionID      string            `json:"session_id"`
-	Runtime        string            `json:"runtime,omitempty"`
-	ReadPaths      []string          `json:"read_paths"`
-	WritePaths     []string          `json:"write_paths"`
-	WriteEpochs    map[string]uint64 `json:"write_epochs,omitempty"`
-	EvidenceEpoch  uint64            `json:"evidence_epoch,omitempty"`
-	Commands       []string          `json:"commands"`
-	Claims         []string          `json:"claims"`
-	CommandResults []CommandResult   `json:"command_results"`
-	// A lazy execution binding is cleared by SessionStart and retained across
-	// ordinary writes and evidence rotation, even when the host reuses its ID.
+	RepoRoot      string            `json:"repo_root"`
+	SessionID     string            `json:"session_id"`
+	Runtime       string            `json:"runtime,omitempty"`
+	ReadPaths     []string          `json:"read_paths"`
+	WritePaths    []string          `json:"write_paths"`
+	WriteEpochs   map[string]uint64 `json:"write_epochs,omitempty"`
+	EvidenceEpoch uint64            `json:"evidence_epoch,omitempty"`
+	// VerifiedEpoch is the evidence epoch of the last Stop that passed. Later
+	// writes stay with the next session after a resume, clear, or fork.
+	VerifiedEpoch  uint64          `json:"verified_epoch,omitempty"`
+	Commands       []string        `json:"commands"`
+	Claims         []string        `json:"claims"`
+	CommandResults []CommandResult `json:"command_results"`
+	// A lazy execution binding ends with this state. It is retained across a
+	// resume, ordinary writes and evidence rotation, even when the host reuses its ID.
 	CommandEvidenceGeneration string `json:"command_evidence_generation,omitempty"`
 	// CommandResultBytes caches the JSON-encoded byte total of
 	// CommandResults so the append budget check is O(1) instead of
@@ -936,6 +939,10 @@ func initializeSessionState(repoRoot, sessionID, runtime string) (SessionState, 
 }
 
 func initializeSessionStateResolved(root, sessionID, runtime string) (SessionState, error) {
+	return createSessionState(root, sessionID, runtime, nil)
+}
+
+func createSessionState(root, sessionID, runtime string, prepare func(SessionState) SessionState) (SessionState, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return SessionState{}, err
 	}
@@ -945,6 +952,9 @@ func initializeSessionStateResolved(root, sessionID, runtime string) (SessionSta
 		return SessionState{}, err
 	} else if taint != nil {
 		applyEvidenceTaint(&state, *taint)
+	}
+	if prepare != nil {
+		state = prepare(state)
 	}
 	if err := withSessionLock(root, sessionID, func() error {
 		if err := saveSessionStateLocked(state); err != nil {
@@ -1024,8 +1034,9 @@ func observeSessionStateResolved(root, sessionID string) error {
 	return err
 }
 
-// CleanupSessionState removes the mutable state file for one session
-// (called at SessionEnd). The corresponding report file is preserved
+// CleanupSessionState ends one session (called at SessionEnd). A session with
+// unverified writes keeps its state, because a host also ends a session before
+// it resumes, clears, or forks it. The corresponding report file is preserved
 // so post-session diagnostics remain available.
 func CleanupSessionState(repoRoot, sessionID string) error {
 	if err := validateSessionID(sessionID); err != nil {
@@ -1047,9 +1058,11 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := loadCompleteSessionEvidence(root, state); err != nil {
+		complete, err := loadCompleteSessionEvidence(root, state)
+		if err != nil {
 			return fmt.Errorf("verify evidence chain before cleanup: %w", err)
 		}
+		unverified := len(unverifiedWrites(root, complete)) > 0
 		taint, err := loadEvidenceTaint(root)
 		if err != nil {
 			return err
@@ -1059,6 +1072,18 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 			activeID, err := readActiveSessionID(activePath)
 			if err != nil && !os.IsNotExist(err) {
 				return err
+			}
+			if err := recordEndedSessionLocked(root, sessionID, unverified); err != nil {
+				return err
+			}
+			if unverified {
+				if activeID != sessionID {
+					return nil
+				}
+				if err := dropForeignOperatorGrantsLocked(root, ""); err != nil {
+					return fmt.Errorf("expire operator claims: %w", err)
+				}
+				return removeActiveSessionPointer(activePath)
 			}
 			for _, statePath := range []string{sessionStatePath(root, sessionID), legacySessionStatePath(root, sessionID)} {
 				if err := os.Remove(statePath); err != nil && !os.IsNotExist(err) {
@@ -1080,12 +1105,16 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 			if activeID != sessionID {
 				return nil
 			}
-			if err := os.Remove(activePath); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("remove active session file: %w", err)
-			}
-			return nil
+			return removeActiveSessionPointer(activePath)
 		})
 	})
+}
+
+func removeActiveSessionPointer(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove active session file: %w", err)
+	}
+	return nil
 }
 
 // ResolveActiveSessionID returns the last-known active session id for

@@ -1088,7 +1088,7 @@ Decision is per-event based on the security role of the event:
 | `PostToolUse` | **fail-open** (exit 0, stderr warn) | Observation-only; blocking here doesn't prevent already-done damage and just disrupts the session. |
 | `PostToolUseFailure` | **fail-open** (exit 0, stderr warn) | Same as PostToolUse. |
 | `Stop` | **fail-closed** (exit 2) | GATES session completion; uncertain input must block. |
-| `SessionEnd` | **fail-open** (exit 0, stderr warn) | Cleanup-only; forced close shouldn't propagate errors. |
+| `SessionEnd` | **fail-open** (exit 0, stderr warn) | Ends the session and keeps only a state with unverified writes; forced close shouldn't propagate errors. |
 | MCP pre-action | **host capability** | Cursor's native pre-hook and the `mcp__` tool namespace of Claude Code and Codex can deny an exact or strict-unclassified call. OpenCode/Kilo/OMP/DSH/Pi/ZCode generic hooks enforce configured identities but cannot soundly identify unconfigured MCP calls. |
 | MCP post-action | **fail-open, non-evidentiary on uncertainty** | Post-action blocking cannot undo a side effect. Positive evidence requires exact identity, valid selected values, and explicit success. |
 

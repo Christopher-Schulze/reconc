@@ -110,7 +110,8 @@ var preCommandBlockKinds = map[policy.Kind]struct{}{
 	policy.KindNot:           {},
 }
 
-// RunSessionStart initialises fresh session state. The handler reports errors;
+// RunSessionStart opens, continues, or succeeds a session, depending on the
+// source the host reports. The handler reports errors;
 // the central route registry converts them to success for fail-open
 // SessionStart integrations so a state failure cannot wedge the host session.
 func RunSessionStart(repoRoot string, payloadBytes []byte) Result {
@@ -129,10 +130,15 @@ func runSessionStartResolved(root string, payloadBytes []byte, runtimeName strin
 	if runtimeName == "" {
 		runtimeName = runtimeFromPayload(payload)
 	}
-	if _, err := initializeSessionStateResolved(root, payload.SessionID, runtimeName); err != nil {
+	source, _ := payload.Raw["source"].(string)
+	warning, err := startSession(root, payload.SessionID, runtimeName, source)
+	if err != nil {
 		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook: session init: %s", err)}
 	}
 	warnings := []string{}
+	if warning != "" {
+		warnings = append(warnings, warning)
+	}
 	if warning := retentionWarning(retention.RunIfDue(retention.Options{RepoRoot: root, StateRoot: stateRoot(), ActiveSession: payload.SessionID})); warning != "" {
 		warnings = append(warnings, warning)
 	}

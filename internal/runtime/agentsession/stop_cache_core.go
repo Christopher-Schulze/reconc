@@ -391,9 +391,13 @@ func runStopPolicyCheckLockedAttempt(
 	evidenceStable := false
 	var evidenceRevisionErr error
 	completeEvaluatedState := state
+	blocking := blockingViolations(report)
 	updated, err := mutateSessionStateResolved(repoRoot, state.SessionID, func(current SessionState) SessionState {
 		current.ReportPath = sessionReportPath(repoRoot, state.SessionID)
 		current.SavedReportHash = reportHash
+		if len(blocking) == 0 {
+			current.VerifiedEpoch = state.EvidenceEpoch
+		}
 		currentRevision, revisionErr := stopPolicyEvidenceRevision(current)
 		if revisionErr != nil {
 			evidenceRevisionErr = revisionErr
