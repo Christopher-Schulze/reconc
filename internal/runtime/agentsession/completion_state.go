@@ -110,6 +110,12 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 		return CompletionStateSnapshot{}, fmt.Errorf("marshal completion worktree identity: %w", err)
 	}
 
+	// A state from before SavedReportHash existed proves its report through the
+	// cache binding, if it has one.
+	savedReportHash := state.SavedReportHash
+	if savedReportHash == "" {
+		savedReportHash = state.StopPolicyReportHash
+	}
 	reportHash := ""
 	reportTrusted := true
 	if sessionID != "" {
@@ -121,10 +127,10 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 			case err != nil:
 				return CompletionStateSnapshot{}, fmt.Errorf("read active session report: %w", err)
 			default:
-				reportTrusted = state.StopPolicyReportHash != "" && state.StopPolicyReportHash == reportHash
+				reportTrusted = savedReportHash != "" && savedReportHash == reportHash
 			}
 		} else if errors.Is(statErr, os.ErrNotExist) {
-			reportTrusted = state.StopPolicyReportHash == ""
+			reportTrusted = savedReportHash == ""
 		} else {
 			return CompletionStateSnapshot{}, fmt.Errorf("inspect active session report: %w", statErr)
 		}
@@ -137,7 +143,7 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 		CompletionFreshness:       freshness,
 		AssuranceInputIdentity:    assuranceInputIdentity,
 		SessionReportHash:         reportHash,
-		ExpectedSessionReportHash: state.StopPolicyReportHash,
+		ExpectedSessionReportHash: savedReportHash,
 		GitIndexHash:              gitIndexHash,
 	}
 	completionBody, err := json.Marshal(completionInput)
@@ -295,6 +301,17 @@ func gitWorktreeMatchesIndex(status string) bool {
 // errCorruptSessionReport marks a saved report whose bytes do not decode; it
 // is untrusted evidence, not an unreadable state.
 var errCorruptSessionReport = errors.New("corrupt session report")
+
+// RewriteSessionReport replaces the active session's saved report with a fresh
+// evaluation of its recorded evidence.
+func RewriteSessionReport(repoRoot, sessionID string) error {
+	state, err := LoadSessionState(repoRoot, sessionID)
+	if err != nil {
+		return err
+	}
+	_, err = runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repoRoot, state, runtime.NewEvaluator(), nil, nil)
+	return err
+}
 
 func readLatestReport(repoRoot, sessionID string) (*runtime.CheckReport, string, error) {
 	path := sessionReportPath(repoRoot, sessionID)

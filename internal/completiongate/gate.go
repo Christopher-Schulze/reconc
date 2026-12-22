@@ -187,7 +187,7 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 	if stateBefore.SessionReportTrusted {
 		add("session/report-integrity", StatusPass, "saved session report is absent or hash-consistent", "")
 	} else {
-		add("session/report-integrity", StatusFail, "saved session report does not match its recorded hash", "Rerun the relevant policy check in the active session, then rerun `reconc done .`.")
+		add("session/report-integrity", StatusFail, "saved session report does not match its recorded hash", "Run `reconc check .` to rewrite the report from the recorded evidence, then rerun `reconc done .`.")
 	}
 	switch {
 	case !stateBefore.GitAvailable:

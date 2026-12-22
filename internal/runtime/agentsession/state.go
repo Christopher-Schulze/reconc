@@ -147,8 +147,12 @@ type SessionState struct {
 	// CommandResults so the append budget check is O(1) instead of
 	// re-marshaling every stored result. Legacy states load with it zero
 	// and backfill through the normalize rebuild.
-	CommandResultBytes     int64  `json:"command_result_bytes,omitempty"`
-	ReportPath             string `json:"report_path"`
+	CommandResultBytes int64  `json:"command_result_bytes,omitempty"`
+	ReportPath         string `json:"report_path"`
+	// SavedReportHash identifies the last report Reconc wrote for this session.
+	// It proves the file is unchanged; StopPolicyReportHash only says that a
+	// later Stop may reuse it.
+	SavedReportHash        string `json:"saved_report_hash,omitempty"`
 	StopPolicyFingerprint  string `json:"stop_policy_fingerprint,omitempty"`
 	StopPolicyEvidenceHash string `json:"stop_policy_evidence_hash,omitempty"`
 	StopPolicyReportHash   string `json:"stop_policy_report_hash,omitempty"`

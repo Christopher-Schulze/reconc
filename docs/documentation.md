@@ -2037,6 +2037,11 @@ immediately before and after publication; drift makes the receipt retryable and
 keeps any stored blocking record bound to its original fingerprint. Elapsed
 time is never completion evidence.
 
+The session report that Stop saves is identified by a digest recorded in the
+session state, whether or not a later Stop may reuse the report. An edited,
+replaced, or removed report fails `session/report-integrity`. `reconc check .`
+without evidence flags rewrites such a report from the recorded evidence.
+
 `reconc task status|validate|check-done` are read-only. `new`, `claim`, `block`,
 `resume`, `split`, `promote`, and `archive` serialize through a cross-platform
 lock and publish one integrity-checked transaction. `task new` adds a

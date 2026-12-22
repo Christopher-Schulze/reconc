@@ -773,7 +773,7 @@ func TestCaptureCompletionStateRejectsUnboundSessionReport(t *testing.T) {
 		t.Fatalf("fresh bound report was rejected: %#v", bound)
 	}
 	if _, err := MutateSessionState(repo, "completion-report", func(current SessionState) SessionState {
-		current.StopPolicyReportHash = ""
+		current.StopPolicyReportHash, current.SavedReportHash = "", ""
 		return current
 	}); err != nil {
 		t.Fatal(err)

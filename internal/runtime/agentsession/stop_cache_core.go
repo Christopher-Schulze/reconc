@@ -352,14 +352,14 @@ func runStopPolicyCheckLockedAttempt(
 	if err != nil {
 		return stopPolicyCheckResult{}, err
 	}
-	// The report and evidence hashes only bind cache metadata, which a plan
-	// that cannot be cached never publishes.
-	reportHash, initialEvidenceHash := "", ""
+	reportHash, err := hashCheckReport(report)
+	if err != nil {
+		return stopPolicyCheckResult{}, fmt.Errorf("hash Stop policy report: %w", err)
+	}
+	// The evidence hash only binds cache metadata, which a plan that cannot be
+	// cached never publishes.
+	initialEvidenceHash := ""
 	if cacheable {
-		reportHash, err = hashCheckReport(report)
-		if err != nil {
-			return stopPolicyCheckResult{}, fmt.Errorf("hash Stop policy report: %w", err)
-		}
 		initialEvidenceHash, err = stopPolicyEvidenceHash(state)
 		if err != nil {
 			return stopPolicyCheckResult{}, fmt.Errorf("hash Stop evidence: %w", err)
@@ -392,6 +392,8 @@ func runStopPolicyCheckLockedAttempt(
 	var evidenceRevisionErr error
 	completeEvaluatedState := state
 	updated, err := mutateSessionStateResolved(repoRoot, state.SessionID, func(current SessionState) SessionState {
+		current.ReportPath = sessionReportPath(repoRoot, state.SessionID)
+		current.SavedReportHash = reportHash
 		currentRevision, revisionErr := stopPolicyEvidenceRevision(current)
 		if revisionErr != nil {
 			evidenceRevisionErr = revisionErr
@@ -410,7 +412,6 @@ func runStopPolicyCheckLockedAttempt(
 		} else {
 			clearStopPolicyCacheMetadata(&current)
 		}
-		current.ReportPath = sessionReportPath(repoRoot, state.SessionID)
 		return current
 	})
 	if err != nil {
@@ -447,6 +448,7 @@ func runStopPolicyCheckLockedAttempt(
 		completeEvaluatedState.StopPolicyReportHash = updated.StopPolicyReportHash
 		completeEvaluatedState.StopPolicyExpiresAt = updated.StopPolicyExpiresAt
 		completeEvaluatedState.ReportPath = updated.ReportPath
+		completeEvaluatedState.SavedReportHash = updated.SavedReportHash
 		if err := storeStopGenerationIfWorthwhileWithScan(cache, repoRoot, completeEvaluatedState, postFingerprintInput, scanCache); err != nil {
 			return stopPolicyCheckResult{}, fmt.Errorf("store Stop generation: %w", err)
 		}

@@ -24,6 +24,8 @@ type contentLab struct {
 	repo    string
 	session string
 	call    int
+	// relative makes the host report edited paths relative to the repository.
+	relative bool
 }
 
 func newContentLab(t *testing.T) *contentLab {
@@ -47,7 +49,10 @@ func newContentLabWithPolicy(t *testing.T, rules string) *contentLab {
 	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
 	lab := &contentLab{t: t, repo: repo, session: "one"}
 	lab.write(".gitignore", ".reconc/\n")
-	lab.write("check.sh", "exit 0\n")
+	lab.write("check.sh", "#!/bin/sh\nexit 0\n")
+	if err := os.Chmod(filepath.Join(repo, "check.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	lab.write("src/a.txt", "a\n")
 	lab.write("src/b.txt", "b\n")
 	lab.write("notes.md", "n\n")
@@ -101,9 +106,13 @@ func (lab *contentLab) edit(path, body string) {
 	lab.t.Helper()
 	lab.write(path, body)
 	lab.call++
+	reported := filepath.Join(lab.repo, path)
+	if lab.relative {
+		reported = path
+	}
 	if _, stderr, code := lab.hook("claude-post-tool-use", "PostToolUse", map[string]any{
 		"tool_name": "Write", "tool_use_id": fmt.Sprint("edit-", lab.call),
-		"tool_input": map[string]any{"file_path": filepath.Join(lab.repo, path), "content": body}, "tool_response": map[string]any{},
+		"tool_input": map[string]any{"file_path": reported, "content": body}, "tool_response": map[string]any{},
 	}); code != 0 {
 		lab.t.Fatalf("edit: %d %s", code, stderr)
 	}

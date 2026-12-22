@@ -32,12 +32,24 @@ func runCheck(args []string, reconcVersion string, stdout, stderr io.Writer) (re
 	if err != nil {
 		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("capture candidate: %w", err))
 	}
+	if !candidate.SessionReportTrusted && candidate.SessionID != "" && !hasExplicitEvidence(options.inputs) {
+		if err := agentsession.RewriteSessionReport(candidate.RepoRoot, candidate.SessionID); err != nil {
+			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("rewrite session report: %w", err))
+		}
+		if candidate, err = capturePolicyDecisionCandidate(options.repo); err != nil {
+			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("capture candidate: %w", err))
+		}
+	}
 	start := time.Now()
 	report, err := runtime.CheckRepoPolicy(candidate.RepoRoot, options.inputs)
 	if err != nil {
 		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, err)
 	}
 	return finishCheckDecision(reconcVersion, options, format, stdout, candidate, report, start)
+}
+
+func hasExplicitEvidence(inputs runtime.ExecutionInputs) bool {
+	return len(inputs.ReadPaths)+len(inputs.WritePaths)+len(inputs.Commands)+len(inputs.CommandResults)+len(inputs.Claims) > 0
 }
 
 func finishCheckDecision(reconcVersion string, options checkOptions, format policyReportFormat, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, report *runtime.CheckReport, start time.Time) error {

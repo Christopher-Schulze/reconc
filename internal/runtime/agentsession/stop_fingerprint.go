@@ -262,6 +262,20 @@ func (c *stopPolicyScanCache) stable(repoRoot string, writePaths []string) bool 
 	return !c.mutated
 }
 
+// repositoryRelativePaths spells write paths the way rules match them. A path
+// outside the repository keeps its spelling, which no rule matches.
+func repositoryRelativePaths(repoRoot string, paths []string) []string {
+	scope := stopRepoPaths{repoRoot: repoRoot, prospective: pathidentity.NewProspectiveResolver()}
+	relative := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if converted := scope.relPosix(path); converted != "" {
+			path = converted
+		}
+		relative = append(relative, path)
+	}
+	return relative
+}
+
 type stopPolicyFreshFile struct {
 	Path        string
 	MaxAgeHours int
@@ -291,6 +305,8 @@ func scanStopPolicyLockfile(repoRoot string, writePaths []string) stopPolicyLock
 		scan.Cacheable = false
 		return scan
 	}
+	// Hosts report absolute paths, while rules name repository-relative ones.
+	writePaths = repositoryRelativePaths(repoRoot, writePaths)
 	paths := map[string]struct{}{}
 	collect := func(path string, maxAgeHours int, fresh bool, captures []map[string]string) {
 		if path == "" {
