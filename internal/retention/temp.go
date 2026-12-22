@@ -42,13 +42,14 @@ func enforceStateTotal(
 	maxAges := map[string]time.Duration{
 		"sessions": options.Policy.Sessions.MaxAge, "reports": options.Policy.Reports.MaxAge,
 		"locks": options.Policy.Locks.MaxAge, "command-proofs": options.Policy.CommandProofs.MaxAge,
-		"worktree-proofs":   options.Policy.WorktreeProofs.MaxAge,
-		"session-baselines": options.Policy.SessionBaselines.MaxAge,
-		"session-gaps":      options.Policy.SessionGaps.MaxAge,
-		"policy-decisions":  options.Policy.PolicyDecisions.MaxAge, "pre-decisions": options.Policy.PreDecisions.MaxAge,
+		"worktree-proofs":     options.Policy.WorktreeProofs.MaxAge,
+		ChallengeReceiptsName: options.Policy.ChallengeReceipts.MaxAge,
+		"session-baselines":   options.Policy.SessionBaselines.MaxAge,
+		"session-gaps":        options.Policy.SessionGaps.MaxAge,
+		"policy-decisions":    options.Policy.PolicyDecisions.MaxAge, "pre-decisions": options.Policy.PreDecisions.MaxAge,
 		"evidence-taint-resolutions": options.Policy.TaintResolutions.MaxAge,
 	}
-	for _, dir := range []string{"sessions", "reports", "locks", "command-proofs", "worktree-proofs", "session-baselines", "session-gaps", "policy-decisions", "pre-decisions", "evidence-taint-resolutions"} {
+	for _, dir := range []string{"sessions", "reports", "locks", "command-proofs", "worktree-proofs", ChallengeReceiptsName, "session-baselines", "session-gaps", "policy-decisions", "pre-decisions", "evidence-taint-resolutions"} {
 		path := filepath.Join(project, dir)
 		entries, err := boundedio.ReadDirNoSymlink(path, maxRetentionDirectoryEntries)
 		if err != nil {

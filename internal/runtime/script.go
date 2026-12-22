@@ -15,6 +15,7 @@ import (
 	"reconc.dev/reconc/internal/boundedexec"
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/pathidentity"
+	"reconc.dev/reconc/internal/processgroup"
 )
 
 // Script execution constants.
@@ -135,9 +136,7 @@ func runScriptContext(caller context.Context, repoRoot, scriptPath string, args 
 	cmd.Env = sanitizedEnv()
 	cmd.Stdin = bytes.NewReader(stdinJSON)
 
-	done := make(chan struct{})
 	killGrace := normalizedScriptKillTimeout(killTimeoutSec)
-	configureScriptProcess(cmd, killGrace)
 
 	stdoutBuf, err := boundedexec.NewBuffer(MaxScriptOutputBytes)
 	if err != nil {
@@ -156,21 +155,8 @@ func runScriptContext(caller context.Context, repoRoot, scriptPath string, args 
 		return ScriptOutcome{Status: "error"}, err
 	}
 
-	protect, release := guardScriptProcess(cmd)
 	start := time.Now()
-	var processCleanupErr error
-	err = cmd.Start()
-	if err == nil {
-		protectErr := protect()
-		monitorFinished := monitorScriptProcess(ctx, cmd.Process.Pid, done, killGrace)
-		err = cmd.Wait()
-		close(done)
-		if cleanupErr := <-monitorFinished; cleanupErr != nil {
-			processCleanupErr = fmt.Errorf("clean script process group: %w", cleanupErr)
-		}
-		processCleanupErr = errors.Join(processCleanupErr, protectErr)
-	}
-	processCleanupErr = errors.Join(processCleanupErr, release())
+	err, processCleanupErr := processgroup.RunOwned(ctx, cmd, killGrace)
 	duration := time.Since(start)
 
 	outcome = ScriptOutcome{

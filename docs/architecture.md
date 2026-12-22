@@ -119,6 +119,8 @@ internal/
   boundedexec/    concurrency-safe bounded stdout/stderr capture for subprocess boundaries
   boundedio/      exact-size reads for untrusted and repository-controlled files
   bootstrap/      init, repository sync/remove/recovery, portable receipts, journals, and binary resolution
+  challenge/      change-matrix rules, procedure, and content-bound challenge receipts
+  challengerun/   private copy, base choice, and test runs of one challenge
   cievidence/     pure signed CI snapshot verification against independent requirements and exact candidates
   cireport/       bounded provider-neutral SARIF 2.1.0, JUnit XML, and GitHub report rendering
   cli/            command dispatch plus responsibility-owned command modules
@@ -151,7 +153,7 @@ internal/
   policyauthor/   schema-backed preview, effective explanation, and transactional adoption
   policyproof/    tamper-evident unresolved policy-decision receipts
   presets/        bundled policy packs (embed.FS) + user overlays
-  processgroup/   owned Unix group signaling with native Darwin terminal-state classification
+  processgroup/   owned process groups that end with their owner; native Darwin terminal-state classification
   proofbundle/    deterministic portable JSON and Markdown completion evidence
   repositorycontrol/ repository-scoped control-directory permissions and platform ownership
   repositoryignore/ canonical target-repository runtime-ignore contract
@@ -960,6 +962,7 @@ literal braces require escaping on both sides.
         ├──► actionevidence ──► action, actionledger, actionstate, impactlab
         ├──► mcpgateway ──► action, actionapproval, actioninspect, actionledger, actionstate, MCP Go SDK
         ├──► contextsize
+        ├──► challengerun ──► challenge, commandproof, retention, runtime, runtime/agentsession
         ├──► commandproof
         ├──► completiongate ──► commandproof, policyproof, runtime, tasklifecycle
         ├──► proofbundle ──► completiongate, commandproof, policyproof, schema

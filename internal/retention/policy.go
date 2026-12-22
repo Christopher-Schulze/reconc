@@ -29,6 +29,7 @@ type Policy struct {
 	Locks                ClassPolicy
 	CommandProofs        ClassPolicy
 	WorktreeProofs       ClassPolicy
+	ChallengeReceipts    ClassPolicy
 	SessionBaselines     ClassPolicy
 	SessionGaps          ClassPolicy
 	PolicyDecisions      ClassPolicy
@@ -58,6 +59,7 @@ func DefaultPolicy() Policy {
 		Locks:                ClassPolicy{MaxFiles: 128, MaxBytes: 1024 * 1024, MaxAge: 24 * time.Hour},
 		CommandProofs:        ClassPolicy{MaxFiles: 64, MaxBytes: 256 * 1024, MaxAge: 24 * time.Hour},
 		WorktreeProofs:       ClassPolicy{MaxFiles: 64, MaxBytes: 4 * 1024 * 1024, MaxAge: 24 * time.Hour},
+		ChallengeReceipts:    ClassPolicy{MaxFiles: 64, MaxBytes: 4 * 1024 * 1024, MaxAge: 24 * time.Hour},
 		SessionBaselines:     ClassPolicy{MaxFiles: 32, MaxBytes: 8 * 1024 * 1024, MaxAge: 14 * 24 * time.Hour},
 		SessionGaps:          ClassPolicy{MaxFiles: 256, MaxBytes: 1024 * 1024, MaxAge: 14 * 24 * time.Hour},
 		PolicyDecisions:      ClassPolicy{MaxFiles: 1, MaxBytes: 8 * 1024 * 1024},

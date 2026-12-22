@@ -1,0 +1,83 @@
+package challenge
+
+import (
+	"path"
+	"strings"
+)
+
+// Group is the role of one changed file.
+type Group uint8
+
+const (
+	// Code is taken back to its old version when the code is.
+	Code Group = iota
+	// Tests are taken back to their old version when the tests are.
+	Tests
+	// Support keeps its new version in every combination: dependencies and
+	// build configuration would not match otherwise.
+	Support
+	// Documentation keeps its new version and needs no mention.
+	Documentation
+	// Mixed holds code and tests in one file.
+	Mixed
+)
+
+// rustTestMarker starts a test module inside a Rust source file.
+const rustTestMarker = "#[cfg(test)]"
+
+var testDirectories = map[string]bool{
+	"test": true, "tests": true, "testdata": true, "__tests__": true, "__snapshots__": true, "spec": true, "specs": true, "fixtures": true, "e2e": true,
+}
+
+var testNames = []string{
+	"*_test.*", "test_*.*", "*.test.*", "*.spec.*", "*_spec.*", "*.bats", "*.snap", "conftest.py", "test.sh", "tests.sh", "tests.py",
+	"*Test.java", "*Tests.java", "*Test.kt", "*Tests.cs", "*Test.cs", "*Test.php", "*Test.scala", "*Spec.scala",
+}
+
+var supportNames = []string{
+	"go.mod", "go.sum", "go.work", "go.work.sum", "Cargo.toml", "Cargo.lock", "rust-toolchain*", "package.json", "package-lock.json",
+	"npm-shrinkwrap.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lock", "bun.lockb", "bunfig.toml", "pyproject.toml",
+	"setup.cfg", "setup.py", "tox.ini", "pytest.ini", "requirements*.txt", "uv.lock", "poetry.lock", "pom.xml", "build.gradle*", "settings.gradle*",
+	"gradle.properties", "*.csproj", "*.fsproj", "*.vbproj", "*.sln", "composer.json", "composer.lock", "mix.exs", "mix.lock", "*.zon",
+	"build.zig", "Makefile", "*.mk", "CMakeLists.txt", "meson.build", "Dockerfile*", "tsconfig*.json", "jsconfig.json", "*.config.*",
+	".*",
+}
+
+var documentationNames = []string{"*.md", "*.mdx", "*.rst", "*.adoc", "LICENSE*", "NOTICE*", "CHANGELOG*"}
+
+// GroupOf names the role of a repository-relative slash path. contents are the
+// old and the new version, empty where one does not exist.
+func GroupOf(name string, contents ...[]byte) Group {
+	base := path.Base(name)
+	directories := strings.Split(path.Dir(name), "/")
+	for _, directory := range directories {
+		if testDirectories[directory] {
+			return Tests
+		}
+	}
+	switch {
+	case matchesAny(testNames, base):
+		return Tests
+	case matchesAny(documentationNames, base):
+		return Documentation
+	case matchesAny(supportNames, base), strings.HasPrefix(directories[0], ".") && directories[0] != ".":
+		return Support
+	}
+	if strings.HasSuffix(base, ".rs") {
+		for _, content := range contents {
+			if strings.Contains(string(content), rustTestMarker) {
+				return Mixed
+			}
+		}
+	}
+	return Code
+}
+
+func matchesAny(patterns []string, name string) bool {
+	for _, pattern := range patterns {
+		if matched, err := path.Match(pattern, name); err == nil && matched {
+			return true
+		}
+	}
+	return false
+}

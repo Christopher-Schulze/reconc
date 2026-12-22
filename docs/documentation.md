@@ -2266,6 +2266,7 @@ Daily:
 - `check` - evaluate runtime evidence against compiled policy
 - `next` - show the next remediation
 - `done` - task-finish gate
+- `challenge` - ask whether the passing tests notice the change
 - `proof` - deterministic portable completion proof
 - `impact` - offline current-versus-candidate policy replay
 
@@ -3080,6 +3081,9 @@ the same pass and under its session lease. Unreferenced objects and
 directories remain subject to the class and total budgets.
 Worktree receipts and pending start observations share the `worktree-proofs`
 class: at most 64 files, 4 MiB, and 24 hours, oldest first.
+Challenge receipts form the `challenge-receipts` class: at most 64 files,
+4 MiB, and 24 hours. Copies that a killed challenge left in `challenge-copies`
+are removed by every retention pass unless a running challenge holds their lock.
 Session baselines form the `session-baselines` class: at most 32 files, 8 MiB,
 and 14 days. The active session keeps its baseline.
 Markers of lost tool results form the `session-gaps` class: at most 256 files,
@@ -3344,6 +3348,69 @@ ordinary agent behavior: edits, generators, background runs, masked exit codes,
 other directories, parallel sessions, and tested work that must pass. It runs
 the real test of a fixture project at every Stop, so no expectation rests on an
 opinion, and it accepts any other Stop hook as the gate under test.
+
+### Challenge a green result
+
+A fresh, passing test run does not show that a test notices the change.
+`reconc challenge` answers that question. It splits the change into code and
+tests and runs the recorded test command on combinations of old and new:
+
+| | Old tests | New tests |
+| --- | --- | --- |
+| **Old code** | was it green before? | do the tests notice the change? |
+| **New code** | do the previous expectations still hold? | the reported result |
+
+Two combinations that run the same tests differ only in the code. If the new
+code passes and the old code fails, a test notices the change; if both pass,
+none does. The method needs no knowledge of the language, only deterministic
+tests, so every failure that decides a result is repeated once.
+
+- **Order.** First the new code with the new tests, as a check of the copy. Then
+  the old code with the new tests. If that passes, the changed files are made
+  unreadable and the tests run once more: if they still pass, the command never
+  loads these files. The old tests run only if an existing test file was edited
+  or removed.
+- **Findings are not accusations.** A pure refactoring is correctly `unnoticed`,
+  and an intended change of behavior is correctly `expectations_changed`.
+  `supported` means that a test notices the change, not that the behavior is
+  right.
+- **What it is compared with.** `--base`, else the commit the session started
+  on if it is an ancestor of HEAD, else HEAD if the rule covers uncommitted
+  changes, else the merge base with the upstream branch, else the parent commit.
+  Every answer names it.
+- **File roles.** Tests are recognized by common names and directories, such as
+  `*_test.go`, `test_*.py`, `*.spec.ts`, `tests/`, `testdata/`, and
+  `__snapshots__/`. Dependency manifests, lockfiles, and tool configuration keep
+  their new content and are named as not challenged. A Rust file with a
+  `#[cfg(test)]` module holds both halves and cannot be separated by file.
+- **Build failures.** A combination that does not compile says nothing about the
+  tests. Go is checked with `go vet`, Rust with `cargo check --tests`,
+  TypeScript with the project's own `tsc --noEmit`, and pytest with its
+  collection step. The check counts only if it passes on the new state.
+  `--build` replaces it. Without one the answer says that a failure may be a
+  build failure.
+
+**Isolation.** All runs happen in a private copy of the checkout below the Reconc
+state directory. macOS clones it with one call and Linux shares blocks per file;
+elsewhere up to 500 MB are copied if 2 GB of disk space stay free. The
+repository's files, index, refs, and Git configuration are never written. A
+linked worktree or a submodule gets a Git directory of its own that only reads
+the original objects. `PWD`, and paths into the repository in environment
+variables, point to the copy. Git variables of a surrounding hook are removed.
+Each repository has one copy path, guarded by a lock and removed on every exit.
+A timeout, an interrupt, and the death of Reconc end the whole process group.
+
+The command runs project code again with the rights of a normal test run. Tests
+with effects on shared services have these effects again. If the repository
+changes during the runs, by such a test or by someone else, the answer is
+`inconclusive` and names the paths. A test that loads its code through an
+absolute path into the original, for example from an editable Python install,
+is reported as `not_loaded`.
+
+**Receipt.** The answer is stored for 24 hours with the base, the exact content,
+the rule, the command, and the outcome of each combination, but without source
+text or test output. `reconc done` shows a receipt for the present content in
+one line. No hook starts a challenge.
 
 ### Command outcomes and directories
 
@@ -4607,6 +4674,8 @@ summarizes the core runtime responsibilities:
 - `internal/strictjson`: one validator for JSON that decides about policy or evidence; it rejects duplicate keys, trailing values, and documents beyond a depth or item limit
 - `internal/pathidentity`: Unix symlink and Windows reparse-point/8.3 filesystem identity; on macOS only directories and regular files are opened for their descriptor path, so a FIFO or device never blocks resolution
 - `internal/commandproof`: staged and worktree content-bound command-success receipts
+- `internal/challenge`: change-matrix types, procedure, result rules, file roles, and content-bound challenge receipts without process or copy handling
+- `internal/challengerun`: base choice, private copy, version placement, build checks, and bounded test runs of one challenge
 - `internal/cievidence`: offline authenticated CI snapshots bound to independently required checks and an exact Git candidate
 - `internal/completiongate`: final policy, candidate, command-proof, and TASK completion contract
 - `internal/proofbundle`: deterministic portable JSON and Markdown completion evidence

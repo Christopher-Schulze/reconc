@@ -1,6 +1,6 @@
 //go:build darwin
 
-package runtime
+package processgroup
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestMonitorScriptProcessAcceptsZombieOnlyDarwinGroup(t *testing.T) {
+func TestMonitorOwnedAcceptsZombieOnlyDarwinGroup(t *testing.T) {
 	command := exec.Command("/bin/sh", "-c", "exit 0")
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := command.Start(); err != nil {
@@ -24,7 +24,7 @@ func TestMonitorScriptProcessAcceptsZombieOnlyDarwinGroup(t *testing.T) {
 		}
 	})
 	pid := command.Process.Pid
-	waitForScriptZombieGroup(t, pid)
+	waitForZombieGroup(t, pid)
 	if err := syscall.Kill(-pid, syscall.SIGKILL); err != syscall.EPERM {
 		t.Fatalf("raw signal on zombie-only group = %v, want EPERM", err)
 	}
@@ -32,12 +32,12 @@ func TestMonitorScriptProcessAcceptsZombieOnlyDarwinGroup(t *testing.T) {
 	cancel()
 	done := make(chan struct{})
 	close(done)
-	if err := <-monitorScriptProcess(ctx, pid, done, time.Second); err != nil {
+	if err := <-monitorOwned(ctx, pid, done, time.Second); err != nil {
 		t.Fatalf("exited group became a cleanup failure: %v", err)
 	}
 }
 
-func waitForScriptZombieGroup(t *testing.T, pid int) {
+func waitForZombieGroup(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
 	for {

@@ -57,6 +57,15 @@ Location: .reconc/audit.jsonl in the repository, 2 MiB live and two archives.`,
 	"bootstrap": `init is the short way. bootstrap separates the same transaction into a saved
 plan, its application, its verification and its removal.
 An apply without a saved plan takes the same selection flags as plan.`,
+	"challenge": `Runs the recorded test command again in a private copy: the old code with the
+new tests, and the new code with the old tests if existing tests were edited.
+--base names the old version; without it, the start of the session, the last
+commit, the upstream branch or the parent commit is used. --build names a
+command that fails if a combination does not compile. An unchanged question is
+answered from its receipt; --refresh runs again. The project's tests run with
+their normal rights and effects.
+Exit codes: 0 = no finding, 1 = error, 2 = the tests do not notice the change,
+never load it, or pass only because they were edited.`,
 	"can": `A binary yes or no for one proposed write.
 Exit codes: 0 = yes, 2 = no, 1 = error.`,
 	"check": `Judges everything that differs from HEAD with the recorded evidence. Evidence

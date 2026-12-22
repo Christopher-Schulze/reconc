@@ -988,6 +988,7 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 				fmt.Fprintf(stdout, "warning: [%s] %s\n", rule, check.Detail)
 			}
 		}
+		renderChallengeReceipts(stdout, report.RepoRoot)
 		return nil
 	}
 	renderCompletionBlock(stdout, report)

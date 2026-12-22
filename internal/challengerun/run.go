@@ -1,0 +1,466 @@
+// Package challengerun runs a challenge on a repository: it chooses the rule
+// and the base, makes the private copy, and executes the test command there.
+// The rules of the procedure are in package challenge.
+package challengerun
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/challenge"
+	"reconc.dev/reconc/internal/commandproof"
+	"reconc.dev/reconc/internal/commandreceipt"
+	"reconc.dev/reconc/internal/ingest"
+	"reconc.dev/reconc/internal/policy"
+	"reconc.dev/reconc/internal/runtime"
+	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/workstate"
+)
+
+const (
+	// DefaultBudget limits one challenge.
+	DefaultBudget = 5 * time.Minute
+	// maxProofHeads bounds the Git comparisons spent on results from other
+	// commits.
+	maxProofHeads = 4
+	maxSourceFile = 16 << 20
+)
+
+// Options is one request.
+type Options struct {
+	Repo string
+	// RuleID is needed only when several test rules cover the change.
+	RuleID string
+	// Base is a revision, or "" for the automatic choice.
+	Base   string
+	Budget time.Duration
+	// Build replaces the derived build checks.
+	Build string
+	// Refresh runs again even if a receipt answers the question.
+	Refresh bool
+	// Announce receives one line before the first run.
+	Announce func(string)
+}
+
+// Report is the answer to one request.
+type Report struct {
+	challenge.Receipt
+	// Reused is true when an earlier receipt answered.
+	Reused bool `json:"reused"`
+	// Detail explains an inconclusive result.
+	Detail string `json:"detail,omitempty"`
+}
+
+// subject is one rule with the change it covers.
+type subject struct {
+	root   string
+	work   agentsession.WorkContent
+	rule   policy.Rule
+	digest string
+	base   Base
+	code   []changedFile
+	tests  []changedFile
+	groups challenge.FileGroups
+	change challenge.Change
+	// relevant narrows paths to those the rule covers.
+	relevant func([]string) ([]string, error)
+}
+
+// Run answers whether the tests of one rule depend on the change.
+func Run(ctx context.Context, options Options) (Report, error) {
+	subjects, err := resolve(ctx, options)
+	if err != nil {
+		return Report{}, err
+	}
+	subject, err := selectSubject(subjects, options.RuleID)
+	if err != nil {
+		return Report{}, err
+	}
+	if subject.change.CodeFiles == 0 {
+		return Report{Receipt: challenge.Receipt{
+			Schema: challenge.ReceiptSchema, RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source,
+			State: subject.work.State(), RuleID: subject.rule.ID, RuleDigest: subject.digest, Files: subject.groups,
+			Result: challenge.NoCodeChange, Canary: challenge.CanaryNotRun, Also: []challenge.Result{},
+		}}, nil
+	}
+	proof, err := subject.provenRun()
+	if err != nil {
+		return Report{}, err
+	}
+	command := runtime.RunnableCommand(subject.root, proof.Command)
+	if !options.Refresh {
+		receipt, found, err := subject.receipt(command, time.Now())
+		if err != nil {
+			return Report{}, err
+		}
+		if found && receipt.Result != challenge.Inconclusive {
+			return Report{Receipt: receipt, Reused: true}, nil
+		}
+	}
+	return subject.examine(ctx, options, command, proof.CompletedAt.Sub(proof.StartedAt))
+}
+
+// Current returns the valid receipts of the repository, one per rule.
+func Current(ctx context.Context, root string) ([]challenge.Receipt, error) {
+	stored, err := challenge.Load(root, time.Now())
+	if err != nil || len(stored) == 0 {
+		return nil, err
+	}
+	subjects, err := resolve(ctx, Options{Repo: root})
+	if err != nil {
+		return nil, err
+	}
+	var current []challenge.Receipt
+	for _, subject := range subjects {
+		receipt, found, err := subject.receipt("", time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			current = append(current, receipt)
+		}
+	}
+	return current, nil
+}
+
+func resolve(ctx context.Context, options Options) ([]subject, error) {
+	discovery, err := ingest.DiscoverPolicyRepo(options.Repo)
+	if err != nil {
+		return nil, err
+	}
+	if !discovery.Discovered {
+		return nil, errors.New("no policy found; run `reconc init` first")
+	}
+	root, err := agentsession.ResolveRepoRoot(discovery.RepoRoot)
+	if err != nil {
+		return nil, err
+	}
+	evaluator, _, err := runtime.NewEvaluator().CurrentCompiledPolicyEvaluator(root)
+	if err != nil {
+		return nil, err
+	}
+	rules := evaluator.CommandSuccessRules()
+	if len(rules) == 0 {
+		return nil, errors.New("the policy has no require_command_success rule, so no test command is known; `reconc init --tests \"<command>\"` adds one")
+	}
+	if options.RuleID != "" {
+		rules = slices.DeleteFunc(rules, func(rule policy.Rule) bool { return rule.ID != options.RuleID })
+		if len(rules) == 0 {
+			return nil, fmt.Errorf("no require_command_success rule is named %q", options.RuleID)
+		}
+	}
+	work, err := agentsession.CaptureWorkContent(root)
+	if err != nil {
+		return nil, err
+	}
+	startHead := ""
+	if options.Base == "" {
+		// Without a readable session the next source decides.
+		startHead, _ = agentsession.ActiveSessionStartHead(root)
+	}
+	changes := map[string][]changedFile{}
+	subjects := make([]subject, 0, len(rules))
+	for _, rule := range rules {
+		body, err := json.Marshal(rule)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(body)
+		subject := subject{root: root, work: work, rule: rule, digest: hex.EncodeToString(sum[:])}
+		subject.relevant = func(paths []string) ([]string, error) { return evaluator.CommandRulePaths(rule, paths) }
+		subject.base, err = chooseBase(ctx, baseQuestion{
+			root: root, explicit: options.Base, startHead: startHead, head: work.State().Head,
+			changedSinceHead: func() (bool, error) {
+				paths := make([]string, 0, len(work.State().Paths))
+				for path := range work.State().Paths {
+					paths = append(paths, path)
+				}
+				relevant, err := subject.relevant(paths)
+				return len(relevant) > 0, err
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		changed, known := changes[subject.base.Commit]
+		if !known {
+			if changed, err = changedFiles(ctx, root, subject.base.Commit); err != nil {
+				return nil, err
+			}
+			changes[subject.base.Commit] = changed
+		}
+		if err := subject.sort(ctx, changed); err != nil {
+			return nil, err
+		}
+		subjects = append(subjects, subject)
+	}
+	return subjects, nil
+}
+
+func selectSubject(subjects []subject, ruleID string) (subject, error) {
+	covering := slices.DeleteFunc(slices.Clone(subjects), func(subject subject) bool { return subject.change.CodeFiles == 0 })
+	switch {
+	case len(covering) == 0:
+		return subjects[0], nil
+	case len(covering) == 1:
+		return covering[0], nil
+	}
+	ids := make([]string, len(covering))
+	for index, subject := range covering {
+		ids[index] = subject.rule.ID
+	}
+	return subject{}, fmt.Errorf("several test rules cover this change; name one with --rule: %s", strings.Join(ids, ", "))
+}
+
+// sort gives every changed file its role.
+func (subject *subject) sort(ctx context.Context, changed []changedFile) error {
+	paths, err := subject.relevant(pathsOf(changed))
+	if err != nil {
+		return err
+	}
+	covered := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		covered[path] = true
+	}
+	subject.groups = challenge.FileGroups{Code: []string{}, Tests: []string{}, Mixed: []string{}, Support: []string{}, OutsideRule: len(changed) - len(paths)}
+	for _, file := range changed {
+		if !covered[file.path] {
+			continue
+		}
+		present := subject.present(file.path)
+		switch subject.group(ctx, file) {
+		case challenge.Tests:
+			subject.tests = append(subject.tests, file)
+			subject.groups.Tests = append(subject.groups.Tests, file.path)
+			subject.change.TestsEdited = subject.change.TestsEdited || file.inBase
+			continue
+		case challenge.Support:
+			subject.groups.Support = append(subject.groups.Support, file.path)
+			continue
+		case challenge.Documentation:
+			continue
+		case challenge.Mixed:
+			subject.groups.Mixed = append(subject.groups.Mixed, file.path)
+			subject.change.Mixed = true
+		default:
+			subject.groups.Code = append(subject.groups.Code, file.path)
+		}
+		subject.code = append(subject.code, file)
+		subject.change.CodeFiles++
+		if present {
+			subject.change.PresentCodeFiles++
+		}
+	}
+	return nil
+}
+
+func (subject *subject) present(path string) bool {
+	_, err := os.Lstat(filepath.Join(subject.root, filepath.FromSlash(path)))
+	return err == nil
+}
+
+func (subject *subject) group(ctx context.Context, file changedFile) challenge.Group {
+	if file.submodule {
+		return challenge.Support
+	}
+	if !strings.HasSuffix(file.path, ".rs") {
+		return challenge.GroupOf(file.path)
+	}
+	// An unreadable version cannot show a test module, and the file then counts
+	// as code.
+	present, _ := boundedio.ReadRegularFile(filepath.Join(subject.root, filepath.FromSlash(file.path)), maxSourceFile)
+	previous := ""
+	if file.inBase && subject.base.Commit != workstate.Unborn {
+		previous, _ = git(ctx, subject.root, "cat-file", "blob", subject.base.Commit+":./"+file.path)
+	}
+	return challenge.GroupOf(file.path, present, []byte(previous))
+}
+
+// provenRun returns the latest result of the rule's command if it passed on
+// the present content.
+func (subject *subject) provenRun() (commandreceipt.WorktreeProof, error) {
+	proofs, err := commandproof.LoadWorktreeProofs(subject.root, time.Now())
+	if err != nil {
+		return commandreceipt.WorktreeProof{}, err
+	}
+	hint := ""
+	if len(subject.rule.Commands) > 0 {
+		hint = "; run `" + subject.rule.Commands[0] + "` first, for example with `reconc exec -- " + subject.rule.Commands[0] + "`"
+		if strings.ContainsAny(subject.rule.Commands[0], "&|;<>$`\"'") {
+			hint = "; run `" + subject.rule.Commands[0] + "` first with `reconc exec --shell -- \"<command>\"`"
+		}
+	}
+	heads := map[string]bool{}
+	for _, proof := range slices.Backward(proofs) {
+		if !runtime.ProvesCommandRule(subject.root, subject.rule, proof.Command) {
+			continue
+		}
+		if head := proof.State.Head; head != subject.work.State().Head && !heads[head] {
+			if len(heads) == maxProofHeads {
+				continue
+			}
+			heads[head] = true
+		}
+		same, err := subject.sameContent(proof.State, proof.ChangedDuringRun)
+		if err != nil || !same {
+			continue
+		}
+		if proof.Outcome != runtime.CommandOutcomeSuccess {
+			return proof, fmt.Errorf("the latest run of `%s` failed on this content, so there is no green result to challenge", proof.Command)
+		}
+		return proof, nil
+	}
+	return commandreceipt.WorktreeProof{}, errors.New("no passing test run is recorded for this content" + hint)
+}
+
+// sameContent reports whether nothing the rule covers changed since recorded.
+func (subject *subject) sameContent(recorded workstate.State, during []string) (bool, error) {
+	changed, err := subject.work.ChangedSince(recorded)
+	if err != nil {
+		return false, err
+	}
+	relevant, err := subject.relevant(append(changed, during...))
+	return len(relevant) == 0, err
+}
+
+// receipt returns the newest receipt that still answers the question. An empty
+// command accepts every command of the rule.
+func (subject *subject) receipt(command string, now time.Time) (challenge.Receipt, bool, error) {
+	stored, err := challenge.Load(subject.root, now)
+	if err != nil {
+		return challenge.Receipt{}, false, err
+	}
+	for _, receipt := range stored {
+		if receipt.RuleID != subject.rule.ID || receipt.RuleDigest != subject.digest || receipt.Base != subject.base.Commit ||
+			command != "" && receipt.Command != command {
+			continue
+		}
+		if same, err := subject.sameContent(receipt.State, nil); err == nil && same {
+			return receipt, true, nil
+		}
+	}
+	return challenge.Receipt{}, false, nil
+}
+
+func (subject *subject) examine(ctx context.Context, options Options, command string, recorded time.Duration) (Report, error) {
+	budget := options.Budget
+	if budget <= 0 {
+		budget = DefaultBudget
+	}
+	limited, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	report := Report{Receipt: challenge.Receipt{
+		RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source, State: subject.work.State(),
+		RuleID: subject.rule.ID, RuleDigest: subject.digest, Command: command, Files: subject.groups, StartedAt: time.Now().UTC(),
+	}}
+	if options.Announce != nil {
+		runs := 3
+		if subject.change.TestsEdited {
+			runs = 4
+		}
+		options.Announce(fmt.Sprintf("running `%s` about %d times in a private copy (last run %s, budget %s)",
+			command, runs, recorded.Round(100*time.Millisecond), budget))
+	}
+	statement, err := subject.inCopy(limited, options, &report)
+	if ctx.Err() != nil {
+		return Report{}, errors.New("interrupted; nothing was recorded")
+	}
+	if err != nil {
+		switch {
+		case limited.Err() != nil:
+			statement = inconclusive(challenge.BudgetReached)
+		case errors.Is(err, errCopyUnavailable):
+			statement = inconclusive(challenge.CopyUnavailable)
+		default:
+			return Report{}, err
+		}
+		report.Detail = err.Error()
+	}
+	after, err := agentsession.CaptureWorkContent(subject.root)
+	if err != nil {
+		return Report{}, err
+	}
+	if report.Interfering, err = after.ChangedSince(subject.work.State()); err != nil {
+		return Report{}, err
+	}
+	if len(report.Interfering) > 0 {
+		cells, canary := statement.Cells, statement.Canary
+		statement = inconclusive(challenge.RepositoryChanged)
+		statement.Cells, statement.Canary = cells, canary
+	}
+	report.Result, report.Also, report.Reason = statement.Result, append([]challenge.Result{}, statement.Also...), statement.Reason
+	report.Cells, report.Canary, report.Unclassified = statement.Cells, statement.Canary, statement.Unclassified
+	report.CompletedAt = time.Now().UTC()
+	report.Receipt, err = challenge.Store(report.Receipt)
+	return report, err
+}
+
+func inconclusive(reason challenge.Reason) challenge.Statement {
+	none := challenge.Cell{Outcome: challenge.NotRun}
+	return challenge.Statement{Result: challenge.Inconclusive, Reason: reason, Canary: challenge.CanaryNotRun,
+		Cells: challenge.Cells{OldOld: none, OldNew: none, NewOld: none, NewNew: none}}
+}
+
+// inCopy makes the private copy, runs the procedure in it and removes it.
+func (subject *subject) inCopy(ctx context.Context, options Options, report *Report) (statement challenge.Statement, resultErr error) {
+	checkout, err := git(ctx, subject.root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return statement, err
+	}
+	checkout = strings.TrimSuffix(checkout, "\n")
+	below, err := filepath.Rel(checkout, subject.root)
+	if err != nil || !filepath.IsLocal(below) {
+		return statement, fmt.Errorf("%w: the policy is outside of its Git checkout", errCopyUnavailable)
+	}
+	private, err := openCopy(ctx, subject.root)
+	if err != nil {
+		return statement, err
+	}
+	defer func() { resultErr = errors.Join(resultErr, private.close()) }()
+	if err := private.fill(ctx, checkout); err != nil {
+		return statement, err
+	}
+	directory := filepath.Join(private.checkout, below)
+	copied, err := agentsession.CaptureWorkContent(directory)
+	if err != nil {
+		return statement, fmt.Errorf("%w: %w", errCopyUnavailable, err)
+	}
+	different, err := copied.ChangedSince(subject.work.State())
+	if err != nil {
+		return statement, fmt.Errorf("%w: %w", errCopyUnavailable, err)
+	}
+	if len(different) > 0 {
+		// An edit during the copy is found again by the comparison at the end.
+		return statement, fmt.Errorf("%w: %s differs from the original", errCopyUnavailable, different[0])
+	}
+	space := &workspace{
+		directory: directory, command: strings.ReplaceAll(report.Command, checkout, private.checkout),
+		environment: copyEnvironment(os.Environ(), checkout, private.checkout, directory),
+		checks:      buildChecks(directory, report.Command, options.Build, pathsOf(subject.code)),
+	}
+	if space.code, err = prepareVersions(ctx, directory, filepath.Join(private.home, "code"), subject.base.Commit, subject.code); err != nil {
+		return statement, err
+	}
+	if space.tests, err = prepareVersions(ctx, directory, filepath.Join(private.home, "tests"), subject.base.Commit, subject.tests); err != nil {
+		return statement, err
+	}
+	if report.ChangedLines, err = space.code.changedLines(ctx); err != nil {
+		return statement, err
+	}
+	names := make([]string, len(space.checks))
+	for index, check := range space.checks {
+		names[index] = check.command
+	}
+	report.BuildCheck = strings.Join(names, " && ")
+	return challenge.Examine(ctx, subject.change, space)
+}

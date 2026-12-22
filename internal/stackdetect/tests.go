@@ -38,7 +38,7 @@ type TestPlan struct {
 var testGlobs = map[string][]string{
 	"go":         {"**/*.go", "**/go.mod", "**/go.sum", "**/testdata/**"},
 	"rust":       {"**/*.rs", "**/Cargo.toml", "**/Cargo.lock"},
-	"javascript": {"**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue,svelte}", "**/package.json", "**/{package-lock.json,npm-shrinkwrap.json,pnpm-lock.yaml,yarn.lock,bun.lock,bun.lockb}"},
+	"javascript": {"**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue,svelte}", "**/package.json", "**/{package-lock.json,npm-shrinkwrap.json,pnpm-lock.yaml,yarn.lock,bun.lock,bun.lockb}", "**/__snapshots__/**"},
 	"python":     {"**/*.py", "**/pyproject.toml", "**/{setup.cfg,tox.ini,pytest.ini}", "**/requirements*.txt", "**/{uv.lock,poetry.lock}"},
 	"java":       {"**/*.{java,kt,kts,groovy,gradle,scala}", "**/pom.xml"},
 	"csharp":     {"**/*.{cs,fs,vb,razor,csproj,fsproj,vbproj,sln}"},

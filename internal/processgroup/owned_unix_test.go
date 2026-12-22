@@ -1,6 +1,6 @@
 //go:build !windows
 
-package runtime
+package processgroup
 
 import (
 	"os/exec"
@@ -8,15 +8,15 @@ import (
 	"time"
 )
 
-func TestConfigureScriptProcessUsesUnixProcessGroup(t *testing.T) {
+func TestConfigureOwnedUsesUnixProcessGroup(t *testing.T) {
 	cmd := exec.Command("sh", "-c", "exit 0")
-	configureScriptProcess(cmd, 2*time.Second)
+	configureOwned(cmd, 2*time.Second)
 
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid {
-		t.Fatal("unix script process must run in its own process group")
+		t.Fatal("unix process must run in its own process group")
 	}
 	if cmd.Cancel == nil {
-		t.Fatal("unix script process must install process-group cancellation")
+		t.Fatal("unix process must install process-group cancellation")
 	}
 	if cmd.WaitDelay != 2*time.Second {
 		t.Fatalf("expected WaitDelay=2s, got %s", cmd.WaitDelay)

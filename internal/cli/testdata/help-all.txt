@@ -15,6 +15,7 @@ Daily:
   check            evaluate runtime evidence against compiled policy
   next             show the next open step, or all of them
   done             evidence-complete task-finish gate
+  challenge        ask whether the passing tests notice the change
   proof            export or strictly verify a portable completion proof bundle
 
 Bootstrap & inspection:

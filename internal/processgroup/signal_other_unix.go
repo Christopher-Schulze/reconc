@@ -1,6 +1,5 @@
 //go:build !windows && !darwin
 
-// Package processgroup sends signals to explicitly owned Unix process groups.
 package processgroup
 
 import "syscall"

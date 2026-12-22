@@ -183,6 +183,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 		stateOptions.Policy.CommandProofs = noDelete
 		stateOptions.Policy.PolicyDecisions = noDelete
 		stateOptions.Policy.WorktreeProofs = noDelete
+		stateOptions.Policy.ChallengeReceipts = noDelete
 		stateOptions.Policy.SessionBaselines = noDelete
 		stateOptions.Policy.SessionGaps = noDelete
 		stateOptions.Policy.PreDecisions = noDelete
@@ -213,6 +214,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 	locks := filepath.Join(project, "locks")
 	commandProofs := filepath.Join(project, "command-proofs")
 	worktreeProofs := filepath.Join(project, "worktree-proofs")
+	challengeReceipts := filepath.Join(project, ChallengeReceiptsName)
 	sessionBaselines := filepath.Join(project, "session-baselines")
 	sessionGaps := filepath.Join(project, "session-gaps")
 	policyDecisions := filepath.Join(project, "policy-decisions")
@@ -235,6 +237,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 		}, nil, &report),
 		pruneClassInspected("command-proofs", commandProofs, stateOptions.Policy.CommandProofs, options.Now, options.DryRun, nil, nil, inspectCommandProof(ctx, stateOptions), &report),
 		pruneClass("worktree-proofs", worktreeProofs, stateOptions.Policy.WorktreeProofs, options.Now, options.DryRun, nil, nil, &report),
+		pruneClass(ChallengeReceiptsName, challengeReceipts, stateOptions.Policy.ChallengeReceipts, options.Now, options.DryRun, nil, nil, &report),
 		pruneClass("session-baselines", sessionBaselines, stateOptions.Policy.SessionBaselines, options.Now, options.DryRun, map[string]bool{activeID + ".json": active != ""}, nil, &report),
 		pruneClass("session-gaps", sessionGaps, stateOptions.Policy.SessionGaps, options.Now, options.DryRun, nil, nil, &report),
 		pruneClass("policy-decisions", policyDecisions, stateOptions.Policy.PolicyDecisions, options.Now, options.DryRun, map[string]bool{"latest.json": true}, nil, &report),
@@ -242,7 +245,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 		pruneClassInspected("evidence-taint-resolutions", taintResolutions, stateOptions.Policy.TaintResolutions, options.Now, options.DryRun, taintProtection.names, nil, inspectTaintResolutionArtifact(options.RepoRoot), &report),
 		pruneEvidenceSegmentDirectories(evidenceSegments, stateOptions.Policy.EvidenceSegments, options.Now, options.DryRun, evidenceProtected, taintProtection.evidenceAll, sessionOwnership{owners: segmentOwners, known: segmentOwnersKnown, removed: removedSessionOwners}, &report),
 	)
-	projectedStateBefore, projectedStateAfter := classTotals(report.Classes, "sessions", "reports", "locks", "command-proofs", "worktree-proofs", "session-baselines", "session-gaps", "policy-decisions", "pre-decisions", "evidence-taint-resolutions", "evidence-segments")
+	projectedStateBefore, projectedStateAfter := classTotals(report.Classes, "sessions", "reports", "locks", "command-proofs", "worktree-proofs", ChallengeReceiptsName, "session-baselines", "session-gaps", "policy-decisions", "pre-decisions", "evidence-taint-resolutions", "evidence-segments")
 	stateTotal := enforceStateTotal(ctx, stateOptions, project, activeID, active != "", taintProtection, &report)
 	if options.DryRun {
 		stateTotal.BytesBefore = projectedStateBefore
@@ -270,7 +273,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 	)
 	ownedTempClass, ownedTempScanned := pruneOwnedTempRootsIntervalContext(ctx, options, forceOwnedTemp, &report)
 	projectRootsClass, projectRootsScanned := pruneProjectRootsIntervalContext(ctx, options, forceOwnedTemp, &report)
-	report.Classes = append(report.Classes, ownedTempClass, projectRootsClass)
+	report.Classes = append(report.Classes, ownedTempClass, projectRootsClass, pruneChallengeCopies(options, &report))
 	projectedRepoBefore, projectedRepoAfter := classTotals(report.Classes, "audit", "run-decisions", "generated-binaries")
 	repoTotal := enforceRepoTotalContext(ctx, options, &report)
 	if options.DryRun {

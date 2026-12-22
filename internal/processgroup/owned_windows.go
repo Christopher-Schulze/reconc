@@ -1,6 +1,6 @@
 //go:build windows
 
-package runtime
+package processgroup
 
 import (
 	"context"
@@ -13,9 +13,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// guardScriptProcess puts the script in a job that ends with this process. A
-// release first lifts the limit, so background work of a finished script stays.
-func guardScriptProcess(cmd *exec.Cmd) (protect func() error, release func() error) {
+// guardOwned puts the command in a job that ends with this process. A
+// release first lifts the limit, so background work of a finished command stays.
+func guardOwned(cmd *exec.Cmd) (protect func() error, release func() error) {
 	none := func() error { return nil }
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -35,14 +35,14 @@ func guardScriptProcess(cmd *exec.Cmd) (protect func() error, release func() err
 	return func() error {
 		process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid))
 		if err != nil {
-			// The script already ended.
+			// The command already ended.
 			return nil
 		}
 		return errors.Join(windows.AssignProcessToJobObject(job, process), windows.CloseHandle(process))
 	}, release
 }
 
-func configureScriptProcess(cmd *exec.Cmd, killGrace time.Duration) {
+func configureOwned(cmd *exec.Cmd, killGrace time.Duration) {
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
 			return os.ErrProcessDone
@@ -52,8 +52,16 @@ func configureScriptProcess(cmd *exec.Cmd, killGrace time.Duration) {
 	cmd.WaitDelay = killGrace
 }
 
-func monitorScriptProcess(context.Context, int, <-chan struct{}, time.Duration) <-chan error {
+func monitorOwned(context.Context, int, <-chan struct{}, time.Duration) <-chan error {
 	finished := make(chan error)
 	close(finished)
 	return finished
 }
+
+// ShellCommand runs text the way `reconc exec --shell` does.
+func ShellCommand(ctx context.Context, text string) *exec.Cmd {
+	return exec.CommandContext(ctx, "cmd.exe", "/S", "/C", text)
+}
+
+// End has nothing to do: Windows has no process groups to signal.
+func End(int) error { return nil }

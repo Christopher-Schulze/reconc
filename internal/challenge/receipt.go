@@ -1,0 +1,165 @@
+package challenge
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"reconc.dev/reconc/internal/workstate"
+)
+
+const (
+	// ReceiptSchema names the receipt contract.
+	ReceiptSchema = "reconc.challenge-receipt/v1"
+	// MaxReceiptSize bounds one encoded receipt.
+	MaxReceiptSize = 2 << 20
+)
+
+// Receipt is one completed challenge bound to the exact content it judged. It
+// holds no source text and no command output.
+type Receipt struct {
+	Schema   string `json:"schema"`
+	RepoRoot string `json:"repo_root"`
+	// Base is the object ID of the old version, or workstate.Unborn.
+	Base string `json:"base"`
+	// BaseSource says how Base was chosen.
+	BaseSource string          `json:"base_source"`
+	State      workstate.State `json:"state"`
+	// ContentDigest identifies State.
+	ContentDigest string      `json:"content_digest"`
+	RuleID        string      `json:"rule_id"`
+	RuleDigest    string      `json:"rule_digest"`
+	Command       string      `json:"command"`
+	BuildCheck    string      `json:"build_check"`
+	Cells         Cells       `json:"cells"`
+	Canary        CanaryState `json:"canary"`
+	Result        Result      `json:"result"`
+	Also          []Result    `json:"also"`
+	Reason        Reason      `json:"reason,omitempty"`
+	Unclassified  bool        `json:"unclassified,omitempty"`
+	// Files names the changed files by role.
+	Files        FileGroups `json:"files"`
+	ChangedLines int        `json:"changed_lines"`
+	// Interfering names paths of the real repository that changed during the
+	// runs.
+	Interfering []string  `json:"interfering,omitempty"`
+	StartedAt   time.Time `json:"started_at"`
+	CompletedAt time.Time `json:"completed_at"`
+	Digest      string    `json:"digest"`
+}
+
+// FileGroups lists the changed paths of a challenge.
+type FileGroups struct {
+	Code    []string `json:"code"`
+	Tests   []string `json:"tests"`
+	Mixed   []string `json:"mixed"`
+	Support []string `json:"support"`
+	// OutsideRule counts changed files the rule does not cover.
+	OutsideRule int `json:"outside_rule"`
+}
+
+// Seal validates the receipt and sets its digests.
+func (receipt Receipt) Seal() (Receipt, error) {
+	receipt.Schema, receipt.Digest = ReceiptSchema, ""
+	content, err := receipt.State.Digest()
+	if err != nil {
+		return Receipt{}, err
+	}
+	receipt.ContentDigest = content
+	if err := receipt.validate(); err != nil {
+		return Receipt{}, err
+	}
+	receipt.Digest, err = receipt.computeDigest()
+	return receipt, err
+}
+
+// DecodeReceipt validates one complete receipt, its digest, age and filename.
+func DecodeReceipt(data []byte, name string, now time.Time, maxAge time.Duration) (Receipt, error) {
+	var receipt Receipt
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&receipt); err != nil {
+		return Receipt{}, err
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return Receipt{}, errors.New("trailing challenge receipt data")
+	}
+	if err := receipt.validate(); err != nil {
+		return Receipt{}, err
+	}
+	if receipt.CompletedAt.After(now.Add(time.Minute)) || maxAge > 0 && now.Sub(receipt.CompletedAt) > maxAge {
+		return Receipt{}, errors.New("challenge receipt is expired or from the future")
+	}
+	content, err := receipt.State.Digest()
+	if err != nil {
+		return Receipt{}, err
+	}
+	digest, err := receipt.computeDigest()
+	if err != nil {
+		return Receipt{}, err
+	}
+	if content != receipt.ContentDigest || digest != receipt.Digest || name != receipt.Filename() {
+		return Receipt{}, errors.New("challenge receipt digest or filename mismatch")
+	}
+	return receipt, nil
+}
+
+// Filename names one rule on one content against one base, so a repeated
+// challenge replaces the earlier one.
+func (receipt Receipt) Filename() string {
+	fields := []string{ReceiptSchema, receipt.RepoRoot, receipt.Base, receipt.ContentDigest, receipt.RuleID, receipt.RuleDigest, receipt.Command}
+	sum := sha256.Sum256([]byte(strings.Join(fields, "\x00")))
+	return hex.EncodeToString(sum[:]) + ".json"
+}
+
+func (receipt Receipt) validate() error {
+	switch {
+	case receipt.Schema != ReceiptSchema:
+		return errors.New("unsupported challenge receipt contract")
+	case receipt.RepoRoot == "" || receipt.RuleID == "" || receipt.RuleDigest == "" || strings.TrimSpace(receipt.Command) == "":
+		return errors.New("challenge receipt does not say what was asked")
+	case !validObjectID(receipt.Base):
+		return errors.New("challenge receipt base is invalid")
+	case receipt.State.Head == "" || receipt.State.Paths == nil || len(receipt.State.Paths) > workstate.MaxPaths:
+		return errors.New("challenge receipt state is invalid")
+	case !slices.Contains(Results(), receipt.Result) || receipt.Result == NoCodeChange:
+		return errors.New("challenge receipt result is invalid")
+	case (receipt.Result == Inconclusive) != (receipt.Reason != "") || receipt.Reason != "" && !slices.Contains(reasons(), receipt.Reason):
+		return errors.New("challenge receipt reason is invalid")
+	case !slices.Contains([]CanaryState{CanaryNotRun, CanaryLoaded, CanaryNotLoaded}, receipt.Canary):
+		return errors.New("challenge receipt canary is invalid")
+	case receipt.StartedAt.IsZero() || receipt.CompletedAt.Before(receipt.StartedAt):
+		return errors.New("challenge receipt timestamps are invalid")
+	}
+	for _, also := range receipt.Also {
+		if also != OldTestsDoNotBuild && !slices.Contains(Results(), also) {
+			return errors.New("challenge receipt has an unknown further result")
+		}
+	}
+	return nil
+}
+
+func validObjectID(id string) bool {
+	if id == workstate.Unborn {
+		return true
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil && (len(id) == 40 || len(id) == 64)
+}
+
+func (receipt Receipt) computeDigest() (string, error) {
+	receipt.Digest = ""
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return "", fmt.Errorf("marshal challenge receipt digest: %w", err)
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}

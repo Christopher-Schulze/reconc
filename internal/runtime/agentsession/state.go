@@ -134,9 +134,12 @@ type PendingToolCall struct {
 // evidence. Every field is JSON-tagged so adding a new one is strictly
 // additive for back-compat.
 type SessionState struct {
-	RepoRoot      string            `json:"repo_root"`
-	SessionID     string            `json:"session_id"`
-	Runtime       string            `json:"runtime,omitempty"`
+	RepoRoot  string `json:"repo_root"`
+	SessionID string `json:"session_id"`
+	Runtime   string `json:"runtime,omitempty"`
+	// StartHead is the commit the session started on, workstate.Unborn without
+	// one. It never changes, so work committed during the session stays visible.
+	StartHead     string            `json:"start_head,omitempty"`
 	ReadPaths     []string          `json:"read_paths"`
 	WritePaths    []string          `json:"write_paths"`
 	WriteEpochs   map[string]uint64 `json:"write_epochs,omitempty"`

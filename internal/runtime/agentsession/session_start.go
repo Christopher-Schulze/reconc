@@ -70,6 +70,9 @@ func startSession(root, sessionID, runtimeName, source string) (string, error) {
 		}
 	}
 	if _, err := createSessionState(root, sessionID, runtimeName, func(state SessionState) SessionState {
+		if head, headErr := headObjectID(snapshot.Head); headErr == nil && snapshot.StatusOK {
+			state.StartHead = head
+		}
 		return RecordWriteEvent(state, writes)
 	}); err != nil {
 		return "", err
