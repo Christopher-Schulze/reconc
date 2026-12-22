@@ -77,6 +77,10 @@ func CaptureStagedClean(repoRoot string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	return captureStagedClean(root)
+}
+
+func captureStagedClean(root string) (Snapshot, error) {
 	first, err := capture(root)
 	if err != nil {
 		return Snapshot{}, err
@@ -97,7 +101,7 @@ func CaptureStagedClean(repoRoot string) (Snapshot, error) {
 // VerifyStagedClean proves that the command left HEAD, the index, and the
 // tracked/untracked working tree unchanged.
 func VerifyStagedClean(before Snapshot) error {
-	after, err := CaptureStagedClean(before.RepoRoot)
+	after, err := captureStagedClean(before.RepoRoot)
 	if err != nil {
 		return err
 	}

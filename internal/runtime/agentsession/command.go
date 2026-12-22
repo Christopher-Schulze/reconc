@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
+
+	"reconc.dev/reconc/internal/workstate"
 )
 
 // CommandExecution binds a Reconc-owned execution to its start session and
@@ -17,17 +20,38 @@ type CommandExecution struct {
 	sessionID  string
 	epoch      uint64
 	generation string
+	state      workstate.State
+	observed   bool
+	stagedHead string
+	startedAt  time.Time
 }
 
-// CaptureCommandExecution selects the evidence owner before the process starts.
-// No active session is valid and cannot attach to a session created later.
+// CaptureCommandExecution selects the evidence owner and observes the
+// repository content before the process starts. No active session is valid and
+// cannot attach to a session created later.
 func CaptureCommandExecution(repoRoot string) (CommandExecution, error) {
+	return captureCommandExecution(repoRoot, "")
+}
+
+// CaptureStagedCommandExecution is CaptureCommandExecution for a run whose
+// caller proves that head, index, and worktree stay equal from start to end.
+// One observation after the run then describes the whole run.
+func CaptureStagedCommandExecution(repoRoot, head string) (CommandExecution, error) {
+	return captureCommandExecution(repoRoot, head)
+}
+
+func captureCommandExecution(repoRoot, stagedHead string) (CommandExecution, error) {
 	root, err := ResolveRepoRootRef(repoRoot)
 	if err != nil {
 		return CommandExecution{}, err
 	}
 	sessionID, err := resolveActiveSessionIDResolved(root.Path())
-	binding := CommandExecution{root: root, sessionID: sessionID}
+	binding := CommandExecution{root: root, sessionID: sessionID, stagedHead: stagedHead, startedAt: time.Now().UTC()}
+	if stagedHead == "" {
+		if current, captureErr := captureWorkState(root.Path()); captureErr == nil {
+			binding.state, binding.observed = current.state, true
+		}
+	}
 	if err != nil || sessionID == "" {
 		return binding, err
 	}
@@ -73,12 +97,25 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 	if outcome != "success" && outcome != "failure" {
 		return errors.New("command outcome must be success or failure")
 	}
+	contentBound := false
+	if outcome == "success" {
+		var storeErr error
+		switch {
+		case binding.stagedHead != "":
+			contentBound, storeErr = storeStagedWorktreeSuccess(binding.root.Path(), binding.stagedHead, command, binding.startedAt)
+		case binding.observed:
+			contentBound, storeErr = storeWorktreeSuccess(binding.root.Path(), binding.state, command, binding.startedAt)
+		}
+		if storeErr != nil {
+			return fmt.Errorf("store worktree proof: %w", storeErr)
+		}
+	}
 	if binding.sessionID == "" {
 		return nil
 	}
 	var bindingErr error
 	updated, err := mutateSessionStateResolvedMode(binding.root.Path(), binding.sessionID, func(state SessionState) SessionState {
-		state, bindingErr = appendCommandExecutionResult(state, binding, command, outcome, exitCode)
+		state, bindingErr = appendCommandExecutionResult(state, binding, command, outcome, exitCode, contentBound)
 		return state
 	}, false)
 	if err != nil {
@@ -93,7 +130,7 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 	return nil
 }
 
-func appendCommandExecutionResult(state SessionState, binding CommandExecution, command, outcome string, exitCode int) (SessionState, error) {
+func appendCommandExecutionResult(state SessionState, binding CommandExecution, command, outcome string, exitCode int, contentBound bool) (SessionState, error) {
 	if state.CommandEvidenceGeneration != binding.generation || state.EvidenceEpoch < binding.epoch {
 		return state, errors.New("bound session was restarted or its causal epoch regressed")
 	}
@@ -104,7 +141,7 @@ func appendCommandExecutionResult(state SessionState, binding CommandExecution, 
 	state = AppendCommand(state, command)
 	state = AppendCommandResult(state, CommandResult{
 		Command: command, Outcome: outcome, EvidenceEpoch: binding.epoch, ToolUseID: "reconc-exec",
-		ExitCode: &exitCode, IsInterrupt: &interrupted,
+		ExitCode: &exitCode, IsInterrupt: &interrupted, ContentBound: contentBound,
 	})
 	signatureInput := command + "\x00" + outcome + "\x00" + strconv.Itoa(exitCode)
 	signatureHash := sha256.Sum256([]byte(signatureInput))

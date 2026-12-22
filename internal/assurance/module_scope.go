@@ -2,6 +2,7 @@ package assurance
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -344,12 +345,29 @@ func scopeCommandEvidence(repoRoot string, inputs Inputs, scope *moduleScope) ma
 	minimumEpoch := minimumCommandEpoch(inputs, scope)
 	for _, item := range commandEvidenceForInputs(inputs) {
 		command := normalizeScopedCommand(item.Command)
-		if command == "" || item.EvidenceEpoch < minimumEpoch || !commandEvidenceCoversScope(repoRoot, item, scope) {
+		if command == "" || !commandEvidenceCurrent(item, minimumEpoch, scope) || !commandEvidenceCoversScope(repoRoot, item, scope) {
 			continue
 		}
 		commands[command] = true
 	}
 	return commands
+}
+
+// commandEvidenceCurrent applies the content binding when the evidence has
+// one and the order of events otherwise.
+func commandEvidenceCurrent(item CommandEvidence, minimumEpoch uint64, scope *moduleScope) bool {
+	if !item.ContentBound {
+		return item.EvidenceEpoch >= minimumEpoch
+	}
+	if item.ContentUnknown {
+		return false
+	}
+	for _, path := range item.ChangedPaths {
+		if scope == nil || pathWithinModule(path, scope.rootRel) {
+			return false
+		}
+	}
+	return true
 }
 
 func minimumCommandEpoch(inputs Inputs, scope *moduleScope) uint64 {
@@ -375,6 +393,13 @@ func scopePackageScriptEvidence(repoRoot string, inputs Inputs, scope *moduleSco
 		if !commandEvidenceCoversScope(repoRoot, item, scope) {
 			continue
 		}
+		epoch := item.EvidenceEpoch
+		if item.ContentBound {
+			if !commandEvidenceCurrent(item, 0, scope) {
+				continue
+			}
+			epoch = math.MaxUint64
+		}
 		command := normalizeScopedCommand(item.Command)
 		if command != "" {
 			if scope != nil && scope.rootRel != "." {
@@ -382,8 +407,8 @@ func scopePackageScriptEvidence(repoRoot string, inputs Inputs, scope *moduleSco
 			}
 			command = normalizePackageScriptEvidence(command)
 			previous, exists := commands[command]
-			if !exists || item.EvidenceEpoch > previous {
-				commands[command] = item.EvidenceEpoch
+			if !exists || epoch > previous {
+				commands[command] = epoch
 			}
 		}
 	}

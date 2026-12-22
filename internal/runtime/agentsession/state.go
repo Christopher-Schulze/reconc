@@ -114,6 +114,9 @@ type CommandResult struct {
 	ExitCode      *int   `json:"exit_code,omitempty"`
 	Error         string `json:"error,omitempty"`
 	IsInterrupt   *bool  `json:"is_interrupt,omitempty"`
+	// ContentBound marks a success whose repository receipt carries the exact
+	// content it ran on. The receipt, not the epoch, proves such a result.
+	ContentBound bool `json:"content_bound,omitempty"`
 }
 
 type PendingToolCall struct {

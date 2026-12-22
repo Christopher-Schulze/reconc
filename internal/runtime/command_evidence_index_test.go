@@ -27,7 +27,7 @@ func TestCommandEvidenceIndexRetainsNormalizedClaimsAndRedirects(t *testing.T) {
 		if !reflect.DeepEqual(claims, []string{" ci   green "}) {
 			t.Fatalf("raw claim spelling lost: %q", claims)
 		}
-		commands := matchingCommandResultsSinceWithEvidence(index, nil, inputs.CommandResults,
+		commands := matchingCommandResultsWithoutScope(index, nil, inputs.CommandResults,
 			[]string{"go test ./..."}, CommandOutcomeSuccess, "", 0, policy.CommandMatchExact)
 		if !reflect.DeepEqual(commands, []string{"go test ./... 2>&1"}) {
 			t.Fatalf("redirect/pipeline result changed: %q", commands)

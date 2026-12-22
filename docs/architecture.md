@@ -123,7 +123,7 @@ internal/
   cireport/       bounded provider-neutral SARIF 2.1.0, JUnit XML, and GitHub report rendering
   cli/            command dispatch plus responsibility-owned command modules
   commandmeta/    canonical dependency-neutral command, flag, help, and output contract
-  commandproof/   staged candidate-bound command-success receipts
+  commandproof/   staged and worktree content-bound command-success receipts
   commandreceipt/ shared receipt validation, canonical payload digests and file identities
   compiler/       lockfile builder: digest, writer, conflicts, migrations, lock
   completion/     bash / zsh / fish completion generators
@@ -171,6 +171,7 @@ internal/
   testtemp/       test-only: short private TMPDIR on macOS so go test's cache lookup stays cheap
   tui/            dependency-free terminal dashboard
   usercli/        atomic running-build install + exact bare-command PATH verification
+  workstate/      repository content a command ran on, and its comparison
   yamlbound/      shared bounded YAML mapping admission before generic materialization
 ```
 

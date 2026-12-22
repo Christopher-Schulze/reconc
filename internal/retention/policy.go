@@ -28,6 +28,7 @@ type Policy struct {
 	Reports              ClassPolicy
 	Locks                ClassPolicy
 	CommandProofs        ClassPolicy
+	WorktreeProofs       ClassPolicy
 	PolicyDecisions      ClassPolicy
 	PreDecisions         ClassPolicy
 	TaintResolutions     ClassPolicy
@@ -54,6 +55,7 @@ func DefaultPolicy() Policy {
 		Reports:              ClassPolicy{MaxFiles: 32, MaxBytes: 8 * 1024 * 1024, MaxAge: 14 * 24 * time.Hour},
 		Locks:                ClassPolicy{MaxFiles: 128, MaxBytes: 1024 * 1024, MaxAge: 24 * time.Hour},
 		CommandProofs:        ClassPolicy{MaxFiles: 64, MaxBytes: 256 * 1024, MaxAge: 24 * time.Hour},
+		WorktreeProofs:       ClassPolicy{MaxFiles: 64, MaxBytes: 4 * 1024 * 1024, MaxAge: 24 * time.Hour},
 		PolicyDecisions:      ClassPolicy{MaxFiles: 1, MaxBytes: 8 * 1024 * 1024},
 		PreDecisions:         stateArtifactPolicy,
 		TaintResolutions:     stateArtifactPolicy,

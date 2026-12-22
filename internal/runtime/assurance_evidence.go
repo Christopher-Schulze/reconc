@@ -14,10 +14,20 @@ func successfulAssuranceEvidence(index *commandEvidenceIndex) []assurance.Comman
 		if result.outcome != CommandOutcomeSuccess {
 			continue
 		}
-		evidence = append(evidence, assurance.CommandEvidence{Command: result.raw, EvidenceEpoch: result.epoch})
+		evidence = append(evidence, assuranceCommandEvidence(result.raw, result))
 		if result.normalized != result.raw {
-			evidence = append(evidence, assurance.CommandEvidence{Command: result.normalized, EvidenceEpoch: result.epoch})
+			evidence = append(evidence, assuranceCommandEvidence(result.normalized, result))
 		}
+	}
+	return evidence
+}
+
+func assuranceCommandEvidence(command string, result normalizedCommandEvidence) assurance.CommandEvidence {
+	evidence := assurance.CommandEvidence{Command: command, EvidenceEpoch: result.epoch}
+	if content := result.content; content != nil {
+		evidence.ContentBound = true
+		evidence.ContentUnknown = content.Unknown
+		evidence.ChangedPaths = append(append([]string(nil), content.ChangedSince...), content.ChangedDuringRun...)
 	}
 	return evidence
 }

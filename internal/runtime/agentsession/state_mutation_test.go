@@ -379,7 +379,7 @@ func assertPendingToolCallKeys(t *testing.T, repo, sessionID string, want ...str
 func TestCompletionExecutionInputsOwnsEmptyEpochMap(t *testing.T) {
 	root := t.TempDir()
 	state := emptyState(root, "completion-alias")
-	inputs, err := completionExecutionInputs(root, state, true, true, []string{"src/new.go"}, false, time.Now())
+	inputs, err := completionExecutionInputs(root, state, true, stopPolicyGitSnapshot{StatusOK: true}, []string{"src/new.go"}, false, time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

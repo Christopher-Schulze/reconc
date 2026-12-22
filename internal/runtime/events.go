@@ -39,6 +39,19 @@ type CommandResult struct {
 	Command       string `json:"command"`
 	Outcome       string `json:"outcome"` // "success" or "failure"
 	EvidenceEpoch uint64 `json:"evidence_epoch,omitempty"`
+	// Content replaces the epoch when the repository content the command ran on
+	// is known. It is derived for one evaluation and never serialized.
+	Content *ContentBinding `json:"-"`
+}
+
+// ContentBinding relates a command success to the present repository content.
+type ContentBinding struct {
+	// Unknown marks a success whose content can no longer be established.
+	Unknown bool
+	// ChangedSince lists paths that differ from the content the command ran on.
+	ChangedSince []string
+	// ChangedDuringRun lists paths that changed while the command ran.
+	ChangedDuringRun []string
 }
 
 // ExecutionInputs is the canonical, normalized runtime evidence:

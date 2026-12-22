@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	stopPolicyFingerprintVersion = "stop-policy-report-v13"
+	stopPolicyFingerprintVersion = "stop-policy-report-v14"
 	stopPolicyUntrackedModeEnv   = "RECONC_STOP_FINGERPRINT_UNTRACKED"
 	maxGitControlFileBytes       = 1 << 20
 	maxPackedRefsBytes           = 64 << 20
@@ -53,6 +53,9 @@ type stopPolicyFingerprintInput struct {
 	GitStatus          string          `json:"git_status"`
 	GitDirtyFiles      []gitDirtyFile  `json:"git_dirty_files"`
 	ReconcAuditNoCache string          `json:"reconc_audit_no_cache"`
+	// WorktreeProofs binds the command receipts of the repository, so a proof
+	// recorded outside this session invalidates a cached decision.
+	WorktreeProofs string `json:"worktree_proofs,omitempty"`
 	// PolicyInputs binds the repository paths the compiled policy names but
 	// Git does not report, most importantly gitignored require_evidence and
 	// require_fresh_file targets.
@@ -92,6 +95,7 @@ type gitDirtyFile struct {
 	Path         string `json:"path"`
 	WorktreeHash string `json:"worktree_hash"`
 	IndexEntry   string `json:"index_entry"`
+	Executable   bool   `json:"executable,omitempty"`
 }
 
 type stopPolicyGitSnapshot struct {
@@ -337,8 +341,14 @@ func runStopPolicyCheckLockedAttempt(
 	if err != nil {
 		return stopPolicyCheckResult{}, err
 	}
-	report, err := runCheckAndSaveWithEvaluator(evaluator, repoRoot, state.SessionID, state.ReadPaths,
-		scopedWritePaths, filterWriteEpochs(state.WriteEpochs, scopedWritePaths), state.Commands, state.CommandResults, claims)
+	inputs := executionInputs(state.ReadPaths, scopedWritePaths,
+		filterWriteEpochs(state.WriteEpochs, scopedWritePaths), state.Commands, state.CommandResults, claims)
+	if len(scopedWritePaths) > 0 {
+		if err := bindCommandResults(repoRoot, &inputs, state.CommandResults, gitSnapshot, scanCache); err != nil {
+			return stopPolicyCheckResult{}, fmt.Errorf("bind command results to content: %w", err)
+		}
+	}
+	report, err := runCheckAndSaveWithEvaluator(evaluator, repoRoot, state.SessionID, inputs)
 	if err != nil {
 		return stopPolicyCheckResult{}, err
 	}

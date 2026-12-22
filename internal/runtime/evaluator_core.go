@@ -33,6 +33,8 @@ type evalContext struct {
 	contextMemo         *matchContextMemo
 	assuranceEvaluation *assurance.Evaluation
 	operationalFailure  bool
+	// commandScope is the content scope of the composite rule being evaluated.
+	commandScope contentScope
 }
 
 func (ctx *evalContext) lifecycleContext() context.Context {
@@ -82,6 +84,7 @@ type normalizedCommandEvidence struct {
 	strippedReady bool
 	outcome       string
 	epoch         uint64
+	content       *ContentBinding
 }
 
 type commandEvidenceIndex struct {
@@ -105,7 +108,7 @@ func newCommandEvidenceIndex(inputs ExecutionInputs, repoRoot string) *commandEv
 		normalized := normalizeCommandSemantics(result.Command, repoRoot)
 		index.results = append(index.results, normalizedCommandEvidence{
 			raw: result.Command, normalized: normalized,
-			outcome: result.Outcome, epoch: result.EvidenceEpoch,
+			outcome: result.Outcome, epoch: result.EvidenceEpoch, content: result.Content,
 		})
 	}
 	for _, claim := range inputs.Claims {

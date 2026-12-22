@@ -146,6 +146,9 @@ func runPreDecisionResolvedWithEvaluatorAndStopCache(
 			}
 			if current, ok := resamplePreDecisionInputsWithEvaluatorAndStopCache(root, payload, inputs, evaluator, stopCache); ok &&
 				inputs.identity.equal(current.identity) && cached.Key == current.key && current.cacheableAt(time.Now()) {
+				if !permission && cached.ExitCode == 0 {
+					observeCommandStart(root, payload, evaluator)
+				}
 				return adaptPreDecision(Result{
 					ExitCode: cached.ExitCode, Stderr: cached.Stderr, decisionClass: cached.DecisionClass,
 				}, permission)
@@ -165,6 +168,9 @@ func runPreDecisionResolvedWithEvaluatorAndStopCache(
 			evaluationInputs.identity.equal(postInputs.identity) && postInputs.cacheableAt(time.Now()) {
 			_ = writePreDecisionCacheForPayload(root, payload, postInputs.key, decision)
 		}
+	}
+	if !permission && decision.ExitCode == 0 {
+		observeCommandStart(root, payload, evaluator)
 	}
 	return adaptPreDecision(decision, permission)
 }

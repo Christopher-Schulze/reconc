@@ -84,6 +84,27 @@ func TestRunBoundsCommandProofs(t *testing.T) {
 	}
 }
 
+func TestRunBoundsWorktreeProofs(t *testing.T) {
+	repo, stateRoot, now := t.TempDir(), t.TempDir(), time.Now().UTC()
+	directory := filepath.Join(ProjectDir(stateRoot, repo), "worktree-proofs")
+	policy := DefaultPolicy()
+	policy.WorktreeProofs = ClassPolicy{MaxFiles: 1, MaxBytes: 64, MaxAge: 24 * time.Hour}
+	for index := 0; index < 3; index++ {
+		writeTimed(t, filepath.Join(directory, fmt.Sprintf("proof-%d.json", index)), []byte("proof"), now.Add(time.Duration(index-3)*time.Hour))
+	}
+	writeTimed(t, filepath.Join(directory, "start-abandoned.json"), []byte("start"), now.Add(-25*time.Hour))
+	if report := Run(Options{RepoRoot: repo, StateRoot: stateRoot, Policy: policy, Now: now, TempRoot: t.TempDir()}); len(report.Errors) != 0 {
+		t.Fatalf("retention errors: %v", report.Errors)
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "proof-2.json" {
+		t.Fatalf("worktree-proof retention kept %+v", entries)
+	}
+}
+
 func TestRunNeverPrunesUnresolvedPolicyDecision(t *testing.T) {
 	repo := t.TempDir()
 	stateRoot := t.TempDir()

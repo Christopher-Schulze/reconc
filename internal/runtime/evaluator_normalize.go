@@ -540,7 +540,7 @@ func normalizeCommandResults(results []CommandResult) []CommandResult {
 		if c == "" {
 			continue
 		}
-		out = append(out, CommandResult{Command: c, Outcome: r.Outcome, EvidenceEpoch: r.EvidenceEpoch})
+		out = append(out, CommandResult{Command: c, Outcome: r.Outcome, EvidenceEpoch: r.EvidenceEpoch, Content: r.Content})
 	}
 	return out
 }

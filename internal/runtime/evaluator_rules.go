@@ -270,7 +270,7 @@ func evalRequireScript(ctx *evalContext, rule *policy.Rule, defaultMode policy.M
 			ReadPaths:      inputs.ReadPaths,
 			Commands:       inputs.Commands,
 			Claims:         inputs.Claims,
-			CommandResults: inputs.CommandResults,
+			CommandResults: currentCommandResults(inputs.CommandResults),
 		}
 		outcome, err := RunScriptContext(ctx.lifecycleContext(), ctx.repoRoot, scriptPath, substArgs, input, timeoutSec, killTimeoutSec)
 		if outcome.Canceled {
@@ -857,7 +857,11 @@ func rawCommandsPreservingSyntax(commands []string, results []CommandResult) []s
 	all := make([]string, 0, len(commands)+len(results))
 	all = append(all, commands...)
 	for _, result := range results {
-		all = append(all, result.Command)
+		// A content-bound result is either listed in commands already or comes
+		// from another session, whose commands this one did not run.
+		if result.Content == nil {
+			all = append(all, result.Command)
+		}
 	}
 	seen := make(map[string]struct{}, len(all))
 	kept := make([]string, 0, len(all))
@@ -887,14 +891,34 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	repoRoot := ctxRepoRoot(ctx)
 	if requireSuccess {
 		minimumEpoch := latestWriteEpoch(triggered, inputs.WriteEpochs)
-		matched = matchingCommandResultsSinceWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.CommandResults, required, CommandOutcomeSuccess, repoRoot, minimumEpoch, ruleCommandMatchMode(rule))
+		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths")}
+		matched, err = matchingCommandResultsSinceWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.CommandResults, required, CommandOutcomeSuccess, repoRoot, minimumEpoch, scope, ruleCommandMatchMode(rule))
+		if err != nil {
+			return nil, err
+		}
 	} else {
 		matched = matchingCommandsWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.Commands, required, repoRoot, ruleCommandMatchMode(rule))
+		if len(matched) == 0 {
+			matched = currentReceiptCommands(ctx, inputs, required, ruleCommandMatchMode(rule))
+		}
 	}
 	if len(matched) > 0 {
 		return nil, nil
 	}
-	return buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil), nil
+	violation := buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil)
+	if requireSuccess {
+		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths")}
+		stale, err := staleCommandEvidence(ctx, inputs, required, scope, ruleCommandMatchMode(rule))
+		if err != nil {
+			return nil, err
+		}
+		if stale != "" {
+			violation.Explanation += " " + stale
+			violation.RecommendedAction = stale + " " + violation.RecommendedAction
+			boundViolationText(violation)
+		}
+	}
+	return violation, nil
 }
 
 // ctxRepoRoot returns ctx.repoRoot if ctx is non-nil; otherwise the

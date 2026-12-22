@@ -112,6 +112,7 @@ func stopPolicyFingerprintInputForSnapshotWithScan(
 		GitStatus:          gitSnapshot.Status,
 		GitDirtyFiles:      dirtyFiles,
 		ReconcAuditNoCache: os.Getenv("RECONC_AUDIT_NO_CACHE"),
+		WorktreeProofs:     worktreeProofGeneration(root),
 		PolicyInputs:       stopPolicyInputIdentitiesWithScan(root, policyScan.Paths, scanCache),
 	}
 }

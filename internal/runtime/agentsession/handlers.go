@@ -290,7 +290,11 @@ func runPreToolUseParsedWithEvaluatorAndAliasSnapshotAndStopCache(
 	if decision, paused := pausedPreToolDecision(root, payload); paused {
 		return decision
 	}
-	return evaluatePreToolUseParsed(root, payload, evaluator, aliasSnapshot, stopCache)
+	decision := evaluatePreToolUseParsed(root, payload, evaluator, aliasSnapshot, stopCache)
+	if decision.ExitCode == 0 {
+		observeCommandStart(root, payload, evaluator)
+	}
+	return decision
 }
 
 // evaluatePreToolUseParsed is the pre-tool policy evaluation for a payload
@@ -560,9 +564,10 @@ func runPostToolUseResolved(root string, payloadBytes []byte) Result {
 }
 
 func runPostToolUseParsed(root string, payload *HookPayload) Result {
+	binding, bindingErr := finishCommandObservation(root, payload, true)
 	var recordErr error
 	updated, err := mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
-		updated, err := recordToolUse(state, payload)
+		updated, err := recordToolUse(state, payload, binding)
 		recordErr = err
 		return updated
 	})
@@ -574,6 +579,9 @@ func runPostToolUseParsed(root string, payload *HookPayload) Result {
 	}
 	if updated.EvidenceOverflow {
 		return Result{ExitCode: 0, Stderr: evidenceOverflowMessage(updated)}
+	}
+	if bindingErr != nil {
+		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (post, warn): bind command to content: %s", bindingErr)}
 	}
 	return Result{ExitCode: 0}
 }
@@ -596,6 +604,8 @@ func runPostToolUseFailureResolved(root string, payloadBytes []byte) Result {
 }
 
 func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
+	// A failed run proves nothing; its start record only has to go.
+	_, _ = finishCommandObservation(root, payload, false)
 	var recordErr error
 	updated, err := mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
 		updated, err := recordToolFailure(state, payload)
@@ -814,7 +824,7 @@ func retentionWarning(report retention.Report) string {
 // recordToolUse inspects the payload's tool_name and appends the
 // matching evidence (read path, write path, command) to the state.
 // Returns a new SessionState; caller must save.
-func recordToolUse(state SessionState, payload *HookPayload) (SessionState, error) {
+func recordToolUse(state SessionState, payload *HookPayload, binding commandContentBinding) (SessionState, error) {
 	if state.EvidenceOverflow {
 		return state, nil
 	}
@@ -868,7 +878,12 @@ func recordToolUse(state SessionState, payload *HookPayload) (SessionState, erro
 			return state, nil
 		}
 		state = AppendCommand(state, cmd)
-		state = AppendCommandResult(state, commandResultFromPayload(state, payload, "success"))
+		result := commandResultFromPayload(state, payload, "success")
+		if binding.observed {
+			// An edit during the run is newer than what the command tested.
+			result.EvidenceEpoch, result.ContentBound = min(binding.epoch, state.EvidenceEpoch), binding.bound
+		}
+		state = AppendCommandResult(state, result)
 		return RecordMaterialEvent(state, signature), nil
 	}
 	return state, nil
@@ -986,13 +1001,8 @@ func commandResultFromPayload(state SessionState, payload *HookPayload, outcome 
 func runCheckAndSaveWithEvaluator(
 	evaluator *runtime.Evaluator,
 	repoRoot, sessionID string,
-	readPaths, writePaths []string,
-	writeEpochs map[string]uint64,
-	commands []string,
-	cmdResults []CommandResult,
-	claims []string,
+	inputs runtime.ExecutionInputs,
 ) (*runtime.CheckReport, error) {
-	inputs := executionInputs(readPaths, writePaths, writeEpochs, commands, cmdResults, claims)
 	report, err := evaluator.CheckRepoPolicyContext(hookEvaluationContext(nil), repoRoot, inputs)
 	if err != nil {
 		return nil, err

@@ -83,7 +83,7 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 	}
 	capturedAt := time.Now().UTC()
 	inputs, err := completionExecutionInputs(
-		root, state, gitAvailable, gitSnapshot.StatusOK, dirtyPaths, worktreeMatchesIndex, capturedAt,
+		root, state, gitAvailable, gitSnapshot, dirtyPaths, worktreeMatchesIndex, capturedAt, scanCache,
 	)
 	if err != nil {
 		return CompletionStateSnapshot{}, err
@@ -168,10 +168,12 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 func completionExecutionInputs(
 	root string,
 	state SessionState,
-	gitAvailable, gitStatusOK bool,
+	gitAvailable bool,
+	gitSnapshot stopPolicyGitSnapshot,
 	dirtyPaths []string,
 	worktreeMatchesIndex bool,
 	now time.Time,
+	scanCache *stopPolicyScanCache,
 ) (runtime.ExecutionInputs, error) {
 	claims, err := claimsForEvaluation(root, state)
 	if err != nil {
@@ -190,7 +192,7 @@ func completionExecutionInputs(
 			inputs.CommandResults[index].EvidenceEpoch = 0
 		}
 	}
-	if !gitAvailable || !gitStatusOK {
+	if !gitAvailable || !gitSnapshot.StatusOK {
 		return inputs, nil
 	}
 	inputs.WritePaths = append([]string{}, dirtyPaths...)
@@ -206,6 +208,9 @@ func completionExecutionInputs(
 		if inputs.WriteEpochs[path] == 0 {
 			inputs.WriteEpochs[path] = nextEpoch
 		}
+	}
+	if err := bindCommandResults(root, &inputs, state.CommandResults, gitSnapshot, scanCache); err != nil {
+		return runtime.ExecutionInputs{}, fmt.Errorf("bind command results to content: %w", err)
 	}
 	if len(inputs.WritePaths) == 0 || !worktreeMatchesIndex {
 		return inputs, nil

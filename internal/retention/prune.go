@@ -182,6 +182,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 		stateOptions.Policy.Locks = noDelete
 		stateOptions.Policy.CommandProofs = noDelete
 		stateOptions.Policy.PolicyDecisions = noDelete
+		stateOptions.Policy.WorktreeProofs = noDelete
 		stateOptions.Policy.PreDecisions = noDelete
 		stateOptions.Policy.TaintResolutions = noDelete
 		stateOptions.Policy.EvidenceSegments = noDelete
@@ -209,6 +210,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 	reports := filepath.Join(project, "reports")
 	locks := filepath.Join(project, "locks")
 	commandProofs := filepath.Join(project, "command-proofs")
+	worktreeProofs := filepath.Join(project, "worktree-proofs")
 	policyDecisions := filepath.Join(project, "policy-decisions")
 	preDecisions := filepath.Join(project, "pre-decisions")
 	taintResolutions := filepath.Join(project, "evidence-taint-resolutions")
@@ -228,12 +230,13 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 			activeID + ".stop-policy.lock": active != "",
 		}, nil, &report),
 		pruneClassInspected("command-proofs", commandProofs, stateOptions.Policy.CommandProofs, options.Now, options.DryRun, nil, nil, inspectCommandProof(ctx, stateOptions), &report),
+		pruneClass("worktree-proofs", worktreeProofs, stateOptions.Policy.WorktreeProofs, options.Now, options.DryRun, nil, nil, &report),
 		pruneClass("policy-decisions", policyDecisions, stateOptions.Policy.PolicyDecisions, options.Now, options.DryRun, map[string]bool{"latest.json": true}, nil, &report),
 		pruneClassInspected("pre-decisions", preDecisions, stateOptions.Policy.PreDecisions, options.Now, options.DryRun, map[string]bool{activeID + ".json": active != ""}, nil, inspectPreDecisionArtifact, &report),
 		pruneClassInspected("evidence-taint-resolutions", taintResolutions, stateOptions.Policy.TaintResolutions, options.Now, options.DryRun, taintProtection.names, nil, inspectTaintResolutionArtifact(options.RepoRoot), &report),
 		pruneEvidenceSegmentDirectories(evidenceSegments, stateOptions.Policy.EvidenceSegments, options.Now, options.DryRun, evidenceProtected, taintProtection.evidenceAll, sessionOwnership{owners: segmentOwners, known: segmentOwnersKnown, removed: removedSessionOwners}, &report),
 	)
-	projectedStateBefore, projectedStateAfter := classTotals(report.Classes, "sessions", "reports", "locks", "command-proofs", "policy-decisions", "pre-decisions", "evidence-taint-resolutions", "evidence-segments")
+	projectedStateBefore, projectedStateAfter := classTotals(report.Classes, "sessions", "reports", "locks", "command-proofs", "worktree-proofs", "policy-decisions", "pre-decisions", "evidence-taint-resolutions", "evidence-segments")
 	stateTotal := enforceStateTotal(ctx, stateOptions, project, activeID, active != "", taintProtection, &report)
 	if options.DryRun {
 		stateTotal.BytesBefore = projectedStateBefore

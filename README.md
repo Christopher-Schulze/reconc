@@ -177,7 +177,7 @@ Core invariants are deliberately strict:
 | Action decision ledger | `reconc action log tail|stats|verify|export` reads a separate private, tamper-evident, privacy-bounded ledger with exact retained-chain verification and explicit lifecycle gaps. Export produces only verified synthetic minimized Impact Lab cases and never reconstructs raw arguments or results. |
 | Action control evidence | `reconc action evidence export|verify` derives deterministic local JSON or Markdown from current policy, verified retained history, read-only state, reverified approval receipts, and exact scenarios. Built-in SOC 2, GDPR, HIPAA Security Rule, and EU AI Act mappings describe bounded technical evidence only; organizational assessment, legal determination, and external assurance remain outside Reconc. |
 | Scope and change control | Records and evaluates reads, writes, commands, claims, protected paths, coupled changes, generated files, secret state, destructive commands, and out-of-scope edits or deletions. |
-| Evidence freshness | Binds command success to the write epoch or staged Git candidate it verified. A later relevant write invalidates earlier success instead of laundering stale proof. |
+| Evidence freshness | Binds command success to the exact repository content it ran on. Any later relevant change invalidates it, including shell edits, generators, and other processes; a commit of the tested content keeps it valid. |
 | Completion | `reconc done .` accepts completion only when policy, HEAD, index, worktree, evidence, reports, unresolved blocks, staged proofs, and typed TASK state agree. |
 | Portable proof | `reconc proof .` exports the current completion candidate as deterministic JSON or Markdown; `reconc proof verify FILE [--repo REPO]` strictly checks a received bundle and optional local binding offline. |
 | Native assurance | Runs bounded gates for repository layout, language boundaries, dependency pins, package scripts, source hygiene, formatting, concurrency, process and network boundaries, substantive proof, and live verification. |
@@ -197,7 +197,7 @@ signal as equivalent.
 | Evidence class | Bound to | Accepted use |
 | --- | --- | --- |
 | Session read/write evidence | Canonical repository and active session | Policy checks that require observed context or scope activity. |
-| Command outcome | Normalized command, exit status, session, and causal write epoch | Runtime rules such as `require_command_success` while the relevant state remains current. |
+| Command outcome | Normalized command, exit status, and the repository content it ran on | Runtime rules such as `require_command_success` while the relevant state remains current. |
 | Staged command proof | Exact HEAD, index, worktree cleanliness, command, and expiry contract | `reconc ci . --staged` and final candidate verification. |
 | Claim | Named assertion and session | Policies that explicitly accept that claim class. A claim never becomes command proof automatically. |
 | TASK state | Configured overview/detail grammar and current repository files | Continuation, transition, and final-completion decisions. |
@@ -207,8 +207,8 @@ signal as equivalent.
 
 Evidence is causal, bounded, and reload-safe:
 
-- Session writes advance causal epochs. A test recorded before a later
-  matching source write no longer satisfies a success requirement.
+- A test success belongs to the content it ran on. Any later change to a
+  matching source, by any tool or process, ends it; a commit does not.
 - `reconc exec . --staged -- COMMAND` runs the real command and publishes proof
   only when HEAD, index, and worktree remain unchanged for the whole run.
 - Explicit blocking decisions remain unresolved for the same candidate until a
@@ -1016,8 +1016,8 @@ reconc check . --write internal/example.go --command-success 'go test ./...'
 
 The second command shows the missing evidence. The third command supplies a
 current test result and should pass unless another rule blocks it. Hook sessions
-track write epochs, so a successful command recorded before a later matching
-write no longer satisfies `require_command_success`.
+bind each success to the content it ran on, so any later matching change
+ends it.
 
 Exit codes are stable for humans, agents, and CI:
 
@@ -1241,7 +1241,7 @@ The trust model is explicit:
 | Policy and lockfiles | Strict schemas, source digests, lock digests, portable roots, and stale-state failure. | A trusted policy owner can still omit a real requirement. |
 | Hook payloads | Bounded parsing, filesystem identity checks, exact outcome handling, and fail-closed decisions where the host supports them. | Host timeouts, unsupported events, and host-owned fail-open behavior remain outside Reconc. |
 | Repository files | Scope rules, candidate identity, receipt-bounded mutation, atomic writes, and drift refusal. | A hostile same-user process can bypass hooks or replace local bytes. |
-| Command evidence | Causal epochs, exact staged candidate binding, bounded receipts, and exit-status validation. | A malicious trusted command or compromised toolchain can still produce deceptive output. |
+| Command evidence | Content binding from start to end, exact staged candidate binding, bounded receipts, and exit-status validation. | A malicious trusted command or compromised toolchain can still produce deceptive output. |
 | Portable proof | Deterministic typed output, current candidate identity, redaction, strict offline verification, optional fresh local binding, and self-digest. | An unsigned bundle proves integrity and the configured contract, not author identity, universal correctness, or independent remote execution. |
 | Release artifacts | Checksums, strict manifest, embedded provenance, exact license notices, SBOMs, tagged workflow attestation, and installer verification. | No independent third-party reproducible-build attestation is claimed. |
 

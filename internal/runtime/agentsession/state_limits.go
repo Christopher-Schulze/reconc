@@ -712,6 +712,7 @@ type commandResultKey struct {
 	Error         string
 	HasInterrupt  bool
 	IsInterrupt   bool
+	ContentBound  bool
 }
 
 func commandResultIdentity(result CommandResult) commandResultKey {
@@ -721,6 +722,7 @@ func commandResultIdentity(result CommandResult) commandResultKey {
 		EvidenceEpoch: result.EvidenceEpoch,
 		ToolUseID:     result.ToolUseID,
 		Error:         result.Error,
+		ContentBound:  result.ContentBound,
 	}
 	if result.ExitCode != nil {
 		key.HasExitCode = true

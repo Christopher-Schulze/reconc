@@ -237,6 +237,7 @@ func gitDirtyFilesWithScan(repoRoot string, status string, scanCache *stopPolicy
 			Path:         path,
 			WorktreeHash: worktreePathHashWithScan(repoRoot, path, indexEntry, scanCache),
 			IndexEntry:   indexEntry,
+			Executable:   executableFile(filepath.Join(repoRoot, filepath.FromSlash(path))),
 		})
 	}
 	return files
@@ -310,6 +311,20 @@ func dirtyPathsFromStatus(status string) []string {
 // indexedDirtyPaths drops the paths status reports as untracked: Git's index
 // has no entry for them, so listing them would only cost a Git process.
 func indexedDirtyPaths(paths []string, status string) []string {
+	untracked := untrackedStatusPaths(status)
+	if len(untracked) == 0 {
+		return paths
+	}
+	indexed := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if _, ok := untracked[path]; !ok {
+			indexed = append(indexed, path)
+		}
+	}
+	return indexed
+}
+
+func untrackedStatusPaths(status string) map[string]struct{} {
 	untracked := map[string]struct{}{}
 	records := strings.Split(status, "\x00")
 	for i := 0; i < len(records); i++ {
@@ -324,16 +339,7 @@ func indexedDirtyPaths(paths []string, status string) []string {
 			i++
 		}
 	}
-	if len(untracked) == 0 {
-		return paths
-	}
-	indexed := make([]string, 0, len(paths))
-	for _, path := range paths {
-		if _, ok := untracked[path]; !ok {
-			indexed = append(indexed, path)
-		}
-	}
-	return indexed
+	return untracked
 }
 
 func isRenameOrCopyStatus(x, y byte) bool {

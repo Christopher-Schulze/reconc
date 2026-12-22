@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	"reconc.dev/reconc/internal/action"
@@ -63,6 +64,61 @@ func (e *CompiledPolicyEvaluator) HasBoundApprovalRules() bool {
 		}
 	}
 	return false
+}
+
+// ExpectsCommandSuccess reports whether a success of command can prove a rule
+// of the current plan. Assurance gates accept several spellings of one command,
+// so they match by its words.
+func (e *CompiledPolicyEvaluator) ExpectsCommandSuccess(repoRoot, command string) bool {
+	if e == nil || e.plan == nil {
+		return false
+	}
+	normalized := normalizeCommandSemantics(command, repoRoot)
+	if normalized == "" {
+		return false
+	}
+	stripped := stripTrailingRedirects(normalized)
+	expects := func(commands []string, match policy.CommandMatch) bool {
+		if len(commands) == 0 {
+			return false
+		}
+		expected := normalizeExpectedCommands(commands, repoRoot)
+		return successfulCommandMatchesExpected(normalized, expected, match) ||
+			successfulCommandMatchesExpected(stripped, expected, match)
+	}
+	for _, rule := range e.plan.rules {
+		if rule.Kind == policy.KindRequireCommandSuccess && expects(rule.Commands, rule.CommandMatch) {
+			return true
+		}
+		for index := range rule.Checks {
+			check := &rule.Checks[index]
+			if check.Kind == policy.KindRequireCommandSuccess && expects(check.Commands, check.CommandMatch) {
+				return true
+			}
+		}
+		for index := range rule.Assurance {
+			for _, expected := range rule.Assurance[index].Commands {
+				if containsCommandWords(stripped, normalizeCommandSemantics(expected, repoRoot)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func containsCommandWords(command, expected string) bool {
+	words := map[string]struct{}{}
+	for _, word := range strings.Fields(command) {
+		words[word] = struct{}{}
+	}
+	required := strings.Fields(expected)
+	for _, word := range required {
+		if _, present := words[word]; !present && word != "run" {
+			return false
+		}
+	}
+	return len(required) > 0
 }
 
 // PolicyDigests returns the source and lock identities from one validated

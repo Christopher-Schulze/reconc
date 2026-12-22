@@ -87,7 +87,12 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 	command.Stdin = os.Stdin
 	command.Stdout = stdout
 	command.Stderr = stderr
-	binding, err := agentsession.CaptureCommandExecution(discovery.RepoRoot)
+	var binding agentsession.CommandExecution
+	if staged {
+		binding, err = agentsession.CaptureStagedCommandExecution(discovery.RepoRoot, snapshot.Head)
+	} else {
+		binding, err = agentsession.CaptureCommandExecution(discovery.RepoRoot)
+	}
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc exec: record active-session evidence: capture start binding: " + err.Error()}
 	}

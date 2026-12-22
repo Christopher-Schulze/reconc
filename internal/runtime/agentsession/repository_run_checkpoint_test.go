@@ -31,11 +31,11 @@ func TestMaterialProgressDeduplicatesIdenticalToolOutcomes(t *testing.T) {
 	payload := &HookPayload{ToolName: "Bash", ToolInput: map[string]interface{}{"command": "go test ./..."}}
 	state := emptyState(t.TempDir(), "material")
 	var err error
-	state, err = recordToolUse(state, payload)
+	state, err = recordToolUse(state, payload, commandContentBinding{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err = recordToolUse(state, payload)
+	state, err = recordToolUse(state, payload, commandContentBinding{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestMaterialProgressDeduplicatesIdenticalToolOutcomes(t *testing.T) {
 		t.Fatalf("identical command outcomes must count once, got %d", state.MaterialEvents)
 	}
 	payload.ToolInput["command"] = "go vet ./..."
-	state, err = recordToolUse(state, payload)
+	state, err = recordToolUse(state, payload, commandContentBinding{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestMaterialEventIdentityPreservesToolUseIDs(t *testing.T) {
 		{ToolName: base.ToolName, ToolInput: map[string]interface{}{"command": "go test ./..."}},
 		{ToolName: base.ToolName, ToolInput: map[string]interface{}{"command": "go test ./..."}},
 	} {
-		state, err = recordToolUse(state, payload)
+		state, err = recordToolUse(state, payload, commandContentBinding{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -145,6 +145,7 @@ func compositeSetup(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs)
 	if err != nil {
 		return nil, nil, err
 	}
+	ctx.commandScope = contentScope{matchers: ctx.matchers, patterns: patterns}
 	checks := checksFromRule(rule)
 	return contexts, checks, nil
 }
@@ -284,7 +285,7 @@ func runCheckRequireScript(ctx *evalContext, c policy.Check, args []string, capt
 		ReadPaths:      inputs.ReadPaths,
 		Commands:       inputs.Commands,
 		Claims:         inputs.Claims,
-		CommandResults: inputs.CommandResults,
+		CommandResults: currentCommandResults(inputs.CommandResults),
 	}
 	outcome, err := RunScriptContext(ctx.lifecycleContext(), ctx.repoRoot, c.Script, args, input, c.TimeoutSec, 0)
 	if outcome.Canceled {
@@ -389,9 +390,24 @@ func evalCheckRequireCommand(ctx *evalContext, c policy.Check, inputs ExecutionI
 	var matched []string
 	repoRoot := ctxRepoRoot(ctx)
 	if requireSuccess {
-		matched = matchingCommandResultsSinceWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.CommandResults, c.Commands, CommandOutcomeSuccess, repoRoot, minimumEpoch, c.CommandMatch)
+		scope := ctx.commandScope
+		var err error
+		matched, err = matchingCommandResultsSinceWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.CommandResults, c.Commands, CommandOutcomeSuccess, repoRoot, minimumEpoch, scope, c.CommandMatch)
+		if err != nil {
+			return false, "", err
+		}
+		if len(matched) == 0 {
+			if stale, err := staleCommandEvidence(ctx, inputs, c.Commands, scope, c.CommandMatch); err != nil {
+				return false, "", err
+			} else if stale != "" {
+				return false, stale, nil
+			}
+		}
 	} else {
 		matched = matchingCommandsWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.Commands, c.Commands, repoRoot, c.CommandMatch)
+		if len(matched) == 0 {
+			matched = currentReceiptCommands(ctx, inputs, c.Commands, c.CommandMatch)
+		}
 	}
 	if len(matched) > 0 {
 		return true, "", nil

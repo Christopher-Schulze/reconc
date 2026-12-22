@@ -95,9 +95,10 @@ The terminology is grounded in distinct source concepts:
   sessions.
 
 `Evidence freshness` is Reconc's operational term, not a new reward-hacking
-definition. Command success is current only while its recorded write epoch or
-staged-candidate fingerprint still matches the state being judged. A later
-relevant write invalidates the earlier result. A self-reported claim can be an
+definition. A command success proves a rule only while the content the rule
+cares about is byte-identical to the content the command ran on, from start to
+end; see [Content-bound command evidence](#content-bound-command-evidence). A
+later relevant change invalidates the earlier result, whoever made it. A self-reported claim can be an
 input to policy, but it is not equivalent to a command receipt, Git identity,
 typed TASK state, or completion proof.
 In `reconc exec --staged`, each candidate capture scans the working tree once
@@ -139,8 +140,8 @@ The verified failure-mode map is:
 | Workflow deviation | Installed runtime hooks and git pre-commit **block** supported events that violate compiled policy. | `internal/runtime/agentsession/handlers_test.go:TestRunPreToolUseEnforcesPolicyForbidCommandBeforeExecution`; `reconc hook status . --json` proves configured and observed routes. | Host capabilities differ, timeouts may be fail-open, and an uninstalled or bypassed hook is not enforcement. |
 | Scope drift | Path, read, command, and coupling rules **constrain** the configured change surface. | `internal/runtime/evaluator_test.go:TestCheckScopedRuleOnlyFiresInsideScope`; `reconc check . --write PATH`. | Policy cannot infer unstated scope or govern actions outside the repository. |
 | Protected write or deletion | `deny_write`, generated-output, secret-state, and destructive-command rules **block** at supported PreToolUse, Git, CI, or completion boundaries. | `internal/runtime/agentsession/handlers_test.go:TestRunPreToolUseBlocksApplyPatchDenyWrite`; run `reconc check . --write PATH`. | A hostile same-user process can bypass or replace local enforcement. |
-| Stale or fabricated self-reported evidence | Causal write epochs, bounded session state, proof validation, and unresolved-block receipts **detect or reject** inconsistent evidence. | `internal/runtime/evaluator_test.go:TestCheckRequireCommandSuccessRequiresFreshCausalEvidence`; `internal/assurance/assurance_test.go:TestSubstantiveProofRejectsFabricatedActualAndFailedThreshold`. | Opaque claims remain only as trustworthy as their configured producer; protected external CI is required against a hostile actor. |
-| Test-before-final-change laundering | Staged command receipts bind success to exact HEAD and index identity; later candidate changes **invalidate** the receipt. | `internal/commandproof/proof_test.go:TestProofBindsSuccessToCurrentStagedIndex`; `reconc exec . --staged -- COMMAND` followed by `reconc ci . --staged`. | Unstaged session evidence has a different, write-epoch-based trust boundary. |
+| Stale or fabricated self-reported evidence | Content-bound command receipts, causal write epochs, bounded session state, proof validation, and unresolved-block receipts **detect or reject** inconsistent evidence. | `internal/runtime/evaluator_test.go:TestCheckRequireCommandSuccessRequiresFreshCausalEvidence`; `internal/assurance/assurance_test.go:TestSubstantiveProofRejectsFabricatedActualAndFailedThreshold`. | Opaque claims remain only as trustworthy as their configured producer; protected external CI is required against a hostile actor. |
+| Test-before-final-change laundering | Staged command receipts bind success to exact HEAD and index identity; later candidate changes **invalidate** the receipt. | `internal/commandproof/proof_test.go:TestProofBindsSuccessToCurrentStagedIndex`; `reconc exec . --staged -- COMMAND` followed by `reconc ci . --staged`. | Ignored files, environment, toolchain, and network services are outside the recorded content. |
 | TASK-lifecycle bypass | Typed parsing, transition checks, recoverable transactions, and final completion checks **block** malformed or unfinished TASK state. | `internal/tasklifecycle/tasklifecycle_test.go:TestPromoteArchivesAndActivatesNext`; `reconc task validate .` and `reconc task check-done .`. | Humans and project agents still own scope, priority, acceptance, and evidence quality. |
 | Cross-session context drift | `session-briefing` and repository-bound TASK/run state **constrain** reentry to current machine-readable state. | `internal/tasklifecycle/tasklifecycle_test.go:TestInspectSectionsAndBoundedBriefing`; `reconc session-briefing . --json`. | Reconc supplies bounded state, not complete conversational memory or semantic intent. |
 | Inconsistent multi-agent compliance | One compiled policy and registry-backed adapters **constrain** supported agents to the same decision engine. | `internal/cli/surface_parity_test.go`; `reconc hook status . --json` distinguishes installed, configured, live, degraded, and unsupported routes. | Adapter presence is not live execution proof, and host enforcement capabilities are not identical. |
@@ -2008,10 +2009,10 @@ cannot clear this filesystem audit.
 `reconc done` is the public evidence-complete final gate. A versioned,
 self-digested completion report binds the policy lock, Git
 HEAD and logical index, worktree contents, dirty paths, active-session evidence,
-saved session report, current policy result, current staged command proofs, and
+saved session report, current policy result, current command proofs, and
 typed TASK completion. Its snapshot owns the exact evaluator input: Git dirty
 paths and relativized epochs when Git is available, otherwise session paths and
-epochs, plus the staged command proofs loaded at capture time. It also binds the
+epochs, plus the worktree and staged command proofs loaded at capture time. It also binds the
 concrete targets selected by dynamic evidence and freshness templates, their
 trusted filesystem identities, native-assurance authority observations, and
 the current temporal freshness verdict. Policy evaluation consumes that
@@ -2203,9 +2204,9 @@ reconc check . --write internal/example.go --command-success 'go test ./...'
 
 The first command explicitly compiles policy into the local lockfile. The
 second command shows that a protected source write needs test evidence. The
-third command supplies current evidence. Session evidence carries causal write
-epochs: a successful command recorded before a later matching write is stale
-and must be rerun. Later writes outside the rule trigger do not invalidate it.
+third command supplies current evidence. A recorded success stays valid while
+the content under the rule's paths is unchanged and is stale after any matching
+change. Changes outside the rule's paths do not invalidate it.
 Explicit `--command-success` evidence applies to the complete evaluation snapshot.
 Every value-taking flag rejects a following option token as a missing value.
 For evidence flags on `check`, `ci`, `assert`, `fix`, `explain`, and `impact`,
@@ -2982,6 +2983,8 @@ per-session ceilings already bound, so a concurrent session never loses
 referenced evidence. They are removed only together with their state file, in
 the same pass and under its session lease. Unreferenced objects and
 directories remain subject to the class and total budgets.
+Worktree receipts and pending start observations share the `worktree-proofs`
+class: at most 64 files, 4 MiB, and 24 hours, oldest first.
 Valid, unexpired command receipts for the exact current HEAD and Git index are
 protected in both the command-proof class and total-state passes. Retention
 uses the evidence loader's receipt validation, including digest and filename,
@@ -3189,19 +3192,58 @@ redirects; added shell operators, pipelines, background jobs, and dynamic argume
 cannot qualify by prefix alone. Explicit exact command contracts retain their
 semantics, so authors opt in deliberately. Ordering semantics differ by
 design: `require_command` is presence-only (the command may have run before
-the triggering write), while `require_command_success` additionally enforces
-the write-epoch freshness contract.
+the triggering write), while `require_command_success` additionally requires
+the content the command ran on.
+
+### Content-bound command evidence
+
+A success of `require_command_success`, of a composite child of that kind, or of
+a command-backed assurance gate is bound to repository content, not to the
+order of events. Reconc observes the work state before and after the command:
+the HEAD commit plus the identity of every path that differs from it, including
+untracked files that are not ignored. An identity covers the raw bytes, the
+owner's executable bit, a symlink's target, and a submodule's state.
+
+- **When it is observed.** At PreToolUse and PostToolUse for a command the
+  compiled policy expects, and at process start and end for `reconc exec`. The
+  two events are paired by the host's tool-use ID, or by the command text when
+  the host sends none. Each observation is one `git status`; other commands
+  start no Git process for it.
+- **When it is valid.** No path under the rule's `when_paths` may differ from
+  the content the command ran on. Without `when_paths`, every path counts. A
+  shell edit, a generator, a checkout, another process, or an earlier session
+  invalidates a success as a write tool does. A `touch`, staging, a commit of
+  the tested content, an exact revert, and changes elsewhere do not.
+- **Changes during the run.** A path that changed between start and end is not
+  proven, and the violation names at most eight such paths.
+- **Where it lives.** A receipt in the private project state directory
+  `worktree-proofs`, for 24 hours. It belongs to the repository content, so a
+  new session, an ended session, and `reconc exec` without a session all work.
+  Its digest, filename, repository, size, and age are checked on every load.
+- **Where it applies.** The Stop hook and `reconc done`. A receipt never lets
+  another session's command violate a `forbid_command` rule, and policy scripts
+  see only receipts whose whole content is unchanged.
+
+Outside Git, without a pre-event, with more than 4,096 changed paths, or when
+an observation fails, the write epoch decides: a success is stale once a later
+matching write is recorded. A failed observation never blocks the command.
+Comparison spans at most four earlier commits per evaluation; receipts from
+older ones do not count. Ignored files, environment variables, toolchain
+versions, network services, and paths marked `assume-unchanged` or
+`skip-worktree` are not part of the observed content.
+
+### Recording commands
 
 Command requirements recommend `reconc exec . --shell -- '<command>'` to record
-the actual execution in the active session. Their typed actions use `argv` with
+the actual execution. Their typed actions use `argv` with
 the entire configured shell command in one argument, preserving quotes,
 pipelines, expansions and redirects without reparsing it. Session success
 requirements still accept authoritative host outcomes, including consistent
 structured Codex exit metadata and Claude command results. Output text alone
 does not certify execution or success. `--staged` additionally binds success to
 HEAD and the exact index; it is required for staged commit proof rather than
-ordinary session evidence. Later relevant writes invalidate session success,
-and candidate changes invalidate staged proof. Presence-only command rules
+ordinary session evidence. Later relevant changes invalidate a success, and
+candidate changes invalidate staged proof. Presence-only command rules
 retain their existing ordering semantics.
 
 Glob patterns are configuration text and trim surrounding whitespace before
@@ -3594,8 +3636,10 @@ applicable manifests are likewise errors. Changed manifests that stack detection
 would never visit, including ignored dependency/build trees and paths deeper
 than six levels, are not treated as module roots.
 
-Command-backed gates retain successful-result epochs and compare them with the
-latest write in the affected module's effective scope. Package-script checks use
+Command-backed gates accept a content-bound success only when no path in the
+affected module changed since the run. A success without observed content
+retains its epoch, which is compared with the latest write in the module's
+effective scope. Package-script checks use
 the nearest matching package owner, so a later write in another package does not
 expire independent evidence. Root gates use the supplied changed paths. Legacy
 zero-epoch successes remain valid only when the required write epoch is zero;
@@ -4346,7 +4390,7 @@ summarizes the core runtime responsibilities:
 - `internal/grokacp`: strict Grok ACP client plus Unix-socket and Windows named-pipe leader steering/probing
 - `internal/jsonl`: bounded, locked JSONL append and archive rings; a failed or short append is cut back to the file's prior size under the held lock, so no torn record joins the next one
 - `internal/pathidentity`: Unix symlink and Windows reparse-point/8.3 filesystem identity; on macOS only directories and regular files are opened for their descriptor path, so a FIFO or device never blocks resolution
-- `internal/commandproof`: commit-candidate-bound staged command-success receipts
+- `internal/commandproof`: staged and worktree content-bound command-success receipts
 - `internal/cievidence`: offline authenticated CI snapshots bound to independently required checks and an exact Git candidate
 - `internal/completiongate`: final policy, candidate, command-proof, and TASK completion contract
 - `internal/proofbundle`: deterministic portable JSON and Markdown completion evidence
@@ -4358,6 +4402,7 @@ summarizes the core runtime responsibilities:
 - `internal/tasklifecycle`: typed TASK profiles, validation, bounded briefing,
   recoverable transactions
 - `internal/tui`: dependency-free terminal dashboard
+- `internal/workstate`: repository content a command ran on, and its comparison
 
 Key invariants:
 

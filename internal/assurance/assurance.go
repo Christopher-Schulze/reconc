@@ -43,6 +43,11 @@ type CommandEvidence struct {
 	Command          string
 	WorkingDirectory string
 	EvidenceEpoch    uint64
+	// ContentBound replaces the epoch: the command proves every path except
+	// ChangedPaths. ContentUnknown marks content that can no longer be proven.
+	ContentBound   bool
+	ContentUnknown bool
+	ChangedPaths   []string
 }
 
 // Finding is one precise gate failure and its direct remediation.
@@ -157,9 +162,12 @@ type assuranceIdentityChangedPath struct {
 }
 
 type assuranceIdentityCommandEvidence struct {
-	Command          string `json:"command"`
-	WorkingDirectory string `json:"working_directory,omitempty"`
-	EvidenceEpoch    uint64 `json:"evidence_epoch"`
+	Command          string   `json:"command"`
+	WorkingDirectory string   `json:"working_directory,omitempty"`
+	EvidenceEpoch    uint64   `json:"evidence_epoch"`
+	ContentBound     bool     `json:"content_bound,omitempty"`
+	ContentUnknown   bool     `json:"content_unknown,omitempty"`
+	ChangedPaths     []string `json:"changed_paths,omitempty"`
 }
 
 type assuranceIdentityInput struct {

@@ -42,10 +42,11 @@ func enforceStateTotal(
 	maxAges := map[string]time.Duration{
 		"sessions": options.Policy.Sessions.MaxAge, "reports": options.Policy.Reports.MaxAge,
 		"locks": options.Policy.Locks.MaxAge, "command-proofs": options.Policy.CommandProofs.MaxAge,
+		"worktree-proofs":  options.Policy.WorktreeProofs.MaxAge,
 		"policy-decisions": options.Policy.PolicyDecisions.MaxAge, "pre-decisions": options.Policy.PreDecisions.MaxAge,
 		"evidence-taint-resolutions": options.Policy.TaintResolutions.MaxAge,
 	}
-	for _, dir := range []string{"sessions", "reports", "locks", "command-proofs", "policy-decisions", "pre-decisions", "evidence-taint-resolutions"} {
+	for _, dir := range []string{"sessions", "reports", "locks", "command-proofs", "worktree-proofs", "policy-decisions", "pre-decisions", "evidence-taint-resolutions"} {
 		path := filepath.Join(project, dir)
 		entries, err := boundedio.ReadDirNoSymlink(path, maxRetentionDirectoryEntries)
 		if err != nil {

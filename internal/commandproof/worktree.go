@@ -1,0 +1,142 @@
+package commandproof
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/commandreceipt"
+	"reconc.dev/reconc/internal/privatefs"
+	"reconc.dev/reconc/internal/retention"
+	"reconc.dev/reconc/internal/workstate"
+)
+
+// worktreeStartPrefix separates start records from receipts in one directory,
+// so both share one retention class.
+const worktreeStartPrefix = "start-"
+
+// MaxReceiptFiles bounds the entries one receipt directory may hold.
+const MaxReceiptFiles = maxProofFiles
+
+// WorktreeStart is the content observed before a host runs a command. The post
+// event of the same call turns it into a receipt or discards it.
+type WorktreeStart struct {
+	Command   string          `json:"command"`
+	Epoch     uint64          `json:"epoch"`
+	State     workstate.State `json:"state"`
+	StartedAt time.Time       `json:"started_at"`
+	// Ambiguous marks a key that a second start reused before the first ended.
+	Ambiguous bool `json:"ambiguous,omitempty"`
+}
+
+// WorktreeProofDir is the private directory of worktree receipts. repoRoot is
+// the canonical repository root.
+func WorktreeProofDir(repoRoot string) string {
+	return filepath.Join(retention.ProjectDir(retention.ResolveStateRoot(), repoRoot), "worktree-proofs")
+}
+
+// SaveWorktreeStart records the content before one host command.
+func SaveWorktreeStart(repoRoot, key string, start WorktreeStart) error {
+	data, err := json.Marshal(start)
+	if err != nil {
+		return fmt.Errorf("marshal worktree start: %w", err)
+	}
+	return writeWorktreeFile(repoRoot, worktreeStartPrefix+key+".json", data)
+}
+
+// LoadWorktreeStart returns the start record of key when one exists.
+func LoadWorktreeStart(repoRoot, key string) (WorktreeStart, bool, error) {
+	data, err := boundedio.ReadRegularFile(worktreeStartPath(repoRoot, key), commandreceipt.WorktreeMaxSize)
+	if errors.Is(err, os.ErrNotExist) {
+		return WorktreeStart{}, false, nil
+	}
+	if err != nil {
+		return WorktreeStart{}, false, fmt.Errorf("read worktree start: %w", err)
+	}
+	var start WorktreeStart
+	if err := json.Unmarshal(data, &start); err != nil {
+		return WorktreeStart{}, false, fmt.Errorf("decode worktree start: %w", err)
+	}
+	return start, true, nil
+}
+
+// RemoveWorktreeStart discards the start record of key.
+func RemoveWorktreeStart(repoRoot, key string) error {
+	if err := os.Remove(worktreeStartPath(repoRoot, key)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove worktree start: %w", err)
+	}
+	return nil
+}
+
+func worktreeStartPath(repoRoot, key string) string {
+	return filepath.Join(WorktreeProofDir(repoRoot), worktreeStartPrefix+key+".json")
+}
+
+// StoreWorktreeSuccess publishes one successful command with the content it
+// ran on.
+func StoreWorktreeSuccess(proof commandreceipt.WorktreeProof) error {
+	proof.Command = strings.TrimSpace(proof.Command)
+	sealed, err := proof.Seal()
+	if err != nil {
+		return err
+	}
+	identity, err := sealed.Identity()
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(sealed)
+	if err != nil {
+		return fmt.Errorf("marshal worktree proof: %w", err)
+	}
+	return writeWorktreeFile(proof.RepoRoot, identity+".json", data)
+}
+
+func writeWorktreeFile(repoRoot, name string, data []byte) error {
+	if len(data) > commandreceipt.WorktreeMaxSize {
+		return fmt.Errorf("worktree proof exceeds %d bytes", commandreceipt.WorktreeMaxSize)
+	}
+	dir := WorktreeProofDir(repoRoot)
+	if err := privatefs.RepairDirectory(dir); err != nil {
+		return fmt.Errorf("secure worktree proof directory: %w", err)
+	}
+	if _, err := privatefs.WritePrivateIfChanged(filepath.Join(dir, name), data, 0o600); err != nil {
+		return fmt.Errorf("write worktree proof: %w", err)
+	}
+	return nil
+}
+
+// LoadWorktreeSuccesses returns every unexpired, untampered worktree receipt
+// of the repository. The caller decides which content is still current.
+// Invalid receipts never become policy evidence.
+func LoadWorktreeSuccesses(repoRoot string, now time.Time) ([]commandreceipt.WorktreeProof, error) {
+	dir := WorktreeProofDir(repoRoot)
+	entries, err := boundedio.ReadDirNoSymlink(dir, maxProofFiles)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read worktree proofs: %w", err)
+	}
+	maxAge := retention.DefaultPolicy().WorktreeProofs.MaxAge
+	var proofs []commandreceipt.WorktreeProof
+	for _, entry := range entries {
+		if !proofReceiptEntry(entry) || strings.HasPrefix(entry.Name(), worktreeStartPrefix) {
+			continue
+		}
+		data, readErr := boundedio.ReadRegularFile(filepath.Join(dir, entry.Name()), commandreceipt.WorktreeMaxSize)
+		if readErr != nil {
+			continue
+		}
+		proof, decodeErr := commandreceipt.DecodeWorktree(data, entry.Name(), now.UTC(), maxAge)
+		if decodeErr != nil || proof.RepoRoot != repoRoot {
+			continue
+		}
+		proofs = append(proofs, proof)
+	}
+	return proofs, nil
+}

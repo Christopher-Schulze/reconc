@@ -17,5 +17,15 @@ func matchingCommandResults(results []CommandResult, expected []string, outcome 
 }
 
 func matchingCommandResultsSince(results []CommandResult, expected []string, outcome string, repoRoot string, minimumEpoch uint64, match policy.CommandMatch) []string {
-	return matchingCommandResultsSinceWithEvidence(nil, nil, results, expected, outcome, repoRoot, minimumEpoch, match)
+	return matchingCommandResultsWithoutScope(nil, nil, results, expected, outcome, repoRoot, minimumEpoch, match)
+}
+
+// matchingCommandResultsWithoutScope matches results that carry no content
+// binding, where a scope cannot change the answer or fail.
+func matchingCommandResultsWithoutScope(evidence *commandEvidenceIndex, cache *commandInvocationCache, results []CommandResult, expected []string, outcome string, repoRoot string, minimumEpoch uint64, match policy.CommandMatch) []string {
+	matched, err := matchingCommandResultsSinceWithEvidence(evidence, cache, results, expected, outcome, repoRoot, minimumEpoch, contentScope{}, match)
+	if err != nil {
+		panic(err)
+	}
+	return matched
 }

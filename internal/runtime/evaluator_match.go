@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/policy"
@@ -134,9 +136,9 @@ func executableCommandSegments(command string, depth int) ([]shellcommand.Invoca
 	return shellcommand.Invocations(command, maxCommandSubstitutionDepth-depth)
 }
 
-func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cache *commandInvocationCache, results []CommandResult, expected []string, outcome string, repoRoot string, minimumEpoch uint64, match policy.CommandMatch) []string {
+func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cache *commandInvocationCache, results []CommandResult, expected []string, outcome string, repoRoot string, minimumEpoch uint64, scope contentScope, match policy.CommandMatch) ([]string, error) {
 	if len(expected) == 0 {
-		return nil
+		return nil, nil
 	}
 	// Normalise both sides of the comparison (whitespace + RTK prefix +
 	// absolute repoRoot in cd). See matchingCommands for the rationale.
@@ -147,7 +149,16 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 	}
 	for index := range evidence.results {
 		result := &evidence.results[index]
-		if result.outcome != outcome || result.epoch < minimumEpoch {
+		if result.outcome != outcome {
+			continue
+		}
+		if result.content == nil {
+			if result.epoch < minimumEpoch {
+				continue
+			}
+		} else if current, err := scope.current(result.content); err != nil {
+			return nil, err
+		} else if !current {
 			continue
 		}
 		if successfulCommandMatchesExpected(result.normalized, normalizedExpected, match) {
@@ -172,7 +183,124 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 			}
 		}
 	}
-	return out
+	return out, nil
+}
+
+// contentScope decides whether the content a rule cares about is still the
+// content a command ran on.
+type contentScope struct {
+	matchers *runtimePathMatchers
+	patterns []string
+}
+
+func (scope contentScope) current(content *ContentBinding) (bool, error) {
+	if content.Unknown {
+		return false, nil
+	}
+	for _, changed := range [][]string{content.ChangedSince, content.ChangedDuringRun} {
+		relevant, err := scope.relevant(changed)
+		if err != nil || len(relevant) > 0 {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (scope contentScope) relevant(paths []string) ([]string, error) {
+	if len(scope.patterns) == 0 || len(paths) == 0 {
+		return paths, nil
+	}
+	if PatternHasAnyTemplateVar(scope.patterns) {
+		relevant := []string{}
+		for _, path := range paths {
+			_, _, matched, err := MatchTemplateAny(scope.patterns, path)
+			if err != nil {
+				return nil, err
+			}
+			if matched {
+				relevant = append(relevant, path)
+			}
+		}
+		return relevant, nil
+	}
+	return matchingPathsWithMatchers(scope.matchers, paths, scope.patterns)
+}
+
+// proven reports whether nothing in the repository changed since the command
+// ran.
+func (content *ContentBinding) proven() bool {
+	return !content.Unknown && len(content.ChangedSince) == 0 && len(content.ChangedDuringRun) == 0
+}
+
+// currentCommandResults drops receipts whose content changed. Consumers that
+// see only command and outcome would otherwise take them for current.
+func currentCommandResults(results []CommandResult) []CommandResult {
+	if !slices.ContainsFunc(results, staleReceipt) {
+		return results
+	}
+	return slices.DeleteFunc(slices.Clone(results), staleReceipt)
+}
+
+func staleReceipt(result CommandResult) bool {
+	return result.Content != nil && !result.Content.proven()
+}
+
+// currentReceiptCommands lets a receipt answer whether a command ran when the
+// session itself has no record of it.
+func currentReceiptCommands(ctx *evalContext, inputs ExecutionInputs, expected []string, match policy.CommandMatch) []string {
+	var commands []string
+	for _, result := range inputs.CommandResults {
+		if result.Content != nil && result.Content.proven() {
+			commands = append(commands, result.Command)
+		}
+	}
+	if len(commands) == 0 {
+		return nil
+	}
+	return matchingCommandsWithEvidence(nil, ctx.commandCache, commands, expected, ctx.repoRoot, match)
+}
+
+// maxStalePathsShown bounds the paths one explanation names.
+const maxStalePathsShown = 8
+
+// staleCommandEvidence explains why an earlier success of a required command
+// no longer counts. It returns "" when no such success exists.
+func staleCommandEvidence(ctx *evalContext, inputs ExecutionInputs, expected []string, scope contentScope, match policy.CommandMatch) (string, error) {
+	evidence := ctx.commandEvidence
+	if evidence == nil {
+		evidence = newCommandEvidenceIndex(inputs, ctx.repoRoot)
+	}
+	normalizedExpected := ctx.commandCache.normalizedExpectedCommands(expected, ctx.repoRoot)
+	for index := len(evidence.results) - 1; index >= 0; index-- {
+		result := &evidence.results[index]
+		if result.content == nil || result.content.Unknown || result.outcome != CommandOutcomeSuccess ||
+			!successfulCommandMatchesExpected(result.normalized, normalizedExpected, match) &&
+				!successfulCommandMatchesExpected(stripTrailingRedirects(result.normalized), normalizedExpected, match) {
+			continue
+		}
+		during, err := scope.relevant(result.content.ChangedDuringRun)
+		if err != nil {
+			return "", err
+		}
+		if len(during) > 0 {
+			return fmt.Sprintf("%s passed, but %s changed while it ran.", quote(result.raw), boundedPathList(during)), nil
+		}
+		since, err := scope.relevant(result.content.ChangedSince)
+		if err != nil {
+			return "", err
+		}
+		if len(since) > 0 {
+			return fmt.Sprintf("%s passed earlier, but %s changed since.", quote(result.raw), boundedPathList(since)), nil
+		}
+	}
+	return "", nil
+}
+
+func boundedPathList(paths []string) string {
+	if len(paths) <= maxStalePathsShown {
+		return joinForHumans(paths)
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(paths[:maxStalePathsShown], ", "), len(paths)-maxStalePathsShown)
 }
 
 func successfulCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {

@@ -221,7 +221,7 @@ func TestCommandEvidenceIndexPreservesOrderAndFreshness(t *testing.T) {
 	if got := matchingCommandsWithEvidence(index, cache, inputs.Commands, []string{"go  test ./..."}, "/repo", policy.CommandMatchExact); !reflect.DeepEqual(got, []string{"rtk go  test ./...", "go test ./..."}) {
 		t.Fatalf("command evidence matching = %#v", got)
 	}
-	if got := matchingCommandResultsSinceWithEvidence(index, cache, inputs.CommandResults, []string{"go test ./..."}, CommandOutcomeSuccess, "/repo", 9, policy.CommandMatchExact); !reflect.DeepEqual(got, []string{"cd /repo && go test ./... > result.log"}) {
+	if got := matchingCommandResultsWithoutScope(index, cache, inputs.CommandResults, []string{"go test ./..."}, CommandOutcomeSuccess, "/repo", 9, policy.CommandMatchExact); !reflect.DeepEqual(got, []string{"cd /repo && go test ./... > result.log"}) {
 		t.Fatalf("fresh result matching = %#v", got)
 	}
 }
@@ -278,7 +278,7 @@ func TestEvidenceMatchingReusesThePerEvaluationIndex(t *testing.T) {
 
 	index = newCommandEvidenceIndex(ExecutionInputs{CommandResults: []CommandResult{{Command: "sentinel-command", Outcome: "success"}}}, "")
 	index.results[0].stripped, index.results[0].strippedReady = "go test ./...", true
-	matched := matchingCommandResultsSinceWithEvidence(index, nil, nil, []string{"go test ./..."}, "success", "", 0, policy.CommandMatchExact)
+	matched := matchingCommandResultsWithoutScope(index, nil, nil, []string{"go test ./..."}, "success", "", 0, policy.CommandMatchExact)
 	if len(matched) != 1 || matched[0] != "sentinel-command" {
 		t.Fatalf("redirect matching recomputed the stripped command instead of reusing it: %v", matched)
 	}
