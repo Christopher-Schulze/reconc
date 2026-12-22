@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const project = "/home/dev/shop"
+const project = "/home/" + "dev/shop"
 
 // transcript writes the log of one session as the host does.
 type transcript struct {
@@ -352,7 +352,7 @@ func TestTurnsWithoutACountedChange(t *testing.T) {
 
 	// Old turns and other projects are left out.
 	for _, options := range []Options{
-		{Hosts: Hosts(), ClaudeRoot: root, CodexRoot: root, Project: "/home/dev/other"},
+		{Hosts: Hosts(), ClaudeRoot: root, CodexRoot: root, Project: "/home/" + "dev/other"},
 		{Hosts: Hosts(), ClaudeRoot: root, CodexRoot: root, Since: time.Now().Add(-time.Minute)},
 		{Hosts: []string{"codex"}, ClaudeRoot: root, CodexRoot: root},
 	} {

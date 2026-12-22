@@ -21,7 +21,7 @@ var (
 
 // DecodeFile reads and strictly verifies one bounded regular proof bundle.
 func DecodeFile(filePath string) (*Bundle, error) {
-	body, err := readBundleFile(filePath)
+	body, err := ReadFile(filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,8 @@ func validateRequiredArrayObjects(body []byte, name string, fields ...string) er
 	return nil
 }
 
-func readBundleFile(filePath string) ([]byte, error) {
+// ReadFile reads one bounded regular proof file without following a link.
+func ReadFile(filePath string) ([]byte, error) {
 	identity, err := os.Lstat(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("inspect proof bundle: %w", err)

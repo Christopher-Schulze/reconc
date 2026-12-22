@@ -11,7 +11,7 @@ import (
 
 func runProof(args []string, version string, stdout io.Writer) error {
 	if len(args) > 0 && args[0] == "verify" {
-		return runProofVerify(args[1:], stdout)
+		return runProofVerify(args[1:], version, stdout)
 	}
 	return runProofExport(args, version, stdout)
 }
@@ -20,6 +20,9 @@ func runProofExport(args []string, version string, stdout io.Writer) error {
 	options, err := parseProofExportOptions(args)
 	if err != nil {
 		return err
+	}
+	if options.format == "in-toto" {
+		return exportStatement(options, version, stdout)
 	}
 	bundle, err := proofbundle.Generate(options.repo, version)
 	if err != nil {
@@ -33,6 +36,24 @@ func runProofExport(args []string, version string, stdout io.Writer) error {
 		return err
 	}
 	if !bundle.OK {
+		return &CLIError{ExitCode: 2, Message: ""}
+	}
+	return nil
+}
+
+func exportStatement(options proofExportOptions, version string, stdout io.Writer) error {
+	statement, err := proofbundle.GenerateStatement(options.repo, version)
+	if err != nil {
+		return &CLIError{ExitCode: 1, Message: "reconc proof: " + err.Error()}
+	}
+	body, err := proofbundle.MarshalStatement(statement)
+	if err != nil {
+		return &CLIError{ExitCode: 1, Message: "reconc proof: render statement: " + err.Error()}
+	}
+	if err := writeProofExport(body, options.outputPath, stdout); err != nil {
+		return err
+	}
+	if statement.Predicate.Result == proofbundle.ResultFailed {
 		return &CLIError{ExitCode: 2, Message: ""}
 	}
 	return nil
@@ -52,10 +73,10 @@ func parseProofExportOptions(args []string) (proofExportOptions, error) {
 		case "--format":
 			value, ok := nextArgValue(args, &index, argument, argValueNoLeadingDash)
 			if !ok {
-				return options, &CLIError{ExitCode: 1, Message: "reconc proof: --format requires json or markdown"}
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof: --format requires json, markdown, or in-toto"}
 			}
-			if value != "json" && value != "markdown" {
-				return options, &CLIError{ExitCode: 1, Message: "reconc proof: --format must be json or markdown"}
+			if value != "json" && value != "markdown" && value != "in-toto" {
+				return options, &CLIError{ExitCode: 1, Message: "reconc proof: --format must be json, markdown, or in-toto"}
 			}
 			options.format = value
 		case "--output":

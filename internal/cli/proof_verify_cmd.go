@@ -12,10 +12,13 @@ import (
 
 const proofVerificationFormatVersion = "reconc-proof-verification/v1"
 
+const statementVerificationTrust = "An in-toto statement has no digest of its own. Its signature proves who made it; --repo proves that it describes this repository."
+
 const proofVerificationTrust = "The unsigned self-digest proves bundle integrity, not author identity or trusted publication provenance."
 
 type proofVerificationReport struct {
 	FormatVersion        string   `json:"format_version"`
+	ProofFormat          string   `json:"proof_format,omitempty"`
 	Status               string   `json:"status"`
 	IntegrityValid       bool     `json:"integrity_valid"`
 	Decision             string   `json:"decision,omitempty"`
@@ -34,12 +37,12 @@ type proofVerifyOptions struct {
 	jsonOutput bool
 }
 
-func runProofVerify(args []string, stdout io.Writer) error {
+func runProofVerify(args []string, version string, stdout io.Writer) error {
 	options, err := parseProofVerifyOptions(args)
 	if err != nil {
 		return err
 	}
-	report, exitCode := verifyProofFile(options)
+	report, exitCode := verifyProofFile(options, version)
 	if err := writeProofVerificationReport(report, options.jsonOutput, stdout); err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc proof verify: write report: " + err.Error()}
 	}
@@ -80,12 +83,20 @@ func parseProofVerifyOptions(args []string) (proofVerifyOptions, error) {
 	return options, nil
 }
 
-func verifyProofFile(options proofVerifyOptions) (proofVerificationReport, int) {
+func verifyProofFile(options proofVerifyOptions, version string) (proofVerificationReport, int) {
 	report := proofVerificationReport{
 		FormatVersion: proofVerificationFormatVersion,
 		Status:        "error", Mismatches: []string{}, Trust: proofVerificationTrust,
 	}
-	bundle, err := proofbundle.DecodeFile(options.filePath)
+	body, err := proofbundle.ReadFile(options.filePath)
+	if err != nil {
+		report.Status, report.Detail = proofVerificationError(err)
+		return report, 1
+	}
+	if proofbundle.IsStatement(body) {
+		return verifyStatementFile(body, options, version)
+	}
+	bundle, err := proofbundle.Decode(body)
 	if err != nil {
 		report.Status, report.Detail = proofVerificationError(err)
 		return report, 1
@@ -118,6 +129,45 @@ func verifyProofFile(options proofVerifyOptions) (proofVerificationReport, int) 
 	return report, exitCode
 }
 
+func verifyStatementFile(body []byte, options proofVerifyOptions, version string) (proofVerificationReport, int) {
+	report := proofVerificationReport{
+		FormatVersion: proofVerificationFormatVersion, ProofFormat: "in-toto",
+		Status: "error", Mismatches: []string{}, Trust: statementVerificationTrust,
+	}
+	statement, err := proofbundle.DecodeStatement(body)
+	if err != nil {
+		report.Status, report.Detail = proofVerificationError(err)
+		return report, 1
+	}
+	exitCode := 0
+	report.Status, report.Decision, report.Detail = "valid", "pass", "the statement is well-formed"
+	switch statement.Predicate.Result {
+	case proofbundle.ResultWarned:
+		report.Decision = "warn"
+	case proofbundle.ResultFailed:
+		report.Status, report.Decision, exitCode = "blocking", "block", 2
+	}
+	if !options.bindRepo {
+		return report, exitCode
+	}
+	binding, note, err := proofbundle.VerifyStatementRepository(statement, options.repo, version)
+	if err != nil {
+		report.Status, report.Detail = "error", "local evaluation failed: "+err.Error()
+		return report, 1
+	}
+	report.LocalCandidateMatch = boolPointer(binding.Match)
+	report.Mismatches = binding.Mismatches
+	if binding.Match {
+		report.Detail += " and matches the present repository"
+	} else {
+		report.Status, report.Detail, exitCode = "candidate-mismatch", "the statement does not describe the present repository", 2
+	}
+	if note != "" {
+		report.Detail += "; " + note
+	}
+	return report, exitCode
+}
+
 func proofVerificationError(err error) (string, string) {
 	switch {
 	case errors.Is(err, proofbundle.ErrUnsupportedContract):
@@ -140,7 +190,11 @@ func writeProofVerificationReport(report proofVerificationReport, jsonOutput boo
 		return encoder.Encode(report)
 	}
 	fmt.Fprintf(output, "Proof verification: %s\n", report.Status)
-	fmt.Fprintf(output, "Integrity valid: %t\n", report.IntegrityValid)
+	if report.ProofFormat == "" {
+		fmt.Fprintf(output, "Integrity valid: %t\n", report.IntegrityValid)
+	} else {
+		fmt.Fprintf(output, "Format: %s\n", report.ProofFormat)
+	}
 	if report.Decision != "" {
 		fmt.Fprintf(output, "Decision: %s\n", report.Decision)
 	}

@@ -247,6 +247,15 @@ func (e *CompiledPolicyEvaluator) planForRoot(repoRoot string) *runtimePlan {
 	return e.rootedPlan
 }
 
+// TriggeredRuleIDs returns the rules that the normalized inputs of a report
+// triggered, satisfied or not, without evaluating them again.
+func (e *CompiledPolicyEvaluator) TriggeredRuleIDs(repoRoot string, inputs ExecutionInputs) ([]string, error) {
+	if e == nil || e.plan == nil {
+		return nil, fmt.Errorf("compiled policy evaluator is nil")
+	}
+	return matchedRuleIDs(repoRoot, e.planForRoot(repoRoot), inputs, inputs)
+}
+
 // RuleIDs returns every compiled candidate rule in stable lexical order.
 func (e *CompiledPolicyEvaluator) RuleIDs() []string {
 	if e == nil || e.plan == nil {
@@ -470,7 +479,11 @@ func matchedRuleIDs(repoRoot string, plan *runtimePlan, normalized, original Exe
 	}
 	ids := []string{}
 	for index := range plan.rules {
-		matched, err := ruleTriggerMatches(ctx, &plan.rules[index], normalized)
+		inputs := normalized
+		if plan.rules[index].Kind == policy.KindRequireCommandSuccess {
+			inputs = normalized.includingCommitted()
+		}
+		matched, err := ruleTriggerMatches(ctx, &plan.rules[index], inputs)
 		if err != nil {
 			return nil, err
 		}

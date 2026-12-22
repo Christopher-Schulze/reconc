@@ -133,7 +133,8 @@ write need an explicit --profile, and nothing is written before that.`,
 open step. Evidence flags ask a what-if question instead.
 Exit codes: 0 = nothing open, 2 = a blocking step is open, 1 = error.`,
 	"proof": `Evaluation is read-only. --output writes an artifact; choose a place outside the
-repository, or the proof no longer matches it.
+repository, or the proof no longer matches it. --format in-toto prints an
+unsigned in-toto test result and needs a clean, committed repository.
 Exit codes: 0 = pass, 2 = blocked, 1 = error.`,
 	"prune": `Bounds sessions, reports, locks, caches, receipts, logs, generated audit
 binaries and temporary files that Reconc owns.`,

@@ -18,6 +18,9 @@ const (
 	reportTerse policyReportFormat = "terse"
 	reportSARIF policyReportFormat = "sarif"
 	reportJUnit policyReportFormat = "junit"
+
+	// reportInToto is known to reconc ci only.
+	reportInToto policyReportFormat = "in-toto"
 )
 
 func resolvePolicyReportFormat(explicit string, jsonOutput, terse, allowTerse bool) (policyReportFormat, error) {

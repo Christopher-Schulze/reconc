@@ -91,8 +91,8 @@ The terminology is grounded in distinct source concepts:
   and [SLSA 1.2](https://slsa.dev/spec/v1.2/) provide the narrower provenance
   model: a claim is useful only when verification connects it to the process,
   inputs, and artifacts that produced it. Reconc applies that idea to current
-  repository state; it does not claim in-toto or SLSA conformance for agent
-  sessions.
+  repository state. `reconc proof --format in-toto` writes the official in-toto
+  test result predicate; no SLSA level is claimed.
 
 `Evidence freshness` is Reconc's operational term, not a new reward-hacking
 definition. A command success proves a rule only while the content the rule
@@ -3495,6 +3495,60 @@ The rule asks only after its command is proven for the present content:
   applies.
 - **CI.** `reconc ci`, the commit gate, and what-if questions judge a commit or
   an index instead of the worktree. They have no receipt and do not ask.
+
+### Sign a proof with in-toto tools
+
+`reconc proof . --format in-toto` prints an in-toto Statement v1 with the test
+result predicate `https://in-toto.io/attestation/test-result/v0.1`. Existing
+supply chain tools can sign, store, and verify it.
+
+| Field | Content |
+|---|---|
+| `subject` | the commit (`gitCommit`) and its tree (`gitTree`) |
+| `result` | `PASSED` if `done` passes, `WARNED` with open warnings, else `FAILED` |
+| `configuration` | SHA-256 of the policy lock and of the Reconc build |
+| `passedTests` | rules that the work triggered and met |
+| `warnedTests`, `failedTests` | rules that are not met; other failed checks by their check ID |
+
+A rule with `challenge` has a second entry `challenge:<rule-id>`. Rules that
+judge uncommitted edits were decided before the commit and do not appear. The
+statement holds rule IDs, never commands, output, or paths of changed files, and
+two exports of one state have identical bytes. It needs a clean, committed
+repository, because uncommitted content has no public identity. The exit code is
+2 for `FAILED`.
+
+Reconc does not sign and uses no network. With `cosign` and a key of your own:
+
+```bash
+reconc proof . --format in-toto --output statement.json
+cosign attest-blob --key cosign.key --statement statement.json --bundle proof.sigstore.json
+cosign verify-blob-attestation --key cosign.pub --bundle proof.sigstore.json \
+  --type https://in-toto.io/attestation/test-result/v0.1 \
+  --digest "$(git rev-parse HEAD)" --digestAlg gitCommit
+```
+
+By default `cosign` also publishes the signature in a public transparency log.
+
+In a GitHub workflow, `actions/attest` signs the predicate for a built artifact.
+The job needs `id-token: write` and `attestations: write`:
+
+```yaml
+- run: reconc proof . --format in-toto --output statement.json && jq .predicate statement.json > predicate.json
+- uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+  with:
+    subject-path: dist/app
+    predicate-type: https://in-toto.io/attestation/test-result/v0.1
+    predicate-path: predicate.json
+```
+
+In CI no agent session exists. `reconc ci . --base REF --format in-toto` states the
+policy decision about the commits since `REF` instead, with the results given by
+`--command-success` and `--command-failure`.
+
+`reconc proof verify statement.json --repo .` compares commit, tree, policy lock,
+result, and rule lists with the present repository. A statement has no digest of
+its own, so without `--repo` only its form is checked; authorship needs the
+signature. The build digest is compared when both sides run the same build.
 
 ### Scan past sessions
 

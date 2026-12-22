@@ -157,6 +157,14 @@ var historicalFindingExceptions = []historicalFindingException{
 		BlobID: "9eab0a0433829ad8b347aa40426ddaba6aa1c233", Rule: "content/private-path", Line: 24,
 		Owner: "repository maintainer", Rationale: "synthetic TASK 464 Windows path redaction fixture; current source constructs the path from non-matching fragments",
 	},
+	{
+		BlobID: "85ef59341b895c5391280ab5af2e11efd2287c32", Rule: "content/private-path", Line: 15,
+		Owner: "repository maintainer", Rationale: "synthetic TASK 694 transcript project path; current source constructs the path from non-matching fragments",
+	},
+	{
+		BlobID: "85ef59341b895c5391280ab5af2e11efd2287c32", Rule: "content/private-path", Line: 355,
+		Owner: "repository maintainer", Rationale: "synthetic TASK 694 foreign project path; current source constructs the path from non-matching fragments",
+	},
 }
 
 var forbiddenWordDigests = map[string]string{

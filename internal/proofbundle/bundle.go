@@ -154,9 +154,15 @@ type Bundle struct {
 // Generate evaluates current state without persisting or changing repository
 // data, then converts it to the portable public contract.
 func Generate(repo, version string) (*Bundle, error) {
+	bundle, _, _, err := generate(repo, version)
+	return bundle, err
+}
+
+func generate(repo, version string) (*Bundle, *completiongate.Report, commandproof.Snapshot, error) {
+	var snapshot commandproof.Snapshot
 	report, err := completiongate.Evaluate(repo, completiongate.Options{})
 	if err != nil {
-		return nil, fmt.Errorf("evaluate completion evidence: %w", err)
+		return nil, nil, snapshot, fmt.Errorf("evaluate completion evidence: %w", err)
 	}
 	root := filepath.Clean(report.RepoRoot)
 	bundle := &Bundle{
@@ -183,27 +189,28 @@ func Generate(repo, version string) (*Bundle, error) {
 	if report.Candidate.GitAvailable {
 		before, captureErr := commandproof.CaptureCurrent(root)
 		if captureErr != nil {
-			return nil, fmt.Errorf("capture command-proof candidate: %w", captureErr)
+			return nil, nil, snapshot, fmt.Errorf("capture command-proof candidate: %w", captureErr)
 		}
 		if before.Head != candidateCommit(report.Candidate.GitHead) {
-			return nil, errors.New("git HEAD changed after completion evaluation; retry")
+			return nil, nil, snapshot, errors.New("git HEAD changed after completion evaluation; retry")
 		}
 		proofs, loadErr := commandproof.LoadCurrentSuccesses(root, time.Now())
 		if loadErr != nil {
-			return nil, fmt.Errorf("load current command proofs: %w", loadErr)
+			return nil, nil, snapshot, fmt.Errorf("load current command proofs: %w", loadErr)
 		}
 		after, captureErr := commandproof.CaptureCurrent(root)
 		if captureErr != nil {
-			return nil, fmt.Errorf("confirm command-proof candidate: %w", captureErr)
+			return nil, nil, snapshot, fmt.Errorf("confirm command-proof candidate: %w", captureErr)
 		}
 		if after != before {
-			return nil, errors.New("git HEAD or staged index changed while exporting proof; retry")
+			return nil, nil, snapshot, errors.New("git HEAD or staged index changed while exporting proof; retry")
 		}
+		snapshot = before
 		bundle.Evidence.CommandProofs = commandProofs(proofs, before, report.Candidate)
 	}
 	latest, found, loadErr := policyproof.LoadLatest(root)
 	if loadErr != nil {
-		return nil, fmt.Errorf("load latest policy decision: %w", loadErr)
+		return nil, nil, snapshot, fmt.Errorf("load latest policy decision: %w", loadErr)
 	}
 	if found && latest.CandidateFingerprint != report.Candidate.Fingerprint && latest.Report != nil && latest.Report.Decision == runtime.DecisionBlock {
 		bundle.SupersededBlocks = append(bundle.SupersededBlocks, SupersededBlock{
@@ -214,28 +221,28 @@ func Generate(repo, version string) (*Bundle, error) {
 	}
 	stable, stateErr := agentsession.CaptureCompletionState(root)
 	if stateErr != nil {
-		return nil, fmt.Errorf("confirm completion candidate: %w", stateErr)
+		return nil, nil, snapshot, fmt.Errorf("confirm completion candidate: %w", stateErr)
 	}
 	if stable.Fingerprint != report.Candidate.Fingerprint {
-		return nil, errors.New("repository, policy, or active-session state changed while exporting proof; retry")
+		return nil, nil, snapshot, errors.New("repository, policy, or active-session state changed while exporting proof; retry")
 	}
 	sortBundle(bundle)
 	if err := verifyContract(bundle, false); err != nil {
-		return nil, err
+		return nil, nil, snapshot, err
 	}
 	canonical, err := canonicalBytes(bundle)
 	if err != nil {
-		return nil, fmt.Errorf("calculate proof bundle digest: %w", err)
+		return nil, nil, snapshot, fmt.Errorf("calculate proof bundle digest: %w", err)
 	}
 	bundle.Digest = hashBytes(canonical)
 	body, err := marshalIndented(bundle)
 	if err != nil {
-		return nil, err
+		return nil, nil, snapshot, err
 	}
 	if len(body) > MaxBytes {
-		return nil, fmt.Errorf("proof bundle exceeds %d bytes", MaxBytes)
+		return nil, nil, snapshot, fmt.Errorf("proof bundle exceeds %d bytes", MaxBytes)
 	}
-	return bundle, nil
+	return bundle, report, snapshot, nil
 }
 
 func buildIdentity(version string) Build {

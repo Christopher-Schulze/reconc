@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"time"
 
+	"reconc.dev/reconc/internal/gitexec"
+	"reconc.dev/reconc/internal/proofbundle"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
@@ -35,7 +38,7 @@ func runCI(args []string, reconcVersion string, stdout, stderr io.Writer) (resul
 		fmt.Fprintf(stderr, "reconc ci: skipped; %s\n", hookPauseLine(pause))
 		return nil
 	}
-	format, err := resolvePolicyReportFormat(options.format, options.jsonOutput, false, false)
+	format, err := resolveCIFormat(options)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc ci: " + err.Error()}
 	}
@@ -53,6 +56,37 @@ func runCI(args []string, reconcVersion string, stdout, stderr io.Writer) (resul
 	return finishCIDecision(reconcVersion, options.repo, format, options.outputPath, options.staged, stdout, candidate, gitMeta, report, startCI)
 }
 
+func resolveCIFormat(options ciOptions) (policyReportFormat, error) {
+	if options.format != string(reportInToto) || options.jsonOutput {
+		format, err := resolvePolicyReportFormat(options.format, options.jsonOutput, false, false)
+		if err != nil && options.format != "" && !options.jsonOutput {
+			err = fmt.Errorf("--format must be text, json, sarif, junit, or in-toto")
+		}
+		return format, err
+	}
+	if options.staged {
+		return "", fmt.Errorf("--format in-toto describes a commit; use --base instead of --staged")
+	}
+	return reportInToto, nil
+}
+
+func writeCIStatement(version, head, outputPath string, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, report *runtime.CheckReport) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := gitexec.CommandContext(ctx, candidate.RepoRoot, nil, "diff", "--quiet", head, "HEAD", "--").Run(); err != nil {
+		return &CLIError{ExitCode: 1, Message: "reconc ci: --format in-toto describes the checked-out commit, and --head has other content"}
+	}
+	statement, err := proofbundle.StatementForRange(candidate, version, report)
+	if err != nil {
+		return &CLIError{ExitCode: 1, Message: "reconc ci: " + err.Error()}
+	}
+	body, err := proofbundle.MarshalStatement(statement)
+	if err != nil {
+		return &CLIError{ExitCode: 1, Message: "reconc ci: render statement: " + err.Error()}
+	}
+	return writeProofExport(body, outputPath, stdout)
+}
+
 func finishCIDecision(reconcVersion, repo string, format policyReportFormat, outputPath string, staged bool, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, gitMeta runtime.GitDiffMetadata, report *runtime.CheckReport, start time.Time) error {
 	decisionEvent := "ci"
 	if staged {
@@ -64,6 +98,15 @@ func finishCIDecision(reconcVersion, repo string, format policyReportFormat, out
 	}
 	if err := maybeAudit("ci", report, reconcVersion, start); err != nil {
 		return writeCINativeFailure("ci", reconcVersion, repo, format, outputPath, stdout, candidate, fmt.Errorf("append audit evidence: %w", err))
+	}
+	if format == reportInToto {
+		if err := writeCIStatement(reconcVersion, gitMeta.Head, outputPath, stdout, candidate, report); err != nil {
+			return err
+		}
+		if report.Decision == runtime.DecisionBlock {
+			return &CLIError{ExitCode: 2, Message: ""}
+		}
+		return nil
 	}
 	if format.ciNative() {
 		if err := writeCINativeDecision("ci", reconcVersion, format, outputPath, stdout, candidate, ciGit(gitMeta), report); err != nil {
