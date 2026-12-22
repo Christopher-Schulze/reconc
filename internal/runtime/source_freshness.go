@@ -221,7 +221,9 @@ func observeSourceFreshnessWithContext(
 	addDirectory(directories, filepath.Join(reconcHome, "presets"))
 	addFile(files, filepath.Join(reconcHome, ingest.GlobalPolicyFilename))
 	for _, marker := range []string{"CLAUDE.md", "AGENTS.md", "start.md", ".reconc.yml", ".reconc.yaml"} {
-		addFile(files, filepath.Join(root, marker))
+		if !ingest.EntryDocumentAlias(root, marker) {
+			addFile(files, filepath.Join(root, marker))
+		}
 	}
 	for _, source := range sources {
 		if err := ctx.Err(); err != nil {
@@ -378,7 +380,9 @@ func newSourceFreshnessSeed(root string, bundle *ingest.SourceBundle) (sourceFre
 	}
 	seed.files[filepath.Clean(filepath.Join(reconcHome, ingest.GlobalPolicyFilename))] = sourceFreshnessSeedFile{}
 	for _, marker := range []string{"CLAUDE.md", "AGENTS.md", "start.md", ".reconc.yml", ".reconc.yaml"} {
-		seed.files[filepath.Clean(filepath.Join(root, marker))] = sourceFreshnessSeedFile{}
+		if !ingest.EntryDocumentAlias(root, marker) {
+			seed.files[filepath.Clean(filepath.Join(root, marker))] = sourceFreshnessSeedFile{}
+		}
 	}
 	for _, source := range bundle.Sources {
 		physical, _, err := freshnessSourcePath(root, runtimeSource{Kind: source.Kind, Path: source.Path})

@@ -81,6 +81,7 @@ func TestInitializeMatureRepositoryRequiresExplicitProfileWithoutWriting(t *test
 	bootstrapTestHome(t)
 	repo := t.TempDir()
 	writeBootstrapTestFile(t, repo, "AGENTS.md", "# User contract\n", 0o644)
+	writeBootstrapTestFile(t, repo, ".reconc.yml", "rules: []\n", 0o644)
 	before := bootstrapTreeSnapshot(t, repo)
 
 	report, err := Initialize(InitRequest{RepoRoot: repo}, "test-version")
@@ -100,25 +101,12 @@ func TestInitializeManagedBlockAcceptancePreservesUserBytes(t *testing.T) {
 	original := "# User contract\n\nKeep this exact.\n"
 	writeBootstrapTestFile(t, repo, "AGENTS.md", original, 0o644)
 
-	drift, err := Initialize(InitRequest{
-		RepoRoot: repo, Profile: ProfileMinimal, NoHooks: true,
-	}, "test-version")
-	if err != nil || drift.Status != InitDrift || len(drift.Candidates) != 1 ||
-		!strings.Contains(drift.NextAction, "--accept-managed-blocks") {
-		t.Fatalf("drift init = %+v err=%v", drift, err)
-	}
-	body, err := os.ReadFile(filepath.Join(repo, "AGENTS.md"))
-	if err != nil || string(body) != original {
-		t.Fatalf("drift changed user document: body=%q err=%v", body, err)
-	}
-
-	accepted, err := Initialize(InitRequest{
-		RepoRoot: repo, Profile: ProfileMinimal, NoHooks: true, AcceptManagedBlocks: true,
-	}, "test-version")
-	if err != nil || accepted.Status != InitComplete {
+	accepted, err := Initialize(InitRequest{RepoRoot: repo, NoHooks: true}, "test-version")
+	if err != nil || accepted.Status != InitComplete || len(accepted.Candidates) != 0 ||
+		len(accepted.Notes) != 1 || !strings.Contains(accepted.Notes[0], "AGENTS.md") {
 		t.Fatalf("accepted init = %+v err=%v", accepted, err)
 	}
-	body, err = os.ReadFile(filepath.Join(repo, "AGENTS.md"))
+	body, err := os.ReadFile(filepath.Join(repo, "AGENTS.md"))
 	if err != nil || !strings.HasPrefix(string(body), original) ||
 		!strings.Contains(string(body), agentBlockStart) {
 		t.Fatalf("accepted init lost user bytes: body=%q err=%v", body, err)

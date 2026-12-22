@@ -178,7 +178,8 @@ func validateInstallReceipt(plan *Plan, receipt *InstallReceipt) error {
 		actions[action.Path] = action
 	}
 	for index, entry := range receipt.Entries {
-		if entry.Path == "" || !validSHA256(entry.SHA256) || (entry.Mode != 0o600 && entry.Mode != 0o644 && entry.Mode != 0o755) {
+		if entry.Path == "" || !validSHA256(entry.SHA256) ||
+			entry.Mode != 0o600 && entry.Mode != 0o644 && entry.Mode != 0o755 && (entry.BlockStart == "" || !keepsOwnerMode(entry.Mode)) {
 			return fmt.Errorf("bootstrap install receipt entry %d is invalid", index)
 		}
 		if _, err := safeBootstrapTarget(plan.RepoRoot, entry.Path); err != nil {

@@ -632,7 +632,7 @@ func planSyncArtifact(root string, artifact desiredArtifact, owned ManagedFile, 
 			action.CandidatePath = syncCandidatePath(action)
 			return action, nil
 		}
-		if action.CurrentSHA256 == desiredSHA && modeSatisfies(info.Mode(), artifact.mode) {
+		if action.CurrentSHA256 == desiredSHA && (modeSatisfies(info.Mode(), artifact.mode) || keepsOwnerMode(uint32(info.Mode().Perm()))) {
 			action.State = SyncUnchanged
 			action.Reason = "managed block and preserved outside bytes already match the target product"
 			return action, nil

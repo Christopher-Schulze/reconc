@@ -74,7 +74,8 @@ func acceptManagedCandidatesLocked(plan *Plan, report *Report) (*ManagedAcceptan
 			continue
 		}
 		start, end := managedMarkersForAction(action)
-		if start == "" || !reported[action.CandidatePath] {
+		merged := mergesHookSettings(plan.Selection, action.Component)
+		if start == "" && !merged || !reported[action.CandidatePath] {
 			result.Remaining = append(result.Remaining, action.Path)
 			continue
 		}
@@ -100,14 +101,16 @@ func acceptManagedCandidatesLocked(plan *Plan, report *Report) (*ManagedAcceptan
 		if bytesSHA256(desired) != action.DesiredSHA256 || !modeSatisfies(desiredMode, action.Mode) {
 			return result, fmt.Errorf("managed acceptance candidate is not plan-exact: %s", action.CandidatePath)
 		}
-		stripped, found, err := stripReceiptManagedBlock(string(desired), start, end)
-		if err != nil {
-			return result, fmt.Errorf("inspect managed candidate %s: %w", action.CandidatePath, err)
-		}
-		pureBase := string(current)
-		pureAppendBase := pureBase + managedAppendSeparator(pureBase)
-		if !found || (stripped != pureBase && stripped != pureAppendBase) {
-			return result, fmt.Errorf("candidate %s changes content outside its Reconc managed block", action.CandidatePath)
+		if !merged {
+			stripped, found, err := stripReceiptManagedBlock(string(desired), start, end)
+			if err != nil {
+				return result, fmt.Errorf("inspect managed candidate %s: %w", action.CandidatePath, err)
+			}
+			pureBase := string(current)
+			pureAppendBase := pureBase + managedAppendSeparator(pureBase)
+			if !found || (stripped != pureBase && stripped != pureAppendBase) {
+				return result, fmt.Errorf("candidate %s changes content outside its Reconc managed block", action.CandidatePath)
+			}
 		}
 		mutations = append(mutations,
 			removalMutation{relative: action.Path, path: target, before: current, after: desired, mode: currentMode, identity: currentInfo},

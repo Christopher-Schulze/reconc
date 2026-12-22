@@ -138,9 +138,9 @@ func inspectDirectoryWithContext(ctx context.Context, dir, originalStart string)
 	if err := ctx.Err(); err != nil {
 		return DiscoveryResult{}, false, err
 	}
-	claude := filepathIfRegular(dir, "CLAUDE.md")
-	agents := filepathIfRegular(dir, "AGENTS.md")
-	startMD := filepathIfRegular(dir, "start.md")
+	claude := entryDocument(dir, "CLAUDE.md")
+	agents := entryDocument(dir, "AGENTS.md")
+	startMD := entryDocument(dir, "start.md")
 
 	configs := []string{}
 	for _, name := range ConfigCandidates {
@@ -246,6 +246,33 @@ func cloneStringSlice(values []string) []string {
 // file exists and is regular; nil otherwise. The returned string is
 // repo-relative by convention so callers can render it without leaking
 // the absolute path.
+func entryDocument(dir, name string) *string {
+	if EntryDocumentAlias(dir, name) {
+		return nil
+	}
+	return filepathIfRegular(dir, name)
+}
+
+// EntryDocumentAlias reports whether an entry document of dir is a symlink to
+// another entry document next to it. Its content is read there, so the link
+// itself is no policy source. Any other symlink stays an error for its reader.
+func EntryDocumentAlias(dir, name string) bool {
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	target, err := os.Readlink(filepath.Join(dir, name))
+	if err != nil {
+		return false
+	}
+	target = filepath.Clean(target)
+	if target == name || target != "CLAUDE.md" && target != "AGENTS.md" && target != "start.md" {
+		return false
+	}
+	resolved, err := os.Lstat(filepath.Join(dir, target))
+	return err == nil && resolved.Mode().IsRegular()
+}
+
 func filepathIfRegular(dir, name string) *string {
 	if isRegularFile(filepath.Join(dir, name)) {
 		out := name

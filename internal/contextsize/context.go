@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/pathidentity"
 )
 
@@ -115,6 +116,10 @@ func Scan(repoRoot string, files []string, tokenBudget int) (report ScanReport, 
 			continue
 		}
 		seen[rel] = struct{}{}
+		if ingest.EntryDocumentAlias(root, rel) {
+			// The linked document next to it is counted once, under its own name.
+			continue
+		}
 		fr := FileReport{Path: rel}
 		info, exists, err := contextFileInfoRoot(rootHandle, rel, rootHandle.Open)
 		if err != nil {

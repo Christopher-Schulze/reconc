@@ -647,7 +647,7 @@ func TestRunBootstrapHintsAndAgentInstall(t *testing.T) {
 	})
 }
 
-func TestBootstrapRequiresSubcommandAndInitOffersManagedBlockOptIn(t *testing.T) {
+func TestBootstrapRequiresSubcommandAndInitAppendsManagedBlock(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := t.TempDir()
 	original := "# Existing agent guide\n\nNever replace this.\n"
@@ -666,22 +666,15 @@ func TestBootstrapRequiresSubcommandAndInitOffersManagedBlockOptIn(t *testing.T)
 
 	stdout.Reset()
 	stderr.Reset()
-	err = Run([]string{"init", repo, "--profile", "minimal"}, "0.5.0-test", &stdout, &stderr)
-	if err == nil || !strings.Contains(stdout.String(), "--accept-managed-blocks") {
-		t.Fatalf("canonical init did not offer bounded opt-in: err=%v stdout=%q", err, stdout.String())
-	}
-
-	stdout.Reset()
-	stderr.Reset()
-	if err := Run([]string{"init", repo, "--profile", "minimal", "--accept-managed-blocks"}, "0.5.0-test", &stdout, &stderr); err != nil {
-		t.Fatalf("managed-block opt-in failed: %v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
+	if err := Run([]string{"init", repo}, "0.5.0-test", &stdout, &stderr); err != nil {
+		t.Fatalf("init with an existing agent guide failed: %v\nstdout=%s\nstderr=%s", err, stdout.String(), stderr.String())
 	}
 	body, err = os.ReadFile(filepath.Join(repo, "AGENTS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(string(body), original) || !strings.Contains(string(body), "reconc-bootstrap:agent:start") {
-		t.Fatalf("managed-block opt-in changed user content: %q", body)
+		t.Fatalf("init changed user content: %q", body)
 	}
 }
 

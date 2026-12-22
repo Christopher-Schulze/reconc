@@ -124,12 +124,12 @@ result. Operators who require a separately reviewed plan may use the lower-level
 `bootstrap inspect`, `profiles`, `plan`, `apply`, and `verify` commands against
 the same engine.
 
-Init apply is create-only. Exact existing artifacts remain unchanged. If any target
-differs, no normal target is installed; hash-addressed
+Exact existing artifacts remain unchanged. Init appends one marked block to an
+existing AGENTS or ignore file and merges its entries into existing hook
+settings; everything else in those files stays. If any other target differs, no normal target is installed; hash-addressed
 `*.reconc-candidate-<sha>` files are created for surgical review and apply exits
 with status `drift`. Rebuild the plan after integrating or rejecting every
-candidate. Marker-only AGENTS or ignore drift can be accepted only through the
-exact `--accept-managed-blocks` rerun printed by the compatibility command. A
+candidate. A
 stale saved plan fails before publication and prints the exact
 selection-preserving `bootstrap plan ... --replace-output` command. That flag
 replaces only a valid Reconc plan for the same canonical repository. A later

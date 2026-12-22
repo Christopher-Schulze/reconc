@@ -18,8 +18,8 @@
     {
       "path": "tools/reconc/harness/template/BOOTSTRAP.md",
       "mode": 420,
-      "size": 49721,
-      "sha256": "b71f3e5f6fd1dad393c666a6a7af1125a3465bc41bc45a65fa8afd301d4fa869",
+      "size": 49713,
+      "sha256": "20dac9e85029a50814b35003062e8c04b42c47251759aded5ecb9c54b4d7fae9",
       "ownership": "pack-file"
     },
     {
@@ -870,6 +870,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 922628,
-  "digest": "b553f9889bc36b6e22b2f7e6e24c4fb96cc854bdc52e7ac5c95c459bca420ba5"
+  "total_bytes": 922620,
+  "digest": "bb2115d247f5c3306fab7130ba35289f082d60a126edebce18afca36c54c8c85"
 }

@@ -570,12 +570,14 @@ durable plan, a private rollback receipt, and the portable
 `.reconc/install.lock.json` ownership receipt, verifies every selected artifact
 and hook, and emits exactly one next action. A repository with no
 Reconc control artifact defaults to `minimal`; a valid receipt reuses its
-recorded selection. Partial, mature, ambiguous, or already governed state
-without a receipt performs no repository write until `--profile` is explicit.
-`--hook` replaces detected hooks, while `--no-hooks` selects none. Existing
-content is never overwritten. Drift creates hash-addressed candidates and
-marker-only changes require explicit checksum-bound
-`--accept-managed-blocks`. Pre-1.0 parser compatibility may accept historical
+recorded selection. An earlier Reconc setup without a receipt performs no
+repository write until `--profile` is explicit. `--hook` replaces detected
+hooks, while `--no-hooks` selects none. Existing content is never overwritten:
+init appends one marked block to existing documents and ignore files, merges
+its entries into existing hook settings, leaves the Git hooks of other tools
+alone, and names what it changed. Any other difference creates hash-addressed
+candidates; `--accept-managed-blocks` then still applies the marked blocks.
+Pre-1.0 parser compatibility may accept historical
 aliases, but they are intentionally absent from help, completion, and this
 primary contract. `--output` mirrors the exact text or JSON result to a file.
 

@@ -85,7 +85,7 @@ func apply(plan *Plan, productVersion string, options applyOptions) (*Report, er
 	if err := preflightPlanState(plan); err != nil {
 		return report, err
 	}
-	artifacts, err := buildDesiredArtifacts(plan.RepoRoot, plan.Selection, productVersion)
+	artifacts, err := bootstrapArtifacts(plan.RepoRoot, plan.Selection, productVersion)
 	if err != nil {
 		return report, err
 	}

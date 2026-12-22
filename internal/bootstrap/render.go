@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -28,7 +29,7 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 		return nil, err
 	}
 	artifacts := []desiredArtifact{}
-	if profile.Policy && !selection.KeepPolicy {
+	if profile.Policy {
 		artifacts = append(artifacts, textArtifact("policy", ".reconc.yml", 0o644, renderPolicy(selection.Packs, profile.Tasks, selection.TestRules)))
 	}
 	if profile.AgentDoc {
@@ -74,6 +75,15 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 		if err != nil {
 			return nil, err
 		}
+		if containsString(selection.MergeHooks, kind) {
+			content, merged, err := mergedHookSettings(root, kind, artifact.TargetPath)
+			if err != nil {
+				return nil, err
+			}
+			if merged {
+				artifact.Content = content
+			}
+		}
 		artifacts = append(artifacts, textArtifact("hook:"+kind, artifact.TargetPath, modeFor(artifact.Executable), artifact.Content))
 		if kind == hooks.KindDSH {
 			patch := hooks.GenerateDSHPatch()
@@ -114,6 +124,9 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 		return nil, err
 	}
 	artifacts = append(artifacts, packArtifacts...)
+	artifacts = slices.DeleteFunc(artifacts, func(artifact desiredArtifact) bool {
+		return containsString(selection.KeepPaths, artifact.path)
+	})
 	sort.Slice(artifacts, func(i, j int) bool { return artifacts[i].path < artifacts[j].path })
 	for index := 1; index < len(artifacts); index++ {
 		if artifacts[index-1].path == artifacts[index].path {

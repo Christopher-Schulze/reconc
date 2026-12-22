@@ -1,0 +1,188 @@
+package bootstrap
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"reconc.dev/reconc/internal/hooks"
+	"reconc.dev/reconc/internal/runtime"
+)
+
+func existingRepository(t *testing.T, files map[string]string) string {
+	t.Helper()
+	bootstrapTestHome(t)
+	repo := t.TempDir()
+	writeBootstrapTestFile(t, repo, ".gitignore", "node_modules/\n", 0o644)
+	if err := os.Mkdir(filepath.Join(repo, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range files {
+		// A umask of 002 is the default on several Linux distributions.
+		writeBootstrapTestFile(t, repo, path, body, 0o664)
+		if err := os.Chmod(filepath.Join(repo, path), 0o664); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testGit(t, repo, "init", "-q")
+	return repo
+}
+
+func testGit(t *testing.T, repo string, args ...string) {
+	t.Helper()
+	if output, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, output)
+	}
+}
+
+func initializeTwice(t *testing.T, repo string) *InitReport {
+	t.Helper()
+	first, err := Initialize(InitRequest{RepoRoot: repo}, "test-version")
+	if err != nil || first.Status != InitComplete || len(first.Candidates) != 0 {
+		t.Fatalf("init: %v\n%+v", err, first)
+	}
+	before := bootstrapTreeSnapshot(t, repo)
+	second, err := Initialize(InitRequest{RepoRoot: repo}, "test-version")
+	if err != nil || second.Status != InitComplete || second.Changed {
+		t.Fatalf("second init: %v\n%+v", err, second)
+	}
+	if after := bootstrapTreeSnapshot(t, repo); strings.Join(before, "\n") != strings.Join(after, "\n") {
+		t.Fatal("second init changed the repository")
+	}
+	if err := runtime.ValidatePolicyLockfile(repo); err != nil {
+		t.Fatal(err)
+	}
+	return first
+}
+
+func TestInitializeKeepsExistingHostSettings(t *testing.T) {
+	repo := existingRepository(t, map[string]string{
+		".claude/settings.json": `{"permissions":{"allow":["Bash(ls:*)"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}`,
+		".codex/config.toml":    "model = \"x\"\n\n[features]\nweb = true\n",
+	})
+	initializeTwice(t, repo)
+	settings := readTestFile(t, repo, ".claude/settings.json")
+	var decoded struct {
+		Permissions struct{ Allow []string }
+		Hooks       map[string]json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(settings), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded.Permissions.Allow) != 1 || !strings.Contains(string(decoded.Hooks["Stop"]), "say done") || !strings.Contains(string(decoded.Hooks["Stop"]), "claude-stop") {
+		t.Fatalf("merged settings:\n%s", settings)
+	}
+	if codex := readTestFile(t, repo, ".codex/config.toml"); !strings.HasPrefix(codex, "model = \"x\"") || !strings.Contains(codex, "web = true") || !strings.Contains(codex, "hooks = true") {
+		t.Fatalf("Codex settings:\n%s", codex)
+	}
+	writeBootstrapTestFile(t, repo, ".claude/settings.json", strings.Replace(settings, "Bash(ls:*)", "Bash(cat:*)", 1), 0o600)
+	if err := os.Chmod(filepath.Join(repo, ".claude/settings.json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initializeTwice(t, repo)
+
+	plan, err := BuildSyncPlan(repo, "next-version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := ApplySyncPlan(plan, plan.PlanDigest, "next-version")
+	if err != nil || report.Status != SyncComplete {
+		t.Fatalf("sync: %v\n%+v", err, report)
+	}
+	if synced := readTestFile(t, repo, ".claude/settings.json"); !strings.Contains(synced, "say done") || !strings.Contains(synced, "Bash(cat:*)") {
+		t.Fatalf("sync lost user settings:\n%s", synced)
+	}
+}
+
+func TestInitializeRefusesToReplaceUnreadableSettings(t *testing.T) {
+	repo := existingRepository(t, map[string]string{".claude/settings.json": "{broken"})
+	report, err := Initialize(InitRequest{RepoRoot: repo}, "test-version")
+	if err != nil || report.Status != InitDrift || readTestFile(t, repo, ".claude/settings.json") != "{broken" || readTestFile(t, repo, ".gitignore") != "node_modules/\n" {
+		t.Fatalf("init: %v\n%+v", err, report)
+	}
+}
+
+func TestInitializeKeepsForeignGitHooks(t *testing.T) {
+	for _, test := range []struct{ name, hooksPath, named string }{
+		{"core.hooksPath", ".husky/_", ".husky/_"},
+		{"existing pre-commit", "", ".git/hooks/pre-commit"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repo := existingRepository(t, nil)
+			const foreign = "#!/bin/sh\necho foreign\n"
+			if test.hooksPath != "" {
+				testGit(t, repo, "config", "core.hooksPath", test.hooksPath)
+			} else {
+				writeBootstrapTestFile(t, repo, ".git/hooks/pre-commit", foreign, 0o755)
+			}
+			report := initializeTwice(t, repo)
+			if notes := strings.Join(report.Notes, "\n"); !strings.Contains(notes, test.named) || !strings.Contains(notes, "reconc ci . --staged") {
+				t.Fatalf("notes: %s", notes)
+			}
+			if strings.Join(report.Hooks, ",") != "claude-code" {
+				t.Fatalf("hooks: %v", report.Hooks)
+			}
+			body, err := os.ReadFile(filepath.Join(repo, ".git/hooks/pre-commit"))
+			if test.hooksPath == "" && string(body) != foreign || test.hooksPath != "" && !os.IsNotExist(err) {
+				t.Fatalf("pre-commit: %q %v", body, err)
+			}
+			before := bootstrapTreeSnapshot(t, repo)
+			if _, err := Initialize(InitRequest{RepoRoot: repo, Hooks: []string{hooks.KindGitPreCommit}, HooksExplicit: true}, "test-version"); err == nil || !strings.Contains(err.Error(), test.named) {
+				t.Fatalf("explicit foreign hook: %v", err)
+			}
+			if after := bootstrapTreeSnapshot(t, repo); strings.Join(before, "\n") != strings.Join(after, "\n") {
+				t.Fatalf("refused hook left files:\n%v\n%v", before, after)
+			}
+		})
+	}
+}
+
+func TestInitializeSupportsLinkedEntryDocuments(t *testing.T) {
+	for _, test := range []struct{ link, target string }{{"AGENTS.md", "CLAUDE.md"}, {"CLAUDE.md", "AGENTS.md"}} {
+		t.Run(test.link, func(t *testing.T) {
+			repo := existingRepository(t, map[string]string{test.target: "# Rules\n"})
+			if err := os.Symlink(test.target, filepath.Join(repo, test.link)); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			initializeTwice(t, repo)
+			if !strings.HasPrefix(readTestFile(t, repo, test.target), "# Rules\n") {
+				t.Fatal("document lost its content")
+			}
+			// A link that stops pointing at a judged document is no longer safe
+			// to skip.
+			writeBootstrapTestFile(t, repo, "elsewhere.md", "# Other\n", 0o644)
+			if err := os.Remove(filepath.Join(repo, test.link)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("elsewhere.md", filepath.Join(repo, test.link)); err != nil {
+				t.Fatal(err)
+			}
+			if err := runtime.ValidatePolicyLockfile(repo); err == nil {
+				t.Fatal("a redirected entry document was ignored")
+			}
+		})
+	}
+	repo := existingRepository(t, map[string]string{"docs/rules.md": "# Rules\n"})
+	if err := os.Symlink("docs/rules.md", filepath.Join(repo, "AGENTS.md")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	before := bootstrapTreeSnapshot(t, repo)
+	if report, err := Initialize(InitRequest{RepoRoot: repo}, "test-version"); err == nil || report.Status != InitRefused || !strings.Contains(err.Error(), "link it to CLAUDE.md") {
+		t.Fatalf("init: %v\n%+v", err, report)
+	}
+	if after := bootstrapTreeSnapshot(t, repo); strings.Join(before, "\n") != strings.Join(after, "\n") {
+		t.Fatal("refused init changed the repository")
+	}
+}
+
+func readTestFile(t *testing.T, repo, path string) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(repo, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}

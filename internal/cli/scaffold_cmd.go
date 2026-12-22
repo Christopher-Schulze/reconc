@@ -233,6 +233,9 @@ func renderCompletedInit(stdout io.Writer, style textStyler, report *reconbootst
 	if report.TestNote != "" {
 		fmt.Fprintf(stdout, "Tests: %s.\n", report.TestNote)
 	}
+	for _, note := range report.Notes {
+		fmt.Fprintln(stdout, note)
+	}
 	for _, warning := range report.Warnings {
 		fmt.Fprintf(stdout, "Warning: %s\n", warning)
 	}
@@ -280,7 +283,7 @@ func failedInitReport(repo, version, next string) *reconbootstrap.InitReport {
 	return &reconbootstrap.InitReport{
 		FormatVersion: reconbootstrap.InitFormatVersion, Operation: "init",
 		Status: reconbootstrap.InitRefused, CurrentVersion: version, RepoRoot: repo,
-		PolicyPacks: []string{}, Hooks: []string{}, Tests: []reconbootstrap.TestRule{}, Checks: []reconbootstrap.Check{},
+		PolicyPacks: []string{}, Hooks: []string{}, Tests: []reconbootstrap.TestRule{}, Notes: []string{}, Checks: []reconbootstrap.Check{},
 		HarnessPacks: []reconbootstrap.HarnessPackSelection{},
 		Actions:      []reconbootstrap.Action{}, Candidates: []string{}, Warnings: []string{},
 		NextAction: next,

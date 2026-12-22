@@ -688,11 +688,19 @@ reconc init . --profile governed --hook codex --json
 Init installs and verifies the exact running user CLI, inspects, selects,
 plans, applies, records, and verifies through `internal/bootstrap`. A fresh
 repository defaults to `minimal`; one valid recorded transaction reuses its
-selection. Partial, mature, ambiguous, or already governed repositories
-without a receipt require an explicit profile and receive no repository write.
-Existing content is never overwritten. Drift produces hash-addressed
-candidates; only explicit `--accept-managed-blocks` may promote a
-checksum-verified marker-only candidate. Human and stable JSON output derive
+selection. A repository with a Reconc policy, lockfile, or receipt but no valid
+recorded transaction requires an explicit profile and receives no repository
+write. Ordinary files are no such state: init appends its marked block to an
+existing `AGENTS.md`, `.gitignore`, or `.codex/config.toml` and merges its
+entries into existing JSON hook settings exactly as `hook install` does, so
+every existing setting, hook, and file mode stays. It names the changed files.
+Git hooks of another tool, found through `core.hooksPath` or an existing
+`pre-commit`, stay unchanged; init installs the other hooks and names the
+`reconc ci . --staged` line to add there. When one root entry document
+(`AGENTS.md`, `CLAUDE.md`, `start.md`) is a symlink to another one, the content
+is read once at its target; any other link is refused before a write. Every
+other difference is drift: hash-addressed candidates are written and no
+existing file changes. Human and stable JSON output derive
 from one typed result and end in one next action.
 
 The transparent lower-level interface remains

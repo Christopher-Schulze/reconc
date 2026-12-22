@@ -53,7 +53,7 @@ func TestValidatePlanRejectsEveryStructuralContradiction(t *testing.T) {
 		}, want: "unsupported"},
 		{name: "incomplete action", mutate: func(plan *Plan) { plan.Actions[0].Component = "" }, want: "incomplete"},
 		{name: "escaping action", mutate: func(plan *Plan) { plan.Actions[0].Path = "../escape" }, want: "escapes repository"},
-		{name: "unsupported mode", mutate: func(plan *Plan) { plan.Actions[0].Mode = 0o600 }, want: "unsupported mode"},
+		{name: "unsupported mode", mutate: func(plan *Plan) { plan.Actions[0].Mode = 0o666 }, want: "unsupported mode"},
 		{name: "unordered actions", mutate: func(plan *Plan) { plan.Actions[1].Path = plan.Actions[0].Path }, want: "uniquely sorted"},
 		{name: "invalid action state", mutate: func(plan *Plan) { plan.Actions[0].State = "future" }, want: "invalid state"},
 		{name: "contradictory create", mutate: func(plan *Plan) { plan.Actions[0].ExistingKind = "file" }, want: "contradictory existing state"},

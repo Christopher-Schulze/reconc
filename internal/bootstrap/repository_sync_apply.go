@@ -502,6 +502,9 @@ func advanceRepositoryReceipt(
 	artifactPaths := make(map[string]bool, len(artifacts))
 	for _, artifact := range artifacts {
 		artifactPaths[artifact.path] = true
+		if containsString(current.UserOwnedPaths, artifact.path) {
+			continue
+		}
 		body := append([]byte(nil), desiredByPath[artifact.path]...)
 		if len(body) == 0 {
 			var err error

@@ -378,9 +378,11 @@ reconc init .
 ```
 
 `reconc init .` is the canonical transactional onboarding command. It detects
-the safe profile and hooks, creates only absent files, records portable
-ownership, and never overwrites drift. Mature or ambiguous repositories receive
-one exact explicit-profile command instead of a guess.
+the profile and hooks and works in existing repositories: your `AGENTS.md`,
+`.gitignore`, and agent settings keep their content and only gain the Reconc
+entries, and Git hooks of tools such as Husky stay unchanged. An earlier Reconc
+setup without a valid receipt receives one exact explicit-profile command
+instead of a guess.
 
 Init also finds your test command and requires it: from then on an agent cannot
 finish until the tests passed on its last change. A terminal asks first;
@@ -389,12 +391,10 @@ finish until the tests passed on its last change. A terminal asks first;
 Init performs one deterministic lifecycle: inspect, select, plan, apply,
 compile when required, publish private rollback state and the committable
 `.reconc/install.lock.json` ownership receipt, then verify. A fresh repository
-defaults to the bounded `minimal` profile. Existing partial or mature control
-state without a valid receipt receives no repository write until the profile is
-explicit.
+defaults to the bounded `minimal` profile.
 
-Drift is reviewable, not overwritten. Reconc creates hash-addressed candidate
-files, and marker-only updates require explicit checksum-bound acceptance.
+Drift is reviewable, not overwritten: Reconc creates hash-addressed candidate
+files next to it.
 Policy, documentation, TASK files, and unrelated user bytes remain outside
 ownership unless the selected profile explicitly creates them.
 

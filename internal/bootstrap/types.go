@@ -65,7 +65,8 @@ type Request struct {
 	Binary               *BinarySelection
 	TrustExistingWrapper bool
 	TestRules            []TestRule
-	KeepPolicy           bool
+	KeepPaths            []string
+	MergeHooks           []string
 }
 
 type Selection struct {
@@ -76,8 +77,10 @@ type Selection struct {
 	Binary               *BinarySelection       `json:"binary,omitempty"`
 	TrustExistingWrapper bool                   `json:"trust_existing_wrapper,omitempty"`
 	TestRules            []TestRule             `json:"test_rules,omitempty"`
-	// KeepPolicy leaves a policy file that its owner edited out of the plan.
-	KeepPolicy bool `json:"keep_policy,omitempty"`
+	// KeepPaths are targets that stay with their owner and out of the plan.
+	KeepPaths []string `json:"keep_paths,omitempty"`
+	// MergeHooks are hook kinds whose settings file also holds user content.
+	MergeHooks []string `json:"merge_hooks,omitempty"`
 }
 
 type HarnessPackSelection struct {
@@ -298,6 +301,7 @@ type InitReport struct {
 	Hooks          []string               `json:"hooks"`
 	Tests          []TestRule             `json:"tests"`
 	TestNote       string                 `json:"test_note,omitempty"`
+	Notes          []string               `json:"notes"`
 	Checks         []Check                `json:"checks"`
 	Actions        []Action               `json:"actions"`
 	Candidates     []string               `json:"candidates"`

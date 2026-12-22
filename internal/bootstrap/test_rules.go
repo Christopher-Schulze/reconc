@@ -89,16 +89,16 @@ func validateTestRules(selection Selection, profile Profile) error {
 	return nil
 }
 
-// selectTestRules decides which test rules init installs and whether an edited
-// policy file stays with its owner. An existing policy is never changed; it
+// selectTestRules decides which test rules init installs and which paths stay with
+// their owner. An existing policy is never changed; it
 // gets one suggestion at most.
-func selectTestRules(request InitRequest, profile Profile, packs []string, inspection *Inspection, recorded *Plan, report *InitReport) ([]TestRule, bool, error) {
+func selectTestRules(request InitRequest, profile Profile, packs []string, inspection *Inspection, recorded *Plan, report *InitReport) ([]TestRule, []string, error) {
 	explicit := request.Tests != "" || request.NoTests
 	if !profile.Policy {
 		if explicit {
-			return nil, false, fmt.Errorf("profile %q does not own policy; --tests and --no-tests do not apply", profile.Name)
+			return nil, nil, fmt.Errorf("profile %q does not own policy; --tests and --no-tests do not apply", profile.Name)
 		}
-		return nil, false, nil
+		return nil, nil, nil
 	}
 	detected := stackdetect.DetectTests(inspection.RepoRoot, inspection.detection)
 	wanted := TestRules(detected.Commands)
@@ -113,11 +113,11 @@ func selectTestRules(request InitRequest, profile Profile, packs []string, inspe
 		return existingTestRules(string(policy), explicit, profile, packs, wanted, len(detected.Commands) > 0, recorded, report)
 	}
 	if !os.IsNotExist(err) {
-		return nil, false, fmt.Errorf("inspect existing policy: %w", err)
+		return nil, nil, fmt.Errorf("inspect existing policy: %w", err)
 	}
 	if request.NoTests {
 		report.TestNote = "not required (--no-tests)"
-		return nil, false, nil
+		return nil, nil, nil
 	}
 	if !explicit && len(detected.Notes) > 0 {
 		report.TestNote = strings.Join(detected.Notes, "; ") + "; name one with `reconc init . --tests \"COMMAND\"`"
@@ -128,18 +128,18 @@ func selectTestRules(request InitRequest, profile Profile, packs []string, inspe
 	if !explicit && len(wanted) > 0 && request.ConfirmTests != nil {
 		accepted, err := request.ConfirmTests(wanted)
 		if err != nil {
-			return nil, false, fmt.Errorf("confirm test rule: %w", err)
+			return nil, nil, fmt.Errorf("confirm test rule: %w", err)
 		}
 		if !accepted {
 			report.TestNote = "not required (declined)"
-			return nil, false, nil
+			return nil, nil, nil
 		}
 	}
 	report.Tests = append(report.Tests, wanted...)
-	return wanted, false, nil
+	return wanted, nil, nil
 }
 
-func existingTestRules(policy string, explicit bool, profile Profile, packs []string, wanted []TestRule, detected bool, recorded *Plan, report *InitReport) ([]TestRule, bool, error) {
+func existingTestRules(policy string, explicit bool, profile Profile, packs []string, wanted []TestRule, detected bool, recorded *Plan, report *InitReport) ([]TestRule, []string, error) {
 	selected := dedupePreservingOrder(append(append([]string{}, profile.DefaultPacks...), packs...))
 	generated := func(rules []TestRule) bool { return policy == renderPolicy(selected, profile.Tasks, rules) }
 	var current []TestRule
@@ -151,15 +151,17 @@ func existingTestRules(policy string, explicit bool, profile Profile, packs []st
 		current, known = wanted, true
 	}
 	if explicit && (!known || !slices.EqualFunc(current, wanted, sameTestRule)) {
-		return nil, false, fmt.Errorf("this repository already has a policy; edit the rule %s in .reconc.yml, then run `reconc refresh .`", TestRuleID)
+		return nil, nil, fmt.Errorf("this repository already has a policy; edit the rule %s in .reconc.yml, then run `reconc refresh .`", TestRuleID)
 	}
 	report.Tests = append(report.Tests, current...)
 	if !explicit && len(current) == 0 && detected && !strings.Contains(policy, "require_command_success") {
 		report.TestNote = "not enforced by the existing policy; add the rule with `reconc adopt . --apply --enforce`"
 	}
 	// Only an earlier init proves that the file was generated and then edited.
-	edited := !known && recorded != nil && slices.Equal(selected, recorded.Selection.Packs)
-	return current, edited, nil
+	if !known && recorded != nil && slices.Equal(selected, recorded.Selection.Packs) {
+		return current, []string{".reconc.yml"}, nil
+	}
+	return current, nil, nil
 }
 
 func sameTestRule(left, right TestRule) bool {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,7 +37,7 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 	report := &InitReport{
 		FormatVersion: InitFormatVersion, Operation: "init", Status: InitRefused,
 		CurrentVersion: productVersion, PolicyPacks: []string{},
-		HarnessPacks: []HarnessPackSelection{}, Hooks: []string{}, Tests: []TestRule{},
+		HarnessPacks: []HarnessPackSelection{}, Hooks: []string{}, Tests: []TestRule{}, Notes: []string{},
 		Checks: []Check{}, Actions: []Action{}, Candidates: []string{},
 		Warnings: append([]string{}, request.CompatibilityWarning...),
 	}
@@ -115,15 +116,34 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		result.Status = InitRefused
 		return err
 	}
-	testRules, keepPolicy, err := selectTestRules(request, selectedProfile, packs, inspection, recordedPlan, result)
+	testRules, keepPaths, err := selectTestRules(request, selectedProfile, packs, inspection, recordedPlan, result)
 	if err != nil {
 		result.Status = InitRefused
 		result.Profile = profile
 		return err
 	}
+	if !request.NoHooks {
+		hookKinds, err = withoutForeignGitHook(result, hookKinds, request.HooksExplicit)
+		if err != nil {
+			result.Status = InitRefused
+			result.Profile = profile
+			return err
+		}
+	}
+	linked, err := linkedDocuments(result, selectedProfile)
+	if err != nil {
+		result.Profile = profile
+		return err
+	}
+	keepPaths = append(keepPaths, linked...)
+	mergeHooks, err := sharedHookSettings(result.RepoRoot, hookKinds)
+	if err != nil {
+		return err
+	}
 	plan, err := BuildPlan(Request{
 		RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
-		TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules, KeepPolicy: keepPolicy,
+		TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules,
+		KeepPaths: keepPaths, MergeHooks: mergeHooks,
 	}, productVersion)
 	if err != nil {
 		result.Status = InitRefused
@@ -157,7 +177,15 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		result.ReceiptPath = stringPointer(applyReport.ReceiptPath)
 		result.PlanPath = stringPointer(recordedPlanPath(plan))
 	}
-	if request.AcceptManagedBlocks && applyReport.Status == ApplyDrift {
+	additive := false
+	if applyReport.Status == ApplyDrift {
+		additive, err = onlyAdditions(plan)
+		if err != nil {
+			result.Status = InitDrift
+			return err
+		}
+	}
+	if applyReport.Status == ApplyDrift && (request.AcceptManagedBlocks || additive) {
 		accepted, acceptErr := acceptManagedCandidatesLocked(plan, applyReport)
 		if acceptErr != nil {
 			result.Status = InitDrift
@@ -165,10 +193,14 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 			return fmt.Errorf("accept managed init candidates: %w", acceptErr)
 		}
 		result.Changed = result.Changed || len(accepted.Updated) > 0
+		if len(accepted.Updated) > 0 {
+			result.Notes = append(result.Notes, "Added the Reconc entries to "+strings.Join(accepted.Updated, ", ")+"; everything else in there is unchanged.")
+		}
 		acceptedPlan := plan
 		plan, err = BuildPlan(Request{
 			RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
-			TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules, KeepPolicy: keepPolicy,
+			TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules,
+			KeepPaths: keepPaths, MergeHooks: mergeHooks,
 		}, productVersion)
 		if err != nil {
 			result.Status = InitDrift
@@ -296,8 +328,12 @@ func classifyInitApplyFailure(report *Report, err error) (InitStatus, bool) {
 	return InitRefused, false
 }
 
+// hasUnreceiptedControlState reports an earlier Reconc setup. Files that every
+// repository has, such as .gitignore or AGENTS.md, are no such setup.
 func hasUnreceiptedControlState(inspection *Inspection) bool {
-	return inspection != nil && len(inspection.ExistingPaths) > 0
+	return inspection != nil && slices.ContainsFunc(inspection.ExistingPaths, func(path string) bool {
+		return path == ".reconc.yml" || path == policyLockfilePath || path == RepositoryReceiptRelativePath
+	})
 }
 
 func suggestedExplicitProfile(inspection *Inspection) ProfileName {

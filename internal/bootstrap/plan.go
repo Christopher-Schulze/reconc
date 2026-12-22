@@ -42,7 +42,7 @@ func BuildPlan(request Request, productVersion string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	artifacts, err := buildDesiredArtifacts(root, selection, productVersion)
+	artifacts, err := bootstrapArtifacts(root, selection, productVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +244,9 @@ func ValidatePlan(plan *Plan) error {
 		if _, err := safeBootstrapTarget(root, action.Path); err != nil {
 			return err
 		}
-		if action.Mode != 0o644 && action.Mode != 0o755 {
+		start, _ := managedMarkersForAction(action)
+		ownerMode := (start != "" || mergesHookSettings(plan.Selection, action.Component)) && keepsOwnerMode(action.Mode)
+		if action.Mode != 0o644 && action.Mode != 0o755 && !ownerMode {
 			return fmt.Errorf("bootstrap plan action %s has unsupported mode %04o", action.Path, action.Mode)
 		}
 		if index > 0 && plan.Actions[index-1].Path >= action.Path {
@@ -350,7 +352,7 @@ func normalizeSelection(request Request, inspection *Inspection) (Selection, err
 	return Selection{
 		Profile: profile.Name, Packs: packs, HarnessPacks: []HarnessPackSelection{},
 		Hooks: hookKinds, Binary: request.Binary,
-		TrustExistingWrapper: request.TrustExistingWrapper, TestRules: request.TestRules, KeepPolicy: request.KeepPolicy,
+		TrustExistingWrapper: request.TrustExistingWrapper, TestRules: request.TestRules, KeepPaths: request.KeepPaths, MergeHooks: request.MergeHooks,
 	}, nil
 }
 
