@@ -33,7 +33,7 @@ func TestAnnotateStagedCommandViolationsNamesTheProofCommand(t *testing.T) {
 	runtime.AttachStagedCommandRemediation(report)
 
 	commandAction := report.Violations[0].RecommendedAction
-	if !strings.Contains(commandAction, "reconc exec '/workspace/repo' '--staged' '--shell' '--' 'scripts/check-source.sh build'") {
+	if !strings.Contains(commandAction, "reconc exec /workspace/repo --staged --shell -- 'scripts/check-source.sh build'") {
 		t.Fatalf("staged hint must name the exact proof command, got %q", commandAction)
 	}
 	if !strings.Contains(commandAction, "index-bound") {

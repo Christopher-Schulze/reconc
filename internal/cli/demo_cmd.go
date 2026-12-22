@@ -349,7 +349,7 @@ func (d *demo) stop() (string, error) {
 		return decision.Reason, nil
 	}
 	reason, _, _ = strings.Cut(reason, "\n")
-	if first, _, found := strings.Cut(reason, ". Record "); found {
+	if first, _, found := strings.Cut(reason, ". Run: "); found {
 		reason = first + "."
 	}
 	return reason, nil

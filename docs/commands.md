@@ -403,48 +403,8 @@ cleanly; an independent cleanup failure remains a non-zero CLI result even when
 joined with cancellation.
 
 LangChain uses its official external MCP adapter, not Reconc-authored adapter
-code. After `reconc action key init --reconc-home
-/private/operator/reconc-home`, the exact operator-pinned stdio shape is:
-
-```python
-from datetime import timedelta
-
-from langchain_mcp_adapters.client import MultiServerMCPClient
-
-client = MultiServerMCPClient({
-    "reconc": {
-        "transport": "stdio",
-        "command": "/absolute/path/to/reconc",
-        "args": [
-            "mcp", "gateway", "/absolute/path/to/repository",
-            "--server", "downstream",
-            "--expect-lock-digest", "<64-lowercase-hex-lock-digest>",
-            "--principal", "langchain-operator",
-            "--role", "automation",
-            "--environment", "production",
-            "--credential", "database-writer",
-            "--run", "run-2026-08-12",
-            "--session", "session-001",
-            "--approval-authorities", "/private/operator/approval-authorities.json",
-            "--approval-policy", "default",
-            "--timeout", "60s",
-            "--reconc-home", "/private/operator/reconc-home",
-            "--",
-            "/absolute/path/to/downstream-mcp-server",
-            "--downstream-flag",
-        ],
-        "session_kwargs": {"read_timeout_seconds": timedelta(seconds=75)},
-    }
-})
-```
-
-The repository path and every trusted-context flag are before `--`; only the
-downstream executable and its argv follow it. Replace the lock placeholder with
-the reviewed current lock digest. The explicit lower-provenance alternative
-replaces that flag/value pair with `--allow-repository-managed-policy`.
-Exactly one authority mode is required. `--credential` is a safe label, never a
-credential value. Approval configuration is an all-or-none pair and must remain
-outside repository and agent authority.
+code. The complete client configuration and the meaning of its flags are in
+[LangChain MCP interoperability](documentation.md#langchain-mcp-interoperability).
 
 The pinned external proof uses Reconc built from the checked source, MCP Go SDK `v1.7.0`,
 `langchain-mcp-adapters==0.3.2`, `langchain-core==1.5.4`, MCP Python SDK

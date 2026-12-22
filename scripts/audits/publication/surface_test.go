@@ -20,9 +20,10 @@ import (
 var markdownLinkPattern = regexp.MustCompile(`!?\[[^]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
 var htmlImagePattern = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
 
-func TestPublicREADMEListsEveryShippedAssurancePack(t *testing.T) {
+func TestDocumentationListsEveryShippedAssurancePack(t *testing.T) {
 	root := publicSurfaceRoot(t)
-	readme := readPublicSurfaceFile(t, root, "README.md")
+	documentation := readPublicSurfaceFile(t, root, "docs/documentation.md")
+	packs := markdownSection(t, "docs/documentation.md", documentation, "Policy Packs And Native Assurance\n")
 	entries, err := os.ReadDir(filepath.Join(root, "internal", "presets", "packs"))
 	if err != nil {
 		t.Fatal(err)
@@ -35,8 +36,8 @@ func TestPublicREADMEListsEveryShippedAssurancePack(t *testing.T) {
 		}
 		packCount++
 		pack := strings.TrimSuffix(name, ".yml")
-		if !strings.Contains(readme, "`"+pack+"`") {
-			t.Errorf("README.md omits shipped assurance pack %q", pack)
+		if !strings.Contains(packs, "`"+pack+"`") {
+			t.Errorf("docs/documentation.md omits shipped assurance pack %q", pack)
 		}
 	}
 	if packCount == 0 {
@@ -273,9 +274,9 @@ func TestHostIntegrationDocumentationCoversStructuredContract(t *testing.T) {
 		"reconc why mcp":                          {documentation, commands, skill},
 		"afterShellExecution":                     {documentation, rfc, skill},
 		"postToolUseFailure":                      {documentation, rfc, skill},
-		"surface_events":                          {readme, documentation, commands, skill},
-		"workspaceOpen":                           {readme, documentation, rfc, skill},
-		"AskQuestion":                             {readme, documentation, rfc, skill},
+		"surface_events":                          {documentation, commands, skill},
+		"workspaceOpen":                           {documentation, rfc, skill},
+		"AskQuestion":                             {documentation, rfc, skill},
 		"scripts/tests/host-integration-probe.sh": {documentation},
 	} {
 		for index, body := range surfaces {
@@ -299,10 +300,6 @@ func TestREADMEInstallsFromPublishedReleaseAssets(t *testing.T) {
 	if !strings.Contains(status, "https://github.com/Christopher-Schulze/reconc/releases") {
 		t.Error("README status omits the published release inventory")
 	}
-	install := markdownSection(t, "README.md", readme, "Install and Bootstrap")
-	if !strings.Contains(install, "https://github.com/Christopher-Schulze/reconc/releases") {
-		t.Error("README installation omits the published release inventory")
-	}
 	quickInstall := markdownSection(t, "README.md", readme, "Install\n")
 	for _, installer := range []string{"install.sh", "install.ps1"} {
 		assetURL := "https://github.com/Christopher-Schulze/reconc/releases/latest/download/" + installer
@@ -314,7 +311,7 @@ func TestREADMEInstallsFromPublishedReleaseAssets(t *testing.T) {
 			t.Errorf("README.md fetches %s from the source tree instead of a release asset: %q", installer, match)
 		}
 	}
-	if pinned := regexp.MustCompile(`-(-v|V)ersion [0-9]`).FindString(install); pinned != "" {
+	if pinned := regexp.MustCompile(`-(-v|V)ersion [0-9]`).FindString(readme); pinned != "" {
 		t.Errorf("README installation pins a release version: %q", pinned)
 	}
 }

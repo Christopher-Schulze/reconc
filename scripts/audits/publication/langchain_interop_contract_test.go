@@ -28,9 +28,11 @@ func TestLangChainExamplesMatchCanonicalGatewayMetadata(t *testing.T) {
 	}
 
 	documentationArgs := langChainExampleArgs(t, "docs/documentation.md", documentation)
-	commandArgs := langChainExampleArgs(t, "docs/commands.md", commands)
-	if !equalStrings(documentationArgs, commandArgs) {
-		t.Fatalf("LangChain examples drifted:\ndocumentation=%q\ncommands=%q", documentationArgs, commandArgs)
+	if strings.Contains(commands, "MultiServerMCPClient({") {
+		t.Fatal("the LangChain example has one home, docs/documentation.md")
+	}
+	if !strings.Contains(commands, "documentation.md#langchain-mcp-interoperability") {
+		t.Fatal("the command reference does not link to the LangChain example")
 	}
 	want := []string{
 		"mcp", "gateway", "/absolute/path/to/repository",
@@ -61,23 +63,22 @@ func TestLangChainGatewayIsProminentAndLocalOnly(t *testing.T) {
 	readme := readPublicSurfaceFile(t, root, "README.md")
 	documentation := readPublicSurfaceFile(t, root, "docs/documentation.md")
 
-	const heading = "Enforce Agent Tool Calls Before Execution"
-	featureIndex := strings.Index(readme, "\n## "+heading+"\n")
-	whyIndex := strings.Index(readme, "\n## Why Reconc Exists\n")
-	if featureIndex < 0 || whyIndex < 0 || featureIndex > whyIndex {
-		t.Fatalf("README must present %q before Why Reconc Exists", heading)
-	}
-	assertContainsAll(t, "README navigation", readme[:whyIndex],
-		"[MCP Gateway](#enforce-agent-tool-calls-before-execution)",
+	const heading = "Enforce agent tool calls before execution"
+	assertContainsAll(t, "README", markdownSection(t, "README.md", readme, "What it can do"),
+		"[MCP gateway](docs/documentation.md#enforce-agent-tool-calls-before-execution)",
 	)
-	assertContainsAll(t, "README MCP gateway", markdownSection(t, "README.md", readme, heading),
+	section := markdownSection(t, "docs/documentation.md", documentation, "Go-Only Action Plane")
+	start := strings.Index(section, "\n### "+heading+"\n")
+	if start < 0 {
+		t.Fatalf("documentation omits %q", heading)
+	}
+	assertContainsAll(t, "documentation MCP gateway", section[start:],
 		"LangChain or MCP client",
 		"reconc mcp gateway",
 		"policy + trusted context + budgets + approvals + input/result inspection + ledger",
 		"operator-selected downstream MCP server",
 		"Every explicitly routed tool call is checked before execution.",
 		"Reconc remains one Go binary",
-		"copy-paste LangChain configuration",
 		"Direct downstream MCP connections, native LangChain tools, and host-native tools bypass Reconc",
 		"reported as unenforced, never inferred safe",
 	)
@@ -100,7 +101,6 @@ func TestLangChainGatewayIsProminentAndLocalOnly(t *testing.T) {
 func TestLangChainProofPinsVersionsAndUnenforcedBoundary(t *testing.T) {
 	root := publicSurfaceRoot(t)
 	surfaces := map[string]string{
-		"README":        readPublicSurfaceFile(t, root, "README.md"),
 		"architecture":  readPublicSurfaceFile(t, root, "docs/architecture.md"),
 		"commands":      readPublicSurfaceFile(t, root, "docs/commands.md"),
 		"documentation": readPublicSurfaceFile(t, root, "docs/documentation.md"),

@@ -71,7 +71,7 @@ func TestUnfinishedHostCommandIsNoResult(t *testing.T) {
 			lab.hostRun(hostCall{command: contentCheck, input: test.input, response: test.response})
 			lab.expect(false)
 			lab.expectAdvice("cannot see how it ended")
-			lab.expectAdvice("reconc exec '.' '--shell' '--' 'sh check.sh'")
+			lab.expectAdvice("reconc exec . --shell -- 'sh check.sh'")
 			lab.exec()
 			lab.expect(true)
 			// Another unfinished run leaves the proof for this content alone.

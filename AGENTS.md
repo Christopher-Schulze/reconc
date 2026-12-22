@@ -16,7 +16,7 @@ this root, and docs/comments should not depend on any external source tree.
 - Module: `reconc.dev/reconc`
 - Runtime dependencies: `github.com/Microsoft/go-winio`,
   `github.com/bmatcuk/doublestar/v4`, `github.com/dlclark/regexp2`,
-  `github.com/pelletier/go-toml/v2`,
+  `github.com/modelcontextprotocol/go-sdk`, `github.com/pelletier/go-toml/v2`,
   `github.com/santhosh-tekuri/jsonschema/v6`, `golang.org/x/sys`,
   `golang.org/x/term`, `golang.org/x/text`, `gopkg.in/yaml.v3`, and
   `mvdan.cc/sh/v3`

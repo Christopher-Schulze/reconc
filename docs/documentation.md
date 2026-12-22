@@ -63,6 +63,21 @@ valid `COLUMNS` value in terminal cells, preserving CJK, combining, variation,
 keycap, flag, emoji-modifier, and ZWJ display clusters. JSON remains
 width-independent.
 
+### Next to tests, hooks, CI, and reviews
+
+| Existing control | What it proves | What Reconc adds |
+| --- | --- | --- |
+| Test runner | A command returned a result for some state. | Causal freshness and candidate identity for the state being judged. |
+| Git hook | A configured local hook ran at one Git boundary. | The same policy model across agent hooks, CLI checks, staged CI, TASK state, and completion. |
+| CI status | A remote workflow reported success for a commit. | Repository-local policy, exact staged proof, unresolved-block handling, and portable completion evidence. |
+| Agent instructions | The agent was told what to do. | Compiled, reviewable, fail-closed enforcement for rules that can be evaluated deterministically. |
+| Second model review | Another probabilistic system formed an opinion. | A local deterministic decision over current configured evidence. |
+
+Reconc is useful when repositories need stronger control over autonomous or
+semi-autonomous coding work without replacing their existing tests, linters,
+build systems, CI, or human review. It composes those systems into a stricter
+completion boundary.
+
 ## Evidence-Bound Completion Control
 
 The primary product category is **evidence-bound completion control for AI
@@ -188,6 +203,25 @@ one- and two-character names, without replacing those bytes inside longer
 tokens. It remains defense in depth rather than a guarantee of discovering
 every possible secret format.
 
+### Evidence classes
+
+| Evidence class | Bound to | Accepted use |
+| --- | --- | --- |
+| Session read/write evidence | Canonical repository and active session | Policy checks that require observed context or scope activity. |
+| Command outcome | Normalized command, exit status, and the repository content it ran on | Runtime rules such as `require_command_success` while the relevant state remains current. |
+| Staged command proof | Exact HEAD, index, worktree cleanliness, command, and expiry contract | `reconc ci . --staged` and final candidate verification. |
+| Claim | Named assertion and session | Policies that explicitly accept that claim class. A claim never becomes command proof automatically. |
+| TASK state | Configured overview/detail grammar and current repository files | Continuation, transition, and final-completion decisions. |
+| Hook liveness | Runtime, exact route, bounded timestamp, and repository identity | Distinguishing configured integration from a route actually observed in use. |
+| Completion report | Policy, candidate fingerprint, evidence, checks, and TASK disposition | Local final gate and source data for portable proof export. |
+| Action control evidence | Current policy and lock, retained ledger window, read-only state, approval receipt verification, scenarios, and versioned mapping-pack identity | Bounded technical evidence mapping for local review or external GRC ingestion; never an organizational, legal, or external assurance conclusion. |
+
+The result is intentionally narrower than formal program verification. Reconc
+proves that the configured repository contract and the recorded current
+evidence agree. It does not prove that the contract is complete, that the code
+has no semantic defects, or that a hostile same-user process cannot replace
+local state.
+
 ## Input Bounds And Diagnostic Completeness
 
 Repository and operator input is inspected before allocation. Shared readers
@@ -263,6 +297,14 @@ go run ./cmd/reconc --help
 make self-host
 make publication-audit
 ```
+
+Policy authoring and runtime
+validation use `jsonschema/v6`, built from an in-repository copy of v6.0.3
+under `third_party/jsonschema` that compiles its draft metaschemas on first use
+instead of at every process start; bounded ECMAScript matching uses `regexp2`.
+Both are linked into the Go CLI and operate offline. Tests also compile every
+public Draft 2020-12 schema and validate representative current and legacy
+artifacts without network access.
 
 The canonical Make targets cover both the root Go module and
 `harness/template`. `make test-fast` rejects unformatted non-ignored Go sources
@@ -3235,6 +3277,23 @@ rule references and conflicts are validated before a selected pack is loaded.
 User presets without a manifest remain compatible, but cannot be proposed by
 stack detection and declare no capabilities.
 
+The shipped set is `go-assurance`, `rust-assurance`, `python-assurance`,
+`java-assurance`, `csharp-assurance`, `cpp-assurance`, `php-assurance`,
+`elixir-assurance`, `zig-assurance`, `shell-assurance`,
+`powershell-assurance`, `typescript-assurance`, `nextjs-assurance`,
+`svelte-assurance`, `npm-assurance`, `pnpm-assurance`, `yarn-assurance`, and
+`bun-assurance`. The built-in `docs-sync` policy couples public behavior to
+documentation, while the stack-neutral `agent` pack keeps context and
+documentation evidence explicit.
+
+| Pack family | Representative controls |
+| --- | --- |
+| Go | Canonical formatting, owned goroutine patterns, tests, Vet, source hygiene, and configured process/network boundaries. |
+| Rust, Python, Java, C#, C/C++, PHP, Elixir, Zig, Shell, PowerShell | Native test, format, analyzer, or build evidence plus changed-source hygiene appropriate to the stack. |
+| TypeScript, Next.js, Svelte | Declared typecheck, framework build, route generation, lint, and changed-source hygiene without inventing package scripts. |
+| npm, pnpm, Yarn, Bun | Exact dependency pins and current evidence for matching non-empty scripts that actually exist at the package boundary. |
+| Stack-neutral `agent` and `docs-sync` | Required context reads and explicit coupling between public behavior and repository-owned documentation. |
+
 Static command conflict analysis follows evaluator semantics:
 `require_command` accepts any configured command. A `forbid_command` pair is
 reported only when their exact trigger scopes overlap and that single forbid
@@ -4606,6 +4665,31 @@ receiving middleware serves `tools/list` and `tools/call` from the same publishe
 snapshot, so clients cannot observe an intermediate remove/add catalog. Catalog
 pages use bounded opaque cursors over the sorted validated tool names.
 
+### Enforce agent tool calls before execution
+
+LangChain and any other MCP client can launch the Go-only
+`reconc mcp gateway` as a local stdio server instead of connecting directly to
+the downstream tool server:
+
+```text
+LangChain or MCP client
+  -> reconc mcp gateway
+     -> policy + trusted context + budgets + approvals + input/result inspection + ledger
+        -> operator-selected downstream MCP server
+```
+
+Every explicitly routed tool call is checked before execution. Reconc validates
+the advertised tool contract and arguments, resamples policy and executable
+identity, decides allow, warn, approval, or block, reserves cumulative budget,
+verifies one-time approvals, inspects progress and results, and records a
+payload-free lifecycle. Reconc remains one Go binary; Python belongs only to
+the external LangChain client and the pinned interoperability test.
+
+**Boundary:** The Go-only `reconc mcp gateway` is live enforcement only for
+tools explicitly routed through it. Direct downstream MCP connections, native
+LangChain tools, and host-native tools bypass Reconc and are reported as
+unenforced, never inferred safe.
+
 ### LangChain MCP interoperability
 
 The exact supported LangChain configuration launches the built Reconc binary
@@ -4979,6 +5063,27 @@ Key invariants:
   authenticated inference traffic
 - Behavior in internal packages, thin `cmd/reconc/main.go`
 
+### Where state lives
+
+The state model keeps global installation, repository ownership, compiled
+policy, and mutable runtime evidence separate:
+
+| State | Location or identity | Commit? | Purpose |
+| --- | --- | --- | --- |
+| Global installation receipt | `$RECONC_HOME/install/receipt.json` | No | Identifies the installed binary, owner, version, checksum, channel, target, and provenance. |
+| Repository installation receipt | `.reconc/install.lock.json` | Yes | Defines portable ownership for bootstrap, sync, verification, and bounded removal. |
+| Compiled policy | `.reconc/policy.lock.json` | Yes | Portable deterministic contract reviewed with policy-source changes. |
+| Runtime evidence | Bounded repository and user state under Reconc-owned roots | No | Session events, reports, unresolved blocks, run decisions, staged proofs, liveness, and retention metadata. |
+| Action budget state | `$RECONC_HOME/projects/<repository-key>/action/state.json` | No | Private keyed budget generations, consumption, reservations, terminal calls, and trusted-clock high-water state. |
+| Action decision ledger | `$RECONC_HOME/projects/<repository-key>/action/ledger.jsonl*` and `ledger.head.json` | No | Private retained lifecycle evidence, archives, and detached chain head; raw arguments and results are not representable. |
+| Repository run state | `.reconc/run/` | No | Durable repository-scoped autonomous switch and bounded decision log. |
+| TASK control plane | Repository-configured Markdown overview and detail paths | Yes | Human-readable and machine-validated work state. |
+
+This separation prevents a binary update from silently rewriting repository
+policy, a repository sync from claiming user-owned files, or runtime evidence
+from becoming a committable project artifact. Each mutating lifecycle has its
+own lock, ownership check, atomic publication path, and rollback boundary.
+
 ## Agent Skill
 
 The repo ships one compact agent-facing skill at `skills/reconc/SKILL.md` and
@@ -5137,6 +5242,44 @@ tests; built-in adapters remain registry-owned.
 Manifest, identity, proof, and hook-control JSON encoding errors are propagated
 to their boundary. Reconc never turns an encoding failure into an empty digest,
 empty body, newline-only frame, or silently allowed hook result.
+
+### Integration per host
+
+| Runtime | Integration |
+| --- | --- |
+| Claude Code | repo-local hook wiring in `.claude/settings.json` covering prompt, tool, permission, notification, compaction, subagent, session, and Stop routes, plus an `mcp__<server>__<tool>` namespace group that puts MCP calls under MCP policy |
+| Codex | session start and end, prompt, tool, permission, evidence, compaction, subagent, and Stop hooks with `apply_patch` path extraction and the same MCP namespace group |
+| GitHub Copilot | contract-tested repository hooks for Copilot CLI and coding agent; hard PreToolUse and Stop decisions where the host fires them; host timeouts remain fail-open |
+| Cursor | one registry-generated `.cursor/hooks.json` for Agent/Cmd+K, Tab, CLI, and supported cloud routes; registry-derived `surface_events`, native prompt/subagent decisions, sessionless workspace liveness, and tool/Stop behavior remain event-specific |
+| OpenCode | thin project plugin with strict `metadata.exit` shell outcomes, permission/tool/session/compaction routes, and bounded asynchronous continuation after `session.idle` (1.x) or a finished execution (2.x) |
+| Devin CLI | native session, prompt, tool, permission, stop, and post-compaction hooks |
+| Antigravity CLI | invocation, tool, post-tool, and stop hook coverage |
+| Kilo Code | thin CLI/VS Code project plugin with strict `metadata.exit` shell outcomes and the same bounded asynchronous continuation contract as OpenCode |
+| Grok Build | native lifecycle and hard PreToolUse hooks, strict ACP continuation, and leader-mode TUI steering |
+| Kimi Code CLI | explicit user-global `$KIMI_CODE_HOME/config.toml` integration for the 16 decision- and evidence-carrying events of the host's twenty; repository discovery prevents global hooks from acting outside initialized Reconc repositories |
+| Oh My Pi | project-local `.omp/extensions/reconc.ts` ExtensionAPI adapter with native session, prompt, approval, tool-result, generic `session_before_compact`/`session_compact`, shutdown, and synchronous `session_stop` handling, the same policy decision for shell commands the user types, and a redacted observation for Python the user runs, which no policy can decide |
+| DeepSeek Harness | project-owned `.dsh/reconc.mjs` and `.dsh/reconc.patch.yml`, loaded with `npx --yes @deepseek-ai/dsh@0.1.5-rc.2 --profile headless --patch .dsh/reconc.patch.yml`; blocking pre-tool decisions, passive results, and awaited bounded Stop continuation |
+| Pi Coding Agent | trust-aware project-local `.pi/extensions/reconc.ts` extension with blocking tool and user-shell interception, exact tool outcomes, lifecycle and compaction observations, an awaited `agent_before_settle` Stop gate with native continuation on Pi 1.x, and bounded asynchronous `agent_settled` continuation on older Pi |
+| ZCode | project-local `.zcode/config.json` integration for all seven native hook events, process-executor transport, hard pre-tool and permission decisions, and synchronous Stop continuation |
+| Declarative custom runtimes | repository-owned `.reconc/runtimes/*.json` manifests map exact host events and JSON Pointers into the neutral lifecycle; `hook bridge` reuses the same policy/session engine and `hook conform` proves the public adapter contract offline |
+
+Cursor CLI's primary executable is `agent`; `cursor-agent` is its
+backward-compatible alias. Reconc validates the executable identity instead of
+trusting either command name. Current official CLI documentation establishes
+`sessionStart`, `sessionEnd`, `beforeSubmitPrompt`, `preToolUse`,
+`postToolUse`, `stop`, and sessionless `workspaceOpen`; the same installed
+artifact can receive additional routes, but Reconc leaves them surface-
+unproven until exact liveness exists. Cursor currently omits generic tool hooks
+for `AskQuestion`, so that host action has no Reconc pre-action boundary.
+
+Pi 1.x settles through the awaited `agent_before_settle` boundary: Reconc runs
+the Stop gate there and continues natively by appending a hidden
+`custom_message` entry, so no input is injected. Older Pi emits only
+`agent_settled`, where Reconc falls back to bounded asynchronous continuation;
+Pi's `sendUserMessage` API returns no acknowledgement, so Reconc reports
+requested, locally failed, or suppressed delivery and never claims that a
+requested continuation was accepted or completed. Both paths allow at most ten
+continuations per session.
 
 ### Host Integration Truth
 

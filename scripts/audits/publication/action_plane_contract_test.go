@@ -52,6 +52,10 @@ func TestDraftActionPlaneContractReportsExactImplementationBoundary(t *testing.T
 		"`reconc mcp gateway` owns one operator-selected downstream stdio MCP process",
 		"only explicitly routed gateway calls cross the live tool-call interception boundary",
 		"Only tools configured to use the Reconc gateway are enforced",
+		"The Go-only `reconc mcp gateway` is live enforcement only for tools explicitly routed through it",
+		"native LangChain tools",
+		"Action control evidence",
+		"reconc action evidence export|verify",
 	)
 	assertContainsAll(t, "commands", commands,
 		"## Action Plane commands",
@@ -68,12 +72,7 @@ func TestDraftActionPlaneContractReportsExactImplementationBoundary(t *testing.T
 		"Gateway and evidence commands are registered in dispatch",
 	)
 	assertContainsAll(t, "README", readme,
-		"routes explicitly configured tools through `reconc mcp gateway`",
-		"The Go-only `reconc mcp gateway` is live enforcement only for tools explicitly routed through it",
-		"native LangChain tools",
-		"MCP gateway",
-		"Action control evidence",
-		"reconc action evidence export|verify",
+		"[MCP gateway](docs/documentation.md#enforce-agent-tool-calls-before-execution) checks each call routed through it",
 	)
 }
 

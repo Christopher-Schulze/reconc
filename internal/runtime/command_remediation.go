@@ -19,7 +19,7 @@ func AttachStagedCommandRemediation(report *CheckReport) {
 			continue
 		}
 		previous := violation.RecommendedAction
-		violation.RecommendedAction = commandRecommendedAction(violation.RequiredCommands, report.RepoRoot, true, true)
+		violation.RecommendedAction = commandRecommendedAction(violation.RequiredCommands, report.RepoRoot, true)
 		boundViolationText(violation)
 		if report.NextAction == previous {
 			report.NextAction = violation.RecommendedAction
@@ -42,24 +42,41 @@ func commandRemediationArgv(command, repoRoot string, staged bool) []string {
 // missingCommandsAction advises commands of a rule that combines several
 // requirements.
 func missingCommandsAction(commands []string, anySuffices bool) string {
-	action := commandRecommendedAction(commands, ".", false, true)
-	if anySuffices || len(commands) == 1 {
+	action := commandRecommendedAction(commands, ".", false)
+	if anySuffices {
 		return action
 	}
-	return strings.Replace(action, "with one of:", "with each of:", 1)
+	return strings.Replace(action, "Run one of:", "Run each of:", 1)
 }
 
-func commandRecommendedAction(commands []string, repoRoot string, staged, success bool) string {
+func commandRecommendedAction(commands []string, repoRoot string, staged bool) string {
 	collector := newViolationTextCollector(maxViolationListBytes, "; ", "commands")
 	for _, command := range commands {
-		args := commandRemediationArgv(command, repoRoot, staged)
-		collector.add("reconc exec " + renderActionArgv(args[2:]))
+		collector.add(renderCommandLine(commandRemediationArgv(command, repoRoot, staged)))
 	}
+	action := "Run: "
+	if len(commands) > 1 {
+		action = "Run one of: "
+	}
+	action += collector.text()
 	if staged {
-		return "Record index-bound success with one of: " + collector.text() + ". Session history does not prove staged content."
+		return action + " (index-bound: a session result does not prove staged content)"
 	}
-	if success {
-		return "Record session success with one of: " + collector.text() + ". Only authoritative exits certify success."
+	return action
+}
+
+// renderCommandLine quotes only what a shell would change.
+func renderCommandLine(argv []string) string {
+	words := make([]string, len(argv))
+	for index, word := range argv {
+		if words[index] = word; word == "" || strings.ContainsFunc(word, needsQuotes) {
+			words[index] = renderActionArgv([]string{word})
+		}
 	}
-	return "Record command execution with one of: " + collector.text() + "."
+	return strings.Join(words, " ")
+}
+
+func needsQuotes(char rune) bool {
+	return (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') &&
+		!strings.ContainsRune("_-./:=@,+", char)
 }

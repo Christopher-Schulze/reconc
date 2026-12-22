@@ -165,10 +165,10 @@ func explainViolation(
 			fmt.Sprintf("Read at least one path matching %s before modifying %s.", requiredPathList, pathList)
 	case policy.KindRequireCommand:
 		return fmt.Sprintf("Write activity %s triggered require_command rule %s, but no required command matched %s.", pathList, quote(id), requiredCommandList),
-			commandRecommendedAction(requiredCommands, ".", false, false)
+			commandRecommendedAction(requiredCommands, ".", false)
 	case policy.KindRequireCommandSuccess:
 		return fmt.Sprintf("Write activity %s triggered require_command_success rule %s, but no required successful command matched %s.", pathList, quote(id), requiredCommandList),
-			commandRecommendedAction(requiredCommands, ".", false, true)
+			commandRecommendedAction(requiredCommands, ".", false)
 	case policy.KindForbidCommand:
 		forbidden := joinForHumans(stringListField(rule, "commands"))
 		whenList := joinForHumans(stringListField(rule, "when_paths"))
