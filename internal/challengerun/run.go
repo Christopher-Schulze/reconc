@@ -46,6 +46,8 @@ type Options struct {
 	Budget time.Duration
 	// Build replaces the derived build checks.
 	Build string
+	// Detail asks for the answer per changed line.
+	Detail bool
 	// Refresh runs again even if a receipt answers the question.
 	Refresh bool
 	// Announce receives one line before the first run.
@@ -57,8 +59,8 @@ type Report struct {
 	challenge.Receipt
 	// Reused is true when an earlier receipt answered.
 	Reused bool `json:"reused"`
-	// Detail explains an inconclusive result.
-	Detail string `json:"detail,omitempty"`
+	// Explanation says more about an inconclusive result.
+	Explanation string `json:"explanation,omitempty"`
 }
 
 // subject is one rule with the change it covers.
@@ -103,7 +105,7 @@ func Run(ctx context.Context, options Options) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
-		if found && receipt.Result != challenge.Inconclusive {
+		if found && receipt.Result != challenge.Inconclusive && (receipt.Detail != nil || !options.Detail) {
 			return Report{Receipt: receipt, Reused: true}, nil
 		}
 	}
@@ -242,7 +244,9 @@ func (subject *subject) sort(ctx context.Context, changed []changedFile) error {
 		case challenge.Tests:
 			subject.tests = append(subject.tests, file)
 			subject.groups.Tests = append(subject.groups.Tests, file.path)
-			subject.change.TestsEdited = subject.change.TestsEdited || file.inBase
+			if file.inBase {
+				subject.change.EditedTests = append(subject.change.EditedTests, file.path)
+			}
 			continue
 		case challenge.Support:
 			subject.groups.Support = append(subject.groups.Support, file.path)
@@ -365,7 +369,7 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 	}}
 	if options.Announce != nil {
 		runs := 3
-		if subject.change.TestsEdited {
+		if len(subject.change.EditedTests) > 0 {
 			runs = 4
 		}
 		options.Announce(fmt.Sprintf("running `%s` about %d times in a private copy (last run %s, budget %s)",
@@ -384,7 +388,7 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 		default:
 			return Report{}, err
 		}
-		report.Detail = err.Error()
+		report.Explanation = err.Error()
 	}
 	after, err := agentsession.CaptureWorkContent(subject.root)
 	if err != nil {
@@ -394,12 +398,11 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 		return Report{}, err
 	}
 	if len(report.Interfering) > 0 {
-		cells, canary := statement.Cells, statement.Canary
-		statement = inconclusive(challenge.RepositoryChanged)
-		statement.Cells, statement.Canary = cells, canary
+		statement.Result, statement.Reason, statement.Also = challenge.Inconclusive, challenge.RepositoryChanged, nil
 	}
 	report.Result, report.Also, report.Reason = statement.Result, append([]challenge.Result{}, statement.Also...), statement.Reason
 	report.Cells, report.Canary, report.Unclassified = statement.Cells, statement.Canary, statement.Unclassified
+	report.Detail, report.OldTestsNotBuilding = statement.Detail, statement.OldTestsNotBuilding
 	report.CompletedAt = time.Now().UTC()
 	report.Receipt, err = challenge.Store(report.Receipt)
 	return report, err
@@ -454,13 +457,14 @@ func (subject *subject) inCopy(ctx context.Context, options Options, report *Rep
 	if space.tests, err = prepareVersions(ctx, directory, filepath.Join(private.home, "tests"), subject.base.Commit, subject.tests); err != nil {
 		return statement, err
 	}
-	if report.ChangedLines, err = space.code.changedLines(ctx); err != nil {
+	if space.lines, err = space.code.split(ctx); err != nil {
 		return statement, err
 	}
+	report.ChangedLines = space.lines.total
 	names := make([]string, len(space.checks))
 	for index, check := range space.checks {
 		names[index] = check.command
 	}
 	report.BuildCheck = strings.Join(names, " && ")
-	return challenge.Examine(ctx, subject.change, space)
+	return challenge.Examine(ctx, subject.change, space, options.Detail)
 }

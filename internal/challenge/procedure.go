@@ -11,22 +11,38 @@ type Run struct {
 	Duration time.Duration
 }
 
+// AllCode makes every changed code file unreadable.
+const AllCode = "*"
+
+// Arrangement says what the private copy holds. The zero value is the new code
+// with the new tests.
+type Arrangement struct {
+	Code, Tests Side
+	// Without is the part to take back.
+	Without *Part
+	// Unreadable names one changed code file, or AllCode, whose content is
+	// replaced by text that no language accepts.
+	Unreadable string
+	// OldTest names the only test file to take back.
+	OldTest string
+}
+
 // Workspace is the private copy a challenge works in.
 type Workspace interface {
-	// Test puts the two halves of the change in place and runs the command.
-	// Its outcome is Green, Red, NoTests or Timeout.
-	Test(ctx context.Context, code, tests Side) (Run, error)
-	// Builds reports whether the combination compiles. known is false when no
+	// Test arranges the copy and runs the command. Its outcome is Green, Red,
+	// NoTests or Timeout.
+	Test(ctx context.Context, arrangement Arrangement) (Run, error)
+	// Builds reports whether the arrangement compiles. known is false when no
 	// build check exists or the check fails on the unchanged new state.
-	Builds(ctx context.Context, code, tests Side) (built, known bool, err error)
-	// TestWithoutContent replaces every changed code file with text that no
-	// language accepts and runs the command with the new tests.
-	TestWithoutContent(ctx context.Context) (Run, error)
+	Builds(ctx context.Context, arrangement Arrangement) (built, known bool, err error)
+	// Detail splits the code change into parts, the largest first.
+	Detail(ctx context.Context) (*Detail, error)
 }
 
 // Examine runs the procedure: each combination only if an earlier answer needs
-// it, and every red that decides something twice.
-func Examine(ctx context.Context, change Change, workspace Workspace) (Statement, error) {
+// it, and every red that decides something twice. The change is split into
+// parts if its halves cannot be separated, or if detail is wanted.
+func Examine(ctx context.Context, change Change, workspace Workspace, detail bool) (Statement, error) {
 	statement := Statement{Canary: CanaryNotRun, Cells: Cells{
 		OldOld: Cell{Outcome: NotRun}, OldNew: Cell{Outcome: NotRun}, NewOld: Cell{Outcome: NotRun}, NewNew: Cell{Outcome: NotRun},
 	}}
@@ -35,7 +51,7 @@ func Examine(ctx context.Context, change Change, workspace Workspace) (Statement
 		return statement, nil
 	}
 	examination := &examination{ctx: ctx, workspace: workspace, statement: &statement}
-	if err := examination.run(change); err != nil {
+	if err := examination.run(change, detail); err != nil {
 		return Statement{}, err
 	}
 	if ctx.Err() != nil {
@@ -50,16 +66,18 @@ type examination struct {
 	statement *Statement
 }
 
-func (e *examination) run(change Change) error {
+func (e *examination) run(change Change, detail bool) error {
 	cells := &e.statement.Cells
-	if err := e.cell(&cells.NewNew, New, New); err != nil || cells.NewNew.Outcome != Green || change.Mixed {
+	if err := e.repeated(&cells.NewNew, Arrangement{}); err != nil || cells.NewNew.Outcome != Green {
 		return err
 	}
-	if err := e.cell(&cells.OldNew, Old, New); err != nil {
-		return err
+	if !change.Mixed {
+		if err := e.combination(&cells.OldNew, Arrangement{Code: Old}); err != nil {
+			return err
+		}
 	}
 	if cells.OldNew.Outcome == Green && change.PresentCodeFiles > 0 && e.ctx.Err() == nil {
-		run, err := e.workspace.TestWithoutContent(e.ctx)
+		run, err := e.workspace.Test(e.ctx, Arrangement{Unreadable: AllCode})
 		if err != nil {
 			return err
 		}
@@ -70,43 +88,112 @@ func (e *examination) run(change Change) error {
 			e.statement.Canary = CanaryLoaded
 		}
 	}
-	if !change.TestsEdited {
-		return nil
-	}
-	if err := e.cell(&cells.NewOld, New, Old); err != nil || cells.NewOld.Outcome != Red {
+	if err := e.previousTests(change); err != nil {
 		return err
 	}
-	return e.cell(&cells.OldOld, Old, Old)
-}
-
-func (e *examination) cell(cell *Cell, code, tests Side) error {
-	if e.ctx.Err() != nil {
+	if !detail && !change.Mixed && cells.OldNew.Outcome != NoBuild || e.ctx.Err() != nil {
 		return nil
 	}
-	first, err := e.test(cell, code, tests)
+	parts, err := e.workspace.Detail(e.ctx)
 	if err != nil {
 		return err
 	}
-	cell.Outcome = first
-	if first != Red || e.ctx.Err() != nil {
+	e.statement.Detail = parts
+	err = e.examineParts(parts)
+	parts.CheckedLines = parts.lines(Noticed, PartUnnoticed, PartNotLoaded)
+	return err
+}
+
+// previousTests asks whether the old expectations hold on the new code. Test
+// files that no longer build together are tried one by one.
+func (e *examination) previousTests(change Change) error {
+	if len(change.EditedTests) == 0 {
 		return nil
 	}
-	if code != New || tests != New {
-		built, known, err := e.workspace.Builds(e.ctx, code, tests)
-		if err != nil {
+	cells := &e.statement.Cells
+	if err := e.combination(&cells.NewOld, Arrangement{Tests: Old}); err != nil {
+		return err
+	}
+	if cells.NewOld.Outcome == NoBuild {
+		if err := e.previousTestsOneByOne(change.EditedTests); err != nil {
 			return err
 		}
-		if e.ctx.Err() != nil {
-			cell.Outcome = Timeout
-			return nil
-		}
-		if known && !built {
-			cell.Outcome = NoBuild
-			return nil
-		}
-		e.statement.Unclassified = e.statement.Unclassified || !known
 	}
-	second, err := e.test(cell, code, tests)
+	if cells.NewOld.Outcome != Red {
+		return nil
+	}
+	return e.combination(&cells.OldOld, Arrangement{Code: Old, Tests: Old})
+}
+
+func (e *examination) previousTestsOneByOne(tests []string) error {
+	cell := &e.statement.Cells.NewOld
+	if len(tests) == 1 {
+		e.statement.OldTestsNotBuilding = tests
+		return nil
+	}
+	for _, path := range tests {
+		if e.ctx.Err() != nil {
+			return nil
+		}
+		one := Cell{Outcome: NotRun}
+		if err := e.combination(&one, Arrangement{OldTest: path}); err != nil {
+			return err
+		}
+		cell.Runs += one.Runs
+		cell.Millis += one.Millis
+		switch one.Outcome {
+		case NoBuild:
+			e.statement.OldTestsNotBuilding = append(e.statement.OldTestsNotBuilding, path)
+		case Red:
+			cell.Outcome = Red
+			return nil
+		}
+	}
+	return nil
+}
+
+// combination runs one combination and tells a failed build from failed tests.
+func (e *examination) combination(cell *Cell, arrangement Arrangement) error {
+	if err := e.once(cell, arrangement); err != nil || cell.Outcome != Red || e.ctx.Err() != nil {
+		return err
+	}
+	built, known, err := e.workspace.Builds(e.ctx, arrangement)
+	switch {
+	case err != nil:
+		return err
+	case e.ctx.Err() != nil:
+		cell.Outcome = Timeout
+		return nil
+	case known && !built:
+		cell.Outcome = NoBuild
+		return nil
+	}
+	e.statement.Unclassified = e.statement.Unclassified || !known
+	return e.again(cell, arrangement)
+}
+
+// repeated runs one arrangement, and once more if it is red.
+func (e *examination) repeated(cell *Cell, arrangement Arrangement) error {
+	if err := e.once(cell, arrangement); err != nil || cell.Outcome != Red || e.ctx.Err() != nil {
+		return err
+	}
+	return e.again(cell, arrangement)
+}
+
+func (e *examination) once(cell *Cell, arrangement Arrangement) error {
+	if e.ctx.Err() != nil {
+		return nil
+	}
+	outcome, err := e.test(cell, arrangement)
+	if err != nil {
+		return err
+	}
+	cell.Outcome = outcome
+	return nil
+}
+
+func (e *examination) again(cell *Cell, arrangement Arrangement) error {
+	second, err := e.test(cell, arrangement)
 	if err != nil {
 		return err
 	}
@@ -120,8 +207,8 @@ func (e *examination) cell(cell *Cell, code, tests Side) error {
 	return nil
 }
 
-func (e *examination) test(cell *Cell, code, tests Side) (Outcome, error) {
-	run, err := e.workspace.Test(e.ctx, code, tests)
+func (e *examination) test(cell *Cell, arrangement Arrangement) (Outcome, error) {
+	run, err := e.workspace.Test(e.ctx, arrangement)
 	if err != nil {
 		return "", err
 	}

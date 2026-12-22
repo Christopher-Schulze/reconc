@@ -53,6 +53,8 @@ func parseChallengeArgs(args []string) (challengerun.Options, bool, error) {
 		switch argument {
 		case "--json":
 			jsonOut = true
+		case "--detail":
+			options.Detail = true
 		case "--refresh":
 			options.Refresh = true
 		case "--base", "--rule", "--budget", "--build":
@@ -91,6 +93,7 @@ var challengeStatements = map[challenge.Result]string{
 	challenge.ExpectationsChanged: "the previous tests fail on your code; only the edited ones pass",
 	challenge.NotLoaded:           "the test command never loads the changed files",
 	challenge.Unnoticed:           "the tests pass with and without your change",
+	challenge.PartlyUnnoticed:     "the tests notice only a part of your change",
 	challenge.Supported:           "the tests fail without your change",
 	challenge.BaselineRed:         "the previous tests already failed before your change",
 	challenge.NoCodeChange:        "no changed code in the scope of the rule",
@@ -115,16 +118,11 @@ var challengeReasons = map[challenge.Reason]string{
 	challenge.RepositoryChanged:  "the repository changed during the runs, by a test or by someone else",
 }
 
+// maxChallengeLines bounds the text answer; --json has everything.
+const maxChallengeLines = 10
+
 func renderChallenge(stdout io.Writer, report challengerun.Report) {
 	style := newTextStyler(stdout)
-	statement := challengeStatements[report.Result]
-	if report.Result == challenge.Inconclusive {
-		statement = challengeReasons[report.Reason]
-	}
-	size := ""
-	if files := len(report.Files.Code) + len(report.Files.Mixed); files > 0 {
-		size = fmt.Sprintf(" (%s, %s)", countOf(report.ChangedLines, "line"), countOf(files, "file"))
-	}
 	name := string(report.Result)
 	switch {
 	case report.Result.Finding():
@@ -132,7 +130,37 @@ func renderChallenge(stdout io.Writer, report challengerun.Report) {
 	case report.Result == challenge.Supported:
 		name = style.token(name, ansiGreen)
 	}
-	fmt.Fprintf(stdout, "%s   %s%s\n", name, statement, size)
+	fmt.Fprintf(stdout, "%s   %s\n", name, challengeHeadline(report))
+	notes := challengeNotes(report)
+	if report.Detail == nil {
+		renderChallengeCells(stdout, report)
+	} else {
+		renderChallengeParts(stdout, report.Detail, maxChallengeLines-1-len(notes))
+	}
+	for _, note := range notes {
+		fmt.Fprintln(stdout, note)
+	}
+}
+
+func challengeHeadline(report challengerun.Report) string {
+	statement := challengeStatements[report.Result]
+	if report.Result == challenge.Inconclusive {
+		statement = challengeReasons[report.Reason]
+	}
+	if detail := report.Detail; detail != nil {
+		size := fmt.Sprintf("checked %d of %d changed code lines", detail.CheckedLines, detail.CodeLines)
+		if report.Result == challenge.Supported && 2*detail.CheckedLines < detail.CodeLines {
+			return "the tests notice the checked lines, but less than half is checked (" + size + ")"
+		}
+		return statement + " (" + size + ")"
+	}
+	if files := len(report.Files.Code) + len(report.Files.Mixed); files > 0 {
+		return fmt.Sprintf("%s (%s, %s)", statement, countOf(report.ChangedLines, "line"), countOf(files, "file"))
+	}
+	return statement
+}
+
+func renderChallengeCells(stdout io.Writer, report challengerun.Report) {
 	for _, row := range []struct {
 		label string
 		cell  challenge.Cell
@@ -142,12 +170,76 @@ func renderChallenge(stdout io.Writer, report challengerun.Report) {
 			fmt.Fprintf(stdout, "  %-22s %-9s %.1f s\n", row.label, row.cell.Outcome, perRun.Seconds())
 		}
 	}
+}
+
+func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) {
+	var unnoticed []string
+	other := map[challenge.PartState]int{}
+	listed := 0
+	for _, part := range detail.Parts {
+		listed += part.Lines
+		text := "no test fails without them"
+		if part.Lines == 1 {
+			text = "no test fails without it"
+		}
+		switch part.State {
+		case challenge.PartNotLoaded:
+			text = "the test command never loads this file"
+		case challenge.PartUnnoticed:
+		default:
+			other[part.State] += part.Lines
+			continue
+		}
+		unnoticed = append(unnoticed, fmt.Sprintf("  %-40s %-9s %s", partLocation(part), countOf(part.Lines, "line"), text))
+	}
+	other[challenge.NotTried] += detail.CodeLines - listed
+	var rest []string
+	for _, state := range []struct {
+		state challenge.PartState
+		text  string
+	}{
+		{challenge.NotCheckable, "the code does not build without them"},
+		{challenge.PartUnstable, "a repeated run gave another outcome"},
+		{challenge.NotTried, "not tried in the time budget"},
+	} {
+		if lines := other[state.state]; lines > 0 {
+			rest = append(rest, fmt.Sprintf("Not checked: %s, %s.", countOf(lines, "line"), state.text))
+		}
+	}
+	room -= len(rest)
+	if len(unnoticed) > room {
+		room = max(1, room-1)
+		hidden := len(unnoticed) - room
+		unnoticed = append(unnoticed[:room], fmt.Sprintf("  and %s; --json lists all", countOf(hidden, "more part")))
+	}
+	for _, line := range append(unnoticed, rest...) {
+		fmt.Fprintln(stdout, line)
+	}
+}
+
+func partLocation(part challenge.Part) string {
+	switch {
+	case part.End < part.Start && part.Kind == challenge.PartFile:
+		return part.Path + " (removed)"
+	case part.End < part.Start:
+		return fmt.Sprintf("%s:%d (removed lines)", part.Path, max(1, part.Start-1))
+	case part.Start == part.End:
+		return fmt.Sprintf("%s:%d", part.Path, part.Start)
+	}
+	return fmt.Sprintf("%s:%d-%d", part.Path, part.Start, part.End)
+}
+
+func challengeNotes(report challengerun.Report) []string {
 	var notes []string
 	for _, also := range report.Also {
-		notes = append(notes, "Also: "+challengeStatements[also]+".")
+		note := "Also: " + challengeStatements[also]
+		if also == challenge.OldTestsDoNotBuild {
+			note += ": " + boundedNames(report.OldTestsNotBuilding)
+		}
+		notes = append(notes, note+".")
 	}
-	if report.Unclassified && report.Cells.OldNew.Outcome == challenge.Red {
-		notes = append(notes, "No build check is known here, so the failure may be a build failure; name one with --build.")
+	if report.Unclassified && report.Result != challenge.Inconclusive {
+		notes = append(notes, "No build check is known here, so a failure may be a build failure; name one with --build.")
 	}
 	if len(report.Files.Support) > 0 {
 		notes = append(notes, fmt.Sprintf("Not challenged: %s.", boundedNames(report.Files.Support)))
@@ -155,8 +247,8 @@ func renderChallenge(stdout io.Writer, report challengerun.Report) {
 	if len(report.Interfering) > 0 {
 		notes = append(notes, "Changed meanwhile: "+boundedNames(report.Interfering)+".")
 	}
-	if report.Detail != "" {
-		notes = append(notes, report.Detail)
+	if report.Explanation != "" {
+		notes = append(notes, report.Explanation)
 	}
 	if advice := challengeAdvice[report.Result]; advice != "" {
 		notes = append(notes, advice)
@@ -171,9 +263,7 @@ func renderChallenge(stdout io.Writer, report challengerun.Report) {
 		}
 		notes = append(notes, base+".")
 	}
-	for _, note := range notes {
-		fmt.Fprintln(stdout, note)
-	}
+	return notes
 }
 
 func countOf(count int, noun string) string {

@@ -35,19 +35,31 @@ type workspace struct {
 	// checksPass is nil until the control run on the new state.
 	checksPass *bool
 	limit      time.Duration
-	observe    func(code, tests challenge.Side)
+	lines      changeLines
 }
 
-func (space *workspace) place(code content, tests challenge.Side) error {
-	return errors.Join(space.code.put(code), space.tests.put(contentOf(tests)))
-}
-
-func (space *workspace) Test(ctx context.Context, code, tests challenge.Side) (challenge.Run, error) {
-	if err := space.place(contentOf(code), tests); err != nil {
-		return challenge.Run{}, err
+func (space *workspace) place(arrangement challenge.Arrangement) error {
+	code := func(path string) content {
+		if part := arrangement.Without; part != nil && part.Path == path {
+			return content{version: partialVersion, part: *part}
+		}
+		if arrangement.Unreadable == challenge.AllCode || arrangement.Unreadable == path {
+			return content{version: unreadableVersion}
+		}
+		return contentOf(arrangement.Code)
 	}
-	if space.observe != nil {
-		space.observe(code, tests)
+	tests := func(path string) content {
+		if arrangement.OldTest == path {
+			return content{version: oldVersion}
+		}
+		return contentOf(arrangement.Tests)
+	}
+	return errors.Join(space.code.put(code), space.tests.put(tests))
+}
+
+func (space *workspace) Test(ctx context.Context, arrangement challenge.Arrangement) (challenge.Run, error) {
+	if err := space.place(arrangement); err != nil {
+		return challenge.Run{}, err
 	}
 	run, err := space.test(ctx)
 	if err == nil && space.limit == 0 {
@@ -56,11 +68,8 @@ func (space *workspace) Test(ctx context.Context, code, tests challenge.Side) (c
 	return run, err
 }
 
-func (space *workspace) TestWithoutContent(ctx context.Context) (challenge.Run, error) {
-	if err := space.place(noContent, challenge.New); err != nil {
-		return challenge.Run{}, err
-	}
-	return space.test(ctx)
+func (space *workspace) Detail(context.Context) (*challenge.Detail, error) {
+	return &challenge.Detail{Parts: space.lines.parts, CodeLines: space.lines.code}, nil
 }
 
 func (space *workspace) test(ctx context.Context) (challenge.Run, error) {
@@ -81,12 +90,12 @@ func (space *workspace) test(ctx context.Context) (challenge.Run, error) {
 	return run, nil
 }
 
-func (space *workspace) Builds(ctx context.Context, code, tests challenge.Side) (built, known bool, err error) {
+func (space *workspace) Builds(ctx context.Context, arrangement challenge.Arrangement) (built, known bool, err error) {
 	if len(space.checks) == 0 {
 		return false, false, nil
 	}
 	if space.checksPass == nil {
-		if err := space.place(newContent, challenge.New); err != nil {
+		if err := space.place(challenge.Arrangement{}); err != nil {
 			return false, false, err
 		}
 		passes, err := space.check(ctx)
@@ -96,9 +105,9 @@ func (space *workspace) Builds(ctx context.Context, code, tests challenge.Side) 
 		space.checksPass = &passes
 	}
 	if !*space.checksPass {
-		return false, false, space.place(contentOf(code), tests)
+		return false, false, nil
 	}
-	if err := space.place(contentOf(code), tests); err != nil {
+	if err := space.place(arrangement); err != nil {
 		return false, false, err
 	}
 	built, err = space.check(ctx)

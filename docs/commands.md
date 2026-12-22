@@ -25,7 +25,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc check` | `reconc check [repo] [evidence flags] [--format text\|json\|terse\|sarif\|junit]` | evaluate runtime evidence against compiled policy | text, json, sarif, junit, file |
 | `reconc next` | `reconc next [repo] [--all] [evidence flags] [--json]` | show the next open step, or all of them | text, json, file |
 | `reconc done` | `reconc done [repo] [--strict] [--require-clean-git] [--json]` | evidence-complete task-finish gate | text, json |
-| `reconc challenge` | `reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--refresh] [--json]` | ask whether the passing tests notice the change | text, json |
+| `reconc challenge` | `reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--detail] [--refresh] [--json]` | ask whether the passing tests notice the change | text, json |
 | `reconc proof` | `reconc proof [repo] [--format json\|markdown] [--output PATH] \| reconc proof verify FILE [--repo REPO] [--json]` | export or strictly verify a portable completion proof bundle | text, json, markdown, file |
 | `reconc proof verify` | `reconc proof verify FILE [--repo REPO] [--json]` | strictly verify a received proof offline; unsigned self-digest proves integrity, not identity; Exit 0 valid, 2 blocking or mismatch, 1 invalid | text, json |
 | `reconc bootstrap` | `reconc bootstrap <subcommand>` | inspect, plan, apply, verify, or remove repository onboarding | text, json, file |
@@ -1202,7 +1202,7 @@ fresh runtime validation, and restores its target and lock snapshots on any
 post-publication failure. Existing `reconc adopt` and `reconc impact` commands
 remain available for their narrower compatibility workflows.
 
-### `reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--refresh] [--json]`
+### `reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--detail] [--refresh] [--json]`
 Ask whether the passing tests notice the change. The recorded test command runs
 again in a private copy, first with the old code and the new tests, then, if
 existing tests were edited, with the new code and the old tests. It needs a
@@ -1212,6 +1212,7 @@ passing run of the rule's command on the present content.
 | --- | --- | --- |
 | `supported` | the tests fail without the change | 0 |
 | `unnoticed` | the tests pass with and without the change | 2 |
+| `partly_unnoticed` | some changed lines are noticed, others are not | 0 |
 | `not_loaded` | the test command never loads the changed files | 2 |
 | `expectations_changed` | the previous tests fail on the new code; only the edited ones pass | 2 |
 | `baseline_red` | the previous tests already failed before the change | 0 |
@@ -1220,7 +1221,9 @@ passing run of the rule's command on the present content.
 
 `--rule` is needed only when several test rules cover the change. `--budget`
 limits the total time, five minutes by default. `--build` names a command that
-fails when a combination does not compile. The receipt answers a repeated
+fails when a combination does not compile. `--detail` takes the change back part
+by part and names the lines no test notices; this happens by itself when the old
+code does not build with the new tests. The receipt answers a repeated
 question until the base, the covered content, the rule, or the command changes;
 `--refresh` runs again. `--json` prints the receipt. See
 [Challenge a green result](documentation.md#challenge-a-green-result).

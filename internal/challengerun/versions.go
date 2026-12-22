@@ -1,21 +1,19 @@
 package challengerun
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	"reconc.dev/reconc/internal/boundedexec"
+	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
-	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/workstate"
 )
 
@@ -23,20 +21,28 @@ import (
 // prints everything outside its tags, so the text opens one.
 const unreadable = ")<?php )\nreconc: this file was made unreadable on purpose\n"
 
-// content selects what a file of the change holds in the copy.
-type content uint8
+// version is what one file of the change holds in the copy.
+type version uint8
 
 const (
-	newContent content = iota
-	oldContent
-	noContent
+	newVersion version = iota
+	oldVersion
+	unreadableVersion
+	// partialVersion is the new content without one part.
+	partialVersion
 )
+
+// content is a version, for partialVersion with the part to take back.
+type content struct {
+	version version
+	part    challenge.Part
+}
 
 func contentOf(side challenge.Side) content {
 	if side == challenge.Old {
-		return oldContent
+		return content{version: oldVersion}
 	}
-	return newContent
+	return content{}
 }
 
 // versions holds the old and the new content of one half of the change and puts
@@ -47,8 +53,8 @@ type versions struct {
 	// store holds the directories "new" and "old" of one half of the change.
 	store string
 	paths []string
-	// present is what the files hold now.
-	present content
+	// present is what each file holds now.
+	present map[string]content
 	// lastStamp keeps modification times rising by whole seconds, starting after
 	// the newest file of the change. Python takes compiled code for current if
 	// second and size are equal.
@@ -58,7 +64,7 @@ type versions struct {
 // prepareVersions takes the new content from the copy and the old content from
 // the base.
 func prepareVersions(ctx context.Context, root, store, base string, files []changedFile) (*versions, error) {
-	prepared := &versions{root: root, store: store, paths: pathsOf(files)}
+	prepared := &versions{root: root, store: store, paths: pathsOf(files), present: map[string]content{}}
 	var inBase []string
 	for _, file := range files {
 		if info, err := os.Lstat(prepared.inCopy(file.path)); err == nil && info.ModTime().After(prepared.lastStamp) {
@@ -91,7 +97,7 @@ func prepareVersions(ctx context.Context, root, store, base string, files []chan
 		}
 	}
 	for _, file := range files {
-		if err := prepared.write(file.path, newContent); err != nil {
+		if err := prepared.write(file.path, content{}); err != nil {
 			return nil, err
 		}
 	}
@@ -164,13 +170,20 @@ func (versions *versions) clear(path string) error {
 	return nil
 }
 
-// put gives every file the wanted content.
-func (versions *versions) put(wanted content) error {
-	if versions.present == wanted || len(versions.paths) == 0 {
+// put gives every file the content that wanted names. A file that a test run
+// changed is written again.
+func (versions *versions) put(wanted func(path string) content) error {
+	var changed []string
+	for _, path := range versions.paths {
+		if versions.present[path] != wanted(path) || !versions.intact(path) {
+			changed = append(changed, path)
+		}
+	}
+	if len(changed) == 0 {
 		return nil
 	}
 	// A file can take the place of a directory, so all paths go first.
-	for _, path := range versions.paths {
+	for _, path := range changed {
 		if err := versions.clear(path); err != nil {
 			return err
 		}
@@ -180,23 +193,60 @@ func (versions *versions) put(wanted content) error {
 		stamp = versions.lastStamp.Add(time.Second)
 	}
 	versions.lastStamp = stamp
-	for _, path := range versions.paths {
-		if err := versions.write(path, wanted); err != nil {
+	for _, path := range changed {
+		if err := versions.write(path, wanted(path)); err != nil {
 			return err
 		}
+		versions.present[path] = wanted(path)
 		if info, err := os.Lstat(versions.inCopy(path)); err == nil && info.Mode().IsRegular() {
 			if err := os.Chtimes(versions.inCopy(path), time.Time{}, stamp); err != nil {
 				return err
 			}
 		}
 	}
-	versions.present = wanted
 	return nil
 }
 
+// source names the stored file behind a content.
+func (versions *versions) source(path string, wanted content) string {
+	stored := "new"
+	if wanted.version == oldVersion {
+		stored = "old"
+	}
+	return versions.stored(stored, path)
+}
+
+// intact reports whether the copy still holds what was put there. Only whole
+// versions are compared; the others live for a few runs.
+func (versions *versions) intact(path string) bool {
+	present := versions.present[path]
+	if present.version != newVersion && present.version != oldVersion {
+		return true
+	}
+	source, target := versions.source(path, present), versions.inCopy(path)
+	if noFile(source) || noFile(target) {
+		return noFile(source) == noFile(target)
+	}
+	before, beforeErr := os.Lstat(source)
+	after, afterErr := os.Lstat(target)
+	if beforeErr != nil || afterErr != nil || before.Mode() != after.Mode() || before.Size() != after.Size() {
+		return false
+	}
+	if !before.Mode().IsRegular() {
+		first, firstErr := os.Readlink(source)
+		second, secondErr := os.Readlink(target)
+		return firstErr == nil && secondErr == nil && first == second
+	}
+	first, firstErr := boundedio.ReadRegularFile(source, maxGitOutput)
+	second, secondErr := boundedio.ReadRegularFile(target, maxGitOutput)
+	return firstErr == nil && secondErr == nil && bytes.Equal(first, second)
+}
+
 func (versions *versions) write(path string, wanted content) error {
-	version := map[content]string{newContent: "new", oldContent: "old", noContent: "new"}[wanted]
-	source := versions.stored(version, path)
+	if wanted.version == partialVersion && wanted.part.Kind == challenge.PartFile {
+		wanted = content{version: oldVersion}
+	}
+	source := versions.source(path, wanted)
 	if noFile(source) {
 		return nil
 	}
@@ -204,64 +254,31 @@ func (versions *versions) write(path string, wanted content) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
-	if err := copyOne(source, target); err != nil || wanted != noContent {
+	if err := copyOne(source, target); err != nil || wanted.version == newVersion || wanted.version == oldVersion {
 		return err
 	}
+	body := []byte(unreadable)
 	info, err := os.Lstat(target)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
+	if wanted.version == partialVersion {
+		if body, err = versions.without(wanted.part); err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return errors.Join(os.Remove(target), os.Symlink(string(body), target))
+		}
+	} else if !info.Mode().IsRegular() {
 		if err := os.Remove(target); err != nil {
 			return err
 		}
 	}
-	if err := os.WriteFile(target, []byte(unreadable), 0o600); err != nil {
+	if err := os.Chmod(target, info.Mode().Perm()|0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.WriteFile(target, body, 0o600); err != nil {
 		return err
 	}
 	return os.Chmod(target, info.Mode().Perm()|0o600)
-}
-
-// changedLines counts the lines of the new content, and those of the old
-// content where nothing took their place.
-func (versions *versions) changedLines(ctx context.Context) (int, error) {
-	for _, version := range []string{"old", "new"} {
-		if err := os.MkdirAll(filepath.Join(versions.store, version), 0o700); err != nil {
-			return 0, err
-		}
-	}
-	command := gitexec.CommandContext(ctx, versions.store, nil, "diff", "--no-index", "-U0", "--no-color", "--no-renames",
-		"--no-ext-diff", "--no-textconv", "old", "new")
-	output, err := boundedexec.Output(command, maxGitOutput)
-	var exit *exec.ExitError
-	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-		return 0, fmt.Errorf("compare the versions: %w", err)
-	}
-	total := 0
-	for line := range strings.Lines(string(output)) {
-		header, found := strings.CutPrefix(line, "@@ -")
-		if !found {
-			continue
-		}
-		before, after, _ := strings.Cut(header, " +")
-		after, _, _ = strings.Cut(after, " @@")
-		if added := hunkSize(after); added > 0 {
-			total += added
-		} else {
-			total += hunkSize(before)
-		}
-	}
-	return total, nil
-}
-
-func hunkSize(text string) int {
-	_, size, given := strings.Cut(text, ",")
-	if !given {
-		return 1
-	}
-	lines, err := strconv.Atoi(size)
-	if err != nil {
-		return 0
-	}
-	return lines
 }

@@ -120,3 +120,32 @@ func TestChallengeRejectsUnusableRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestChallengeDetailNamesTheLines(t *testing.T) {
+	lab := newChallengeLab(t)
+	var before, after strings.Builder
+	for _, line := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"} {
+		before.WriteString("# " + line + "\n" + line + "=1\n")
+		after.WriteString("# " + line + "\n" + line + "=2\n:\n")
+	}
+	lab.write("src/total.sh", before.String()+challengeTotal)
+	lab.sh("git add -A && git commit -qm wide")
+	lab.session = "three"
+	lab.start()
+	lab.edit("src/total.sh", after.String()+"echo $(($1 + $2))\n")
+	lab.edit("src/tests/one.sh", "set -e\nout=$(sh src/total.sh 2 1)\ntest \"$out\" = 3\n")
+	lab.bash(contentCheck, nil)
+	text, code := lab.challenge("--detail")
+	if code != 0 || !strings.HasPrefix(text, "partly_unnoticed   the tests notice only a part of your change (checked 25 of 25 changed code lines)\n") {
+		t.Fatalf("exit %d\n%s", code, text)
+	}
+	if !strings.Contains(text, "  src/total.sh:2-3 ") || !strings.Contains(text, "more parts; --json lists all") {
+		t.Errorf("the answer names no lines or hides that there are more:\n%s", text)
+	}
+	if lines := strings.Count(text, "\n"); lines > maxChallengeLines {
+		t.Errorf("the answer has %d lines:\n%s", lines, text)
+	}
+	if text, _ := lab.challenge(); !strings.HasPrefix(text, "partly_unnoticed") || !strings.Contains(text, "answered from the receipt") {
+		t.Errorf("the short question ignored the detailed receipt:\n%s", text)
+	}
+}

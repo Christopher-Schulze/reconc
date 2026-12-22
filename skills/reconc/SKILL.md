@@ -36,7 +36,8 @@ On a block, stop the write, read `violations[].recommended_action`, and run
 `reconc proof . --format markdown` when a portable reviewer record is needed.
 After a green test run, `reconc challenge .` asks whether any test notices the
 change. On `unnoticed`, add a test that fails without it, or say that the
-change is a refactoring. Never weaken a test to become green.
+change is a refactoring. Never weaken a test to become green. `--detail`
+names the lines that no test notices.
 Exit `0` is pass or warn, `1` is a runtime/input error, and `2` is a block.
 
 For an iterative pre-write decision, `reconc next . --write <path> --json`

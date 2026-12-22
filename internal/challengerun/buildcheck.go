@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"reconc.dev/reconc/internal/shellcommand"
 )
 
 // buildCheck is a command that tells a combination that does not compile from
@@ -43,9 +45,13 @@ func buildChecks(root, command, explicit string, code []string) []buildCheck {
 		switch path.Ext(file) {
 		case ".go":
 			if directory, found := nearest(root, file, "go.mod"); found {
-				// One analyzer that needs no facts costs little more than the
-				// type check, which covers the test files as well.
-				add(directory, "go vet"+goTags(command)+" -nilfunc ./...")
+				if check, derived := shellcommand.GoBuildCheck(command); derived {
+					if one := (buildCheck{command: check}); !slices.Contains(checks, one) {
+						checks = append(checks, one)
+					}
+					continue
+				}
+				add(directory, "go vet "+shellcommand.GoTypeCheck+" ./...")
 			}
 		case ".rs":
 			if directory, found := nearest(root, file, "Cargo.toml"); found {
@@ -68,24 +74,6 @@ func buildChecks(root, command, explicit string, code []string) []buildCheck {
 		}
 	}
 	return checks
-}
-
-// goTags returns the build tags of a Go test command.
-func goTags(command string) string {
-	fields := strings.Fields(command)
-	for index, field := range fields {
-		name, value, joined := strings.Cut(strings.TrimPrefix(field, "-"), "=")
-		if name != "-tags" && name != "tags" {
-			continue
-		}
-		if joined {
-			return " -tags=" + value
-		}
-		if index+1 < len(fields) {
-			return " -tags=" + fields[index+1]
-		}
-	}
-	return ""
 }
 
 // nearest returns the closest directory at or above file that holds name.

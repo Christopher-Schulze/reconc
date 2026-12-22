@@ -2,6 +2,7 @@ package challenge
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -12,13 +13,24 @@ type scripted struct {
 	runs    map[string][]Outcome
 	noBuild map[string]bool
 	unknown bool
+	parts   []string
 	calls   []string
 	cancel  context.CancelFunc
 	stopAt  string
 }
 
-func name(code, tests Side) string {
-	return [...]string{"new", "old"}[code] + "/" + [...]string{"new", "old"}[tests]
+func name(arrangement Arrangement) string {
+	switch {
+	case arrangement.Unreadable == AllCode:
+		return "canary"
+	case arrangement.Unreadable != "":
+		return "unreadable " + arrangement.Unreadable
+	case arrangement.Without != nil:
+		return fmt.Sprint("without ", arrangement.Without.Start)
+	case arrangement.OldTest != "":
+		return "old " + arrangement.OldTest
+	}
+	return [...]string{"new", "old"}[arrangement.Code] + "/" + [...]string{"new", "old"}[arrangement.Tests]
 }
 
 func (s *scripted) next(key string) Run {
@@ -37,19 +49,26 @@ func (s *scripted) next(key string) Run {
 	return Run{Outcome: outcomes[0]}
 }
 
-func (s *scripted) Test(_ context.Context, code, tests Side) (Run, error) {
-	return s.next(name(code, tests)), nil
+func (s *scripted) Test(_ context.Context, arrangement Arrangement) (Run, error) {
+	return s.next(name(arrangement)), nil
 }
 
-func (s *scripted) Builds(_ context.Context, code, tests Side) (bool, bool, error) {
-	return !s.noBuild[name(code, tests)], !s.unknown, nil
+func (s *scripted) Builds(_ context.Context, arrangement Arrangement) (bool, bool, error) {
+	return !s.noBuild[name(arrangement)], !s.unknown, nil
 }
 
-func (s *scripted) TestWithoutContent(context.Context) (Run, error) { return s.next("canary"), nil }
+// Detail gives one part of ten lines per entry of parts.
+func (s *scripted) Detail(context.Context) (*Detail, error) {
+	detail := &Detail{CodeLines: 10 * len(s.parts)}
+	for index, path := range s.parts {
+		detail.Parts = append(detail.Parts, Part{Path: path, Kind: PartHunk, Start: index + 1, End: index + 10, Lines: 10, State: NotTried})
+	}
+	return detail, nil
+}
 
 func TestExamine(t *testing.T) {
 	green, red := []Outcome{Green}, []Outcome{Red}
-	edited := Change{CodeFiles: 1, PresentCodeFiles: 1, TestsEdited: true}
+	edited := Change{CodeFiles: 1, PresentCodeFiles: 1, EditedTests: []string{"a_test"}}
 	plain := Change{CodeFiles: 1, PresentCodeFiles: 1}
 	for _, test := range []struct {
 		name    string
@@ -62,7 +81,7 @@ func TestExamine(t *testing.T) {
 		reason  Reason
 		calls   []string
 	}{
-		{name: "no code", change: Change{TestsEdited: true}, result: NoCodeChange},
+		{name: "no code", change: Change{EditedTests: []string{"a_test"}}, result: NoCodeChange},
 		{name: "noticed, tests only added", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red},
 			result: Supported, calls: []string{"new/new", "old/new", "old/new"}},
 		{name: "noticed, old tests hold", change: edited, runs: map[string][]Outcome{"new/new": green, "old/new": red, "new/old": green},
@@ -98,7 +117,7 @@ func TestExamine(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			workspace := &scripted{runs: test.runs, noBuild: test.noBuild, cancel: cancel, stopAt: test.stopAt}
-			got, err := Examine(ctx, test.change, workspace)
+			got, err := Examine(ctx, test.change, workspace, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,7 +134,7 @@ func TestExamine(t *testing.T) {
 func TestExamineSaysWhenABuildCheckIsMissing(t *testing.T) {
 	for _, unknown := range []bool{false, true} {
 		workspace := &scripted{unknown: unknown, runs: map[string][]Outcome{"new/new": {Green}, "old/new": {Red}}}
-		got, err := Examine(context.Background(), Change{CodeFiles: 1, PresentCodeFiles: 1}, workspace)
+		got, err := Examine(context.Background(), Change{CodeFiles: 1, PresentCodeFiles: 1}, workspace, false)
 		if err != nil || got.Result != Supported || got.Unclassified != unknown {
 			t.Fatalf("unknown=%t: %+v, %v", unknown, got, err)
 		}
@@ -139,5 +158,77 @@ func TestGroupOf(t *testing.T) {
 	}
 	if got := GroupOf("src/lib.rs", []byte("fn a() {}\n")); got != Code {
 		t.Errorf("Rust file without tests = %d", got)
+	}
+}
+
+func TestExamineParts(t *testing.T) {
+	green, red := []Outcome{Green}, []Outcome{Red}
+	plain := Change{CodeFiles: 1, PresentCodeFiles: 1}
+	mixed := Change{CodeFiles: 1, PresentCodeFiles: 1, Mixed: true}
+	two := Change{CodeFiles: 1, PresentCodeFiles: 1, EditedTests: []string{"a_test", "b_test"}}
+	for _, test := range []struct {
+		name    string
+		change  Change
+		detail  bool
+		runs    map[string][]Outcome
+		noBuild map[string]bool
+		parts   []string
+		stopAt  string
+		result  Result
+		also    []Result
+		reason  Reason
+		states  []PartState
+		checked int
+	}{
+		{name: "old code does not build, parts noticed", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": red, "without 2": red},
+			noBuild: map[string]bool{"old/new": true}, parts: []string{"a", "a"}, result: Supported, states: []PartState{Noticed, Noticed}, checked: 20},
+		{name: "one part unnoticed", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": red, "without 2": green, "unreadable b": red},
+			noBuild: map[string]bool{"old/new": true}, parts: []string{"a", "b"}, result: PartlyUnnoticed, states: []PartState{Noticed, PartUnnoticed}, checked: 20},
+		{name: "none noticed", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": green, "unreadable a": red},
+			noBuild: map[string]bool{"old/new": true, "without 2": true}, parts: []string{"a", "b"}, result: Unnoticed, states: []PartState{PartUnnoticed, NotCheckable}, checked: 10},
+		{name: "none loaded", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": green, "without 2": green, "unreadable a": green},
+			noBuild: map[string]bool{"old/new": true}, parts: []string{"a", "a"}, result: NotLoaded, states: []PartState{PartNotLoaded, PartNotLoaded}, checked: 20},
+		{name: "nothing builds", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red},
+			noBuild: map[string]bool{"old/new": true, "without 1": true}, parts: []string{"a"}, result: Inconclusive, reason: ChangeNotSeparable, states: []PartState{NotCheckable}},
+		{name: "only the whole is noticed", change: plain, detail: true, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": green, "unreadable a": red},
+			parts: []string{"a"}, result: PartlyUnnoticed, states: []PartState{PartUnnoticed}, checked: 10},
+		{name: "wanted detail of an unnoticed change", change: plain, detail: true, runs: map[string][]Outcome{"new/new": green, "old/new": green, "canary": red, "without 1": green, "unreadable a": red},
+			parts: []string{"a"}, result: Unnoticed, states: []PartState{PartUnnoticed}, checked: 10},
+		{name: "unstable and hanging parts", change: mixed, runs: map[string][]Outcome{"new/new": green, "without 1": {Red, Green}, "without 2": {Timeout}, "without 3": red},
+			parts: []string{"a", "a", "a"}, result: Supported, states: []PartState{PartUnstable, NotTried, Noticed}, checked: 10},
+		{name: "budget between parts", change: mixed, runs: map[string][]Outcome{"new/new": green, "without 1": red}, stopAt: "without 2",
+			parts: []string{"a", "a", "a"}, result: Supported, states: []PartState{Noticed, NotTried, NotTried}, checked: 10},
+		{name: "budget before the first part", change: mixed, runs: map[string][]Outcome{"new/new": green}, stopAt: "without 1",
+			parts: []string{"a"}, result: Inconclusive, reason: BudgetReached, states: []PartState{NotTried}},
+		{name: "one previous test file still builds and fails", change: two, runs: map[string][]Outcome{"new/new": green, "old/new": red, "new/old": red, "old a_test": red, "old b_test": red, "old/old": green},
+			noBuild: map[string]bool{"new/old": true, "old a_test": true}, result: ExpectationsChanged, also: []Result{OldTestsDoNotBuild}},
+		{name: "one previous test file still builds and holds", change: two, runs: map[string][]Outcome{"new/new": green, "old/new": red, "new/old": red, "old a_test": red, "old b_test": green},
+			noBuild: map[string]bool{"new/old": true, "old a_test": true}, result: Supported, also: []Result{OldTestsDoNotBuild}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			workspace := &scripted{runs: test.runs, noBuild: test.noBuild, parts: test.parts, cancel: cancel, stopAt: test.stopAt}
+			got, err := Examine(ctx, test.change, workspace, test.detail)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Result != test.result || !slices.Equal(got.Also, test.also) || got.Reason != test.reason {
+				t.Fatalf("got %s also %v reason %q, want %s %v %q", got.Result, got.Also, got.Reason, test.result, test.also, test.reason)
+			}
+			if (got.Detail != nil) != (test.states != nil) {
+				t.Fatalf("detail = %+v", got.Detail)
+			}
+			if got.Detail == nil {
+				return
+			}
+			var states []PartState
+			for _, part := range got.Detail.Parts {
+				states = append(states, part.State)
+			}
+			if !slices.Equal(states, test.states) || got.Detail.CheckedLines != test.checked {
+				t.Errorf("states %v checked %d, want %v %d", states, got.Detail.CheckedLines, test.states, test.checked)
+			}
+		})
 	}
 }

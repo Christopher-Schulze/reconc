@@ -139,7 +139,7 @@ func (p *project) expect(report Report, result challenge.Result, reason challeng
 	p.t.Helper()
 	if report.Result != result || report.Reason != reason {
 		p.t.Fatalf("result %s %s (%s), want %s %s\ncells %+v canary %s interfering %v",
-			report.Result, report.Reason, report.Detail, result, reason, report.Cells, report.Canary, report.Interfering)
+			report.Result, report.Reason, report.Explanation, result, reason, report.Cells, report.Canary, report.Interfering)
 	}
 }
 
@@ -212,7 +212,9 @@ func TestMatrix(t *testing.T) {
 			files{"total.sh": "echo $(($1 + $2))\n", "test.sh": shellBase["test.sh"] + "test \"$(sh total.sh 2 1)\" = 3\n"}, challenge.Supported, "", ""},
 		{"shell unnoticed", shellCommand, shellBase, files{"total.sh": "echo $(($1 + $2))\n"}, challenge.Unnoticed, "", ""},
 		{"rust file with its own tests", shellCommand, shellBase,
-			files{"lib.rs": "fn a() {}\n#[cfg(test)]\nmod tests {}\n"}, challenge.Inconclusive, "", challenge.ChangeNotSeparable},
+			files{"lib.rs": "fn a() {}\n#[cfg(test)]\nmod tests {}\n"}, challenge.NotLoaded, "", ""},
+		{"rust file with its own tests, noticed", "sh test.sh", files{"lib.rs": "fn a() {}\n#[cfg(test)]\nmod tests {}\n", "test.sh": "grep -q 'fn a' lib.rs\n"},
+			files{"lib.rs": "fn a() { b() }\nfn b() {}\n#[cfg(test)]\nmod tests { }\n", "test.sh": "grep -q 'fn b' lib.rs\n"}, challenge.Supported, "", ""},
 		{"flaky test", shellCommand, files{"total.sh": "echo 1\n", "test.sh": "count=$(cat .git/runs 2>/dev/null || echo 0)\necho $((count + 1)) > .git/runs\ntest \"$(sh total.sh)\" = 2 || test $((count % 2)) = 1\n"},
 			files{"total.sh": "echo 2\n"}, challenge.Inconclusive, "", challenge.ReasonUnstable},
 	} {
@@ -521,7 +523,7 @@ func TestParallelChallengesOfOneRepository(t *testing.T) {
 type unexpectedResult struct{ report Report }
 
 func (err *unexpectedResult) Error() string {
-	return string(err.report.Result) + " " + string(err.report.Reason) + " " + err.report.Detail
+	return string(err.report.Result) + " " + string(err.report.Reason) + " " + err.report.Explanation
 }
 
 func TestVersionsReturnEveryByte(t *testing.T) {
@@ -553,13 +555,13 @@ func TestVersionsReturnEveryByte(t *testing.T) {
 		return project.sh("find . -path ./.git -prune -o -path ./.reconc -prune -o -type f -exec shasum {} + -exec ls -l {} + | awk '{print $1, $NF}' | LC_ALL=C sort; readlink link.go || true")
 	}
 	for _, step := range []struct {
-		wanted content
+		wanted version
 		want   string
-	}{{newContent, present}, {oldContent, old}, {noContent, ""}, {oldContent, old}, {newContent, present}} {
-		if err := kept.put(step.wanted); err != nil {
+	}{{newVersion, present}, {oldVersion, old}, {unreadableVersion, ""}, {oldVersion, old}, {newVersion, present}} {
+		if err := kept.put(func(string) content { return content{version: step.wanted} }); err != nil {
 			t.Fatal(err)
 		}
-		if present := stamp(); step.wanted != newContent && !present.After(last) {
+		if present := stamp(); step.wanted != newVersion && !present.After(last) {
 			t.Fatalf("content %d kept the second %s of the version before", step.wanted, last)
 		} else {
 			last = present

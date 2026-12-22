@@ -169,3 +169,52 @@ func finalStaticCall(command string) (string, []string) {
 	}
 	return command[:last.Pos().Offset()], words
 }
+
+// GoTypeCheck selects one vet analyzer that needs no facts, so vet costs little
+// more than the type check, which covers the test files as well.
+const GoTypeCheck = "-nilfunc"
+
+// GoBuildCheck turns a `go test` command into the command that only checks that
+// the same packages and their tests compile. It reports false for any other
+// command and for arguments whose meaning it does not know.
+func GoBuildCheck(command string) (string, bool) {
+	before, arguments := finalStaticCall(command)
+	if len(arguments) < 2 || arguments[0] != "go" || arguments[1] != "test" {
+		return "", false
+	}
+	rest, _ := testRunners[0].split(arguments[2:])
+	check := []string{"go", "vet", GoTypeCheck}
+	for index := 0; index < len(rest); index++ {
+		argument := rest[index]
+		if !strings.HasPrefix(argument, "-") {
+			check = append(check, argument)
+			continue
+		}
+		name, _, joined := strings.Cut("-"+strings.TrimLeft(argument, "-"), "=")
+		kept := name == "-tags" || name == "-mod" || name == "-modfile"
+		switch {
+		case name == "-short":
+			continue
+		case !kept && name != "-run" && name != "-skip":
+			return "", false
+		case !joined && index+1 == len(rest):
+			return "", false
+		}
+		values := rest[index : index+1]
+		if !joined {
+			values = rest[index : index+2]
+			index++
+		}
+		if kept {
+			check = append(check, values...)
+		}
+	}
+	for index, argument := range check {
+		quoted, err := syntax.Quote(argument, syntax.LangPOSIX)
+		if err != nil {
+			return "", false
+		}
+		check[index] = quoted
+	}
+	return before + strings.Join(check, " "), true
+}

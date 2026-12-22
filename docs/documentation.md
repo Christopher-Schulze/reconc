@@ -3382,13 +3382,37 @@ tests, so every failure that decides a result is repeated once.
   `*_test.go`, `test_*.py`, `*.spec.ts`, `tests/`, `testdata/`, and
   `__snapshots__/`. Dependency manifests, lockfiles, and tool configuration keep
   their new content and are named as not challenged. A Rust file with a
-  `#[cfg(test)]` module holds both halves and cannot be separated by file.
+  `#[cfg(test)]` module holds both halves, so only its parts above that module
+  are taken back.
 - **Build failures.** A combination that does not compile says nothing about the
   tests. Go is checked with `go vet`, Rust with `cargo check --tests`,
   TypeScript with the project's own `tsc --noEmit`, and pytest with its
   collection step. The check counts only if it passes on the new state.
   `--build` replaces it. Without one the answer says that a failure may be a
   build failure.
+
+**Per line.** New tests often use new names, so the old code does not build with
+them. The answer then comes from parts of the change, as it does with `--detail`.
+Starting from the new code with the new tests, each added or removed file and
+each run of changed lines is taken back alone, the largest first:
+
+| State | Meaning |
+| --- | --- |
+| `noticed` | without the part the tests fail, twice |
+| `unnoticed` | without the part the tests pass |
+| `not_loaded` | as `unnoticed`, and the command never loads the file |
+| `not_checkable` | the code does not build without the part |
+| `unstable` | a repeated run gave another outcome |
+| `not_tried` | the budget ended first |
+
+The change is `supported` if every checked part is noticed, `partly_unnoticed` if
+only some are, and `unnoticed` if none is. The answer always says how many of the
+changed code lines were checked, and a `supported` with less than half of them
+says so first. Blank lines, full-line comments, and changes of layout only are
+left out. If the previous tests no longer build with the new code, their files
+are tried one by one; the rest is named and is not a finding, because a changed
+interface causes it as well. A part can also be noticed because the halves of a
+change need each other, so `noticed` is no proof of a good test.
 
 **Isolation.** All runs happen in a private copy of the checkout below the Reconc
 state directory. macOS clones it with one call and Linux shares blocks per file;

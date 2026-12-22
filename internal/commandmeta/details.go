@@ -61,7 +61,9 @@ An apply without a saved plan takes the same selection flags as plan.`,
 new tests, and the new code with the old tests if existing tests were edited.
 --base names the old version; without it, the start of the session, the last
 commit, the upstream branch or the parent commit is used. --build names a
-command that fails if a combination does not compile. An unchanged question is
+command that fails if a combination does not compile. --detail takes the change
+back part by part and names the lines no test notices; that happens by itself if
+the old code does not build with the new tests. An unchanged question is
 answered from its receipt; --refresh runs again. The project's tests run with
 their normal rights and effects.
 Exit codes: 0 = no finding, 1 = error, 2 = the tests do not notice the change,

@@ -47,6 +47,11 @@ type Receipt struct {
 	// Files names the changed files by role.
 	Files        FileGroups `json:"files"`
 	ChangedLines int        `json:"changed_lines"`
+	// Detail is present when the change was split into parts.
+	Detail *Detail `json:"detail,omitempty"`
+	// OldTestsNotBuilding names previous test files that do not build with the
+	// new code.
+	OldTestsNotBuilding []string `json:"old_tests_not_building,omitempty"`
 	// Interfering names paths of the real repository that changed during the
 	// runs.
 	Interfering []string  `json:"interfering,omitempty"`
@@ -137,6 +142,17 @@ func (receipt Receipt) validate() error {
 		return errors.New("challenge receipt canary is invalid")
 	case receipt.StartedAt.IsZero() || receipt.CompletedAt.Before(receipt.StartedAt):
 		return errors.New("challenge receipt timestamps are invalid")
+	}
+	if detail := receipt.Detail; detail != nil {
+		if len(detail.Parts) > MaxParts || detail.CheckedLines > detail.CodeLines || detail.CodeLines > receipt.ChangedLines {
+			return errors.New("challenge receipt detail is invalid")
+		}
+		for _, part := range detail.Parts {
+			if !slices.Contains([]PartState{Noticed, PartUnnoticed, PartNotLoaded, NotCheckable, PartUnstable, NotTried}, part.State) ||
+				!slices.Contains([]PartKind{PartFile, PartHunk}, part.Kind) {
+				return errors.New("challenge receipt has an unknown part")
+			}
+		}
 	}
 	for _, also := range receipt.Also {
 		if also != OldTestsDoNotBuild && !slices.Contains(Results(), also) {

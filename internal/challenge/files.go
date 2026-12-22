@@ -22,8 +22,8 @@ const (
 	Mixed
 )
 
-// rustTestMarker starts a test module inside a Rust source file.
-const rustTestMarker = "#[cfg(test)]"
+// RustTestMarker starts a test module inside a Rust source file.
+const RustTestMarker = "#[cfg(test)]"
 
 var testDirectories = map[string]bool{
 	"test": true, "tests": true, "testdata": true, "__tests__": true, "__snapshots__": true, "spec": true, "specs": true, "fixtures": true, "e2e": true,
@@ -65,7 +65,7 @@ func GroupOf(name string, contents ...[]byte) Group {
 	}
 	if strings.HasSuffix(base, ".rs") {
 		for _, content := range contents {
-			if strings.Contains(string(content), rustTestMarker) {
+			if strings.Contains(string(content), RustTestMarker) {
 				return Mixed
 			}
 		}

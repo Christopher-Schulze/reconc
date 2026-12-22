@@ -54,3 +54,23 @@ func TestRunsSameTests(t *testing.T) {
 		}
 	}
 }
+
+func TestGoBuildCheck(t *testing.T) {
+	for command, want := range map[string]string{
+		"go test ./...": "go vet -nilfunc ./...",
+		"go test":       "go vet -nilfunc",
+		"cd sub && go test -race -count=1 ./a ./b":     "cd sub && go vet -nilfunc ./a ./b",
+		"go test -tags integration ./... -run TestOne": "go vet -nilfunc -tags integration ./...",
+		"go test --tags=x -short ./...":                "go vet -nilfunc '--tags=x' ./...",
+		"go test './a b'":                              "go vet -nilfunc './a b'",
+		"go test -exec run ./...":                      "",
+		"go test ./... -args x":                        "",
+		"make test":                                    "",
+		"go build ./...":                               "",
+	} {
+		got, derived := GoBuildCheck(command)
+		if got != want || derived != (want != "") {
+			t.Errorf("GoBuildCheck(%q) = %q, %t; want %q", command, got, derived, want)
+		}
+	}
+}

@@ -111,11 +111,11 @@ type Change struct {
 	CodeFiles int
 	// PresentCodeFiles counts those that still exist after the change.
 	PresentCodeFiles int
-	// TestsEdited is true when an existing test file changed or disappeared.
+	// EditedTests names the existing test files that changed or disappeared.
 	// New test files alone cannot take back an old expectation.
-	TestsEdited bool
+	EditedTests []string
 	// Mixed is true when a file holds code and tests, so the halves cannot be
-	// separated by file.
+	// separated by file. Only its parts can be taken back then.
 	Mixed bool
 }
 
@@ -129,6 +129,11 @@ type Statement struct {
 	// Unclassified is true when a red combination decides the result and no
 	// build check could tell a failed build from a failed test.
 	Unclassified bool
+	// Detail is set when the change was split into parts.
+	Detail *Detail
+	// OldTestsNotBuilding names previous test files that do not build with the
+	// new code.
+	OldTestsNotBuilding []string
 }
 
 // decide applies the result table to the cells.
@@ -141,11 +146,24 @@ func decide(change Change, statement Statement) Statement {
 		}
 	}
 	unnoticed := cells.OldNew.Outcome == Green
-	oldTestsLost := cells.NewOld.Outcome == NoBuild
+	noticed := cells.OldNew.Outcome == Red
+	partly := false
+	if statement.Detail != nil && !unnoticed {
+		result, checked := statement.Detail.result(cells.OldNew.Outcome)
+		partly = checked && result == PartlyUnnoticed
+		noticed = checked && result == Supported || !checked && noticed
+		unnoticed = checked && (result == Unnoticed || result == NotLoaded)
+		if checked && result == NotLoaded {
+			statement.Canary = CanaryNotLoaded
+		}
+	}
+	oldTestsLost := len(statement.OldTestsNotBuilding) > 0
+	oldTestsHold := len(change.EditedTests) == 0 || cells.NewOld.Outcome == Green || cells.NewOld.Outcome == NoBuild
 	add(ExpectationsChanged, cells.NewOld.Outcome == Red && cells.OldOld.Outcome == Green)
 	add(NotLoaded, unnoticed && statement.Canary == CanaryNotLoaded)
 	add(Unnoticed, unnoticed && statement.Canary != CanaryNotLoaded)
-	add(Supported, cells.OldNew.Outcome == Red && (!change.TestsEdited || cells.NewOld.Outcome == Green || oldTestsLost))
+	add(PartlyUnnoticed, partly)
+	add(Supported, noticed && oldTestsHold)
 	add(BaselineRed, cells.NewOld.Outcome == Red && cells.OldOld.Outcome == Red)
 	if len(found) == 0 {
 		statement.Result = Inconclusive
@@ -162,9 +180,6 @@ func decide(change Change, statement Statement) Statement {
 }
 
 func reasonFrom(change Change, cells Cells) Reason {
-	if change.Mixed {
-		return ChangeNotSeparable
-	}
 	for _, cell := range []Cell{cells.NewNew, cells.OldNew, cells.NewOld, cells.OldOld} {
 		switch cell.Outcome {
 		case Unstable:
@@ -176,6 +191,9 @@ func reasonFrom(change Change, cells Cells) Reason {
 		case NoBuild:
 			return ChangeNotSeparable
 		}
+	}
+	if change.Mixed && cells.NewNew.Outcome == Green {
+		return ChangeNotSeparable
 	}
 	return NotReproduced
 }
