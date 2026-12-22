@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"reconc.dev/reconc/internal/privatefs"
 )
 
 const (
@@ -194,7 +196,7 @@ func writeIdentityKey(path string, key *IdentityKey, now time.Time) error {
 }
 
 func readIdentityKey(path string) (*IdentityKey, error) {
-	body, err := readPrivateRegularFile(path, maxIdentityKeyFile)
+	body, _, err := privatefs.ReadFile(path, maxIdentityKeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("read private identity key: %w", err)
 	}

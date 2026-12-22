@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"reconc.dev/reconc/internal/action"
 	"reconc.dev/reconc/internal/actionapproval"
 )
 
@@ -54,7 +55,7 @@ func (s *Store) sealApprovalRequestState(
 		Schema: payload.Schema, FormatVersion: payload.FormatVersion,
 		RequestID: payload.RequestID, CallID: payload.CallID,
 		RequestIdentity: payload.RequestIdentity, IssuanceStateVersion: payload.IssuanceStateVersion,
-		ExpiresAt: payload.ExpiresAt, Integrity: s.key.Identity(DomainApproval, []byte("request-state"), body),
+		ExpiresAt: payload.ExpiresAt, Integrity: s.key.Identity(action.DomainApproval, []byte("request-state"), body),
 	}
 	encoded, err := json.Marshal(sealed)
 	if err != nil {
@@ -115,7 +116,7 @@ func (s *Store) validateApprovalRequestState(sealed sealedApprovalRequestState) 
 	if err != nil {
 		return approvalContractError("encode request state binding", err)
 	}
-	want := s.key.Identity(DomainApproval, []byte("request-state"), body)
+	want := s.key.Identity(action.DomainApproval, []byte("request-state"), body)
 	if !constantIdentityEqual(sealed.Integrity, want) {
 		return approvalContractError("request state integrity is invalid", nil)
 	}

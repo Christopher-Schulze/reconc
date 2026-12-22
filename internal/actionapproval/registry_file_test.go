@@ -1,4 +1,4 @@
-package actionstate
+package actionapproval
 
 import (
 	"bytes"
@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/action"
-	"reconc.dev/reconc/internal/actionapproval"
 	"reconc.dev/reconc/internal/pathidentity"
 )
 
@@ -31,7 +30,7 @@ func TestLoadApprovalAuthorityRegistryAcceptsOnlyPrivateExternalCanonicalFile(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.path != resolved || loaded.compiled() == nil || loaded.Identity() != loaded.compiled().Identity() ||
+	if loaded.path != resolved || loaded.Compiled() == nil || loaded.Identity() != loaded.Compiled().Identity() ||
 		!action.ValidSHA256Identity(loaded.Identity()) || !loaded.HasPolicy("production-writes") ||
 		loaded.HasPolicy("missing") {
 		t.Fatalf("loaded approval registry = %#v", loaded)
@@ -70,7 +69,7 @@ func TestLoadApprovalAuthorityRegistryRejectsFilesystemSubstitutionAndBounds(t *
 	}
 
 	oversized := filepath.Join(operatorRoot, "oversized.json")
-	writePrivateTestFile(t, oversized, bytes.Repeat([]byte{'x'}, actionapproval.MaxAuthorityRegistryBytes+1))
+	writePrivateTestFile(t, oversized, bytes.Repeat([]byte{'x'}, MaxAuthorityRegistryBytes+1))
 	if _, err := LoadApprovalAuthorityRegistry(oversized, repository); err == nil {
 		t.Fatal("oversized approval authority registry was accepted")
 	}
@@ -86,18 +85,54 @@ func TestLoadApprovalAuthorityRegistryRejectsFilesystemSubstitutionAndBounds(t *
 	}
 }
 
+func TestLoadedApprovalRegistryRequiresTrustedLoaderProvenance(t *testing.T) {
+	path := filepath.Join(privateTestHome(t), "approval-authorities.json")
+	writePrivateTestFile(t, path, approvalRegistryBody(t))
+	loaded, err := LoadApprovalAuthorityRegistry(path, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		mutate func(*LoadedApprovalRegistry)
+		want   bool
+	}{
+		{name: "loaded registry", mutate: func(*LoadedApprovalRegistry) {}, want: true},
+		{name: "zero registry", mutate: func(value *LoadedApprovalRegistry) { *value = LoadedApprovalRegistry{} }},
+		{name: "identity mismatch", mutate: func(value *LoadedApprovalRegistry) { value.identity = "sha256:" + strings.Repeat("0", 64) }},
+		{name: "missing path provenance", mutate: func(value *LoadedApprovalRegistry) { value.path = "" }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			registry := loaded
+			test.mutate(&registry)
+			if got := registry.Compiled() != nil; got != test.want {
+				t.Fatalf("Compiled() available = %t, want %t", got, test.want)
+			}
+			if got := registry.HasPolicy("production-writes"); got != test.want {
+				t.Fatalf("HasPolicy() = %t, want %t", got, test.want)
+			}
+			if !test.want {
+				if _, err := registry.Verify(Request{}, nil, time.Now()); err == nil {
+					t.Fatal("untrusted registry verified a receipt")
+				}
+			}
+		})
+	}
+}
+
 func approvalRegistryBody(t testing.TB) []byte {
 	t.Helper()
 	now := time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC)
 	privateKey := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x51}, ed25519.SeedSize))
-	registry := actionapproval.Registry{
-		Schema: actionapproval.RegistrySchema, FormatVersion: actionapproval.FormatVersion,
-		Authorities: []actionapproval.Authority{{
+	registry := Registry{
+		Schema: RegistrySchema, FormatVersion: FormatVersion,
+		Authorities: []Authority{{
 			ID:         "security-primary",
 			PublicKey:  base64.RawURLEncoding.EncodeToString(privateKey.Public().(ed25519.PublicKey)),
 			ActiveFrom: now.Format(time.RFC3339Nano),
 		}},
-		AuthorityPolicies: []actionapproval.AuthorityPolicy{{
+		AuthorityPolicies: []AuthorityPolicy{{
 			ID: "production-writes", AuthorityKeyIDs: []string{"security-primary"},
 		}},
 	}

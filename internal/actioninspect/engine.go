@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/action"
-	"reconc.dev/reconc/internal/actionstate"
 )
 
 type Engine struct {
@@ -280,7 +279,7 @@ func (e *Engine) inspectContent(
 }
 
 func (e *Engine) addAnnotationEvidence(accumulator *inspectionAccumulator, field string) {
-	identity := e.key.Identity(actionstate.DomainInspection, []byte("annotation"), []byte(field))
+	identity := e.key.Identity(action.DomainInspection, []byte("annotation"), []byte(field))
 	key := string(action.ContentAnnotation) + "\x00" + identity
 	if _, exists := accumulator.binaries[key]; exists {
 		return
@@ -309,7 +308,7 @@ func (e *Engine) addValueEvidence(
 		return fmt.Errorf("unsupported result content cannot be canonicalized")
 	}
 	identity := e.key.Identity(
-		actionstate.DomainInspection, []byte("unsupported"), []byte(contentType), []byte(pointer), body,
+		action.DomainInspection, []byte("unsupported"), []byte(contentType), []byte(pointer), body,
 	)
 	key := string(contentType) + "\x00" + identity
 	if _, exists := accumulator.binaries[key]; exists {
@@ -373,11 +372,11 @@ func (e *Engine) inspectSelectedValue(
 	categories map[action.DetectorCategory]struct{},
 	binaryPointers map[string]struct{},
 ) (uint64, uint32, error) {
-	pointerIdentity := e.key.Identity(actionstate.DomainInspection, []byte("pointer"), []byte(field.Source), []byte(field.Pointer))
+	pointerIdentity := e.key.Identity(action.DomainInspection, []byte("pointer"), []byte(field.Source), []byte(field.Pointer))
 	evidence := action.InspectionFieldEvidence{Source: field.Source, PointerIdentity: pointerIdentity}
 	if selected.State != action.PointerPresent && selected.State != action.PointerNull {
 		evidence.ValueIdentity = e.key.Identity(
-			actionstate.DomainInspection, []byte("value"), []byte(pointerIdentity), []byte(selected.State),
+			action.DomainInspection, []byte("value"), []byte(pointerIdentity), []byte(selected.State),
 		)
 		accumulator.addField(evidence)
 		return 0, 0, nil
@@ -401,7 +400,7 @@ func (e *Engine) inspectSelectedValue(
 	}
 	evidence.ByteLength = uint64(len(body))
 	evidence.ItemCount = items
-	evidence.ValueIdentity = e.key.Identity(actionstate.DomainInspection, []byte("value"), []byte(pointerIdentity), body)
+	evidence.ValueIdentity = e.key.Identity(action.DomainInspection, []byte("value"), []byte(pointerIdentity), body)
 	if evidence.ByteLength > action.MaxArgumentBytes-accumulator.evidence.ScannedBytes ||
 		evidence.ItemCount > action.MaxJSONItems-accumulator.evidence.ScannedItems {
 		return 0, 0, fmt.Errorf("%w: inspection evidence exceeds aggregate boundary", errInspectionLimit)
@@ -543,7 +542,7 @@ func walkInspectionChild(
 
 func (e *Engine) addBinaryEvidence(accumulator *inspectionAccumulator, block ContentBlock) {
 	identity := e.key.Identity(
-		actionstate.DomainInspection, []byte("binary"), []byte(block.Type), []byte(block.MIMEType), block.Binary,
+		action.DomainInspection, []byte("binary"), []byte(block.Type), []byte(block.MIMEType), block.Binary,
 	)
 	key := string(block.Type) + "\x00" + identity
 	if _, exists := accumulator.binaries[key]; exists {
@@ -656,7 +655,7 @@ func (e *Engine) finalizeEvidence(evidence *action.InspectionEvidence) error {
 	if err != nil {
 		return fmt.Errorf("marshal inspection evidence: %w", err)
 	}
-	evidence.Identity = e.key.Identity(actionstate.DomainInspection, []byte("evidence"), body)
+	evidence.Identity = e.key.Identity(action.DomainInspection, []byte("evidence"), body)
 	return nil
 }
 

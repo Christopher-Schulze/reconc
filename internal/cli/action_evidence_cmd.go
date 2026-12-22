@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"reconc.dev/reconc/internal/actionapproval"
 	"reconc.dev/reconc/internal/actionevidence"
 	"reconc.dev/reconc/internal/actionledger"
 	"reconc.dev/reconc/internal/actionstate"
@@ -326,13 +327,13 @@ func currentActionEvidenceRuntime(repository string) (*runtime.CompiledPolicyEva
 	return compiled, actionRuntime, nil
 }
 
-func loadEvidenceApprovalRegistry(options actionEvidenceOptions, repository string) (actionstate.LoadedApprovalRegistry, error) {
+func loadEvidenceApprovalRegistry(options actionEvidenceOptions, repository string) (actionapproval.LoadedApprovalRegistry, error) {
 	if options.approvalAuthorities == "" {
-		return actionstate.LoadedApprovalRegistry{}, nil
+		return actionapproval.LoadedApprovalRegistry{}, nil
 	}
-	registry, err := actionstate.LoadApprovalAuthorityRegistry(options.approvalAuthorities, repository)
+	registry, err := actionapproval.LoadApprovalAuthorityRegistry(options.approvalAuthorities, repository)
 	if err != nil {
-		return actionstate.LoadedApprovalRegistry{}, fmt.Errorf("load approval authority registry: %w", err)
+		return actionapproval.LoadedApprovalRegistry{}, fmt.Errorf("load approval authority registry: %w", err)
 	}
 	return registry, nil
 }
@@ -351,7 +352,7 @@ func snapshotEvidenceLedger(ctx context.Context, store *actionledger.Store) ([]a
 func snapshotEvidenceState(
 	ctx context.Context,
 	reader existingActionLedger,
-	registry actionstate.LoadedApprovalRegistry,
+	registry actionapproval.LoadedApprovalRegistry,
 	materialPresent bool,
 ) (actionstate.StateStatus, actionstate.ApprovalReceiptVerificationReport, actionevidence.IntegrityStatus, bool) {
 	if reader.stateStorage == nil || !materialPresent {
@@ -423,7 +424,7 @@ func loadEvidencePacks(options actionEvidenceOptions) ([]actionevidence.LoadedPa
 func verifyEvidenceSourcesStable(
 	ctx context.Context,
 	reader existingActionLedger,
-	registry actionstate.LoadedApprovalRegistry,
+	registry actionapproval.LoadedApprovalRegistry,
 	initial runtime.CompiledActionRuntime,
 	records []actionledger.Record,
 	ledgerReport actionledger.VerificationReport,

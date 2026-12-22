@@ -192,7 +192,7 @@ func createActionLogFixture(t *testing.T) (string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serverIdentity := lease.Key.Identity(actionstate.DomainLedger, []byte("server"))
+	serverIdentity := lease.Key.Identity(action.DomainLedger, []byte("server"))
 	policy := `default_mode: warn
 actions:
   tools:
@@ -243,15 +243,15 @@ rules: []
 	}
 	callID := "act_aaaaaaaaaaaaaaaaaaaaaaaaaa"
 	binding := actionledger.CallBinding{
-		CallID: callID, RequestIdentity: lease.Key.Identity(actionstate.DomainLedger, []byte("request")),
+		CallID: callID, RequestIdentity: lease.Key.Identity(action.DomainLedger, []byte("request")),
 		RepositoryIdentity: storage.RepositoryIdentity(), PolicyDigest: compiled.SourceDigest,
 		LockDigest: compiled.LockDigest, ServerLabel: "warehouse", ServerFingerprint: serverIdentity,
 		Tool:               actionledger.ToolIdentity{Mode: action.LedgerExactName, Value: "execute"},
 		ToolContractDigest: "sha256:" + strings.Repeat("3", 64), Principal: "operator",
 		CredentialLabels:  []string{"database-writer"},
-		RunIdentity:       lease.Key.Identity(actionstate.DomainLedger, []byte("run")),
-		SessionIdentity:   lease.Key.Identity(actionstate.DomainLedger, []byte("session")),
-		ContextIdentity:   lease.Key.Identity(actionstate.DomainLedger, []byte("context")),
+		RunIdentity:       lease.Key.Identity(action.DomainLedger, []byte("run")),
+		SessionIdentity:   lease.Key.Identity(action.DomainLedger, []byte("session")),
+		ContextIdentity:   lease.Key.Identity(action.DomainLedger, []byte("context")),
 		ContextProvenance: action.ProvenanceOperatorBound,
 	}
 	completeness := action.CompleteEvidence()

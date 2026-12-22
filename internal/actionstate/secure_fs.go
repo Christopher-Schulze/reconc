@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -67,40 +66,6 @@ func ensurePrivateSubdirectories(base string, names ...string) (string, error) {
 		}
 	}
 	return current, nil
-}
-
-func readPrivateRegularFile(path string, maxBytes int64) ([]byte, error) {
-	body, _, err := readPrivateRegularFileSnapshot(path, maxBytes)
-	return body, err
-}
-
-func readPrivateRegularFileSnapshot(path string, maxBytes int64) ([]byte, os.FileInfo, error) {
-	var body []byte
-	var identity os.FileInfo
-	err := boundedio.WithRegularFileSnapshot(path, maxBytes, func(file *os.File, info os.FileInfo) error {
-		if err := validatePrivateFile(file, info); err != nil {
-			return err
-		}
-		identity = info
-		if info.Size() > maxBytes {
-			return fmt.Errorf("private file exceeds %d bytes", maxBytes)
-		}
-		// One spare byte reveals a file that grew after the snapshot.
-		body = make([]byte, info.Size()+1)
-		read, readErr := io.ReadFull(file, body)
-		if readErr != nil && !errors.Is(readErr, io.ErrUnexpectedEOF) && !errors.Is(readErr, io.EOF) {
-			return readErr
-		}
-		if int64(read) != info.Size() {
-			return fmt.Errorf("private file changed while reading")
-		}
-		body = body[:read]
-		return nil
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return body, identity, nil
 }
 
 func validatePrivateRegularFile(path string, maxBytes int64) error {

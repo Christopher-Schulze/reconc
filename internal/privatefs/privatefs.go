@@ -7,11 +7,13 @@ package privatefs
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"reconc.dev/reconc/internal/atomicfile"
+	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/pathidentity"
 )
 
@@ -123,6 +125,38 @@ func secureFile(file *os.File, allowLinks bool) error {
 // link while both names are live.
 func ValidateFileAllowLinks(file *os.File, info os.FileInfo) error {
 	return validatePrivateFileAllowLinks(file, info)
+}
+
+// ReadFile reads one private regular file of at most maxBytes and returns the
+// identity it was opened as. Additional hard links are accepted because an
+// atomic rotation can keep one while both names are live.
+func ReadFile(path string, maxBytes int64) ([]byte, os.FileInfo, error) {
+	var body []byte
+	var identity os.FileInfo
+	err := boundedio.WithRegularFileSnapshot(path, maxBytes, func(file *os.File, info os.FileInfo) error {
+		if err := validatePrivateFileAllowLinks(file, info); err != nil {
+			return err
+		}
+		identity = info
+		if info.Size() > maxBytes {
+			return fmt.Errorf("private file exceeds %d bytes", maxBytes)
+		}
+		// One spare byte reveals a file that grew after the snapshot.
+		body = make([]byte, info.Size()+1)
+		read, readErr := io.ReadFull(file, body)
+		if readErr != nil && !errors.Is(readErr, io.ErrUnexpectedEOF) && !errors.Is(readErr, io.EOF) {
+			return readErr
+		}
+		if int64(read) != info.Size() {
+			return fmt.Errorf("private file changed while reading")
+		}
+		body = body[:read]
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return body, identity, nil
 }
 
 // SecureDirectory runs EnsureDirectory, then reopens and revalidates the final

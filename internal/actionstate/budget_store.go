@@ -340,7 +340,7 @@ func (s *Store) budgetScope(
 	case action.BudgetResetFixedWindow:
 		windowStart = now.Unix() / int64(declaration.WindowSeconds) * int64(declaration.WindowSeconds)
 		windowIdentity = s.key.Identity(
-			DomainBudget, []byte("window"), []byte(declaration.ID), []byte(fmt.Sprintf("%d", windowStart)),
+			action.DomainBudget, []byte("window"), []byte(declaration.ID), []byte(fmt.Sprintf("%d", windowStart)),
 		)
 	}
 	credentials := make([]string, len(input.Context.Credentials))
@@ -362,12 +362,12 @@ func (s *Store) budgetScope(
 	for _, credential := range credentials {
 		lineageParts = append(lineageParts, []byte(credential))
 	}
-	lineage := s.key.Identity(DomainBudget, lineageParts...)
+	lineage := s.key.Identity(action.DomainBudget, lineageParts...)
 	scopeBody, err := json.Marshal(scope)
 	if err != nil {
 		return action.BudgetScope{}, "", "", stateError(action.ReasonStateCorrupt, "encode budget scope", err)
 	}
-	scopeIdentity := s.key.Identity(DomainBudget, []byte("scope"), []byte(lineage), scopeBody)
+	scopeIdentity := s.key.Identity(action.DomainBudget, []byte("scope"), []byte(lineage), scopeBody)
 	return scope, lineage, scopeIdentity, nil
 }
 
@@ -531,7 +531,7 @@ func (s *Store) newReservation(input ReserveRequest, candidates []action.BudgetC
 	if err != nil {
 		return Reservation{}, err
 	}
-	identity := s.key.Identity(DomainBudget, []byte("reservation"), []byte(input.Request.CallID), nonce)
+	identity := s.key.Identity(action.DomainBudget, []byte("reservation"), []byte(input.Request.CallID), nonce)
 	for index := range nonce {
 		nonce[index] = 0
 	}
@@ -561,7 +561,7 @@ func (s *Store) reservationRequestIdentity(input ReserveRequest) (string, error)
 		return "", stateError(action.ReasonInvalidRequest, "encode stable reservation request identity", err)
 	}
 	return s.key.Identity(
-		DomainUpstream, body, []byte(input.Context.ContextIdentity), []byte(input.Server.ExecutableDigest),
+		action.DomainUpstream, body, []byte(input.Context.ContextIdentity), []byte(input.Server.ExecutableDigest),
 	), nil
 }
 
@@ -621,7 +621,7 @@ func (s *Store) budgetSnapshot(stateVersion, reservation string, candidates []ac
 		snapshot.Identity = "unavailable"
 		return snapshot
 	}
-	snapshot.Identity = s.key.Identity(DomainBudget, []byte("snapshot"), body)
+	snapshot.Identity = s.key.Identity(action.DomainBudget, []byte("snapshot"), body)
 	return snapshot
 }
 

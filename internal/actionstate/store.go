@@ -9,12 +9,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"time"
 
 	"reconc.dev/reconc/internal/action"
 	"reconc.dev/reconc/internal/atomicfile"
+	"reconc.dev/reconc/internal/pathidentity"
+	"reconc.dev/reconc/internal/privatefs"
 	"reconc.dev/reconc/internal/retention"
 )
 
@@ -67,7 +67,7 @@ func OpenStore(options StoreOptions) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pathContained(repository, home) {
+	if pathidentity.Contains(repository, home) {
 		return nil, fmt.Errorf("reconc action state must be outside the canonical repository")
 	}
 	projectDir := retention.ProjectDir(home, repository)
@@ -132,17 +132,6 @@ type cryptoRandomReader struct{}
 
 func (cryptoRandomReader) Read(buffer []byte) (int, error) {
 	return readCryptoRandom(buffer)
-}
-
-func pathContained(root, candidate string) bool {
-	relative, err := filepath.Rel(root, candidate)
-	if err != nil {
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		relative = strings.ToLower(relative)
-	}
-	return relative == "." || relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 func (s *Store) withLock(ctx context.Context, operation func() error) (resultErr error) {
@@ -254,7 +243,7 @@ func (s *Store) loadState() (State, bool, error) {
 }
 
 func (s *Store) loadStateWithSize() (State, bool, int, error) {
-	body, err := readPrivateRegularFile(s.statePath, MaxStateBytes)
+	body, _, err := privatefs.ReadFile(s.statePath, MaxStateBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		state, stateErr := s.initialState()
 		return state, false, 0, stateErr
@@ -464,7 +453,7 @@ func (s *Store) recoverTransaction() error {
 }
 
 func (s *Store) recoverTransactionWithHooks(hooks transactionRecoveryHooks) error {
-	body, transactionInfo, err := readPrivateRegularFileSnapshot(s.transactionPath, MaxStateTransaction)
+	body, transactionInfo, err := privatefs.ReadFile(s.transactionPath, MaxStateTransaction)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

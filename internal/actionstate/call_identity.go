@@ -77,7 +77,7 @@ func (s *Store) NewCallID() (string, error) {
 // callIdentityMAC returns the 50 MAC bits of fields, padded to seven bytes.
 func (s *Store) callIdentityMAC(fields []byte) ([callIdentityMACBytes]byte, bool) {
 	var mac [callIdentityMACBytes]byte
-	identity := s.key.Identity(DomainCallID, []byte(s.repositoryIdentity), fields)
+	identity := s.key.Identity(action.DomainCallID, []byte(s.repositoryIdentity), fields)
 	separator := strings.LastIndexByte(identity, ':')
 	if separator < 0 {
 		return mac, false

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ import (
 type issuedApprovalFixture struct {
 	binding    ApprovalBinding
 	issue      ApprovalIssueResult
-	registry   LoadedApprovalRegistry
+	registry   actionapproval.LoadedApprovalRegistry
 	privateKey ed25519.PrivateKey
 }
 
@@ -55,7 +56,7 @@ func issueFixtureApproval(
 	if err != nil {
 		t.Fatal(err)
 	}
-	compiledRegistry, err := actionapproval.CompileRegistry(actionapproval.Registry{
+	registry := loadTestApprovalRegistry(t, actionapproval.Registry{
 		Schema: actionapproval.RegistrySchema, FormatVersion: actionapproval.FormatVersion,
 		Authorities: []actionapproval.Authority{{
 			ID:         "security-primary",
@@ -66,13 +67,32 @@ func issueFixtureApproval(
 			ID: "production-writes", AuthorityKeyIDs: []string{"security-primary"},
 		}},
 	})
+	return issuedApprovalFixture{binding: binding, issue: issue, registry: registry, privateKey: privateKey}
+}
+
+// loadTestApprovalRegistry stores the registry as an operator would and loads
+// it through the trusted loader.
+func loadTestApprovalRegistry(t testing.TB, registry actionapproval.Registry) actionapproval.LoadedApprovalRegistry {
+	t.Helper()
+	raw, err := json.Marshal(registry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := LoadedApprovalRegistry{
-		path: "test-operator-registry", identity: compiledRegistry.Identity(), registry: compiledRegistry,
+	parsed, err := action.ParseObjectJSON(raw)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return issuedApprovalFixture{binding: binding, issue: issue, registry: registry, privateKey: privateKey}
+	body, err := parsed.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(privateTestHome(t), "approval-authorities.json")
+	writePrivateTestFile(t, path, body)
+	loaded, err := actionapproval.LoadApprovalAuthorityRegistry(path, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loaded
 }
 
 func consumeFixtureApproval(

@@ -33,7 +33,7 @@ func TestEvidenceSnapshotCryptographicallyReverifiesStoredApprovalReceipt(t *tes
 		t.Fatalf("receipt verification omitted safe provenance: %#v", receipts.Records[0])
 	}
 
-	_, unavailable, _, err := fixture.store.evidenceSnapshot(context.Background(), LoadedApprovalRegistry{})
+	_, unavailable, _, err := fixture.store.evidenceSnapshot(context.Background(), actionapproval.LoadedApprovalRegistry{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestReadExistingEvidenceDoesNotCreateMissingLock(t *testing.T) {
 	if _, err := os.Lstat(fixture.store.lockPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("test requires absent state lock: %v", err)
 	}
-	if _, _, _, err := ReadExistingEvidence(context.Background(), storage, LoadedApprovalRegistry{}); err == nil {
+	if _, _, _, err := ReadExistingEvidence(context.Background(), storage, actionapproval.LoadedApprovalRegistry{}); err == nil {
 		t.Fatal("evidence reader accepted missing state lock")
 	}
 	if _, err := os.Lstat(fixture.store.lockPath); !errors.Is(err, os.ErrNotExist) {
@@ -132,7 +132,7 @@ func TestReadExistingEvidenceDoesNotRepairUnresolvedTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := ReadExistingEvidence(context.Background(), storage, LoadedApprovalRegistry{}); err == nil {
+	if _, _, _, err := ReadExistingEvidence(context.Background(), storage, actionapproval.LoadedApprovalRegistry{}); err == nil {
 		t.Fatal("evidence reader accepted unresolved state transaction")
 	}
 	afterBody, err := os.ReadFile(fixture.store.transactionPath)

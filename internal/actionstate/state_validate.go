@@ -29,7 +29,7 @@ func (s *Store) stateDigest(state State) (string, error) {
 	if err != nil {
 		return "", stateError(action.ReasonStateCorrupt, "encode action state identity", err)
 	}
-	return s.key.Identity(DomainState, body), nil
+	return s.key.Identity(action.DomainState, body), nil
 }
 
 func (s *Store) transactionDigest(transaction stateTransaction) (string, error) {
@@ -43,7 +43,7 @@ func (s *Store) transactionDigest(transaction stateTransaction) (string, error) 
 	if err != nil {
 		return "", stateError(action.ReasonStateCorrupt, "encode action transaction identity", err)
 	}
-	return s.key.Identity(DomainTransaction, body), nil
+	return s.key.Identity(action.DomainTransaction, body), nil
 }
 
 func (s *Store) validateState(state State, persisted bool) error {
@@ -299,7 +299,7 @@ func (s *Store) validateApprovalRecords(state State) error {
 		nonce, err := base64.RawURLEncoding.Strict().DecodeString(request.Nonce)
 		if err != nil || !constantIdentityEqual(
 			record.NonceIdentity,
-			s.key.Identity(DomainApproval, []byte("nonce"), nonce),
+			s.key.Identity(action.DomainApproval, []byte("nonce"), nonce),
 		) {
 			return stateError(action.ReasonStateCorrupt, "approval nonce identity is invalid", err)
 		}

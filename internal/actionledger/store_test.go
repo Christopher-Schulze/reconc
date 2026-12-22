@@ -102,7 +102,7 @@ func (f *ledgerStoreFixture) appendRecord(t testing.TB, record Record) Record {
 }
 
 func (f *ledgerStoreFixture) identity(label string) string {
-	return f.lease.Key.Identity(actionstate.DomainLedger, []byte(label))
+	return f.lease.Key.Identity(action.DomainLedger, []byte(label))
 }
 
 func (f *ledgerStoreFixture) append(t testing.TB, event EventType) Record {

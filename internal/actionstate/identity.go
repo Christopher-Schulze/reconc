@@ -30,31 +30,6 @@ const (
 	MaxCredentialIdentityBytes = 1 << 20
 )
 
-type IdentityDomain string
-
-const (
-	DomainServer           IdentityDomain = "reconc/action/server/v1"
-	DomainRepository       IdentityDomain = "reconc/action/repository/v1"
-	DomainWorkingDirectory IdentityDomain = "reconc/action/working-directory/v1"
-	DomainArgv             IdentityDomain = "reconc/action/argv/v1"
-	DomainEnvironmentName  IdentityDomain = "reconc/action/environment-names/v1"
-	DomainEnvironment      IdentityDomain = "reconc/action/environment-value/v1"
-	DomainArgument         IdentityDomain = "reconc/action/argument/v1"
-	DomainResult           IdentityDomain = "reconc/action/result/v1"
-	DomainUpstream         IdentityDomain = "reconc/action/upstream-request/v1"
-	DomainApproval         IdentityDomain = "reconc/action/approval/v1"
-	DomainBudget           IdentityDomain = "reconc/action/budget/v1"
-	DomainLedger           IdentityDomain = "reconc/action/ledger/v1"
-	DomainRun              IdentityDomain = "reconc/action/run/v1"
-	DomainSession          IdentityDomain = "reconc/action/session/v1"
-	DomainContext          IdentityDomain = "reconc/action/context/v1"
-	DomainState            IdentityDomain = "reconc/action/state/v1"
-	DomainTransaction      IdentityDomain = "reconc/action/state-transaction/v1"
-	DomainCredential       IdentityDomain = "reconc/action/credential/v1"
-	DomainInspection       IdentityDomain = "reconc/action/inspection/v1"
-	DomainCallID           IdentityDomain = "reconc/action/call-id/v1"
-)
-
 type IdentityKey struct {
 	id       string
 	material [32]byte
@@ -94,7 +69,7 @@ func (k *IdentityKey) ID() string {
 	return k.id
 }
 
-func (k *IdentityKey) Identity(domain IdentityDomain, parts ...[]byte) string {
+func (k *IdentityKey) Identity(domain action.IdentityDomain, parts ...[]byte) string {
 	if k == nil || !domain.Valid() {
 		return ""
 	}
@@ -108,18 +83,6 @@ func (k *IdentityKey) Identity(domain IdentityDomain, parts ...[]byte) string {
 		}
 	}
 	return "hmac-sha256:v1:" + k.id + ":" + hex.EncodeToString(mac.Sum(nil))
-}
-
-func (d IdentityDomain) Valid() bool {
-	switch d {
-	case DomainServer, DomainRepository, DomainWorkingDirectory, DomainArgv, DomainEnvironmentName,
-		DomainEnvironment, DomainArgument, DomainResult, DomainUpstream,
-		DomainApproval, DomainBudget, DomainLedger, DomainRun, DomainSession,
-		DomainContext, DomainState, DomainTransaction, DomainCredential, DomainInspection, DomainCallID:
-		return true
-	default:
-		return false
-	}
 }
 
 func writeFramed(writer io.Writer, value []byte) error {
@@ -178,7 +141,7 @@ func ObserveRepository(key *IdentityKey, root string) (string, string, error) {
 		return "", "", fmt.Errorf("observe repository filesystem object: %w", err)
 	}
 	return resolved, key.Identity(
-		DomainRepository, []byte(filepath.Clean(resolved)), []byte(objectIdentity),
+		action.DomainRepository, []byte(filepath.Clean(resolved)), []byte(objectIdentity),
 	), nil
 }
 
@@ -220,7 +183,7 @@ func ObserveServer(
 		return ObservedServer{}, fmt.Errorf("observe working-directory filesystem object: %w", err)
 	}
 	workingIdentity := key.Identity(
-		DomainWorkingDirectory, []byte(filepath.Clean(resolvedCWD)), []byte(workingObjectIdentity),
+		action.DomainWorkingDirectory, []byte(filepath.Clean(resolvedCWD)), []byte(workingObjectIdentity),
 	)
 	observedEnvironment, environmentIdentity, err := observeEnvironment(key, environment)
 	if err != nil {
@@ -262,7 +225,7 @@ func (s ObservedServer) Validate(key *IdentityKey) error {
 		}
 		nameParts[index] = []byte(entry.Name)
 	}
-	wantEnvironment := key.Identity(DomainEnvironmentName, nameParts...)
+	wantEnvironment := key.Identity(action.DomainEnvironmentName, nameParts...)
 	if !constantIdentityEqual(s.EnvironmentIdentity, wantEnvironment) ||
 		!constantIdentityEqual(s.ServerIdentity, observedServerIdentity(key, s)) {
 		return fmt.Errorf("downstream server observation identity does not match its exact components")
@@ -278,7 +241,7 @@ func observedServerIdentity(key *IdentityKey, observed ObservedServer) string {
 	for _, entry := range observed.Environment {
 		parts = append(parts, []byte(entry.Name), []byte(entry.Identity))
 	}
-	return key.Identity(DomainServer, parts...)
+	return key.Identity(action.DomainServer, parts...)
 }
 
 func observeExecutable(path string) (string, error) {
@@ -340,7 +303,7 @@ func observeArgv(key *IdentityKey, command string, argv []string) (string, error
 		total += len(value)
 		parts = append(parts, []byte(value))
 	}
-	return key.Identity(DomainArgv, parts...), nil
+	return key.Identity(action.DomainArgv, parts...), nil
 }
 
 func observeEnvironment(key *IdentityKey, input []EnvironmentBinding) ([]ObservedEnvironment, string, error) {
@@ -375,10 +338,10 @@ func observeEnvironment(key *IdentityKey, input []EnvironmentBinding) ([]Observe
 		nameParts[index] = []byte(entry.Name)
 		observed[index] = ObservedEnvironment{
 			Name:     entry.Name,
-			Identity: key.Identity(DomainEnvironment, []byte(entry.Name), []byte(entry.Value)),
+			Identity: key.Identity(action.DomainEnvironment, []byte(entry.Name), []byte(entry.Value)),
 		}
 	}
-	return observed, key.Identity(DomainEnvironmentName, nameParts...), nil
+	return observed, key.Identity(action.DomainEnvironmentName, nameParts...), nil
 }
 
 func validEnvironmentName(name string) bool {

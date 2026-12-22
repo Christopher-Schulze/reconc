@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"reconc.dev/reconc/internal/action"
-	"reconc.dev/reconc/internal/actionstate"
 )
 
 type testIdentityKey struct {
@@ -25,14 +24,14 @@ type countingIdentityKey struct {
 	calls int
 }
 
-func (k *countingIdentityKey) Identity(domain actionstate.IdentityDomain, parts ...[]byte) string {
+func (k *countingIdentityKey) Identity(domain action.IdentityDomain, parts ...[]byte) string {
 	k.calls++
 	return k.testIdentityKey.Identity(domain, parts...)
 }
 
 func (k testIdentityKey) ID() string { return k.id }
 
-func (k testIdentityKey) Identity(domain actionstate.IdentityDomain, parts ...[]byte) string {
+func (k testIdentityKey) Identity(domain action.IdentityDomain, parts ...[]byte) string {
 	mac := hmac.New(sha256.New, k.key)
 	writeTestIdentityPart(mac, []byte(domain))
 	for _, part := range parts {

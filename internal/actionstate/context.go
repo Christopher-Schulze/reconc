@@ -145,11 +145,11 @@ func (c OperatorContext) Bind(key *IdentityKey) (BoundContext, error) {
 	}
 	runIdentity := ""
 	if c.RunID != "" {
-		runIdentity = key.Identity(DomainRun, []byte(c.RunID))
+		runIdentity = key.Identity(action.DomainRun, []byte(c.RunID))
 	}
 	sessionIdentity := ""
 	if c.SessionID != "" {
-		sessionIdentity = key.Identity(DomainSession, []byte(c.SessionID))
+		sessionIdentity = key.Identity(action.DomainSession, []byte(c.SessionID))
 	}
 	return BoundContext{
 		Principal: c.Principal, Role: c.Role, Environment: c.Environment,
@@ -175,7 +175,7 @@ func contextIdentity(
 	for _, credential := range credentials {
 		parts = append(parts, []byte(credential.Label), []byte(credential.Identity))
 	}
-	return key.Identity(DomainContext, parts...)
+	return key.Identity(action.DomainContext, parts...)
 }
 
 func ValidRunSessionID(value string) bool {

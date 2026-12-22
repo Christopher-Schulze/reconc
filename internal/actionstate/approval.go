@@ -36,7 +36,7 @@ type ApprovalIssueResult struct {
 
 type ApprovalConsumeRequest struct {
 	Binding              ApprovalBinding
-	Registry             LoadedApprovalRegistry
+	Registry             actionapproval.LoadedApprovalRegistry
 	Receipt              []byte
 	RequestState         string
 	ExpectedStateVersion string
@@ -370,7 +370,7 @@ func (s *Store) selectedApprovalArgument(
 		summary.ByteLength = uint64(len(valueBody))
 	}
 	summary.Identity = s.key.Identity(
-		DomainArgument, []byte("approval-selected"), []byte(requestIdentity), []byte(pointer),
+		action.DomainArgument, []byte("approval-selected"), []byte(requestIdentity), []byte(pointer),
 		[]byte(summary.State), []byte(summary.Kind), valueBody,
 	)
 	return summary, nil
@@ -414,7 +414,7 @@ func (s *Store) persistPendingApproval(
 	record := ApprovalRecord{
 		Request: request, Status: actionapproval.StatusPending,
 		ReservationIdentity: request.BudgetReservationID,
-		NonceIdentity:       s.key.Identity(DomainApproval, []byte("nonce"), nonce),
+		NonceIdentity:       s.key.Identity(action.DomainApproval, []byte("nonce"), nonce),
 		UpdatedAtUnix:       clock.Time.Unix(),
 	}
 	next.Approvals = append(next.Approvals, record)
@@ -482,7 +482,7 @@ func (s *Store) consumeApprovalLocked(input ApprovalConsumeRequest) (ApprovalCon
 	if err := s.validateCurrentApprovalBinding(state, clock, input.Binding, record); err != nil {
 		return ApprovalConsumeResult{}, err
 	}
-	registry := input.Registry.compiled()
+	registry := input.Registry.Compiled()
 	verified, verifyErr := actionapproval.VerifySignedReceipt(registry, record.Request, input.Receipt, clock.Time)
 	if verifyErr != nil {
 		status := approvalFailureStatus(verifyErr)

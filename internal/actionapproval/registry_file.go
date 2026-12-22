@@ -1,4 +1,4 @@
-package actionstate
+package actionapproval
 
 import (
 	"fmt"
@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"time"
 
-	"reconc.dev/reconc/internal/actionapproval"
 	"reconc.dev/reconc/internal/pathidentity"
+	"reconc.dev/reconc/internal/privatefs"
 )
 
 type LoadedApprovalRegistry struct {
 	path     string
 	identity string
-	registry *actionapproval.CompiledRegistry
+	registry *CompiledRegistry
 }
 
 func (r LoadedApprovalRegistry) Identity() string {
@@ -21,18 +21,19 @@ func (r LoadedApprovalRegistry) Identity() string {
 }
 
 func (r LoadedApprovalRegistry) HasPolicy(policyID string) bool {
-	compiled := r.compiled()
+	compiled := r.Compiled()
 	return compiled != nil && compiled.HasPolicy(policyID)
 }
 
 // Verify keeps the compiled authority registry behind the trusted
 // loader boundary while allowing non-MCP hook consumers to reuse the exact
 // canonical receipt verification contract.
-func (r LoadedApprovalRegistry) Verify(expected actionapproval.Request, body []byte, now time.Time) (actionapproval.Verification, error) {
-	return actionapproval.VerifyReceipt(r.compiled(), expected, body, now)
+func (r LoadedApprovalRegistry) Verify(expected Request, body []byte, now time.Time) (Verification, error) {
+	return VerifyReceipt(r.Compiled(), expected, body, now)
 }
 
-func (r LoadedApprovalRegistry) compiled() *actionapproval.CompiledRegistry {
+// Compiled returns the registry only when it came from the trusted loader.
+func (r LoadedApprovalRegistry) Compiled() *CompiledRegistry {
 	if r.path == "" || r.registry == nil || r.identity == "" || r.identity != r.registry.Identity() {
 		return nil
 	}
@@ -62,17 +63,17 @@ func LoadApprovalAuthorityRegistry(path, repository string) (LoadedApprovalRegis
 	if err != nil {
 		return LoadedApprovalRegistry{}, fmt.Errorf("resolve approval authority repository identity: %w", err)
 	}
-	if pathContained(repositoryIdentity, resolved) {
+	if pathidentity.Contains(repositoryIdentity, resolved) {
 		return LoadedApprovalRegistry{}, fmt.Errorf("approval authority registry must be outside the canonical repository")
 	}
-	if err := validatePrivateDirectory(filepath.Dir(resolved)); err != nil {
+	if err := privatefs.ValidateDirectory(filepath.Dir(resolved)); err != nil {
 		return LoadedApprovalRegistry{}, fmt.Errorf("validate approval authority registry directory: %w", err)
 	}
-	body, err := readPrivateRegularFile(resolved, actionapproval.MaxAuthorityRegistryBytes)
+	body, _, err := privatefs.ReadFile(resolved, MaxAuthorityRegistryBytes)
 	if err != nil {
 		return LoadedApprovalRegistry{}, fmt.Errorf("read private approval authority registry: %w", err)
 	}
-	registry, err := actionapproval.DecodeRegistry(body)
+	registry, err := DecodeRegistry(body)
 	if err != nil {
 		return LoadedApprovalRegistry{}, err
 	}

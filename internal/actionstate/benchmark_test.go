@@ -47,7 +47,7 @@ func BenchmarkBudgetStatusLargePersistedState(b *testing.B) {
 		next.TerminalCalls[index] = TerminalCall{
 			CallID: callID,
 			ReservationIdentity: fixture.key.Identity(
-				DomainBudget, []byte("terminal-benchmark"), []byte(callID),
+				action.DomainBudget, []byte("terminal-benchmark"), []byte(callID),
 			),
 			Outcome: OutcomeReleased, CompletedAtUnix: fixture.clock.snapshot.Time.Unix(),
 		}

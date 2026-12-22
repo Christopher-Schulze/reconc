@@ -14,7 +14,6 @@ import (
 
 	"reconc.dev/reconc/internal/action"
 	"reconc.dev/reconc/internal/actionapproval"
-	"reconc.dev/reconc/internal/actionstate"
 	productruntime "reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/shellcommand"
 )
@@ -265,7 +264,7 @@ func verifyAndConsumeNativeApproval(
 	if equal, equalErr := actionapproval.RequestsEqual(expected, candidate); equalErr != nil || !equal {
 		return fmt.Errorf("bound authority change is blocked: receipt is bound to a different repository, policy, tool, path set, or proposed content")
 	}
-	registry, err := actionstate.LoadApprovalAuthorityRegistry(registryPath, root)
+	registry, err := actionapproval.LoadApprovalAuthorityRegistry(registryPath, root)
 	if err != nil {
 		return fmt.Errorf("bound authority change is blocked: load operator approval registry: %w", err)
 	}

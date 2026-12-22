@@ -233,7 +233,7 @@ func (g *Gateway) bindRepositoryEffect(
 		parts = append(parts, []byte("incomplete"))
 	}
 	effect.RuleIDs = ruleIDs
-	effect.Identity = g.lease.Key.Identity(actionstate.DomainRepository, parts...)
+	effect.Identity = g.lease.Key.Identity(action.DomainRepository, parts...)
 	return nil
 }
 

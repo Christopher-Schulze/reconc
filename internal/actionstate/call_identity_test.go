@@ -267,7 +267,7 @@ func TestFormatOneStateMigratesOnTheFirstWrite(t *testing.T) {
 	legacy, passing := unissuedCallID("l"), fixture.issuedCallID(t, "passing")
 	for _, callID := range []string{legacy, passing} {
 		state.TerminalCalls = append(state.TerminalCalls, TerminalCall{
-			CallID: callID, ReservationIdentity: fixture.key.Identity(DomainBudget, []byte("legacy"), []byte(callID)),
+			CallID: callID, ReservationIdentity: fixture.key.Identity(action.DomainBudget, []byte("legacy"), []byte(callID)),
 			Outcome: OutcomeReleased, CompletedAtUnix: fixture.clock.snapshot.Time.Unix(),
 		})
 	}
@@ -304,7 +304,7 @@ func TestRecoveryCompletesAFormatOneTransaction(t *testing.T) {
 	after := cloneState(previous)
 	after.Revision = 2
 	after.TerminalCalls = []TerminalCall{{
-		CallID: unissuedCallID("r"), ReservationIdentity: fixture.key.Identity(DomainBudget, []byte("recovered")),
+		CallID: unissuedCallID("r"), ReservationIdentity: fixture.key.Identity(action.DomainBudget, []byte("recovered")),
 		Outcome: OutcomeReleased, CompletedAtUnix: fixture.clock.snapshot.Time.Unix(),
 	}}
 	after.Digest, err = fixture.store.stateDigest(after)
@@ -356,7 +356,7 @@ func TestAdmissionKeepsHeadroomToFinalizeActiveReservations(t *testing.T) {
 	record := func(index int) TerminalCall {
 		callID := orderedCapacityCallID(index)
 		return TerminalCall{
-			CallID: callID, ReservationIdentity: fixture.key.Identity(DomainBudget, []byte("headroom"), []byte(callID)),
+			CallID: callID, ReservationIdentity: fixture.key.Identity(action.DomainBudget, []byte("headroom"), []byte(callID)),
 			Outcome: OutcomeReleased, CompletedAtUnix: fixture.clock.snapshot.Time.Unix(),
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"reconc.dev/reconc/internal/action"
-	"reconc.dev/reconc/internal/actionstate"
 )
 
 const (
@@ -91,5 +90,5 @@ type Finding struct {
 
 type IdentityKey interface {
 	ID() string
-	Identity(actionstate.IdentityDomain, ...[]byte) string
+	Identity(action.IdentityDomain, ...[]byte) string
 }

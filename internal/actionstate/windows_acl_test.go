@@ -31,7 +31,7 @@ func TestWindowsPrivateACLAllowsOnlyTheCurrentOwner(t *testing.T) {
 	if err := securePublishedPrivateFile(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readPrivateRegularFile(path, 64); err != nil {
+	if _, _, err := privatefs.ReadFile(path, 64); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,7 +62,7 @@ func TestWindowsPrivateACLAllowsOnlyTheCurrentOwner(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readPrivateRegularFile(path, 64); err == nil {
+	if _, _, err := privatefs.ReadFile(path, 64); err == nil {
 		t.Fatal("private state accepted a DACL granting another identity access")
 	}
 }

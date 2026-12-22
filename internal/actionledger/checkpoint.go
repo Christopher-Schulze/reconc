@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"reconc.dev/reconc/internal/action"
 	"reconc.dev/reconc/internal/actionstate"
 	"reconc.dev/reconc/internal/jsonl"
 )
@@ -270,7 +271,7 @@ func (s *Store) encodeCheckpoint(payload ledgerCheckpointPayload) ([]byte, error
 		if err != nil {
 			return err
 		}
-		identity = key.Identity(actionstate.DomainLedger, []byte(checkpointSchema), body)
+		identity = key.Identity(action.DomainLedger, []byte(checkpointSchema), body)
 		return nil
 	}); err != nil {
 		return nil, err

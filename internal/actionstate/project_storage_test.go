@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"reconc.dev/reconc/internal/action"
 )
 
 func TestPrivateProjectStorageBindsDirectoryRepositoryAndKeyLease(t *testing.T) {
@@ -18,10 +20,10 @@ func TestPrivateProjectStorageBindsDirectoryRepositoryAndKeyLease(t *testing.T) 
 		storage.ProjectKey() != fixture.store.projectKey {
 		t.Fatalf("private project storage does not match its store")
 	}
-	want := fixture.key.Identity(DomainLedger, []byte("selected-field"))
+	want := fixture.key.Identity(action.DomainLedger, []byte("selected-field"))
 	var got string
 	if err := storage.WithIdentity(func(key *IdentityKey) error {
-		got = key.Identity(DomainLedger, []byte("selected-field"))
+		got = key.Identity(action.DomainLedger, []byte("selected-field"))
 		return nil
 	}); err != nil {
 		t.Fatal(err)

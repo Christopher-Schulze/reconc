@@ -104,8 +104,8 @@ buildprovenance/ deterministic target/source identity + byte-only binary inspect
 harness/         embedded immutable advanced harness pack
 schemas/         published policy schemas plus digest-checked Go embedding for offline authoring
 internal/
-  action/         pure action contract, strict values, immutable matchers, evaluator, traces, and exact cache
-  actionapproval/ canonical signed approval contracts, authority registry, provider boundary, and MCP mapping
+  action/         pure action contract, strict values, identity domains, immutable matchers, evaluator, traces, and exact cache
+  actionapproval/ canonical signed approval contracts, authority registry and its trusted file loader, provider boundary, and MCP mapping
   actioninspect/  strict MCP results, offline output schemas, deterministic content inspection, and safe withholding
   actionevidence/ strict versioned control maps and deterministic privacy-bounded local evidence reports
   actionledger/   privacy-bounded typed events, private retained chain, lifecycle queries, and verification
@@ -146,7 +146,7 @@ internal/
   mcpgateway/     tools-only MCP stdio enforcement, SDK boundary, child ownership, and orchestration
   parser/         YAML-to-Rule validation + template expansion + scope expansion
   pathidentity/   Unix symlink + Windows reparse/8.3 filesystem identity
-  privatefs/      shared private-directory, lock, owner/mode, hard-link, and descriptor boundary
+  privatefs/      shared private-directory, bounded private-file read, lock, owner/mode, hard-link, and descriptor boundary
   policy/         Rule / Scope / Source / Kind / Mode types
   policyauthor/   schema-backed preview, effective explanation, and transactional adoption
   policyproof/    tamper-evident unresolved policy-decision receipts
@@ -972,7 +972,17 @@ literal braces require escaping on both sides.
 ```
 
 `commandmeta` imports no product package, so CLI, completion, and manpage share
-the public surface without a cycle. Nothing below `cli` imports `cli`. The compiler does not know about the runtime;
+the public surface without a cycle. Nothing below `cli` imports `cli`.
+The core packages `runtime`, `runtime/agentsession`, `completiongate`,
+`compiler`, `hooks` and `bootstrap` never reach `actionstate`, `mcpgateway`,
+`actionledger`, `actionevidence` or `actionledgerexport`, directly or
+indirectly. They use only `action`, because the compiled action plan is part
+of the lockfile, `actioninspect` for its detector checks, and `actionapproval`
+for native approvals. `cireport` has one allowed edge: `impactlab` uses the
+ledger event type of `actionledger`. `cmd/reconc/import_direction_test.go`
+enforces this for macOS, Linux and Windows.
+
+The compiler does not know about the runtime;
 the serialized lockfile is the boundary. `schema` is the single owner of public
 contract URLs. Runtime lockfile loading imports compiler only for registered
 migrations, current-envelope validation, and source-digest freshness

@@ -558,35 +558,21 @@ func TestApprovalMalformedReceiptAndCancellationTerminalizeExactlyOnce(t *testin
 }
 
 func TestApprovalConsumeRejectsRegistryWithoutTrustedLoaderProvenance(t *testing.T) {
-	tests := []struct {
-		name   string
-		mutate func(*LoadedApprovalRegistry)
-	}{
-		{name: "zero registry", mutate: func(value *LoadedApprovalRegistry) { *value = LoadedApprovalRegistry{} }},
-		{name: "identity mismatch", mutate: func(value *LoadedApprovalRegistry) { value.identity = "sha256:" + strings.Repeat("0", 64) }},
-		{name: "missing path provenance", mutate: func(value *LoadedApprovalRegistry) { value.path = "" }},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			fixture := newStoreFixture(t, []action.Budget{storeBudget(
-				"trusted-registry", action.BudgetLimits{CallCount: 2, ApprovalCount: 2}, action.BudgetResetNever,
-			)})
-			input, reserved := fixture.reserve(t, fixture.issuedCallID(t, "m"))
-			issued := issueFixtureApproval(t, fixture, input, reserved)
-			registry := issued.registry
-			test.mutate(&registry)
-			binding := issued.binding
-			binding.Evaluation.Request.StateVersion = issued.issue.StateVersion
-			result, err := fixture.store.ConsumeApproval(context.Background(), ApprovalConsumeRequest{
-				Binding: binding, Registry: registry,
-				Receipt:      signedApprovalReceipt(t, issued, actionapproval.DecisionApprove),
-				RequestState: issued.issue.RequestState, ExpectedStateVersion: issued.issue.StateVersion,
-			})
-			requireStateCode(t, err, action.ReasonAuthorityUnavailable)
-			if result.Status != actionapproval.StatusUnavailable {
-				t.Fatalf("untrusted registry result = %#v", result)
-			}
-		})
+	fixture := newStoreFixture(t, []action.Budget{storeBudget(
+		"trusted-registry", action.BudgetLimits{CallCount: 2, ApprovalCount: 2}, action.BudgetResetNever,
+	)})
+	input, reserved := fixture.reserve(t, fixture.issuedCallID(t, "m"))
+	issued := issueFixtureApproval(t, fixture, input, reserved)
+	binding := issued.binding
+	binding.Evaluation.Request.StateVersion = issued.issue.StateVersion
+	result, err := fixture.store.ConsumeApproval(context.Background(), ApprovalConsumeRequest{
+		Binding: binding, Registry: actionapproval.LoadedApprovalRegistry{},
+		Receipt:      signedApprovalReceipt(t, issued, actionapproval.DecisionApprove),
+		RequestState: issued.issue.RequestState, ExpectedStateVersion: issued.issue.StateVersion,
+	})
+	requireStateCode(t, err, action.ReasonAuthorityUnavailable)
+	if result.Status != actionapproval.StatusUnavailable {
+		t.Fatalf("untrusted registry result = %#v", result)
 	}
 }
 

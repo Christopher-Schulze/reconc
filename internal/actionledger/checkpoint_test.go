@@ -244,7 +244,7 @@ func (s *Store) decodeCheckpoint(body []byte) (ledgerCheckpointPayload, error) {
 		return ledgerCheckpointPayload{}, err
 	}
 	if err := s.storage.WithIdentity(func(key *actionstate.IdentityKey) error {
-		want := key.Identity(actionstate.DomainLedger, []byte(checkpointSchema), payloadBody)
+		want := key.Identity(action.DomainLedger, []byte(checkpointSchema), payloadBody)
 		if envelope.Payload.KeyID != key.ID() || envelope.Identity != want {
 			return fmt.Errorf("action ledger checkpoint authentication failed")
 		}

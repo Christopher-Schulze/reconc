@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"reconc.dev/reconc/internal/action"
 )
 
 func TestIdentityKeyCreateAndLoad(t *testing.T) {
@@ -19,7 +21,7 @@ func TestIdentityKeyCreateAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.ID() != key.ID() || loaded.Identity(DomainBudget, []byte("x")) != key.Identity(DomainBudget, []byte("x")) {
+	if loaded.ID() != key.ID() || loaded.Identity(action.DomainBudget, []byte("x")) != key.Identity(action.DomainBudget, []byte("x")) {
 		t.Fatal("loaded key differs from created key")
 	}
 	if _, err := CreateIdentityKey(home, now); err == nil || !strings.Contains(err.Error(), "already exists") {

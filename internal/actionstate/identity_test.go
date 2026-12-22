@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"reconc.dev/reconc/internal/action"
 )
 
 func TestIdentityConstructionIsFramedKeyedAndDomainSeparated(t *testing.T) {
@@ -13,10 +15,10 @@ func TestIdentityConstructionIsFramedKeyedAndDomainSeparated(t *testing.T) {
 	first := testIdentityKey(t, "a")
 	second := testIdentityKey(t, "b")
 	identities := []string{
-		first.Identity(DomainServer, []byte("ab"), []byte("c")),
-		first.Identity(DomainServer, []byte("a"), []byte("bc")),
-		first.Identity(DomainRepository, []byte("ab"), []byte("c")),
-		second.Identity(DomainServer, []byte("ab"), []byte("c")),
+		first.Identity(action.DomainServer, []byte("ab"), []byte("c")),
+		first.Identity(action.DomainServer, []byte("a"), []byte("bc")),
+		first.Identity(action.DomainRepository, []byte("ab"), []byte("c")),
+		second.Identity(action.DomainServer, []byte("ab"), []byte("c")),
 	}
 	seen := map[string]bool{}
 	for _, identity := range identities {
@@ -89,10 +91,10 @@ func TestObservedServerValidationRejectsEveryComponentMutation(t *testing.T) {
 			server.ExecutableDigest = "sha256:" + strings.Repeat("1", 64)
 		}},
 		{name: "argv identity", mutate: func(server *ObservedServer) {
-			server.ArgvIdentity = otherKey.Identity(DomainArgv, []byte("argv"))
+			server.ArgvIdentity = otherKey.Identity(action.DomainArgv, []byte("argv"))
 		}},
 		{name: "working directory identity", mutate: func(server *ObservedServer) {
-			server.WorkingDirIdentity = otherKey.Identity(DomainWorkingDirectory, []byte("cwd"))
+			server.WorkingDirIdentity = otherKey.Identity(action.DomainWorkingDirectory, []byte("cwd"))
 		}},
 		{name: "nil environment names", mutate: func(server *ObservedServer) {
 			server.EnvironmentNames = nil
@@ -108,13 +110,13 @@ func TestObservedServerValidationRejectsEveryComponentMutation(t *testing.T) {
 			server.EnvironmentNames[0], server.EnvironmentNames[1] = server.EnvironmentNames[1], server.EnvironmentNames[0]
 		}},
 		{name: "environment entry identity", mutate: func(server *ObservedServer) {
-			server.Environment[0].Identity = otherKey.Identity(DomainEnvironment, []byte("FIRST"), []byte("one"))
+			server.Environment[0].Identity = otherKey.Identity(action.DomainEnvironment, []byte("FIRST"), []byte("one"))
 		}},
 		{name: "environment identity", mutate: func(server *ObservedServer) {
-			server.EnvironmentIdentity = otherKey.Identity(DomainEnvironmentName, []byte("FIRST"), []byte("SECOND"))
+			server.EnvironmentIdentity = otherKey.Identity(action.DomainEnvironmentName, []byte("FIRST"), []byte("SECOND"))
 		}},
 		{name: "server identity", mutate: func(server *ObservedServer) {
-			server.ServerIdentity = otherKey.Identity(DomainServer, []byte("server"))
+			server.ServerIdentity = otherKey.Identity(action.DomainServer, []byte("server"))
 		}},
 	}
 	for _, test := range tests {

@@ -60,7 +60,7 @@ func (s *Store) SelectedField(input SelectedFieldInput) (SelectedFieldEvidence, 
 	err := s.storage.WithIdentity(func(key *actionstate.IdentityKey) error {
 		repositoryIdentity := s.storage.RepositoryIdentity()
 		evidence.PointerIdentity = key.Identity(
-			actionstate.DomainLedger,
+			action.DomainLedger,
 			[]byte("selected-pointer"), []byte(repositoryIdentity),
 			[]byte(input.PolicyDigest), []byte(input.LockDigest),
 			[]byte(input.ToolContractDigest), []byte(fmt.Sprintf("%d", input.DeclarationIndex)),
@@ -68,7 +68,7 @@ func (s *Store) SelectedField(input SelectedFieldInput) (SelectedFieldEvidence, 
 		)
 		if canonical != nil {
 			evidence.ValueIdentity = key.Identity(
-				actionstate.DomainLedger,
+				action.DomainLedger,
 				[]byte("selected-value"), []byte(repositoryIdentity),
 				[]byte(input.PolicyDigest), []byte(input.LockDigest),
 				[]byte(input.ToolContractDigest), []byte(evidence.PointerIdentity),

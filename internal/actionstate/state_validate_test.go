@@ -58,7 +58,7 @@ func completePersistedState(t testing.TB) (*storeFixture, State) {
 
 func TestStateDigestBindsEveryPersistedComponent(t *testing.T) {
 	fixture, baseline := completePersistedState(t)
-	keyed := func(name string) string { return fixture.key.Identity(DomainBudget, []byte(name)) }
+	keyed := func(name string) string { return fixture.key.Identity(action.DomainBudget, []byte(name)) }
 	sha := func(character string) string { return "sha256:" + strings.Repeat(character, 64) }
 	policy := strings.Repeat("9", 64)
 	tests := []struct {
@@ -201,7 +201,7 @@ func TestStateDigestBindsEveryPersistedComponent(t *testing.T) {
 
 func TestStateSemanticValidationRejectsMalformedStateWithFreshDigest(t *testing.T) {
 	fixture, baseline := completePersistedState(t)
-	keyed := func(name string) string { return fixture.key.Identity(DomainApproval, []byte(name)) }
+	keyed := func(name string) string { return fixture.key.Identity(action.DomainApproval, []byte(name)) }
 	sha := func(character string) string { return "sha256:" + strings.Repeat(character, 64) }
 	approvalForReservation := func(state *State, identity string) *ApprovalRecord {
 		for index := range state.Approvals {
@@ -329,7 +329,7 @@ func TestTransactionDecoderRejectsMalformedMetadataWithFreshDigest(t *testing.T)
 		{name: "after revision", redigest: true, mutate: func(transaction *stateTransaction) { transaction.After.Revision++ }},
 		{name: "after equals before", redigest: true, mutate: func(transaction *stateTransaction) { transaction.After.Digest = transaction.BeforeDigest }},
 		{name: "transaction digest", mutate: func(transaction *stateTransaction) {
-			transaction.Digest = fixture.key.Identity(DomainTransaction, []byte("other"))
+			transaction.Digest = fixture.key.Identity(action.DomainTransaction, []byte("other"))
 		}},
 	}
 	for _, test := range tests {

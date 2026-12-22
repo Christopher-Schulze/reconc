@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"reconc.dev/reconc/internal/pathidentity"
+	"reconc.dev/reconc/internal/privatefs"
 	"reconc.dev/reconc/internal/retention"
 )
 
@@ -57,7 +59,7 @@ func OpenExistingPrivateProjectStorage(
 	if err != nil {
 		return PrivateProjectStorage{}, err
 	}
-	if pathContained(resolvedRepository, resolvedHome) {
+	if pathidentity.Contains(resolvedRepository, resolvedHome) {
 		return PrivateProjectStorage{}, fmt.Errorf("reconc action state must be outside the canonical repository")
 	}
 	projectDirectory := retention.ProjectDir(resolvedHome, resolvedRepository)
@@ -142,7 +144,8 @@ func (s PrivateProjectStorage) ReadPrivateFile(name string, maximum int64) ([]by
 	if err != nil {
 		return nil, err
 	}
-	return readPrivateRegularFile(path, maximum)
+	body, _, err := privatefs.ReadFile(path, maximum)
+	return body, err
 }
 
 func (s PrivateProjectStorage) PublishPrivateFile(name string, body []byte) error {

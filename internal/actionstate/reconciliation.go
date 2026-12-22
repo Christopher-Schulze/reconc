@@ -3,6 +3,8 @@ package actionstate
 import (
 	"fmt"
 	"strconv"
+
+	"reconc.dev/reconc/internal/action"
 )
 
 // NewReconciliationAuthorization binds one operator-keyed maintenance proof to
@@ -22,7 +24,7 @@ func NewReconciliationAuthorization(
 		return "", fmt.Errorf("reconciliation authorization input is invalid")
 	}
 	return key.Identity(
-		DomainApproval, []byte("reconcile-indeterminate"), []byte(reservationIdentity),
+		action.DomainApproval, []byte("reconcile-indeterminate"), []byte(reservationIdentity),
 		[]byte(expectedStateVersion), []byte(outcome), []byte(strconv.FormatUint(actualResultBytes, 10)),
 	), nil
 }
@@ -39,6 +41,6 @@ func NewOwnerAbandonmentAuthorization(
 		return "", fmt.Errorf("owner-abandonment authorization input is invalid")
 	}
 	return key.Identity(
-		DomainApproval, []byte("mark-owner-abandoned"), []byte(ownerID), []byte(expectedStateVersion),
+		action.DomainApproval, []byte("mark-owner-abandoned"), []byte(ownerID), []byte(expectedStateVersion),
 	), nil
 }

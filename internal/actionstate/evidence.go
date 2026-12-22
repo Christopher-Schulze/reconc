@@ -48,7 +48,7 @@ type ApprovalReceiptVerificationReport struct {
 func ReadExistingEvidence(
 	ctx context.Context,
 	storage PrivateProjectStorage,
-	registry LoadedApprovalRegistry,
+	registry actionapproval.LoadedApprovalRegistry,
 ) (StateStatus, ApprovalReceiptVerificationReport, bool, error) {
 	store, err := openExistingStore(storage)
 	if err != nil {
@@ -76,7 +76,7 @@ func openExistingStore(storage PrivateProjectStorage) (*Store, error) {
 // Receipt signatures remain private state material and are never returned.
 func (s *Store) evidenceSnapshot(
 	ctx context.Context,
-	registry LoadedApprovalRegistry,
+	registry actionapproval.LoadedApprovalRegistry,
 ) (status StateStatus, receipts ApprovalReceiptVerificationReport, persisted bool, resultErr error) {
 	if s == nil || ctx == nil {
 		return StateStatus{}, ApprovalReceiptVerificationReport{}, false,
@@ -131,12 +131,12 @@ func (s *Store) evidenceSnapshot(
 
 func verifyStoredApprovalReceipts(
 	records []ApprovalRecord,
-	registry LoadedApprovalRegistry,
+	registry actionapproval.LoadedApprovalRegistry,
 ) ApprovalReceiptVerificationReport {
 	report := ApprovalReceiptVerificationReport{
 		Evaluated: true, Complete: true, Records: make([]ApprovalReceiptVerification, len(records)),
 	}
-	compiled := registry.compiled()
+	compiled := registry.Compiled()
 	for index, record := range records {
 		view := ApprovalReceiptVerification{
 			RequestID: record.Request.RequestID, CallID: record.Request.CallID,
@@ -167,7 +167,7 @@ func verifyStoredApprovalReceipts(
 
 func verifyStoredApprovalReceipt(
 	record ApprovalRecord,
-	registry LoadedApprovalRegistry,
+	registry actionapproval.LoadedApprovalRegistry,
 	compiled *actionapproval.CompiledRegistry,
 ) ApprovalReceiptVerificationStatus {
 	if record.ReceiptDecision == "" || record.ReceiptSignature == "" || compiled == nil ||

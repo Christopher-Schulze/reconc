@@ -190,13 +190,13 @@ func (f *storeFixture) reserve(t testing.TB, callID string) (ReserveRequest, Res
 func testObservedServer(key *IdentityKey, executableDigest, marker string) ObservedServer {
 	server := ObservedServer{
 		ExecutableDigest: executableDigest,
-		ArgvIdentity:     key.Identity(DomainArgv, []byte(marker)),
+		ArgvIdentity:     key.Identity(action.DomainArgv, []byte(marker)),
 		WorkingDirIdentity: key.Identity(
-			DomainWorkingDirectory, []byte("working-directory"),
+			action.DomainWorkingDirectory, []byte("working-directory"),
 		),
 		EnvironmentNames:    []string{},
 		Environment:         []ObservedEnvironment{},
-		EnvironmentIdentity: key.Identity(DomainEnvironmentName),
+		EnvironmentIdentity: key.Identity(action.DomainEnvironmentName),
 	}
 	server.ServerIdentity = observedServerIdentity(key, server)
 	return server
@@ -1174,7 +1174,7 @@ func TestBudgetStorePreflightsOversizedStateBeforePublishingJournal(t *testing.T
 		callID := orderedCapacityCallID(index)
 		next.TerminalCalls[index] = TerminalCall{
 			CallID: callID, ReservationIdentity: fixture.key.Identity(
-				DomainBudget, []byte("terminal-capacity"), []byte(callID),
+				action.DomainBudget, []byte("terminal-capacity"), []byte(callID),
 			),
 			Outcome: OutcomeReleased, CompletedAtUnix: fixture.clock.snapshot.Time.Unix(),
 		}

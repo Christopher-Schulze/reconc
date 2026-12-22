@@ -53,14 +53,14 @@ func newCallLedger(
 	tool := actionledger.ToolIdentity{Mode: policy.ToolIdentity, Value: toolID}
 	err = gateway.storage.WithIdentity(func(key *actionstate.IdentityKey) error {
 		requestIdentity = key.Identity(
-			actionstate.DomainUpstream,
+			action.DomainUpstream,
 			body,
 			[]byte(gateway.boundContext.ContextIdentity),
 			[]byte(gateway.server.ExecutableDigest),
 		)
 		if toolID == "" || policy.ToolIdentity == action.LedgerKeyedName {
 			tool.Mode = action.LedgerKeyedName
-			tool.Value = key.Identity(actionstate.DomainLedger, []byte("tool-name"), []byte(request.Tool))
+			tool.Value = key.Identity(action.DomainLedger, []byte("tool-name"), []byte(request.Tool))
 		} else if policy.ToolIdentity == action.LedgerExactName {
 			tool.Value = request.Tool
 		}

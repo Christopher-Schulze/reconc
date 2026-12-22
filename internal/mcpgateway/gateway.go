@@ -47,7 +47,7 @@ type Gateway struct {
 	state    *actionstate.Store
 	storage  actionstate.PrivateProjectStorage
 	ledger   *actionledger.Store
-	registry actionstate.LoadedApprovalRegistry
+	registry actionapproval.LoadedApprovalRegistry
 
 	boundContext actionstate.BoundContext
 	server       actionstate.ObservedServer
@@ -296,7 +296,7 @@ func startGateway(parent context.Context, config Config) (*Gateway, error) {
 		return fail(fmt.Errorf("open action ledger: %w", err))
 	}
 	if config.ApprovalAuthorities != "" {
-		gateway.registry, err = actionstate.LoadApprovalAuthorityRegistry(
+		gateway.registry, err = actionapproval.LoadApprovalAuthorityRegistry(
 			config.ApprovalAuthorities, snapshot.Repository,
 		)
 		if err != nil {
@@ -364,7 +364,7 @@ func (g *Gateway) inspectionEngine(plan *action.CompiledPlan) (*actioninspect.En
 
 func validateApprovalConfiguration(
 	plan *action.CompiledPlan,
-	registry actionstate.LoadedApprovalRegistry,
+	registry actionapproval.LoadedApprovalRegistry,
 	policyID string,
 ) error {
 	if plan == nil {

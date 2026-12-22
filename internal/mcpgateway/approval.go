@@ -666,7 +666,7 @@ func (g *Gateway) blockApprovalLedgerFailure(
 	return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
 }
 
-func pendingRegistry(g *Gateway) actionstate.LoadedApprovalRegistry {
+func pendingRegistry(g *Gateway) actionapproval.LoadedApprovalRegistry {
 	return g.registry
 }
 

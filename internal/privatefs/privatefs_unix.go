@@ -35,7 +35,7 @@ func validatePrivateLinkCount(_ *os.File, info os.FileInfo) error {
 
 func validateDirectorySecurity(file *os.File, info os.FileInfo) error {
 	if info == nil || info.Mode().Perm() != PrivateDirectoryMode.Perm() {
-		return fmt.Errorf("private directory must have mode 0700")
+		return fmt.Errorf("private directory must be a non-symlink directory with mode 0700")
 	}
 	if err := validateCurrentUserOwner(info); err != nil {
 		return err

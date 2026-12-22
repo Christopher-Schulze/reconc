@@ -88,7 +88,7 @@ func newExportFixture(t *testing.T) *exportFixture {
 }
 
 func (f *exportFixture) identity(label string) string {
-	return f.lease.Key.Identity(actionstate.DomainLedger, []byte(label))
+	return f.lease.Key.Identity(action.DomainLedger, []byte(label))
 }
 
 func (f *exportFixture) appendBlockedCall(
