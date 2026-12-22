@@ -20,7 +20,7 @@ func TestStatusReportsAnOutdatedManagedWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	outdated := strings.Replace(string(body), `echo "reconc hook wrapper: no executable Reconc binary found" >&2`, `exit 0`, 1)
+	outdated := strings.Replace(string(body), `reconc_unavailable "no executable Reconc binary found`, `exit 0 "`, 1)
 	if outdated == string(body) {
 		t.Fatal("fixture could not age the wrapper")
 	}

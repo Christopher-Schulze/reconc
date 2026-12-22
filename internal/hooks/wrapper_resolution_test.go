@@ -85,6 +85,9 @@ func TestWrapperStatusMatchesResolverForLinkedDistributionDirectory(t *testing.T
 
 func TestStatusDegradesWhenTheWrapperCannotRunAReconcBinary(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	repo := t.TempDir()
 	if _, err := Install(KindClaudeCode, repo, false); err != nil {
 		t.Fatal(err)

@@ -74,6 +74,7 @@
         "hooks": [
           {
             "command": "tools/reconc/bin/hook grok-pre-tool-use . || printf '%s\\n' '{\"decision\":\"deny\",\"reason\":\"Reconc could not evaluate this Grok tool call. Reinstall the Grok hook and tools/reconc/bin/hook.\"}'",
+            "failClosed": true,
             "timeout": 10,
             "type": "command"
           }

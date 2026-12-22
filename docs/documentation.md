@@ -2825,9 +2825,10 @@ that rewrites its own inputs, and the host reports pending
 background tasks or wakeups, the Stop passes through without a verdict: the
 session is only paused, and the Stop after that work settles evaluates the
 settled repository. Without such work, and likewise when a policy source such as
-`.reconc.yml` is invalid, the first Stop holds the session and names the cause.
-Holding it again cannot help, because the agent can neither settle inputs that
-keep moving nor change a policy that cannot be enforced, so the next Stop
+`.reconc.yml` is invalid or the lockfile is missing or stale, the first Stop
+holds the session and names the cause and any repair the agent can make.
+Holding it again would only loop, because the agent can neither settle inputs
+that keep moving nor change a policy that cannot be enforced, so the next Stop
 records `uncertified_termination` and releases the host. It is never reported as
 clean, the commit gate still evaluates the repository, a later clean Stop clears
 the mark, strict continuation hosts stay held, and with repository run enabled
@@ -4712,7 +4713,8 @@ never grants replacement authority.
 
 Hook output that exceeds a route's byte budget still delivers a decision, on
 the channel that route's host reads. Cursor, GitHub Copilot, and Grok express
-deny and block as exit code 0 plus a JSON body, so an oversized fail-closed
+deny and block as exit code 0 plus a JSON body, and Antigravity reads nothing
+else, so an oversized fail-closed
 result is replaced by the smallest valid envelope of that same shape and keeps
 exit code 0; emptying stdout there would hand the host an undecided non-zero
 exit, and on GitHub Copilot it would additionally re-trigger the installed
@@ -5545,9 +5547,26 @@ persistent read or validation failures still fail closed.
 
 Claude Code, Codex, GitHub Copilot, Cursor, Devin, Antigravity, Grok, and ZCode
 generated repository configs use `tools/reconc/bin/hook` on POSIX; the wrapper
-owns repo-local binary selection and PATH `reconc` as last fallback. Every dev,
-direct-target, stable, versioned, and PATH candidate must be a regular,
-non-symlink executable before dispatch. Kimi Code is global and therefore
+owns repo-local binary selection. Its last fallbacks are `reconc` on `PATH` and
+then `~/.local/bin/reconc`, the installer's default, because a desktop
+application does not inherit the `PATH` of a login shell. Without any
+repository-local candidate the wrapper runs that installation at once. Every
+candidate must be a regular, non-symlink executable before dispatch.
+
+When no candidate can run, the declared error policy of the route decides, and
+the answer names the installation command. A prompt, a session start, a
+finished tool call, and every other observing event continue; Claude Code and
+Codex show the person on each prompt that checks are off. A route that guards a
+tool or a permission blocks in the form its host reads: the host's decision
+document, or exit code 2. Stop blocks once and then ends the session unchecked,
+since the agent cannot restore the binary by continuing; a host that does not
+mark repeated Stops is released at the first one. The runtime uses the same
+decision documents when it cannot read or validate an event. The wrapper is
+always started through `sh` and never by naming `reconc` in a committed hook
+file: that file is shared, and a machine without Reconc on `PATH` would get a
+host error without an explanation.
+
+Kimi Code is global and therefore
 invokes bare `reconc` through a versioned runtime contract after explicit
 installation verifies its receipt-owned path and checksum identity.
 For development and self-hosting, the wrapper checks `.build/bin/reconc` and
@@ -5601,7 +5620,10 @@ field on `Stop`. Claude's `PowerShell` tool is gated and recorded like `Bash`,
 with its commands analyzed as PowerShell (see the shell analysis rules above),
 `SessionStart` also binds forked sessions (`fork`), and a blocking Stop
 carries a `{"decision":"block"}` JSON body so a diagnostic that names a missing
-file is never read as a non-blocking error. Codex uses the host shell command string without a nested launcher;
+file is never read as a non-blocking error. Codex uses the host shell command string without a nested launcher
+and sets `onFailure: "block"` on the same guarding routes, which is part of the
+definition a person approves under `/hooks`; a failing or timed-out Codex Stop
+lets the session end.
 Cursor and Antigravity use portable non-login `sh -c` launchers with a direct
 wrapper fast path before their Git fallback.
 Codex bootstrap and direct hook installation manage `hooks = true` under the
@@ -5959,12 +5981,13 @@ most 1 KiB of normalized error text and one 4 KiB single-line UTF-8 diagnostic;
 admitted stdout is explicitly marked when truncated and terminal controls are
 removed before text or JSON rendering. Grok runs PreToolUse before its own
 permission rules, so Reconc still blocks under Grok's always-approve mode.
-Grok itself treats hook crashes, malformed output, and timeouts as fail-open.
+Grok treats hook crashes, malformed output, and timeouts as fail-open unless the
+hook sets `failClosed`, which the generated PreToolUse hook does.
 The generated PreTool route and repo-local wrapper therefore run a bounded
 five-second guard inside the host budget and convert non-zero, timed-out,
 empty, multiline, or non-exact decision output into explicit deny JSON. Normal
 Reconc allow and deny outcomes pass only when they are one exact valid JSON
-object. The hard outer Grok process timeout remains host-owned and fail-open.
+object.
 
 Reconc emits exact native `Stop` block JSON in the standard stock TUI without a
 leader: it validates `stopHookActive`, marks eligible live Stops strict, and

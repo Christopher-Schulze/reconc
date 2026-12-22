@@ -103,10 +103,28 @@ func resolveWrapperBinary(root string) (string, string, error) {
 			return path, "repository", nil
 		}
 	}
-	if path, err := exec.LookPath("reconc"); err == nil && wrapperCandidateTrusted(path) {
-		return path, "PATH", nil
+	if path, err := exec.LookPath("reconc"); err == nil {
+		if wrapperCandidateTrusted(path) {
+			return path, "PATH", nil
+		}
+	} else if path := defaultInstallBinary(); path != "" && wrapperCandidateTrusted(path) {
+		return path, "default-installation", nil
 	}
 	return "", "", fmt.Errorf("no executable Reconc binary found by the wrapper resolver")
+}
+
+// defaultInstallBinary is the path the installer uses by default, which the
+// wrapper tries after PATH.
+func defaultInstallBinary() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	name := "reconc"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(home, ".local", "bin", name)
 }
 
 func resolveWrapperDirectory(directory string) (string, error) {

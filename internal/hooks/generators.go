@@ -46,8 +46,7 @@ if find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
     exec "$path_reconc" ci "$repo_root" --staged
 fi
 
-echo "reconc pre-commit hook: no executable Reconc binary found" >&2
-echo "expected one stable or unambiguous versioned repo-local binary, a dev binary, or reconc on PATH" >&2
+` + shellInstallCommand() + `echo "reconc pre-commit hook: no executable Reconc binary found. Install it: $reconc_install" >&2
 exit 2
 `
 	return &Artifact{
@@ -237,6 +236,10 @@ func generateCodex() (*Artifact, error) {
 	if err != nil {
 		return nil, err
 	}
+	blocksOnFailure, err := failClosedEvents(KindCodex)
+	if err != nil {
+		return nil, err
+	}
 	command := func(event string, lifecycle Event, statusMessage string) map[string]interface{} {
 		entry := map[string]interface{}{
 			"type":    "command",
@@ -245,6 +248,11 @@ func generateCodex() (*Artifact, error) {
 		}
 		if statusMessage != "" {
 			entry["statusMessage"] = statusMessage
+		}
+		// Without it a timeout or a crash lets the call run. A failing Stop
+		// stays with the host, so a broken hook cannot hold a session open.
+		if blocksOnFailure[lifecycle] && !isStopEvent(lifecycle) {
+			entry["onFailure"] = "block"
 		}
 		return entry
 	}

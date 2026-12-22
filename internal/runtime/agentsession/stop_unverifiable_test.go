@@ -132,6 +132,27 @@ func TestStopWithMovingInputsWaitsForPendingBackgroundWork(t *testing.T) {
 	}
 }
 
+func TestStopWithoutAUsableLockfileHoldsOnceThenEndsUncertified(t *testing.T) {
+	repo := setupStopBenchmarkRepo(t)
+	if _, err := InitializeSessionState(repo, "lockfile"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(repo, ".reconc", "policy.lock.json")); err != nil {
+		t.Fatal(err)
+	}
+	first := RunStop(repo, stopPayload(t, "lockfile", nil))
+	if first.ExitCode != 2 || !strings.Contains(first.Stderr, "reconc refresh .") {
+		t.Fatalf("first Stop must hold and name the repair: %+v", first)
+	}
+	second := RunStop(repo, stopPayload(t, "lockfile", map[string]interface{}{"stop_hook_active": true}))
+	if second.ExitCode != 0 || !strings.Contains(second.Stderr, "uncertified") {
+		t.Fatalf("a Stop without policy must end instead of looping: %+v", second)
+	}
+	if !uncertified(t, repo, "lockfile") {
+		t.Fatal("the released session must be recorded as uncertified")
+	}
+}
+
 func TestStrictContinuationNeverReleasesAnUnverifiableStop(t *testing.T) {
 	repo := invalidPolicyRepo(t, "strict")
 	payload, err := ParsePayload(stopPayload(t, "strict", nil))

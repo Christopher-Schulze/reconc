@@ -109,7 +109,7 @@ func TestHookWrapperResolvesStableAndUnambiguousArtifacts(t *testing.T) {
 	if err := os.Remove(stable); err != nil {
 		t.Fatal(err)
 	}
-	command = exec.Command("sh", wrapper, "codex-stop", repo)
+	command = exec.Command("sh", wrapper, "codex-pre-tool-use", repo)
 	output, err = command.CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "ambiguous") {
 		t.Fatalf("multiple versioned artifacts must fail closed: err=%v output=%s", err, output)
@@ -141,7 +141,7 @@ func TestHookWrapperGrokPreToolFailsClosedWhenRuntimeIsUnavailable(t *testing.T)
 	}
 	cmd := exec.Command(wrapper, "grok-pre-tool-use", repo)
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
-	output, err := cmd.CombinedOutput()
+	output, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("Grok fail-closed wrapper returned an error: %v\n%s", err, output)
 	}

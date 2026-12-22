@@ -315,10 +315,10 @@ func TestHookWrapperRejectsSymlinkedExecutableCandidates(t *testing.T) {
 			if err := os.Symlink(foreign, candidate); err != nil {
 				t.Skipf("symlink unavailable: %v", err)
 			}
-			command := exec.Command("sh", wrapper, "codex-stop", repo)
+			command := exec.Command("sh", wrapper, "codex-pre-tool-use", repo)
 			command.Env = append(os.Environ(),
 				"PATH="+pathDirectory+string(os.PathListSeparator)+"/usr/bin:/bin",
-				"RECONC_UNTRUSTED_MARKER="+marker,
+				"RECONC_UNTRUSTED_MARKER="+marker, "HOME="+repo,
 			)
 			output, err := command.CombinedOutput()
 			if err == nil || !strings.Contains(string(output), "no executable Reconc binary found") {

@@ -16,6 +16,7 @@
         "hooks": [
           {
             "command": "repo=\".\"; hook=\"$repo/tools/reconc/bin/hook\"; if [ -x \"$hook\" ]; then exec \"$hook\" codex-permission-request \"$repo\"; fi; repo=\"$(git -C \"$repo\" rev-parse --show-toplevel 2>/dev/null || printf \"%s\" \"$repo\")\"; RECONC_HOOK_REPO_RESOLVED=1 exec \"$repo/tools/reconc/bin/hook\" codex-permission-request \"$repo\"",
+            "onFailure": "block",
             "timeout": 10,
             "type": "command"
           }
@@ -72,6 +73,7 @@
         "hooks": [
           {
             "command": "repo=\".\"; hook=\"$repo/tools/reconc/bin/hook\"; if [ -x \"$hook\" ]; then exec \"$hook\" codex-pre-tool-use \"$repo\"; fi; repo=\"$(git -C \"$repo\" rev-parse --show-toplevel 2>/dev/null || printf \"%s\" \"$repo\")\"; RECONC_HOOK_REPO_RESOLVED=1 exec \"$repo/tools/reconc/bin/hook\" codex-pre-tool-use \"$repo\"",
+            "onFailure": "block",
             "timeout": 10,
             "type": "command"
           }
@@ -82,6 +84,7 @@
         "hooks": [
           {
             "command": "repo=\".\"; hook=\"$repo/tools/reconc/bin/hook\"; if [ -x \"$hook\" ]; then exec \"$hook\" codex-mcp-before \"$repo\"; fi; repo=\"$(git -C \"$repo\" rev-parse --show-toplevel 2>/dev/null || printf \"%s\" \"$repo\")\"; RECONC_HOOK_REPO_RESOLVED=1 exec \"$repo/tools/reconc/bin/hook\" codex-mcp-before \"$repo\"",
+            "onFailure": "block",
             "timeout": 10,
             "type": "command"
           }

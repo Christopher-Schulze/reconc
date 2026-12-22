@@ -91,33 +91,8 @@ func oversizeDiagnostic(stderr string, limit int) string {
 // decision in the exit code instead.
 func failClosedOversizeEnvelope(route hooks.RuntimeRoute) string {
 	const reason = "reconc hook output budget exceeded"
-	stopEvent := route.Event == hooks.EventStop || route.Event == hooks.EventSubagentStop
-	var body map[string]interface{}
-	switch route.PlatformKind {
-	case hooks.KindCursor:
-		if stopEvent {
-			// Cursor's Stop output knows only followup_message; any other body
-			// ends the loop, so the session keeps working under the gate.
-			body = map[string]interface{}{"followup_message": reason}
-			break
-		}
-		body = map[string]interface{}{"permission": "deny", "user_message": reason, "agent_message": reason}
-	case hooks.KindGitHubCopilot:
-		switch {
-		case route.Event == hooks.EventPermissionRequest:
-			body = map[string]interface{}{"behavior": "deny", "message": reason}
-		case stopEvent:
-			body = map[string]interface{}{"decision": "block", "reason": reason}
-		default:
-			body = map[string]interface{}{"permissionDecision": "deny", "permissionDecisionReason": reason}
-		}
-	case hooks.KindGrok:
-		if stopEvent {
-			body = map[string]interface{}{"decision": "block", "reason": reason}
-			break
-		}
-		body = map[string]interface{}{"decision": "deny", "reason": reason}
-	default:
+	body := hooks.FailureDecision(route, reason)
+	if body == nil {
 		return ""
 	}
 	encoded, err := json.Marshal(body)

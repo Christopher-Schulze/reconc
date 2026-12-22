@@ -84,8 +84,12 @@ done
 find_path_reconc() {
   path_reconc=""
   reconc_path_rest="${PATH:-}"
-  [ -n "$reconc_path_rest" ] || return 1
-  reconc_path_rest="$reconc_path_rest:"
+  if [ -n "$reconc_path_rest" ]; then
+    reconc_path_rest="$reconc_path_rest:"
+  fi
+  if [ -n "${HOME:-}" ]; then
+    reconc_path_rest="$reconc_path_rest$HOME/.local/bin:"
+  fi
   while [ -n "$reconc_path_rest" ]; do
     path_reconc="${reconc_path_rest%%:*}"
     reconc_path_rest="${reconc_path_rest#*:}"
@@ -106,6 +110,9 @@ if find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
     exec "$path_reconc" ci "$repo_root" --staged
 fi
 
-echo "reconc pre-commit hook: no executable Reconc binary found" >&2
-echo "expected one stable or unambiguous versioned repo-local binary, a dev binary, or reconc on PATH" >&2
+reconc_install='curl -fsSL https://github.com/Christopher-Schulze/reconc/releases/latest/download/install.sh | sh'
+if [ "${OS:-}" = "Windows_NT" ]; then
+  reconc_install='irm https://github.com/Christopher-Schulze/reconc/releases/latest/download/install.ps1 | iex'
+fi
+echo "reconc pre-commit hook: no executable Reconc binary found. Install it: $reconc_install" >&2
 exit 2

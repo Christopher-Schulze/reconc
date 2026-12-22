@@ -43,6 +43,21 @@ if [ "${RECONC_HOOK_REPO_RESOLVED:-}" != "1" ] && [ ! -x "$repo/tools/reconc/bin
   repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || printf "%s" "$repo")"
 fi
 
+` + shellCandidateTrustFunction() + "\n" + shellPathLookup() + `
+# A global installation needs nothing below: no repository-local binary can
+# match, so the first reconc on PATH runs at once.
+case "$event" in
+  __worker_v1__|grok-pre-tool-use|grok-stop) ;;
+  *)
+    if [ ! -e "$repo/tools/reconc/.build" ] && [ ! -e "$repo/.build" ] && [ ! -e "$repo/reconc" ] &&
+      [ ! -e "$repo/tools/reconc/bin/hook-target" ] && [ ! -e "$repo/tools/reconc/dist" ] && [ ! -e "$repo/dist" ] &&
+      find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
+      exec "$path_reconc" hook runtime "$event" "$repo"
+    fi
+    ;;
+esac
+
+` + shellUnavailable() + `
 grok_fail_closed() {
   if [ "$event" = "grok-stop" ]; then
     printf '%s\n' '{"decision":"block","reason":"Reconc could not evaluate this Grok Stop. Repair the Reconc binary or hook installation before retrying."}'
@@ -106,7 +121,6 @@ run_reconc_hook() {
   exec "$reconc_binary" hook runtime "$event" "$repo"
 }
 
-` + shellCandidateTrustFunction() + `
 for dev_reconc in "$repo/tools/reconc/.build/bin/reconc" "$repo/.build/bin/reconc" "$repo/reconc"; do
   if reconc_candidate_trusted "$dev_reconc"; then
     run_reconc_hook "$dev_reconc"
@@ -171,37 +185,34 @@ for reconc_dir in "$repo/tools/reconc/dist" "$repo/dist"; do
     run_reconc_hook "$resolved_reconc"
   fi
   if [ "$resolve_status" -eq 2 ]; then
-    if [ "$event" = "grok-pre-tool-use" ] || [ "$event" = "grok-stop" ]; then
-      grok_fail_closed
-    fi
-    exit 2
+    reconc_unavailable "several Reconc binaries fit this machine; keep one under tools/reconc/dist"
   fi
 done
 
-` + shellPathLookup() + `
 if find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
   run_reconc_hook "$path_reconc"
 fi
 
-if [ "$event" = "grok-pre-tool-use" ] || [ "$event" = "grok-stop" ]; then
-  grok_fail_closed
-fi
-echo "reconc hook wrapper: no executable Reconc binary found" >&2
-echo "expected one stable or unambiguous versioned repo-local binary, a dev binary, or reconc on PATH" >&2
-exit 2
+reconc_unavailable "no executable Reconc binary found. Install it: $reconc_install"
 `
 	return &Artifact{Kind: "hook-wrapper", TargetPath: WrapperPath, Executable: true, Content: content}
 }
 
 // shellPathLookup defines find_path_reconc, which sets path_reconc to what
 // `command -v reconc` selects, the first executable regular file on PATH,
-// without the subshell a command substitution forks on every hook event.
+// without the subshell a command substitution forks on every hook event. The
+// default installation directory follows PATH, because a desktop application
+// does not inherit the PATH a login shell sets.
 func shellPathLookup() string {
 	return `find_path_reconc() {
   path_reconc=""
   reconc_path_rest="${PATH:-}"
-  [ -n "$reconc_path_rest" ] || return 1
-  reconc_path_rest="$reconc_path_rest:"
+  if [ -n "$reconc_path_rest" ]; then
+    reconc_path_rest="$reconc_path_rest:"
+  fi
+  if [ -n "${HOME:-}" ]; then
+    reconc_path_rest="$reconc_path_rest$HOME/.local/bin:"
+  fi
   while [ -n "$reconc_path_rest" ]; do
     path_reconc="${reconc_path_rest%%:*}"
     reconc_path_rest="${reconc_path_rest#*:}"

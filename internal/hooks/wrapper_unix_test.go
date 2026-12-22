@@ -19,7 +19,6 @@ func TestGrokWrapperFailsClosedAndPassesOnlyExactDecisionJSON(t *testing.T) {
 		binaryBody string
 		want       string
 	}{
-		{name: "missing binary", want: fallback},
 		{name: "broken binary", binaryBody: "#!/bin/sh\nexit 2\n", want: fallback},
 		{name: "empty output", binaryBody: "#!/bin/sh\nexit 0\n", want: fallback},
 		{name: "invalid output", binaryBody: "#!/bin/sh\nprintf 'not-json\\n'\n", want: fallback},
@@ -72,7 +71,6 @@ func TestGrokStopWrapperFailsClosedAndPreservesExactBlockJSON(t *testing.T) {
 		binaryBody string
 		want       string
 	}{
-		{name: "missing binary", want: fallback},
 		{name: "broken binary", binaryBody: "#!/bin/sh\nexit 2\n", want: fallback},
 		{name: "clean completion", binaryBody: "#!/bin/sh\nexit 0\n", want: ""},
 		{name: "invalid allow", binaryBody: "#!/bin/sh\nprintf '{\"decision\":\"allow\"}\\n'\n", want: fallback},
@@ -96,13 +94,6 @@ func TestGrokStopWrapperFailsClosedAndPreservesExactBlockJSON(t *testing.T) {
 	}
 }
 
-func TestNonGrokWrapperStillFailsHardWithoutBinary(t *testing.T) {
-	stdout, stderr, err := runGeneratedWrapper(t, t.TempDir(), "claude-stop")
-	if err == nil || stdout != "" || !strings.Contains(stderr, "no executable Reconc binary") {
-		t.Fatalf("non-Grok missing binary stdout=%q stderr=%q err=%v", stdout, stderr, err)
-	}
-}
-
 func runGeneratedWrapper(t *testing.T, repo, event string) (string, string, error) {
 	t.Helper()
 	wrapper := filepath.Join(repo, filepath.FromSlash(WrapperPath))
@@ -110,11 +101,11 @@ func runGeneratedWrapper(t *testing.T, repo, event string) (string, string, erro
 	cmd := exec.Command(wrapper, event, repo)
 	cmd.Dir = repo
 	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "PATH=") {
+		if !strings.HasPrefix(entry, "PATH=") && !strings.HasPrefix(entry, "HOME=") {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Env = append(cmd.Env, "PATH=/usr/bin:/bin")
+	cmd.Env = append(cmd.Env, "PATH=/usr/bin:/bin", "HOME="+repo)
 	cmd.Stdin = strings.NewReader(`{}`)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

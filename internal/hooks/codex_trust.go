@@ -148,6 +148,13 @@ func normalizeCodexCommandHandler(event string, handler map[string]json.RawMessa
 		}
 		normalized["statusMessage"] = message
 	}
+	if raw, present := handler["onFailure"]; present && string(raw) != "null" {
+		var policy string
+		if err := json.Unmarshal(raw, &policy); err != nil {
+			return nil, fmt.Errorf("codex hook onFailure: %w", err)
+		}
+		normalized["onFailure"] = policy
+	}
 	limit, limitSet, err := optionalCodexUint(handler, "additionalContextLimit")
 	if err != nil {
 		return nil, err

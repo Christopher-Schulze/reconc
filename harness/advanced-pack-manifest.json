@@ -508,8 +508,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.codex/hooks.json",
       "mode": 420,
-      "size": 7766,
-      "sha256": "1024bf9d5e8fae13ac49b063dcb836607a93cf876143aa660b8e849e496f77b8",
+      "size": 7868,
+      "sha256": "fae8a9b3915c6572bcbf433cddaf297428b3e086365626899cd4bc89fe7f796a",
       "ownership": "pack-file"
     },
     {
@@ -557,8 +557,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.githooks/pre-commit",
       "mode": 493,
-      "size": 3378,
-      "sha256": "4c3e554c7ca6e81070b3b9bc6432e527929d349ab9aa6a572858c16e837e9cbc",
+      "size": 3665,
+      "sha256": "a65cc69a93fa2f8b4127b84bbc8c96ff4c8d9413f8ce3aa45f66d3f9b513a25e",
       "ownership": "pack-file"
     },
     {
@@ -578,8 +578,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.grok/hooks/reconc.json",
       "mode": 420,
-      "size": 3985,
-      "sha256": "7a6fd9871cb43571f2c61b1e727a572a239cc6d8b7ee6dbe204f66d948316832",
+      "size": 4017,
+      "sha256": "a8ac4e634a95deed8d82ebc91b3d3ced9f9557ba617c68dd67ab612292479a5d",
       "ownership": "pack-file"
     },
     {
@@ -870,6 +870,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 923606,
-  "digest": "15fd36ba3c08242fa392c9b018c3ad542977b89a5a08ce67bfa06db8c4fccb4c"
+  "total_bytes": 924027,
+  "digest": "6bb7f6dc8d8eab94fa62e93b71f06069ee2cb7bea7729e506e989375bbd3d9eb"
 }

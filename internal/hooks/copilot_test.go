@@ -247,12 +247,12 @@ func TestGitHubCopilotStopFallbackBlocksWhenBinaryIsMissing(t *testing.T) {
 	command := exec.Command("/bin/sh", "-c", document.Hooks["Stop"][0]["bash"].(string))
 	command.Dir = repo
 	command.Env = []string{"PATH=/usr/bin:/bin"}
-	command.Stdin = strings.NewReader(`{"hook_event_name":"Stop","session_id":"missing-binary","cwd":"` + repo + `"}`)
+	command.Stdin = strings.NewReader(`{"hook_event_name":"Stop","stop_hook_active":false,"session_id":"missing-binary","cwd":"` + repo + `"}`)
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("fallback command: %v\n%s", err, output)
 	}
-	if !strings.Contains(string(output), `{"decision":"block"`) || !strings.Contains(string(output), "could not evaluate") {
+	if !strings.Contains(string(output), `{"decision":"block"`) || !strings.Contains(string(output), "no executable Reconc binary found") {
 		t.Fatalf("missing binary did not produce explicit Stop block:\n%s", output)
 	}
 }
@@ -283,7 +283,7 @@ func TestGitHubCopilotPreToolUseFallbackDeniesWhenBinaryIsMissing(t *testing.T) 
 	if err != nil {
 		t.Fatalf("fallback command: %v\n%s", err, output)
 	}
-	if !strings.Contains(string(output), `"permissionDecision":"deny"`) || !strings.Contains(string(output), "could not evaluate") {
+	if !strings.Contains(string(output), `"permissionDecision":"deny"`) || !strings.Contains(string(output), "no executable Reconc binary found") {
 		t.Fatalf("missing binary did not produce explicit PreToolUse deny:\n%s", output)
 	}
 }

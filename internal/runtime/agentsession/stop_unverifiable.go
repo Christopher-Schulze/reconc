@@ -57,9 +57,8 @@ func preCheckFailureMessage(surface, check string, err error) string {
 }
 
 // unverifiableStopResult decides a Stop whose policy cannot be evaluated. The
-// first Stop holds the session so the agent sees why. Holding it again cannot
-// help, since the agent can neither repair an unenforceable policy nor settle
-// inputs that keep moving, so the next one ends the session as uncertified: it
+// first Stop holds the session so the agent sees why and can repair what it is
+// able to. Holding it again would only loop, so the next one ends the session as uncertified: it
 // is never reported as clean, and the commit gate still evaluates the
 // repository. With repository run enabled the release enters the run log.
 // Strict continuation hosts keep their no-release contract.
@@ -101,10 +100,10 @@ func stopCheckFailureResult(root string, payload *HookPayload, runtimeName strin
 	detail := truncateBytes(err.Error(), stopFailureDetailMaxBytes)
 	switch {
 	case isLockfileError(err):
-		// A stale lockfile must still hold the session open, but it must not
-		// repeat an unreachable remediation forever. The pre-tool route admits
-		// the repair, so this block is now actionable.
-		return Result{ExitCode: 2, Stderr: lockfileBlockMessage("stop", err)}
+		// The pre-tool route admits the repair this message names. An agent that
+		// cannot complete it, because the policy itself does not compile, must
+		// still be able to end.
+		return unverifiableStopResult(root, payload, runtimeName, lockfileBlockMessage("stop", err))
 	case isPolicySourceError(err):
 		return unverifiableStopResult(root, payload, runtimeName, policySourceBlockMessage("stop", err))
 	case stopInputsMoving(err) && backgroundWork > 0:

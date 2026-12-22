@@ -182,8 +182,8 @@ func TestHookRuntimeFailureDecisionWriteErrorsFailClosed(t *testing.T) {
 		event     string
 		wantError string
 	}{
-		{event: "copilot-stop", wantError: "reconc hook runtime: write GitHub Copilot block response: write failure"},
-		{event: "grok-pre-tool-use", wantError: "reconc hook runtime: write Grok denial response: write failure"},
+		{event: "copilot-stop", wantError: "reconc hook runtime: write failure decision: write failure"},
+		{event: "grok-pre-tool-use", wantError: "reconc hook runtime: write failure decision: write failure"},
 	}
 	for _, test := range tests {
 		t.Run(test.event, func(t *testing.T) {
@@ -215,6 +215,26 @@ func hookRuntimeFailureGolden(route hooks.RuntimeRoute, stage hookRuntimeFailure
 	stopEvent := route.Event == hooks.EventStop || route.Event == hooks.EventSubagentStop
 	if route.PlatformKind == hooks.KindGitHubCopilot && stopEvent {
 		return 0, fmt.Sprintf("{\"decision\":\"block\",\"reason\":%q}\n", diagnostic), "", "<nil>"
+	}
+	if route.PlatformKind == hooks.KindGitHubCopilot && route.Event == hooks.EventPreToolUse {
+		return 0, fmt.Sprintf("{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":%q}\n", diagnostic), "", "<nil>"
+	}
+	if route.PlatformKind == hooks.KindGitHubCopilot && route.Event == hooks.EventPermissionRequest {
+		return 0, fmt.Sprintf("{\"behavior\":\"deny\",\"message\":%q}\n", diagnostic), "", "<nil>"
+	}
+	if route.PlatformKind == hooks.KindGrok && route.Event == hooks.EventStop {
+		return 0, fmt.Sprintf("{\"decision\":\"block\",\"reason\":%q}\n", diagnostic), "", "<nil>"
+	}
+	// Antigravity continues after any non-zero exit, so only a decision on
+	// stdout stops the call.
+	if route.PlatformKind == hooks.KindAntigravity && route.Event == hooks.EventPreToolUse {
+		return 0, fmt.Sprintf("{\"decision\":\"deny\",\"reason\":%q}\n", diagnostic), "", "<nil>"
+	}
+	if route.PlatformKind == hooks.KindAntigravity && stopEvent {
+		return 0, fmt.Sprintf("{\"decision\":\"continue\",\"reason\":%q}\n", diagnostic), "", "<nil>"
+	}
+	if route.PlatformKind == hooks.KindCursor && !stopEvent && route.ErrorPolicy == hooks.FailureBlock {
+		return 0, fmt.Sprintf("{\"agent_message\":%q,\"permission\":\"deny\",\"user_message\":%q}\n", diagnostic, diagnostic), "", "<nil>"
 	}
 	if route.PlatformKind == hooks.KindGrok && route.Event == hooks.EventPreToolUse {
 		return 0, fmt.Sprintf("{\"decision\":\"deny\",\"reason\":%q}\n", diagnostic), "", "<nil>"

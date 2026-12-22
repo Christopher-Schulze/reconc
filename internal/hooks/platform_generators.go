@@ -142,11 +142,16 @@ func generateGrok() (*Artifact, error) {
 		} else if lifecycle == EventStop {
 			commandText += ` || printf '%s\n' '{"decision":"block","reason":"Reconc could not evaluate this Grok Stop. Reinstall the Grok hook and tools/reconc/bin/hook."}'`
 		}
-		return map[string]interface{}{
+		hook := map[string]interface{}{
 			"type":    "command",
 			"command": commandText,
 			"timeout": timeouts[lifecycle],
 		}
+		if lifecycle == EventPreToolUse {
+			// Grok runs the tool after a timeout or crash unless told otherwise.
+			hook["failClosed"] = true
+		}
+		return hook
 	}
 	entry := func(event string, lifecycle Event, matcher string) map[string]interface{} {
 		group := map[string]interface{}{

@@ -556,32 +556,6 @@ type hookRuntimeFailureAdaptation struct {
 // behavior for failures before handler execution.
 func adaptHookRuntimeFailure(route hooks.RuntimeRoute, stage hookRuntimeFailureStage, err error) hookRuntimeFailureAdaptation {
 	diagnostic := hookRuntimeBoundaryDiagnostic(route.PlatformKind, stage, err)
-	stopEvent := route.Event == hooks.EventStop || route.Event == hooks.EventSubagentStop
-	if route.PlatformKind == hooks.KindGitHubCopilot && stopEvent {
-		body, encodeErr := json.Marshal(map[string]string{
-			"decision": "block",
-			"reason":   strings.TrimSpace(diagnostic),
-		})
-		if encodeErr != nil {
-			return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: encode GitHub Copilot block response: " + encodeErr.Error()}
-		}
-		return hookRuntimeFailureAdaptation{
-			stdout:            string(body),
-			stdoutWriteAction: "write GitHub Copilot block response",
-		}
-	}
-	if route.PlatformKind == hooks.KindCursor && stopEvent {
-		// Cursor's stop output knows only followup_message; anything else
-		// ends the loop, so a failure keeps the agent working instead.
-		body, encodeErr := json.Marshal(map[string]string{"followup_message": strings.TrimSpace(diagnostic)})
-		if encodeErr != nil {
-			return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: encode Cursor stop response: " + encodeErr.Error()}
-		}
-		return hookRuntimeFailureAdaptation{
-			stdout:            string(body),
-			stdoutWriteAction: "write Cursor stop response",
-		}
-	}
 	if route.PlatformKind == hooks.KindClaudeCode && route.Event == hooks.EventStop {
 		// A JSON decision keeps the block even when the diagnostic names a
 		// missing file, which Claude otherwise treats as non-blocking.
@@ -594,25 +568,12 @@ func adaptHookRuntimeFailure(route hooks.RuntimeRoute, stage hookRuntimeFailureS
 			stdoutWriteAction: "write Claude Code block response",
 		}
 	}
-	if route.PlatformKind == hooks.KindGrok && route.Event == hooks.EventPreToolUse {
-		body, encodeErr := json.Marshal(map[string]string{
-			"decision": "deny",
-			"reason":   strings.TrimSpace(diagnostic),
-		})
+	if decision := hooks.FailureDecision(route, strings.TrimSpace(diagnostic)); decision != nil {
+		body, encodeErr := json.Marshal(decision)
 		if encodeErr != nil {
-			return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: encode Grok denial response: " + encodeErr.Error()}
+			return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: encode failure decision: " + encodeErr.Error()}
 		}
-		return hookRuntimeFailureAdaptation{
-			stdout:            string(body),
-			stdoutWriteAction: "write Grok denial response",
-		}
-	}
-	if route.Event == hooks.EventPermissionRequest && (route.PlatformKind == hooks.KindClaudeCode || route.PlatformKind == hooks.KindCodex) {
-		body, encodeErr := agentsession.PermissionRequestDenial(strings.TrimSpace(diagnostic))
-		if encodeErr != nil {
-			return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: encode permission denial: " + encodeErr.Error()}
-		}
-		return hookRuntimeFailureAdaptation{stdout: body, stdoutWriteAction: "write permission denial"}
+		return hookRuntimeFailureAdaptation{stdout: string(body), stdoutWriteAction: "write failure decision"}
 	}
 	if route.ErrorPolicy == hooks.FailureBlock {
 		return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: " + diagnostic}
