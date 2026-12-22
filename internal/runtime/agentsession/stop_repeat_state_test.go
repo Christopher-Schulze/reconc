@@ -99,7 +99,7 @@ func TestStopBlockJSONOutputDoesNotClaimUnconfirmedState(t *testing.T) {
 	}
 	violations := []runtime.Violation{{RuleID: "stop-gate", RecommendedAction: "run the gate"}}
 
-	output, recordErr := stopBlockJSONOutput(root, "corrupt-repeat-state", nil, violations)
+	output, recordErr := stopBlockJSONOutput(root, "corrupt-repeat-state", nil, nil, violations)
 	if recordErr == nil {
 		t.Fatal("corrupt session state did not surface a repeat-tracking error")
 	}

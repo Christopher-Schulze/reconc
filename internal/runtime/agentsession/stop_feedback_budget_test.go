@@ -96,7 +96,7 @@ func TestStopBlockOutputOnTheRealPathStaysWithinBudget(t *testing.T) {
 	}
 	violations := violationsOf(50, strings.Repeat("<", 240), strings.Repeat("&", 240))
 	for attempt, repeated := range []string{"first", "repeated"} {
-		output, recordErr := stopBlockJSONOutput(root, state.SessionID, nil, violations)
+		output, recordErr := stopBlockJSONOutput(root, state.SessionID, nil, nil, violations)
 		if recordErr != nil {
 			t.Fatalf("%s: %v", repeated, recordErr)
 		}

@@ -525,7 +525,7 @@ func evaluatePreToolUseParsed(
 func RunPermissionRequest(repoRoot string, payloadBytes []byte) Result {
 	root, err := ResolveRepoRootRef(repoRoot)
 	if err != nil {
-		body, encodeErr := permissionRequestDenyJSONOutput(fmt.Sprintf("reconc hook (pre): %s", err))
+		body, encodeErr := PermissionRequestDenial(fmt.Sprintf("reconc hook (pre): %s", err))
 		if encodeErr != nil {
 			return resultWithEncodingError(Result{}, encodeErr)
 		}
@@ -543,7 +543,7 @@ func runPermissionRequestResolved(root string, payloadBytes []byte) Result {
 	if reason == "" {
 		reason = "reconc denied this permission request before execution."
 	}
-	body, err := permissionRequestDenyJSONOutput(reason)
+	body, err := PermissionRequestDenial(reason)
 	if err != nil {
 		return resultWithEncodingError(Result{}, err)
 	}
@@ -585,7 +585,7 @@ func runPostToolUseParsed(root string, payload *HookPayload) Result {
 		return updated
 	})
 	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (post, warn): %s", err)}
+		return lostToolResult(root, payload, false, err)
 	}
 	if recordErr != nil {
 		return resultWithEncodingError(Result{}, recordErr)
@@ -625,7 +625,7 @@ func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
 		return updated
 	})
 	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (post-fail, warn): %s", err)}
+		return lostToolResult(root, payload, true, err)
 	}
 	if recordErr != nil {
 		return resultWithEncodingError(Result{}, recordErr)
@@ -1258,7 +1258,9 @@ func firstLinesForViolations(violations []runtime.Violation, title string) strin
 
 // --- JSON control-response builders --------------------------------
 
-func permissionRequestDenyJSONOutput(reason string) (string, error) {
+// PermissionRequestDenial is the decision object Claude Code and Codex read on
+// PermissionRequest. Neither treats exit code 2 as a decision there.
+func PermissionRequestDenial(reason string) (string, error) {
 	payload := map[string]interface{}{
 		"hookSpecificOutput": map[string]interface{}{
 			"hookEventName": "PermissionRequest",
@@ -1334,12 +1336,13 @@ var stopFeedbackLineLimits = []int{stopFeedbackLineMaxRunes, 120, 60, 30}
 // Claude/Codex sees decision=block + reason and refuses to finalise
 // the session, prompting the agent to resolve the remaining
 // blocking violations.
-func stopBlockJSONOutput(repoRoot, sessionID string, report *runtime.CheckReport, violations []runtime.Violation) (string, error) {
+func stopBlockJSONOutput(repoRoot, sessionID string, gaps []EvidenceGap, report *runtime.CheckReport, violations []runtime.Violation) (string, error) {
 	record := recordStopBlockAndRepeated(repoRoot, sessionID, violations)
 	if record.encodingErr {
 		return "", record.err
 	}
-	reason := stopReasonForViolations(violations, reportPathForStop(repoRoot, sessionID), record.feedbackID, record.repeated, repositoryRunStatusLine(repoRoot))
+	reason := stopReasonForViolations(violations, reportPathForStop(repoRoot, sessionID), record.feedbackID, record.repeated,
+		joinLines(repositoryRunStatusLine(repoRoot), evidenceGapLine(gaps)))
 	if record.err != nil {
 		reason += stopBlockDurabilityWarning
 	}

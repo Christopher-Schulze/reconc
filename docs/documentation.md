@@ -2803,6 +2803,17 @@ every pre-tool check stays blocked, including edits of that file and
 `reconc refresh`; the message tells the agent to ask the operator to fix or
 restore the file and then run `reconc refresh .`.
 
+**Lost tool results.** When a post-tool hook cannot save its result, for example
+because the session state stays locked or the disk is full, it writes a small
+marker outside the session lock and tells the person once per session and
+cause: `Reconc: a Write result was not recorded because the session state stayed
+locked. Stop checks the files themselves.` The next hook of the session records
+the lost writes and failures from the marker. A lost success is not assumed:
+Stop names it and asks for the command again. Stop judges changed files from the
+repository, so a lost result alone never blocks work that is otherwise proven,
+and a passing Stop closes the gap. The OpenCode, Kilo Code, Oh My Pi, and Pi
+adapters also report an observation whose hook failed or timed out.
+
 **When Stop holds and when it lets go.** A Stop with unmet requirements gets a
 block key: the violations, the content of the paths that triggered them, and the
 last result of each required command.
@@ -3025,6 +3036,8 @@ Worktree receipts and pending start observations share the `worktree-proofs`
 class: at most 64 files, 4 MiB, and 24 hours, oldest first.
 Session baselines form the `session-baselines` class: at most 32 files, 8 MiB,
 and 14 days. The active session keeps its baseline.
+Markers of lost tool results form the `session-gaps` class: at most 256 files,
+1 MiB, and 14 days.
 Valid, unexpired command receipts for the exact current HEAD and Git index are
 protected in both the command-proof class and total-state passes. Retention
 uses the evidence loader's receipt validation, including digest and filename,
@@ -5452,7 +5465,11 @@ request ID acknowledges delivery. Crash, malformed response, or protocol loss
 after that boundary returns an ambiguous-delivery failure and never replays the
 event. A post-handshake crash can restart the worker for the next event, while
 a later plugin instance picks up an installed binary upgrade.
-Shutdown closes the worker, and stdin EOF prevents orphans if the host exits.
+Each call has one deadline that starts when the adapter receives the event, so
+the wait behind another call counts. A call that expires or is canceled while it
+waits leaves the queue at once and follows its route's failure policy. Shutdown
+rejects new calls, gives accepted ones one second, and then ends the worker; a
+late event never starts another one. Stdin EOF prevents orphans if the host exits.
 The worker reuses a revalidated operating-system repository identity and an
 immutable typed policy plan. Resolution eagerly freezes the filesystem object
 ID before caching, including Go's otherwise lazy Windows file ID, so replacing
@@ -6257,6 +6274,10 @@ directly from bytes, and duplicate Cursor-payload suppression uses a cheap
 marker prefilter before JSON decoding. `RECONC_HOOK_TIMING=1` or
 `RECONC_HOOK_TIMING_THRESHOLD_MS=<ms>` emits payload/read/handler/adapt timing
 to stderr for hook latency diagnosis.
+Policy scripts end with the hook that started them, even when the host kills the
+hook. On Unix a small watcher holds a pipe that the kernel closes when Reconc
+exits, and then kills the script's process group. On Windows a job object does
+the same. A script that finished normally keeps its background processes.
 Require-script subprocesses run in their own process group; on timeout Reconc
 sends SIGTERM to the group and escalates to SIGKILL after the configured kill
 grace period, so shell grandchildren such as `go build` compiler workers cannot

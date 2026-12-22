@@ -225,6 +225,9 @@ func hookRuntimeFailureGolden(route hooks.RuntimeRoute, stage hookRuntimeFailure
 	if route.PlatformKind == hooks.KindClaudeCode && route.Event == hooks.EventStop {
 		return 2, fmt.Sprintf("{\"decision\":\"block\",\"reason\":%q}\n", diagnostic), "", "reconc hook runtime: " + diagnostic
 	}
+	if route.Event == hooks.EventPermissionRequest && (route.PlatformKind == hooks.KindClaudeCode || route.PlatformKind == hooks.KindCodex) {
+		return 0, fmt.Sprintf("{\"hookSpecificOutput\":{\"decision\":{\"behavior\":\"deny\",\"message\":%q},\"hookEventName\":\"PermissionRequest\"}}\n", diagnostic), "", "<nil>"
+	}
 	if route.ErrorPolicy == hooks.FailureBlock {
 		return 2, "", "", "reconc hook runtime: " + diagnostic
 	}

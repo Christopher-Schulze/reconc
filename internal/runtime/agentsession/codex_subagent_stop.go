@@ -58,7 +58,7 @@ func codexSubagentPolicyDecision(root string, payload *HookPayload, state Sessio
 		return finishCodexSubagentTurn(root, state.SessionID, true,
 			firstLinesForViolations(violations, "Subagent turn released as uncertified after its policy remediation attempt."))
 	}
-	output, err := stopBlockJSONOutput(root, state.SessionID, checked.Report, violations)
+	output, err := stopBlockJSONOutput(root, state.SessionID, state.EvidenceGaps, checked.Report, violations)
 	if err != nil && output == "" {
 		return resultWithEncodingError(Result{ExitCode: 2}, err)
 	}

@@ -104,6 +104,10 @@ func runStopResolvedWithEvaluatorCacheAndClose(
 		return Result{ExitCode: 0, Stderr: bestEffortStopDecisionDiagnostic(err)}
 	}
 
+	if err := settleEvidenceGaps(root, payload.SessionID); err != nil {
+		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): %s", err)}
+	}
+
 	taskSnapshot, err := captureStopTaskSnapshot(root)
 	if err != nil {
 		if isPolicySourceError(err) {
@@ -219,7 +223,7 @@ func runStopResolvedWithEvaluatorCacheAndClose(
 			}
 		}
 		logErr := logRunStopDecision(root, "policy_block", payload, runtimeName, currentRun, currentRun, true, len(violations))
-		blockOutput, stateErr := stopBlockJSONOutput(root, state.SessionID, report, violations)
+		blockOutput, stateErr := stopBlockJSONOutput(root, state.SessionID, state.EvidenceGaps, report, violations)
 		if blockOutput == "" && stateErr != nil {
 			return resultWithEncodingError(Result{ExitCode: 2, Stderr: bestEffortStopDecisionDiagnostic(logErr)}, stateErr)
 		}
@@ -302,10 +306,11 @@ func finalizeCleanStop(root string, state SessionState, evaluated stopPolicyChec
 	}
 	// Only a Stop that blocked records block state; a session that never blocked
 	// has nothing to clear.
-	if state.LastStopBlockViolationHash != "" || state.StopBlockKey != "" || state.StopBlocks != 0 || state.UncertifiedTermination {
+	if state.LastStopBlockViolationHash != "" || state.StopBlockKey != "" || state.StopBlocks != 0 || state.UncertifiedTermination || len(state.EvidenceGaps) != 0 {
 		if _, err := mutateSessionStateResolved(root, state.SessionID, func(state SessionState) SessionState {
 			clearStopBlocks(&state)
 			state.UncertifiedTermination = false
+			state.EvidenceGaps = nil
 			return state
 		}); err != nil {
 			return Result{}, false, fmt.Errorf("clear repeated-block state: %w", err)

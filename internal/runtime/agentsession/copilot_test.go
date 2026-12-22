@@ -166,7 +166,7 @@ func TestAdaptGitHubCopilotResultUsesExactDecisionContracts(t *testing.T) {
 		t.Fatalf("allowed pre-tool result must fall through: %+v", allowed)
 	}
 
-	body, err := permissionRequestDenyJSONOutput("policy")
+	body, err := PermissionRequestDenial("policy")
 	if err != nil {
 		t.Fatal(err)
 	}

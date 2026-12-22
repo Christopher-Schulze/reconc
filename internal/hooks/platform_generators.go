@@ -460,12 +460,17 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
     return { stdout: stdoutText.trim(), stderr: (stderrText + suffix).trim(), truncated, invalidUTF8: false }
   }
 
-  const runOneShot = async (event, payload, _signal, timeoutOverride) => {
+  const runOneShot = async (event, payload, signal, timeoutOverride) => {
     const budget = routeBudgets[event] || { timeoutMilliseconds: 5000, maxOutputBytes: 8192, errorPolicy: "block", timeoutPolicy: "block" }
     let proc
     let timeoutID
     let timedOut = false
     const outputAbort = new AbortController()
+    const abort = () => {
+      outputAbort.abort()
+      if (proc) killReconcProcessTree(proc)
+    }
+    signal?.addEventListener("abort", abort, { once: true })
     try {
       // Bun delivers the payload itself: a hook that exits without reading it
       // keeps its own exit code and output instead of a broken-pipe error.
@@ -475,6 +480,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
         stderr: "pipe",
         killSignal: "SIGKILL",
       })
+      if (signal?.aborted) abort()
       timeoutID = setTimeout(() => {
         timedOut = true
         outputAbort.abort()
@@ -490,12 +496,29 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
       return { code: 1, stdout: "", stderr: boundedText(error, budget.maxOutputBytes), timedOut, truncated: false, invalidUTF8: false }
     } finally {
       if (timeoutID) clearTimeout(timeoutID)
+      signal?.removeEventListener("abort", abort)
     }
   }
 
   __WORKER_CLIENT__
   const workerTransport = createReconcWorkerTransport(repo, commandFor, runOneShot, "Host canceled the Reconc hook")
   const run = (event, payload) => workerTransport.run(event, payload)
+
+  // An observation cannot block the tool, so a lost one is told to the person
+  // once per session and cause.
+  const reportedLosses = new Set()
+  const observe = async (event, payload) => {
+    const result = await run(event, payload)
+    const notice = result.stderr.split("\n").find((line) => line.startsWith("Reconc: "))
+    if (notice) return console.error(notice)
+    if (result.aborted || (result.code === 0 && !result.timedOut && !result.truncated && !result.invalidUTF8)) return
+    const cause = result.timedOut ? "the hook timed out" : "the hook failed"
+    const key = payload.session_id + "\0" + cause
+    if (reportedLosses.has(key)) return
+    if (reportedLosses.size >= 256) reportedLosses.clear()
+    reportedLosses.add(key)
+    console.error("Reconc: a tool result was not recorded because " + cause + ". Stop checks the files themselves.")
+  }
 
   const shouldBlockFailure = (event, result) => {
     const budget = routeBudgets[event] || { errorPolicy: "block", timeoutPolicy: "block" }
@@ -815,7 +838,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
     },
     "tool.execute.after": async (input, output) => {
       await ensureSession(sessionIDFrom(input))
-      await run("__PREFIX__-post-tool-use", toolPayload(input, output, "after"))
+      await observe("__PREFIX__-post-tool-use", toolPayload(input, output, "after"))
     },
     "permission.ask": async (input, output) => {
       const sessionID = await ensureSession(sessionIDFrom(input))
@@ -841,7 +864,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
         const part = event?.properties?.part
         if (part?.type === "tool" && part?.state?.status === "error" && rememberTerminalFailure(part)) {
           await ensureSession(part?.sessionID || sessionID)
-          await run("__PREFIX__-post-tool-use-failure", failurePayload(part))
+          await observe("__PREFIX__-post-tool-use-failure", failurePayload(part))
         }
       } else if (event?.type === "session.created") {
         await ensureSession(sessionID)
@@ -851,7 +874,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
         await run("__PREFIX__-session-end", { session_id: sessionID, reconc_runtime: "__PREFIX__" })
         startedSessions.delete(sessionID)
         continuationStates.delete(sessionID)
-        if (startedSessions.size === 0) await workerTransport.close()
+        if (startedSessions.size === 0) await workerTransport.suspend()
       } else if (event?.type === "session.idle") {
         await handleStop(event)
       }

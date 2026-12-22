@@ -202,6 +202,8 @@ type SessionState struct {
 	EvidenceOverflowLimit      string   `json:"evidence_overflow_limit,omitempty"`
 	EvidenceTaintToken         string   `json:"evidence_taint_token,omitempty"`
 	UncertifiedTermination     bool     `json:"uncertified_termination,omitempty"`
+	// EvidenceGaps names lost tool results until the next passing Stop.
+	EvidenceGaps []EvidenceGap `json:"evidence_gaps,omitempty"`
 	// ClaimApprovalQuotes keeps, per user-approved claim, the words the agent
 	// attests the user approved its latest grant with; every new grant replaces
 	// or clears them. It is attestation context for review, never independent
@@ -758,6 +760,14 @@ func mutateSessionStateResolvedMode(root, sessionID string, mutate func(SessionS
 		if err != nil {
 			return err
 		}
+		gaps, gapFiles, err := readEvidenceGaps(root, sessionID)
+		if err != nil {
+			return err
+		}
+		if len(gaps) > 0 {
+			requested := mutate
+			mutate = func(state SessionState) SessionState { return requested(mergeEvidenceGaps(state, gaps)) }
+		}
 		updated = mutate(cloneSessionState(state))
 		if updated.EvidenceOverflow && !state.EvidenceOverflow && evidenceFieldRotatable(updated.EvidenceOverflowReason) && sessionHasEvidence(state) {
 			rotated, rotateErr := rotateSessionEvidenceLocked(root, state)
@@ -840,6 +850,7 @@ func mutateSessionStateResolvedMode(root, sessionID string, mutate func(SessionS
 				_ = reclaimStaleEvidenceSegments(root, updated)
 			}
 		}
+		removeEvidenceGapFiles(gapFiles)
 		if updated.EvidenceOverflow {
 			if err := persistEvidenceTaint(root, updated); err != nil {
 				return err

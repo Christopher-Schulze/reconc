@@ -592,29 +592,29 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.kilo/plugin/reconc.js",
       "mode": 420,
-      "size": 35883,
-      "sha256": "69cbfbd5652820740f9c71e7110e3a5232e70b2f25d5f207a2f3f3f9ef20c34a",
+      "size": 38422,
+      "sha256": "4d066473bc4eca5a24d730e44db1840916d24774b3a3cce013e807b240eb44aa",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.omp/extensions/reconc.ts",
       "mode": 420,
-      "size": 31200,
-      "sha256": "b1aed09e94c105cdce642b433eef3241d1a00db9f7c107bdb1ebf0479eed4b8e",
+      "size": 33181,
+      "sha256": "61e56916481befd0713086b52b6bc06a5d2035b5f2cf29f8f3f741c35d1444b3",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.opencode/plugins/reconc.js",
       "mode": 420,
-      "size": 41919,
-      "sha256": "9a937c5e73c8a478a9454ab77f7f06680c65fda91630408f29b8e688a5cea90b",
+      "size": 44458,
+      "sha256": "c7200316879ce4e9c872b6088fedb3a59ede4e0041bbc8d346e487b50749e5c3",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.pi/extensions/reconc.ts",
       "mode": 420,
-      "size": 35696,
-      "sha256": "367b3fd0f329d7afcdcc53bf0f7f3cf631c216f09bf4095d85ebd8d2e78e0add",
+      "size": 37438,
+      "sha256": "10e2642d08b03a1e27ef9300efba646585e0928128be3611be4ac3325b9dfbf8",
       "ownership": "pack-file"
     },
     {
@@ -870,6 +870,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 913873,
-  "digest": "9d8ca4992a41e94316e419b74fcae22e1cf130137cb6593d7c462f876f83e180"
+  "total_bytes": 922674,
+  "digest": "02fff6de8a6460a7ee2d73e8503e88f31fc03c03aae5502173710d184a2b7efd"
 }

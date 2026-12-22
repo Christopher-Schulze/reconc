@@ -191,7 +191,7 @@ func adaptPreDecision(decision Result, permission bool) Result {
 	if reason == "" {
 		reason = "reconc denied this permission request before execution."
 	}
-	body, err := permissionRequestDenyJSONOutput(reason)
+	body, err := PermissionRequestDenial(reason)
 	if err != nil {
 		return resultWithEncodingError(Result{ExitCode: 2}, err)
 	}

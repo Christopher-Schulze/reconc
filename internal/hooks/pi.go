@@ -371,11 +371,11 @@ const continuationState = (sessionID: string): ContinuationState | undefined => 
   return state
 }
 
-// showReleaseNotice tells the person that the run ended with unmet
-// requirements. Hosts without a user interface get the line on stderr.
-const showReleaseNotice = (ctx: ExtensionContext, result: RunResult): void => {
-  if (!result.stderr.startsWith("Reconc: finished without proof.")) return
-  const notice = result.stderr.split("\n", 1)[0]
+// showNotice passes a line for the person on. Hosts without a user interface
+// get it on stderr.
+const showNotice = (ctx: ExtensionContext, result: RunResult): void => {
+  const notice = result.stderr.split("\n").find((line) => line.startsWith("Reconc: "))
+  if (!notice) return
   if (ctx.hasUI) ctx.ui.notify(notice, "warning")
   else console.error(notice)
 }
@@ -399,9 +399,15 @@ const continuationFrom = (result: RunResult, limit: number): { valid: boolean; r
 }
 
 export default function ReconcPiExtension(pi: ExtensionAPI): void {
+  const reportedLosses = new Set<string>()
   const observe = async (event: string, payload: JsonObject, ctx: ExtensionContext, signal?: AbortSignal): Promise<void> => {
     const result = await run(event, payload, ctx.cwd, signal)
+    showNotice(ctx, result)
     if (!result.aborted && (result.code !== 0 || result.timedOut || result.truncated || result.invalidUTF8)) {
+      const loss = ctx.sessionManager.getSessionId() + "\0" + event
+      if (reportedLosses.has(loss)) return
+      if (reportedLosses.size >= 256) reportedLosses.clear()
+      reportedLosses.add(loss)
       console.error("reconc Pi observation failed open: " + event)
     }
   }
@@ -445,7 +451,7 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
     }
     if (!continuation.reason) {
       state.lastDelivery = "none"
-      showReleaseNotice(ctx, result)
+      showNotice(ctx, result)
       return undefined
     }
     if (!Number.isSafeInteger(budget.maxContinuations) || (budget.maxContinuations ?? 0) <= 0 ||
@@ -515,6 +521,7 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
   }
 
   pi.on("session_start", async (event, ctx) => {
+    if (workerTransports.get(ctx.cwd)?.isClosed()) workerTransports.delete(ctx.cwd)
     continuationState(ctx.sessionManager.getSessionId())
     await observe("pi-session-start", sessionPayload(ctx, "session_start", {
       reason: event.reason,
@@ -620,8 +627,8 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
       reason: event.reason,
       target_session_file: event.targetSessionFile,
     }), ctx)
+    // The closed entry stays: a late event must not start another worker.
     await workerTransports.get(ctx.cwd)?.close()
-    workerTransports.delete(ctx.cwd)
     continuationStates.delete(ctx.sessionManager.getSessionId())
   })
 }

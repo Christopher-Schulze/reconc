@@ -183,17 +183,21 @@ func runScriptContext(caller context.Context, repoRoot, scriptPath string, args 
 		return ScriptOutcome{Status: "error"}, err
 	}
 
+	protect, release := guardScriptProcess(cmd)
 	start := time.Now()
 	var processCleanupErr error
 	err = cmd.Start()
 	if err == nil {
+		protectErr := protect()
 		monitorFinished := monitorScriptProcess(ctx, cmd.Process.Pid, done, killGrace)
 		err = cmd.Wait()
 		close(done)
 		if cleanupErr := <-monitorFinished; cleanupErr != nil {
 			processCleanupErr = fmt.Errorf("clean script process group: %w", cleanupErr)
 		}
+		processCleanupErr = errors.Join(processCleanupErr, protectErr)
 	}
+	processCleanupErr = errors.Join(processCleanupErr, release())
 	duration := time.Since(start)
 
 	outcome = ScriptOutcome{

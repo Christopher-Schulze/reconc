@@ -434,6 +434,7 @@ let mode = ""
 try {
   mode = (await Bun.file(process.env.RECONC_IDLE_MODE).text()).trim()
 } catch {}
+if (mode === "nonzero-post" && event.endsWith("-post-tool-use")) process.exit(1)
 if (event.endsWith("-stop")) {
   if (mode === "reason") console.log('{"reason":"continue safely"}')
   else if (mode === "invalid") console.log("not-json")
@@ -600,6 +601,26 @@ console.error = originalError
 if (calls.length !== 11 || shown.length !== 1 || shown[0] !== "Reconc: finished without proof. Missing: go test.") {
   throw new Error("release notice drift: " + JSON.stringify(shown))
 }
+
+// Three failed observations are one line; the tool itself stays untouched.
+await mode("nonzero-post")
+shown.length = 0
+console.error = (message) => shown.push(String(message))
+for (let index = 0; index < 3; index += 1) {
+  await target.hooks["tool.execute.after"](
+    { sessionID: target.session, tool: "write", callID: "lost-" + index, args: { file_path: "src/app.go" } },
+    { title: "write", output: "ok", metadata: {} },
+  )
+}
+console.error = originalError
+if (shown.length !== 1 || !shown[0].startsWith("Reconc: a tool result was not recorded")) {
+  throw new Error("lost observation report drift: " + JSON.stringify(shown))
+}
+await target.hooks.dispose()
+await target.hooks["tool.execute.after"](
+  { sessionID: target.session, tool: "write", callID: "late", args: { file_path: "src/app.go" } },
+  { title: "write", output: "ok", metadata: {} },
+)
 
 await mode("empty")
 target = await load("ses_capacity_0", async () => accepted())

@@ -12,9 +12,9 @@ func AdaptClaudeStopResult(result Result) Result {
 	return resultWithHookJSON(result, ClaudeStopBlock(result.Stderr))
 }
 
-// AdaptStopNotice shows a release notice through systemMessage, the message
+// AdaptNotice shows a notice for the person through systemMessage, the message
 // field Claude Code and Codex display to the person without continuing.
-func AdaptStopNotice(result Result) Result {
+func AdaptNotice(result Result) Result {
 	if result.Notice == "" || result.ExitCode != 0 || result.Stdout != "" {
 		return result
 	}

@@ -151,12 +151,17 @@ const ReconcKiloServer = async ({ directory, worktree, client }) => {
     return { stdout: stdoutText.trim(), stderr: (stderrText + suffix).trim(), truncated, invalidUTF8: false }
   }
 
-  const runOneShot = async (event, payload, _signal, timeoutOverride) => {
+  const runOneShot = async (event, payload, signal, timeoutOverride) => {
     const budget = routeBudgets[event] || { timeoutMilliseconds: 5000, maxOutputBytes: 8192, errorPolicy: "block", timeoutPolicy: "block" }
     let proc
     let timeoutID
     let timedOut = false
     const outputAbort = new AbortController()
+    const abort = () => {
+      outputAbort.abort()
+      if (proc) killReconcProcessTree(proc)
+    }
+    signal?.addEventListener("abort", abort, { once: true })
     try {
       // Bun delivers the payload itself: a hook that exits without reading it
       // keeps its own exit code and output instead of a broken-pipe error.
@@ -166,6 +171,7 @@ const ReconcKiloServer = async ({ directory, worktree, client }) => {
         stderr: "pipe",
         killSignal: "SIGKILL",
       })
+      if (signal?.aborted) abort()
       timeoutID = setTimeout(() => {
         timedOut = true
         outputAbort.abort()
@@ -181,6 +187,7 @@ const ReconcKiloServer = async ({ directory, worktree, client }) => {
       return { code: 1, stdout: "", stderr: boundedText(error, budget.maxOutputBytes), timedOut, truncated: false, invalidUTF8: false }
     } finally {
       if (timeoutID) clearTimeout(timeoutID)
+      signal?.removeEventListener("abort", abort)
     }
   }
 
@@ -233,6 +240,12 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
   let startupRetryAt = 0
   let nextRequestID = 0
   let serial = Promise.resolve()
+  let closed = false
+  const closing = new AbortController()
+
+  const stoppedResult = (stderr, state) => (
+    { code: 1, stdout: "", stderr, timedOut: false, aborted: false, truncated: false, invalidUTF8: false, ...state }
+  )
 
   const workerError = (kind, message) => Object.assign(new Error(message), { reconcWorkerKind: kind })
 
@@ -375,7 +388,7 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
       void drainWorkerStderr(process.stderr)
       const id = "ping-" + (++nextRequestID)
       writeWorkerFrame(current, { format_version: workerProtocolVersion, type: "ping", id })
-      const startupBudget = Math.min(2500, Math.max(500, Math.floor(budgetMilliseconds / 2)))
+      const startupBudget = Math.min(budgetMilliseconds, 2500, Math.max(500, Math.floor(budgetMilliseconds / 2)))
       const response = parseWorkerResponse(
         await waitForWorkerLine(current, startupBudget, signal, "startup"),
         id,
@@ -402,25 +415,21 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
     }
   }
 
-  const execute = async (event, payload, signal) => {
-    const budget = routeBudgets[event] || { timeoutMilliseconds: 5000, maxOutputBytes: 8192 }
-    const startedAt = Date.now()
-    if (signal?.aborted) {
-      return { code: 1, stdout: "", stderr: canceledMessage, timedOut: false, aborted: true, truncated: false, invalidUTF8: false }
-    }
+  const execute = async (event, payload, signal, budget, deadline) => {
+    if (signal?.aborted) return stoppedResult(canceledMessage, { aborted: true })
     if (workerProtocolUnsupported || nowMilliseconds() < startupRetryAt) {
-      return runOneShot(event, payload, signal, budget.timeoutMilliseconds)
+      return runOneShot(event, payload, signal, Math.max(1, deadline - Date.now()))
     }
     let current
     try {
-      current = await startWorker(signal, budget.timeoutMilliseconds)
+      current = await startWorker(signal, deadline - Date.now())
     } catch (error) {
       if (error?.reconcWorkerKind === "aborted") {
-        return { code: 1, stdout: "", stderr: canceledMessage, timedOut: false, aborted: true, truncated: false, invalidUTF8: false }
+        return stoppedResult(canceledMessage, { aborted: true })
       }
-      const remaining = budget.timeoutMilliseconds - (Date.now() - startedAt)
+      const remaining = deadline - Date.now()
       if (remaining <= 0) {
-        return { code: 1, stdout: "", stderr: "Reconc worker startup timed out", timedOut: true, aborted: false, truncated: false, invalidUTF8: false }
+        return stoppedResult("Reconc worker startup timed out", { timedOut: true })
       }
       return runOneShot(event, payload, signal, remaining)
     }
@@ -434,7 +443,7 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
         repo,
         payload,
       })
-      const remaining = budget.timeoutMilliseconds - (Date.now() - startedAt)
+      const remaining = deadline - Date.now()
       if (remaining <= 0) throw workerError("timeout", "Reconc worker request timed out")
       const response = parseWorkerResponse(
         await waitForWorkerLine(current, remaining, signal, "timeout"),
@@ -455,27 +464,55 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
     } catch (error) {
       killWorker()
       if (error?.reconcWorkerKind === "aborted") {
-        return { code: 1, stdout: "", stderr: canceledMessage, timedOut: false, aborted: true, truncated: false, invalidUTF8: false }
+        return stoppedResult(canceledMessage, { aborted: true })
       }
       if (error?.reconcWorkerKind === "timeout") {
-        return { code: 1, stdout: "", stderr: "Reconc worker request timed out", timedOut: true, aborted: false, truncated: false, invalidUTF8: false }
+        return stoppedResult("Reconc worker request timed out", { timedOut: true })
       }
       if (error?.reconcWorkerKind === "protocol") workerProtocolUnsupported = true
       const reason = boundedWorkerText(
         "Reconc worker delivery was ambiguous; the event was not replayed: " + (error?.message || error),
         budget.maxOutputBytes,
       )
-      return { code: 1, stdout: "", stderr: reason, timedOut: false, aborted: false, truncated: false, invalidUTF8: false }
+      return stoppedResult(reason)
     }
   }
 
-  const run = (event, payload, signal) => {
-    const pending = serial.then(() => execute(event, payload, signal), () => execute(event, payload, signal))
-    serial = pending.then(() => undefined, () => undefined)
-    return pending
+  // One deadline covers the wait and the work. A call that is canceled or
+  // expires while it waits leaves the queue at once.
+  const run = (event, payload, hostSignal) => {
+    if (closed) return Promise.resolve(stoppedResult("The Reconc hook worker is closed", { aborted: true }))
+    if (hostSignal?.aborted) return Promise.resolve(stoppedResult(canceledMessage, { aborted: true }))
+    const budget = routeBudgets[event] || { timeoutMilliseconds: 5000, maxOutputBytes: 8192 }
+    const deadline = Date.now() + budget.timeoutMilliseconds
+    const signal = hostSignal ? AbortSignal.any([hostSignal, closing.signal]) : closing.signal
+    let waiting = true
+    let leave
+    const left = new Promise((resolve) => { leave = resolve })
+    const stopWaiting = (result) => {
+      if (!waiting) return
+      waiting = false
+      clearTimeout(timer)
+      signal.removeEventListener("abort", cancel)
+      if (result) leave(result)
+    }
+    const cancel = () => stopWaiting(stoppedResult(canceledMessage, { aborted: true }))
+    const timer = setTimeout(
+      () => stopWaiting(stoppedResult("Reconc hook timed out in the queue", { timedOut: true })),
+      budget.timeoutMilliseconds,
+    )
+    signal.addEventListener("abort", cancel, { once: true })
+    const turn = serial.then(() => {
+      if (!waiting) return left
+      stopWaiting()
+      return execute(event, payload, signal, budget, deadline)
+    })
+    serial = turn.then(() => undefined, () => undefined)
+    return Promise.race([left, turn])
   }
 
-  const close = async () => {
+  // Ends the worker process; the next call starts another one.
+  const suspend = async () => {
     await serial
     const current = worker
     if (!current) return
@@ -487,11 +524,41 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
     killWorker()
   }
 
-  return { run, close }
+  // Rejects new calls, gives queued ones one second, then ends everything.
+  const close = async () => {
+    if (closed) return
+    closed = true
+    let timer
+    const drained = await Promise.race([
+      serial.then(() => true),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1000) }),
+    ])
+    clearTimeout(timer)
+    if (!drained) closing.abort()
+    await suspend()
+  }
+
+  return { run, suspend, close, isClosed: () => closed }
 }
 
   const workerTransport = createReconcWorkerTransport(repo, commandFor, runOneShot, "Host canceled the Reconc hook")
   const run = (event, payload) => workerTransport.run(event, payload)
+
+  // An observation cannot block the tool, so a lost one is told to the person
+  // once per session and cause.
+  const reportedLosses = new Set()
+  const observe = async (event, payload) => {
+    const result = await run(event, payload)
+    const notice = result.stderr.split("\n").find((line) => line.startsWith("Reconc: "))
+    if (notice) return console.error(notice)
+    if (result.aborted || (result.code === 0 && !result.timedOut && !result.truncated && !result.invalidUTF8)) return
+    const cause = result.timedOut ? "the hook timed out" : "the hook failed"
+    const key = payload.session_id + "\0" + cause
+    if (reportedLosses.has(key)) return
+    if (reportedLosses.size >= 256) reportedLosses.clear()
+    reportedLosses.add(key)
+    console.error("Reconc: a tool result was not recorded because " + cause + ". Stop checks the files themselves.")
+  }
 
   const shouldBlockFailure = (event, result) => {
     const budget = routeBudgets[event] || { errorPolicy: "block", timeoutPolicy: "block" }
@@ -811,7 +878,7 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
     },
     "tool.execute.after": async (input, output) => {
       await ensureSession(sessionIDFrom(input))
-      await run("kilo-post-tool-use", toolPayload(input, output, "after"))
+      await observe("kilo-post-tool-use", toolPayload(input, output, "after"))
     },
     "permission.ask": async (input, output) => {
       const sessionID = await ensureSession(sessionIDFrom(input))
@@ -837,7 +904,7 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
         const part = event?.properties?.part
         if (part?.type === "tool" && part?.state?.status === "error" && rememberTerminalFailure(part)) {
           await ensureSession(part?.sessionID || sessionID)
-          await run("kilo-post-tool-use-failure", failurePayload(part))
+          await observe("kilo-post-tool-use-failure", failurePayload(part))
         }
       } else if (event?.type === "session.created") {
         await ensureSession(sessionID)
@@ -847,7 +914,7 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
         await run("kilo-session-end", { session_id: sessionID, reconc_runtime: "kilo" })
         startedSessions.delete(sessionID)
         continuationStates.delete(sessionID)
-        if (startedSessions.size === 0) await workerTransport.close()
+        if (startedSessions.size === 0) await workerTransport.suspend()
       } else if (event?.type === "session.idle") {
         await handleStop(event)
       }

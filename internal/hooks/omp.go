@@ -326,14 +326,22 @@ export default function ReconcOMPExtension(pi: ExtensionAPI): void {
   const run = (event: string, payload: JsonObject, repo: string, signal?: AbortSignal): Promise<RunResult> =>
     workerTransport(repo).run(event, payload, signal)
   const closeWorkerTransports = async (): Promise<void> => {
-    const transports = [...workerTransports.values()]
-    workerTransports.clear()
-    await Promise.all(transports.map((transport) => transport.close()))
+    // Closed entries stay: a late event must not start another worker.
+    await Promise.all([...workerTransports.values()].map((transport) => transport.close()))
   }
 
+  const reportedLosses = new Set<string>()
   const observe = async (event: string, payload: JsonObject, ctx: ExtensionContext): Promise<void> => {
     const result = await run(event, payload, ctx.cwd)
+    const notice = result.stderr.split("\n").find((line) => line.startsWith("Reconc: "))
+    if (notice && ctx.hasUI) ctx.ui.notify(notice, "warning")
+    else if (notice) pi.logger.warn(notice)
+    if (result.aborted) return
     if (result.code !== 0 || result.timedOut || result.truncated || result.invalidUTF8) {
+      const loss = ctx.sessionManager.getSessionId() + "\0" + event
+      if (reportedLosses.has(loss)) return
+      if (reportedLosses.size >= 256) reportedLosses.clear()
+      reportedLosses.add(loss)
       pi.logger.warn("Reconc OMP observation failed open", {
         event,
         code: result.code,
@@ -345,6 +353,7 @@ export default function ReconcOMPExtension(pi: ExtensionAPI): void {
   }
 
   pi.on("session_start", async (_event, ctx) => {
+    if (workerTransports.get(ctx.cwd)?.isClosed()) workerTransports.delete(ctx.cwd)
     await observe("omp-session-start", sessionPayload(ctx, "session_start"), ctx)
   })
 

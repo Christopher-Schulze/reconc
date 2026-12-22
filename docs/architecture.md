@@ -1112,7 +1112,8 @@ factory reuse cannot couple parent and child session shutdown. The internal
 protocol is newline-framed JSON format 1 with
 printable request IDs, explicit event and repository fields, one object payload,
 strict UTF-8/JSON decoding, and sequential response order. The adapter serializes
-concurrent host callbacks. Cancellation kills the worker and yields to the host;
+concurrent host callbacks under one deadline per call that includes the wait.
+Cancellation kills the worker and yields to the host;
 a route timeout kills it and applies that route's timeout policy without a second
 evaluation. Startup failure before an event write may use the remaining route
 budget for the existing one-shot path. Transient startup failures use capped

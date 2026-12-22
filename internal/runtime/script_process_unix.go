@@ -33,6 +33,17 @@ func configureScriptProcess(cmd *exec.Cmd, killGrace time.Duration) {
 	cmd.WaitDelay = killGrace
 }
 
+// guardScriptProcess ends the script with this process, even when a host kills
+// it. A script still runs if the watcher cannot start.
+func guardScriptProcess(cmd *exec.Cmd) (protect func() error, release func() error) {
+	none := func() error { return nil }
+	guard, err := processgroup.StartGuard()
+	if err != nil {
+		return none, none
+	}
+	return func() error { return guard.Protect(cmd.Process.Pid) }, guard.Release
+}
+
 func monitorScriptProcess(ctx context.Context, pid int, done <-chan struct{}, killGrace time.Duration) <-chan error {
 	finished := make(chan error, 1)
 	go func() {

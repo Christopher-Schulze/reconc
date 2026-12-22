@@ -368,8 +368,9 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 	}
 	switch route.PlatformKind {
 	case hooks.KindClaudeCode:
+		result = agentsession.AdaptNotice(result)
 		if route.Event == hooks.EventStop {
-			result = agentsession.AdaptClaudeStopResult(agentsession.AdaptStopNotice(result))
+			result = agentsession.AdaptClaudeStopResult(result)
 		}
 		if route.Event == hooks.EventPostCompaction {
 			hookEventName := "PostCompact"
@@ -380,9 +381,7 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 			timing.mark("claude_compaction_adapt")
 		}
 	case hooks.KindCodex:
-		if route.Event == hooks.EventStop {
-			result = agentsession.AdaptStopNotice(result)
-		}
+		result = agentsession.AdaptNotice(result)
 		if route.Event == hooks.EventPostCompaction {
 			if event == "codex-compaction-recovery" {
 				result = agentsession.AdaptPostCompactionResult(result, "SessionStart")
@@ -607,6 +606,13 @@ func adaptHookRuntimeFailure(route hooks.RuntimeRoute, stage hookRuntimeFailureS
 			stdout:            string(body),
 			stdoutWriteAction: "write Grok denial response",
 		}
+	}
+	if route.Event == hooks.EventPermissionRequest && (route.PlatformKind == hooks.KindClaudeCode || route.PlatformKind == hooks.KindCodex) {
+		body, encodeErr := agentsession.PermissionRequestDenial(strings.TrimSpace(diagnostic))
+		if encodeErr != nil {
+			return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: encode permission denial: " + encodeErr.Error()}
+		}
+		return hookRuntimeFailureAdaptation{stdout: body, stdoutWriteAction: "write permission denial"}
 	}
 	if route.ErrorPolicy == hooks.FailureBlock {
 		return hookRuntimeFailureAdaptation{exitCode: 2, cliError: "reconc hook runtime: " + diagnostic}
