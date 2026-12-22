@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/commandproof"
+	"reconc.dev/reconc/internal/repositoryignore"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
 
@@ -18,7 +19,8 @@ func TestExecStagedProofSatisfiesCIWithoutToolHook(t *testing.T) {
 	repo := makeCheckRepo(t,
 		"rules:\n  - id: tests-must-pass\n    kind: require_command_success\n    when_paths: ['src/**']\n    commands: ['go version']\n    mode: block\n    message: tests must pass\n")
 	initGitRepo(t, repo)
-	gitCommand(t, repo, "add", "AGENTS.md", "policies", ".reconc")
+	commitManagedIgnore(t, repo)
+	gitCommand(t, repo, "add", "AGENTS.md", "policies")
 	gitCommand(t, repo, "commit", "-m", "initial")
 	if err := os.MkdirAll(filepath.Join(repo, "src"), 0o755); err != nil {
 		t.Fatal(err)
@@ -28,7 +30,7 @@ func TestExecStagedProofSatisfiesCIWithoutToolHook(t *testing.T) {
 	}
 	gitCommand(t, repo, "add", "src/main.go")
 	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
-	if _, err := agentsession.InitializeSessionState(repo, "staged-success"); err != nil {
+	if _, err := startTestSession(repo, "staged-success"); err != nil {
 		t.Fatalf("session start: %v", err)
 	}
 
@@ -87,7 +89,8 @@ func TestExecProofDoesNotSurviveIndexChange(t *testing.T) {
 	repo := makeCheckRepo(t,
 		"rules:\n  - id: tests-must-pass\n    kind: require_command_success\n    when_paths: ['src/**']\n    commands: ['go version']\n    mode: block\n    message: tests must pass\n")
 	initGitRepo(t, repo)
-	gitCommand(t, repo, "add", "AGENTS.md", "policies", ".reconc")
+	commitManagedIgnore(t, repo)
+	gitCommand(t, repo, "add", "AGENTS.md", "policies")
 	gitCommand(t, repo, "commit", "-m", "initial")
 	if err := os.MkdirAll(filepath.Join(repo, "src"), 0o755); err != nil {
 		t.Fatal(err)
@@ -115,7 +118,8 @@ func TestExecProofDoesNotSurviveIndexChange(t *testing.T) {
 func TestExecRejectsSuccessfulCommandThatChangesIndex(t *testing.T) {
 	repo := makeCheckRepo(t, "rules: []\n")
 	initGitRepo(t, repo)
-	gitCommand(t, repo, "add", "AGENTS.md", "policies", ".reconc")
+	commitManagedIgnore(t, repo)
+	gitCommand(t, repo, "add", "AGENTS.md", "policies")
 	gitCommand(t, repo, "commit", "-m", "initial")
 	if err := os.MkdirAll(filepath.Join(repo, "src"), 0o755); err != nil {
 		t.Fatal(err)
@@ -125,7 +129,7 @@ func TestExecRejectsSuccessfulCommandThatChangesIndex(t *testing.T) {
 	}
 	gitCommand(t, repo, "add", "src/main.go")
 	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
-	if _, err := agentsession.InitializeSessionState(repo, "staged-dirty"); err != nil {
+	if _, err := startTestSession(repo, "staged-dirty"); err != nil {
 		t.Fatalf("session start: %v", err)
 	}
 	var stdout, stderr bytes.Buffer
@@ -142,14 +146,15 @@ func TestExecRejectsSuccessfulCommandThatChangesIndex(t *testing.T) {
 func TestExecStagedFailurePublishesNoProof(t *testing.T) {
 	repo := makeCheckRepo(t, "rules: []\n")
 	initGitRepo(t, repo)
-	gitCommand(t, repo, "add", "AGENTS.md", "policies", ".reconc")
+	commitManagedIgnore(t, repo)
+	gitCommand(t, repo, "add", "AGENTS.md", "policies")
 	gitCommand(t, repo, "commit", "-m", "initial")
 	if err := os.WriteFile(filepath.Join(repo, "candidate.txt"), []byte("candidate\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gitCommand(t, repo, "add", "candidate.txt")
 	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
-	if _, err := agentsession.InitializeSessionState(repo, "staged-failure"); err != nil {
+	if _, err := startTestSession(repo, "staged-failure"); err != nil {
 		t.Fatalf("session start: %v", err)
 	}
 
@@ -171,17 +176,18 @@ func TestExecStagedFailurePublishesNoProof(t *testing.T) {
 func TestExecStagedFailsWhenActiveSessionEvidenceCannotBeRecorded(t *testing.T) {
 	repo := makeCheckRepo(t, "rules: []\n")
 	initGitRepo(t, repo)
-	gitCommand(t, repo, "add", "AGENTS.md", "policies", ".reconc")
+	commitManagedIgnore(t, repo)
+	gitCommand(t, repo, "add", "AGENTS.md", "policies")
 	gitCommand(t, repo, "commit", "-m", "initial")
 	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
-	state, err := agentsession.InitializeSessionState(repo, "staged-overflow")
+	state, err := startTestSession(repo, "staged-overflow")
 	if err != nil {
 		t.Fatal(err)
 	}
 	state.EvidenceOverflow = true
 	state.EvidenceOverflowReason = "commands"
 	state.EvidenceOverflowLimit = "byte_budget"
-	if err := agentsession.SaveSessionState(state); err != nil {
+	if err := saveTestSession(state); err != nil {
 		t.Fatal(err)
 	}
 
@@ -208,14 +214,14 @@ func TestExecPropagatesRealShellExitCode(t *testing.T) {
 func TestExecFailsClosedWhenActiveSessionEvidenceCannotBeRecorded(t *testing.T) {
 	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
 	repo := makeCheckRepo(t, "rules: []\n")
-	state, err := agentsession.InitializeSessionState(repo, "exec-overflow")
+	state, err := startTestSession(repo, "exec-overflow")
 	if err != nil {
 		t.Fatal(err)
 	}
 	state.EvidenceOverflow = true
 	state.EvidenceOverflowReason = "commands"
 	state.EvidenceOverflowLimit = "byte_budget"
-	if err := agentsession.SaveSessionState(state); err != nil {
+	if err := saveTestSession(state); err != nil {
 		t.Fatal(err)
 	}
 
@@ -261,7 +267,8 @@ func TestStagedEvaluationGitSpawnBudget(t *testing.T) {
 	repo := makeCheckRepo(t,
 		"rules:\n  - id: tests-must-pass\n    kind: require_command_success\n    when_paths: ['src/**']\n    commands: ['true']\n    mode: block\n    message: tests must pass\n")
 	initGitRepo(t, repo)
-	gitCommand(t, repo, "add", "AGENTS.md", "policies", ".reconc")
+	commitManagedIgnore(t, repo)
+	gitCommand(t, repo, "add", "AGENTS.md", "policies")
 	gitCommand(t, repo, "commit", "-m", "initial")
 	if err := os.MkdirAll(filepath.Join(repo, "src"), 0o755); err != nil {
 		t.Fatal(err)
@@ -315,4 +322,14 @@ func TestStagedEvaluationGitSpawnBudget(t *testing.T) {
 				step.name, len(lines), writeTrees, step.maxSpawns, step.maxWriteTree, body)
 		}
 	}
+}
+
+// commitManagedIgnore stages the ignore rules reconc init writes, so the hook
+// runtime files of a session never count as untracked changes.
+func commitManagedIgnore(t *testing.T, repo string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(repo, repositoryignore.RelativePath), []byte(repositoryignore.Body()+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitCommand(t, repo, "add", repositoryignore.RelativePath, ".reconc")
 }

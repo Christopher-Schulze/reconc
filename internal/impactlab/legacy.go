@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	"unicode/utf8"
 
 	"reconc.dev/reconc/internal/runtime"
 )
@@ -35,18 +34,6 @@ type legacyCorpus struct {
 	CorpusID      string             `json:"corpus_id"`
 	Completeness  legacyCompleteness `json:"completeness"`
 	Cases         []legacyCase       `json:"cases"`
-}
-
-// MigrateCorpusV1 validates one immutable format-1 corpus before returning its
-// deterministic format-2 repository-case representation.
-func MigrateCorpusV1(body []byte) (Corpus, error) {
-	if len(body) > MaxCorpusBytes || !utf8.Valid(body) || !json.Valid(body) {
-		return Corpus{}, fmt.Errorf("legacy impact corpus is oversized, invalid UTF-8, or invalid JSON")
-	}
-	if err := validateUniqueJSONKeys(body); err != nil {
-		return Corpus{}, err
-	}
-	return migrateLegacyCorpus(body)
 }
 
 func migrateLegacyCorpus(body []byte) (Corpus, error) {

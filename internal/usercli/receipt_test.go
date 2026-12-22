@@ -217,28 +217,6 @@ func TestReceiptStateRejectsSymlinkAndUnwritableParent(t *testing.T) {
 	})
 }
 
-func TestRemoveReceiptRejectsConcurrentOwnershipChange(t *testing.T) {
-	t.Setenv("RECONC_HOME", t.TempDir())
-	first := testReceipt(t, "1.2.3", ManagerSource)
-	second := testReceipt(t, "1.2.4", ManagerSource)
-	if _, _, err := WriteReceipt(first); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := WriteReceipt(second); err != nil {
-		t.Fatal(err)
-	}
-	if err := RemoveReceiptIfOwned(first); err == nil || !strings.Contains(err.Error(), "changed") {
-		t.Fatalf("stale receipt removal error = %v", err)
-	}
-	loaded, _, err := LoadReceipt()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.ReceiptDigest != second.ReceiptDigest {
-		t.Fatalf("concurrent receipt was removed or replaced: %+v", loaded)
-	}
-}
-
 func TestInstallWithReceiptRollsBackBinaryWhenReceiptPublicationFails(t *testing.T) {
 	installDirectory := t.TempDir()
 	home := t.TempDir()

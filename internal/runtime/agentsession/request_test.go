@@ -489,13 +489,13 @@ func BenchmarkPreDecisionDependencySetEndToEnd(b *testing.B) {
 			}
 
 			b.Run("hit", func(b *testing.B) {
-				if result := RunHookRequestWithEvaluator(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator); result.ExitCode != 0 {
+				if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, nil); result.ExitCode != 0 {
 					b.Fatalf("warm pre-decision failed: %+v", result)
 				}
 				b.ReportAllocs()
 				b.ResetTimer()
 				for range b.N {
-					if result := RunHookRequestWithEvaluator(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator); result.ExitCode != 0 {
+					if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, nil); result.ExitCode != 0 {
 						b.Fatalf("cached pre-decision failed: %+v", result)
 					}
 				}
@@ -511,7 +511,7 @@ func BenchmarkPreDecisionDependencySetEndToEnd(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
 				for index := range b.N {
-					if result := RunHookRequestWithEvaluator(root, HookHandlerPreToolUse, "claude-pre-tool-use", payloads[index], evaluator); result.ExitCode != 0 {
+					if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payloads[index], evaluator, nil); result.ExitCode != 0 {
 						b.Fatalf("uncached pre-decision failed: %+v", result)
 					}
 				}

@@ -399,18 +399,6 @@ func (e *Evaluator) CheckRepoPolicyContext(ctx context.Context, startPath string
 	return e.checkRepoPolicy(ctx, startPath, inputs, nil, evaluationComplete)
 }
 
-// CheckRepoPolicyForKinds evaluates only the requested top-level rule kinds
-// while keeping lockfile loading, freshness checks, path normalization and
-// unsupported-kind validation identical to CheckRepoPolicy.
-func CheckRepoPolicyForKinds(startPath string, inputs ExecutionInputs, allowedKinds map[policy.Kind]struct{}) (*CheckReport, error) {
-	return CheckRepoPolicyForKindsContext(context.Background(), startPath, inputs, allowedKinds)
-}
-
-// CheckRepoPolicyForKindsContext evaluates selected kinds under the caller lifecycle.
-func CheckRepoPolicyForKindsContext(ctx context.Context, startPath string, inputs ExecutionInputs, allowedKinds map[policy.Kind]struct{}) (*CheckReport, error) {
-	return NewEvaluator().CheckRepoPolicyForKindsContext(ctx, startPath, inputs, allowedKinds)
-}
-
 // CheckRepoPolicyForKinds evaluates an indexed subset of top-level kinds.
 func (e *Evaluator) CheckRepoPolicyForKinds(startPath string, inputs ExecutionInputs, allowedKinds map[policy.Kind]struct{}) (*CheckReport, error) {
 	return e.CheckRepoPolicyForKindsContext(context.Background(), startPath, inputs, allowedKinds)
@@ -419,20 +407,6 @@ func (e *Evaluator) CheckRepoPolicyForKinds(startPath string, inputs ExecutionIn
 // CheckRepoPolicyForKindsContext evaluates indexed kinds under the caller lifecycle.
 func (e *Evaluator) CheckRepoPolicyForKindsContext(ctx context.Context, startPath string, inputs ExecutionInputs, allowedKinds map[policy.Kind]struct{}) (*CheckReport, error) {
 	return e.checkRepoPolicy(ctx, startPath, inputs, allowedKinds, evaluationComplete)
-}
-
-// CheckRepoPolicyForPreCommand evaluates prevention rules before a shell
-// command executes. Top-level forbid_command rules and composites containing a
-// forbid_command sub-check are included so composing a prevention rule never
-// silently demotes it to Stop-time detection. `not { forbid_command }` is
-// reached from the parent path trigger even when the inner matcher misses.
-func CheckRepoPolicyForPreCommand(startPath string, inputs ExecutionInputs) (*CheckReport, error) {
-	return CheckRepoPolicyForPreCommandContext(context.Background(), startPath, inputs)
-}
-
-// CheckRepoPolicyForPreCommandContext evaluates prevention rules under the caller lifecycle.
-func CheckRepoPolicyForPreCommandContext(ctx context.Context, startPath string, inputs ExecutionInputs) (*CheckReport, error) {
-	return NewEvaluator().CheckRepoPolicyForPreCommandContext(ctx, startPath, inputs)
 }
 
 // CheckRepoPolicyForPreCommand evaluates the precomputed prevention subset.

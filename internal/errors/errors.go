@@ -64,36 +64,6 @@ func (e *LockfileError) Error() string {
 }
 func (e *LockfileError) Unwrap() error { return e.Cause }
 
-// EvidenceError is raised when an execution input / event payload fails
-// validation.
-type EvidenceError struct {
-	Message string
-	Cause   error
-}
-
-func (e *EvidenceError) Error() string {
-	if e.Cause != nil {
-		return fmt.Sprintf("evidence: %s: %v", e.Message, e.Cause)
-	}
-	return "evidence: " + e.Message
-}
-func (e *EvidenceError) Unwrap() error { return e.Cause }
-
-// ReportError is raised when a saved check report or fix plan fails
-// validation.
-type ReportError struct {
-	Message string
-	Cause   error
-}
-
-func (e *ReportError) Error() string {
-	if e.Cause != nil {
-		return fmt.Sprintf("report: %s: %v", e.Message, e.Cause)
-	}
-	return "report: " + e.Message
-}
-func (e *ReportError) Unwrap() error { return e.Cause }
-
 // PresetError is raised when a bundled preset cannot be loaded or resolved.
 type PresetError struct {
 	Message string

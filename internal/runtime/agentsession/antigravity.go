@@ -16,14 +16,6 @@ import (
 	"reconc.dev/reconc/internal/runtime"
 )
 
-func RunAntigravityPreInvocation(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return antigravityResult(Result{ExitCode: 0, Stderr: err.Error()}, map[string]interface{}{"injectSteps": []interface{}{}})
-	}
-	return runAntigravityPreInvocationResolved(root.path, payloadBytes)
-}
-
 func runAntigravityPreInvocationResolved(root string, payloadBytes []byte) Result {
 	payload, err := NormalizeAntigravityPayload("antigravity-pre-invocation", payloadBytes)
 	if err != nil {
@@ -46,23 +38,7 @@ func runAntigravityPreInvocationResolved(root string, payloadBytes []byte) Resul
 	return antigravityResult(Result{ExitCode: 0, Stderr: retentionStderr}, map[string]interface{}{"injectSteps": []interface{}{}})
 }
 
-func RunAntigravityPreToolUse(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return AdaptAntigravityResult("antigravity-pre-tool-use", Result{ExitCode: 2, Stderr: err.Error()})
-	}
-	return runAntigravityPreToolUseResolved(root.path, payloadBytes)
-}
-
-func runAntigravityPreToolUseResolved(root string, payloadBytes []byte) Result {
-	return runAntigravityPreToolUseResolvedWithEvaluator(root, payloadBytes, runtime.NewEvaluator())
-}
-
-func runAntigravityPreToolUseResolvedWithEvaluator(root string, payloadBytes []byte, evaluator *runtime.Evaluator) Result {
-	return runAntigravityPreToolUseResolvedWithEvaluatorAndStopCache(root, payloadBytes, evaluator, nil)
-}
-
-func runAntigravityPreToolUseResolvedWithEvaluatorAndStopCache(
+func runAntigravityPreToolUseResolved(
 	root string,
 	payloadBytes []byte,
 	evaluator *runtime.Evaluator,
@@ -80,7 +56,7 @@ func runAntigravityPreToolUseResolvedWithEvaluatorAndStopCache(
 			return AdaptAntigravityResult("antigravity-pre-tool-use", Result{ExitCode: 2, Stderr: reason})
 		}
 	}
-	result := runPreToolUseResolvedWithEvaluatorAndStopCache(root, payload, evaluator, stopCache)
+	result := runPreToolUseResolved(root, payload, evaluator, stopCache)
 	if result.ExitCode != 0 || result.Err != nil {
 		return AdaptAntigravityResult("antigravity-pre-tool-use", result)
 	}
@@ -122,14 +98,6 @@ func runAntigravityPreToolUseResolvedWithEvaluatorAndStopCache(
 		}
 	}
 	return AdaptAntigravityResult("antigravity-pre-tool-use", result)
-}
-
-func RunAntigravityPostToolUse(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return AdaptAntigravityResult("antigravity-post-tool-use", Result{ExitCode: 0, Stderr: err.Error()})
-	}
-	return runAntigravityPostToolUseResolved(root.path, payloadBytes)
 }
 
 func runAntigravityPostToolUseResolved(root string, payloadBytes []byte) Result {
@@ -233,14 +201,6 @@ func antigravityCallOverwritten(pending PendingToolCall, executed *HookPayload) 
 	return string(checked) != string(ran), nil
 }
 
-func RunAntigravityPostInvocation(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return antigravityResult(Result{ExitCode: 0, Stderr: err.Error()}, map[string]interface{}{"injectSteps": []interface{}{}, "terminationBehavior": ""})
-	}
-	return runAntigravityPostInvocationResolved(root.path, payloadBytes)
-}
-
 func runAntigravityPostInvocationResolved(root string, payloadBytes []byte) Result {
 	payload, err := NormalizeAntigravityPayload("antigravity-post-invocation", payloadBytes)
 	if err != nil {
@@ -256,23 +216,7 @@ func runAntigravityPostInvocationResolved(root string, payloadBytes []byte) Resu
 	return antigravityResult(Result{ExitCode: 0}, map[string]interface{}{"injectSteps": []interface{}{}, "terminationBehavior": ""})
 }
 
-func RunAntigravityStop(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return AdaptAntigravityResult("antigravity-stop", Result{ExitCode: 2, Stderr: err.Error()})
-	}
-	return runAntigravityStopResolved(root.path, payloadBytes, "")
-}
-
-func runAntigravityStopResolved(root string, payloadBytes []byte, runtimeName string) Result {
-	return runAntigravityStopResolvedWithEvaluator(root, payloadBytes, runtimeName, runtime.NewEvaluator())
-}
-
-func runAntigravityStopResolvedWithEvaluator(root string, payloadBytes []byte, runtimeName string, evaluator *runtime.Evaluator) Result {
-	return runAntigravityStopResolvedWithEvaluatorAndCache(root, payloadBytes, runtimeName, evaluator, nil)
-}
-
-func runAntigravityStopResolvedWithEvaluatorAndCache(
+func runAntigravityStopResolved(
 	root string,
 	payloadBytes []byte,
 	runtimeName string,
@@ -288,7 +232,7 @@ func runAntigravityStopResolvedWithEvaluatorAndCache(
 			return AdaptAntigravityResult("antigravity-stop", Result{ExitCode: 2, Stderr: reason})
 		}
 	}
-	return AdaptAntigravityResult("antigravity-stop", runStopResolvedWithEvaluatorAndCache(root, payload, runtimeName, evaluator, stopCache))
+	return AdaptAntigravityResult("antigravity-stop", runStopResolved(root, payload, runtimeName, evaluator, stopCache))
 }
 
 // antigravityOverwriteBlock holds a conversation in which another hook's

@@ -469,7 +469,7 @@ func TestRepoRunCloseFailurePreservesInterruptRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeFailure := errors.New(strings.Repeat("close-failure", 512))
-	result := runStopResolvedWithEvaluatorCacheAndClose(
+	result := runStopResolvedClosing(
 		root,
 		[]byte(`{"session_id":"repo-run","runtime":"codex","is_interrupt":true}`),
 		"codex",

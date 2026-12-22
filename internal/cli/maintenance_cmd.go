@@ -6,11 +6,12 @@ import (
 	"io"
 	"path/filepath"
 
+	"strings"
+
 	"reconc.dev/reconc/internal/agentguide"
 	"reconc.dev/reconc/internal/audit"
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime/agentsession"
-	"strings"
 )
 
 // runAgentIntro prints the embedded reconc agent guide (W11). Designed

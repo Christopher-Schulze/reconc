@@ -9,7 +9,7 @@ import (
 	"reconc.dev/reconc/internal/ingest"
 )
 
-func TestLockfileAndExecutionInputReadsAreBounded(t *testing.T) {
+func TestLockfileReadIsBounded(t *testing.T) {
 	tests := []struct {
 		name  string
 		limit int64
@@ -20,14 +20,6 @@ func TestLockfileAndExecutionInputReadsAreBounded(t *testing.T) {
 			limit: maxLockfileBytes,
 			run: func(root string) error {
 				_, err := loadLockfile(root)
-				return err
-			},
-		},
-		{
-			name:  "execution input",
-			limit: maxExecutionInputFileBytes,
-			run: func(root string) error {
-				_, err := LoadExecutionInputsFile(filepath.Join(root, "events.json"))
 				return err
 			},
 		},
@@ -77,17 +69,5 @@ func TestDecodeLockfileRejectsNonStrictJSON(t *testing.T) {
 				t.Fatalf("strict lockfile JSON error = %v, want %q", err, test.want)
 			}
 		})
-	}
-}
-
-func TestExecutionInputRejectsDepthAndAggregateItemsBeforeDecode(t *testing.T) {
-	deep := strings.Repeat(`{"x":`, maxExecutionInputJSONDepth+1) + `null` + strings.Repeat(`}`, maxExecutionInputJSONDepth+1)
-	if _, err := LoadExecutionInputsText(deep, "deep"); err == nil || !strings.Contains(err.Error(), "nesting exceeds") {
-		t.Fatalf("deep execution input error = %v", err)
-	}
-
-	items := `{"read_paths":[` + strings.Repeat(`"x",`, maxExecutionInputItems) + `"x"]}`
-	if _, err := LoadExecutionInputsText(items, "wide"); err == nil || !strings.Contains(err.Error(), "aggregate items") {
-		t.Fatalf("wide execution input error = %v", err)
 	}
 }

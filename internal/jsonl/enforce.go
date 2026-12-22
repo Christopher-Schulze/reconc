@@ -7,20 +7,10 @@ import (
 	"os"
 )
 
-func Enforce(path string, policy Policy) (EnforceResult, error) {
-	return EnforceContext(context.Background(), path, policy)
-}
-
 // EnforceContext applies retention under the caller lifecycle and the default
 // lock timeout.
 func EnforceContext(ctx context.Context, path string, policy Policy) (EnforceResult, error) {
 	return EnforceContextWithLayout(ctx, path, policy, defaultLayout(path))
-}
-
-// EnforceWithLayout is Enforce with the same auxiliary layout used by the
-// writer.
-func EnforceWithLayout(path string, policy Policy, layout Layout) (EnforceResult, error) {
-	return EnforceContextWithLayout(context.Background(), path, policy, layout)
 }
 
 // EnforceContextWithLayout is EnforceWithLayout under the caller lifecycle.

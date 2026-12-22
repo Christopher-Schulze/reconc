@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"reconc.dev/reconc/internal/action"
@@ -95,18 +94,6 @@ func BuildMCPInputRequired(request Request, requestState string) (MCPInputRequir
 			},
 		},
 		RequestState: requestState,
-	}, nil
-}
-
-func UnsupportedMCPApproval(correlationID string) (MCPApprovalFailure, error) {
-	if !validOpaqueBinding(correlationID) {
-		return MCPApprovalFailure{}, fmt.Errorf("approval correlation identity is invalid")
-	}
-	return MCPApprovalFailure{
-		FormatVersion: FormatVersion, Outcome: "approval_required",
-		ReasonCode:    action.ReasonApprovalRequired,
-		Message:       "A signed approval receipt is required; this client cannot complete the input-required flow.",
-		CorrelationID: correlationID, DispatchStatus: "not_dispatched", DeliveryStatus: "blocked",
 	}, nil
 }
 

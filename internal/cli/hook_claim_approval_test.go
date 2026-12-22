@@ -18,7 +18,7 @@ func TestUserApprovedClaimRecordsBoundedGrantWithoutTerminal(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	t.Setenv(agentsession.StateRootEnv, t.TempDir())
 	repo := t.TempDir()
-	if _, err := agentsession.InitializeSessionState(repo, "approved"); err != nil {
+	if _, err := startTestSession(repo, "approved"); err != nil {
 		t.Fatal(err)
 	}
 	previous := confirmOperatorPresence
@@ -38,14 +38,16 @@ func TestUserApprovedClaimRecordsBoundedGrantWithoutTerminal(t *testing.T) {
 	if err != nil || expires.Before(started.Add(time.Hour-time.Second)) || expires.After(time.Now().Add(time.Hour)) {
 		t.Fatalf("grant expiry = %q, %v", report.ExpiresAt, err)
 	}
-	claims, err := agentsession.ActiveClaims(repo)
+	active, err := agentsession.ActiveEvidence(repo)
+	claims := active.Claims
 	if err != nil || !slices.Contains(claims, "operator:edit-protected") {
 		t.Fatalf("recorded claim is not effective: %v, %v", claims, err)
 	}
 	if _, err := agentsession.RevokeClaim(repo, "operator:edit-protected", "approved"); err != nil {
 		t.Fatal(err)
 	}
-	claims, err = agentsession.ActiveClaims(repo)
+	active, err = agentsession.ActiveEvidence(repo)
+	claims = active.Claims
 	if err != nil || len(claims) != 0 {
 		t.Fatalf("revoked claim remains effective: %v, %v", claims, err)
 	}
@@ -70,7 +72,7 @@ func TestUserApprovedClaimRejectsInvalidAttestationsWithoutStateChanges(t *testi
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := t.TempDir()
-			if _, err := agentsession.InitializeSessionState(repo, "invalid"); err != nil {
+			if _, err := startTestSession(repo, "invalid"); err != nil {
 				t.Fatal(err)
 			}
 			args := []string{"hook", "claim", repo, tc.claim, "--user-approved", "--session", "invalid"}
@@ -94,7 +96,7 @@ func TestUserApprovedClaimKeepsTheAttestedQuoteForReview(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	t.Setenv(agentsession.StateRootEnv, t.TempDir())
 	repo := t.TempDir()
-	if _, err := agentsession.InitializeSessionState(repo, "quoted"); err != nil {
+	if _, err := startTestSession(repo, "quoted"); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
@@ -126,7 +128,7 @@ func TestApprovalQuoteRequiresTheAttestationAndStaysBounded(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	t.Setenv(agentsession.StateRootEnv, t.TempDir())
 	repo := t.TempDir()
-	if _, err := agentsession.InitializeSessionState(repo, "bounded"); err != nil {
+	if _, err := startTestSession(repo, "bounded"); err != nil {
 		t.Fatal(err)
 	}
 	for name, args := range map[string][]string{
@@ -165,7 +167,7 @@ func TestApprovalQuoteBelongsToItsOwnGrant(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	t.Setenv(agentsession.StateRootEnv, t.TempDir())
 	repo := t.TempDir()
-	if _, err := agentsession.InitializeSessionState(repo, "quoted"); err != nil {
+	if _, err := startTestSession(repo, "quoted"); err != nil {
 		t.Fatal(err)
 	}
 	claim := func(extra ...string) {
@@ -202,7 +204,7 @@ func TestApprovalQuoteFailureLeavesNoEffectiveClaim(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	t.Setenv(agentsession.StateRootEnv, t.TempDir())
 	repo := t.TempDir()
-	if _, err := agentsession.InitializeSessionState(repo, "quoted"); err != nil {
+	if _, err := startTestSession(repo, "quoted"); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
@@ -228,7 +230,8 @@ func TestApprovalQuoteFailureLeavesNoEffectiveClaim(t *testing.T) {
 	if runErr == nil {
 		t.Fatal("an unreadable session state must fail the claim")
 	}
-	claims, err := agentsession.ActiveClaims(repo)
+	active, err := agentsession.ActiveEvidence(repo)
+	claims := active.Claims
 	if err != nil {
 		t.Fatal(err)
 	}

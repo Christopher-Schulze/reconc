@@ -2,7 +2,6 @@ package actioninspect
 
 import (
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"mime"
 	"net/url"
@@ -609,8 +608,4 @@ func zeroBytes(value []byte) {
 	for index := range value {
 		value[index] = 0
 	}
-}
-
-func IsMalformedResult(err error) bool {
-	return errors.Is(err, ErrMalformedResult)
 }

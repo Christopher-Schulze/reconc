@@ -33,12 +33,6 @@ type RepositoryRunStatus struct {
 	OpenTasks            int    `json:"open_tasks"`
 }
 
-// RunDecisionLogPath returns the repo-local decisions.jsonl path used by
-// the repository run observability commands.
-func RunDecisionLogPath(repoRoot string) (string, error) {
-	return runDecisionLogPath(repoRoot)
-}
-
 // ReadRepositoryRunStatus loads repository run state for display. A missing
 // state file is not an error: it returns a zero (disabled) snapshot.
 func ReadRepositoryRunStatus(repoRoot string) (RepositoryRunStatus, error) {

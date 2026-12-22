@@ -2,6 +2,7 @@ package commandmeta
 
 import (
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -167,7 +168,11 @@ func TestPublicCatalogFiltersInternalSurfacesRecursively(t *testing.T) {
 }
 
 func TestSortedNamesExposeDeterministicCatalogViews(t *testing.T) {
-	all := SortedNames()
+	all := []string{}
+	for _, command := range All() {
+		all = append(all, command.Name)
+	}
+	sort.Strings(all)
 	public := PublicSortedNames()
 	if len(all) == 0 || len(public) == 0 || !reflect.DeepEqual(all, public) {
 		t.Fatalf("top-level catalog views drifted: all=%v public=%v", all, public)

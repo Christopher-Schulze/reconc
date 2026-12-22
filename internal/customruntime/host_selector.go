@@ -9,6 +9,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 const (
@@ -260,11 +262,8 @@ func selectHostSegment(value interface{}, segment string) (interface{}, bool) {
 }
 
 func translateHostJSONError(err error) error {
-	if errors.Is(err, jsontext.ErrDuplicateName) {
-		if syntax, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
-			return fmt.Errorf("custom runtime JSON contains duplicate key %q", syntax.JSONPointer.LastToken())
-		}
-		return fmt.Errorf("custom runtime JSON contains a duplicate key")
+	if key, _, duplicate := strictjson.DuplicateKey(err); duplicate {
+		return fmt.Errorf("custom runtime JSON contains duplicate key %q", key)
 	}
 	return fmt.Errorf("decode custom host payload: %w", err)
 }

@@ -726,65 +726,6 @@ func TestAuditDependencyLocalityDoesNotIgnoreLegacyGeminiState(t *testing.T) {
 	}
 }
 
-func TestAuditAgentHooksRequireRepoLocalReconc(t *testing.T) {
-	root := t.TempDir()
-	installGeneratedHookScaffold(t, root)
-
-	if failures := auditAgentHooks(root); len(failures) > 0 {
-		t.Fatalf("expected generated repo-local agent hooks, got failures:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditHookLauncherShapeRejectsGitFirstLauncher(t *testing.T) {
-	content := `{"hooks":{"PreToolUse":[{"hooks":[{"command":"repo=\".\"; repo=\"$(git -C \"$repo\" rev-parse --show-toplevel 2>/dev/null || printf \"%s\" \"$repo\")\"; RECONC_HOOK_REPO_RESOLVED=1 exec \"$repo/tools/reconc/bin/hook\" codex-pre-tool-use \"$repo\""}]}]}}`
-	failures := auditHookLauncherShape(".codex/hooks.json", content)
-	if len(failures) == 0 {
-		t.Fatal("expected git-first hook launcher to fail fast-path audit")
-	}
-	if !strings.Contains(strings.Join(failures, "\n"), "missing fast-launch token") {
-		t.Fatalf("expected missing fast-path token failure, got:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditHookLauncherShapeRejectsClaudeShellLauncher(t *testing.T) {
-	content := `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"sh -lc 'repo=\"$CLAUDE_PROJECT_DIR\"; git -C \"$repo\" rev-parse --show-toplevel; exec \"$repo/tools/reconc/bin/hook\" claude-session-start \"$repo\""}]}]}}`
-	failures := auditHookLauncherShape(".claude/settings.json", content)
-	if len(failures) == 0 {
-		t.Fatal("expected Claude shell launcher to fail exec-form audit")
-	}
-	joined := strings.Join(failures, "\n")
-	if !strings.Contains(joined, "shell/git launcher") || !strings.Contains(joined, "missing exec-form args") {
-		t.Fatalf("expected shell/git and args failures, got:\n%s", joined)
-	}
-}
-
-func TestAuditHookLauncherShapeRejectsLoginShellLauncher(t *testing.T) {
-	for _, relative := range []string{".cursor/hooks.json", ".agents/hooks.json"} {
-		t.Run(relative, func(t *testing.T) {
-			root := t.TempDir()
-			installGeneratedHookScaffold(t, root)
-			path := filepath.Join(root, filepath.FromSlash(relative))
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			content := strings.ReplaceAll(string(data), "sh -c '", "sh -lc '")
-			failures := auditHookLauncherShape(relative, content)
-			if !containsFailure(failures, "must use the non-login sh -c launcher") {
-				t.Fatalf("login-shell launcher must fail the audit:\n%s", strings.Join(failures, "\n"))
-			}
-		})
-	}
-}
-
-func TestAuditGrokRouteCoverageRejectsPrefixCollision(t *testing.T) {
-	content := `{"hooks":{"StopFailure":[{"hooks":[{"command":"tools/reconc/bin/hook grok-stop-failure ."}]}]}}`
-	failures := auditGrokRouteCoverage(".grok/hooks/reconc.json", content)
-	if !containsFailure(failures, `missing exact native Grok route "grok-stop"`) {
-		t.Fatalf("prefix route must not satisfy exact Grok route coverage, got:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
 func TestAuditStartEntrypointRequiresRepositoryRunContract(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "start.md", `# START

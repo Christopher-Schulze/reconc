@@ -41,13 +41,6 @@ func (s *templateSnapshot) resolve(name string) (*templates.Template, error) {
 	return resolved, nil
 }
 
-// ResolveTemplateDependencies resolves only references in rule-bearing source
-// documents, including scopes. Candidate bundles are scanned from their own
-// source bytes rather than inheriting a discovered repository's dependencies.
-func ResolveTemplateDependencies(bundle *ingest.SourceBundle) ([]templates.Dependency, error) {
-	return ResolveTemplateDependenciesWithContext(context.Background(), bundle)
-}
-
 // ResolveTemplateDependenciesWithContext scans bounded source documents while
 // honoring the caller lifecycle between sources and scoped rule collections.
 func ResolveTemplateDependenciesWithContext(ctx context.Context, bundle *ingest.SourceBundle) ([]templates.Dependency, error) {

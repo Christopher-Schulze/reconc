@@ -170,14 +170,6 @@ func validateRepositoryRunStatePath(root, path string) error {
 	return nil
 }
 
-func runDecisionLogPath(repoRoot string) (string, error) {
-	root, err := ResolveRepoRoot(repoRoot)
-	if err != nil {
-		return "", err
-	}
-	return runDecisionLogPathResolved(root), nil
-}
-
 func runDecisionLogPathResolved(root string) string {
 	return filepath.Join(root, filepath.FromSlash(repositoryRunDir), "decisions.jsonl")
 }

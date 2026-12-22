@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/privatefs"
 	"reconc.dev/reconc/internal/usercli"
 )
 
@@ -171,7 +173,12 @@ func bindRunningKimiRuntimeForCLITest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := usercli.WriteReceipt(receipt); err != nil {
+	encoded, err := json.MarshalIndent(receipt, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(os.Getenv("RECONC_HOME"), "install", "receipt.json")
+	if _, err := privatefs.WritePrivateIfChanged(path, append(encoded, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := usercli.VerifyRunningReceiptIdentity(); err != nil {

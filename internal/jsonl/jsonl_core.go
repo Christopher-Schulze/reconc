@@ -276,12 +276,6 @@ type appendJournalBackup struct {
 	Digest  string `json:"digest,omitempty"`
 }
 
-// Inspect reports the cleanup Enforce would perform against the current
-// snapshot without creating locks, temp files, or other filesystem state.
-func Inspect(path string, policy Policy) (EnforceResult, error) {
-	return InspectContext(context.Background(), path, policy)
-}
-
 // InspectContext reports the cleanup Enforce would perform under the caller
 // lifecycle without creating locks or mutating filesystem state.
 func InspectContext(ctx context.Context, path string, policy Policy) (EnforceResult, error) {

@@ -43,7 +43,7 @@ func TestBuildSurfacesSessionObservationFailure(t *testing.T) {
 	stateRoot := t.TempDir()
 	t.Setenv(agentsession.StateRootEnv, stateRoot)
 	repo := observationErrorRepo(t)
-	state, err := agentsession.InitializeSessionState(repo, "session-a")
+	state, err := startTestSession(repo, "session-a")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,28 +41,20 @@ func RunStop(repoRoot string, payloadBytes []byte) (result Result) {
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): %s", err)}
 	}
-	return runStopResolved(root.path, payloadBytes, "")
+	return runStopResolved(root.path, payloadBytes, "", runtime.NewEvaluator(), nil)
 }
 
-func runStopResolved(root string, payloadBytes []byte, runtimeName string) (result Result) {
-	return runStopResolvedWithEvaluator(root, payloadBytes, runtimeName, runtime.NewEvaluator())
-}
-
-func runStopResolvedWithEvaluator(root string, payloadBytes []byte, runtimeName string, evaluator *runtime.Evaluator) (result Result) {
-	return runStopResolvedWithEvaluatorAndCache(root, payloadBytes, runtimeName, evaluator, nil)
-}
-
-func runStopResolvedWithEvaluatorAndCache(
+func runStopResolved(
 	root string,
 	payloadBytes []byte,
 	runtimeName string,
 	evaluator *runtime.Evaluator,
 	stopCache *StopDecisionCache,
 ) (result Result) {
-	return runStopResolvedWithEvaluatorCacheAndClose(root, payloadBytes, runtimeName, evaluator, stopCache, (*os.File).Close)
+	return runStopResolvedClosing(root, payloadBytes, runtimeName, evaluator, stopCache, (*os.File).Close)
 }
 
-func runStopResolvedWithEvaluatorCacheAndClose(
+func runStopResolvedClosing(
 	root string,
 	payloadBytes []byte,
 	runtimeName string,
@@ -198,7 +190,7 @@ func runStopResolvedWithEvaluatorCacheAndClose(
 		}
 	}
 
-	policyResult, err := runStopPolicyCheckWithSnapshotWithEvaluatorCacheAndEvidence(
+	policyResult, err := checkStopPolicy(
 		root, state, evaluator, stopCache, &taskSnapshot, loadedEvidence,
 	)
 	if err != nil {

@@ -109,10 +109,10 @@ func TestDecodeMCPToolResultRejectsPartialAndBoundsBinaryExactly(t *testing.T) {
 	}
 	zeroBytes(decoded)
 	overflow := base64.StdEncoding.EncodeToString(append(payload, 0x01))
-	if _, err := decodeBoundedBase64(overflow); !IsMalformedResult(err) {
+	if _, err := decodeBoundedBase64(overflow); !errors.Is(err, ErrMalformedResult) {
 		t.Fatalf("binary overflow error = %v", err)
 	}
-	if _, err := decodeBoundedBase64("AQ\nID"); !IsMalformedResult(err) {
+	if _, err := decodeBoundedBase64("AQ\nID"); !errors.Is(err, ErrMalformedResult) {
 		t.Fatalf("non-canonical binary error = %v", err)
 	}
 }

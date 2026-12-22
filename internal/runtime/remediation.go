@@ -23,11 +23,9 @@ const (
 	// FixPlanSchema / DefaultFixPlanSchema: the JSON-schema URL for
 	// `reconc fix` output. Use ResolveFixPlanSchema() on write paths
 	// so $RECONC_SCHEMA_BASE_URL (W24) is honoured.
-	FixPlanSchema              = DefaultFixPlanSchema
-	DefaultFixPlanSchema       = schema.PolicyFixPlanURL
-	FixPlanFormatVersion       = "2"
-	LegacyFixPlanSchema        = schema.PolicyFixPlanV1URL
-	LegacyFixPlanFormatVersion = "1"
+	FixPlanSchema        = DefaultFixPlanSchema
+	DefaultFixPlanSchema = schema.PolicyFixPlanURL
+	FixPlanFormatVersion = "2"
 
 	// Current fix plans are bounded at the output boundary. These limits cap
 	// collection cardinality while preserving every retained value exactly.
@@ -188,46 +186,31 @@ type Remediation struct {
 // still get remediations so callers see the full picture (priority
 // distinguishes them).
 func BuildFixPlan(report *CheckReport) *FixPlan {
-	return buildFixPlan(report, true, ResolveFixPlanSchema(), FixPlanFormatVersion)
-}
-
-// BuildLegacyFixPlan emits the original v1 shape for consumers that cannot
-// yet read typed actions. It intentionally omits Actions while the current
-// BuildFixPlan path emits v2.
-func BuildLegacyFixPlan(report *CheckReport) *FixPlan {
-	return buildFixPlan(report, false, schema.ResolveVersion(schema.PolicyFixPlan, "1"), LegacyFixPlanFormatVersion)
-}
-
-func buildFixPlan(report *CheckReport, includeActions bool, schemaURL, formatVersion string) *FixPlan {
 	if report == nil {
 		return &FixPlan{
-			Schema:        schemaURL,
-			FormatVersion: formatVersion,
+			Schema:        ResolveFixPlanSchema(),
+			FormatVersion: FixPlanFormatVersion,
 			Remediations:  []Remediation{},
 		}
 	}
 
-	var omissions *FixPlanOmissions
-	inputs := report.Inputs
-	if includeActions {
-		omissions = &FixPlanOmissions{}
-		inputs = boundFixPlanInputs(inputs, omissions)
-	}
+	omissions := &FixPlanOmissions{}
+	inputs := boundFixPlanInputs(report.Inputs, omissions)
 	remediations := make([]Remediation, 0, minInt(len(report.Violations), MaxFixPlanRemediations))
 	for _, v := range report.Violations {
-		if includeActions && len(remediations) >= MaxFixPlanRemediations {
+		if len(remediations) >= MaxFixPlanRemediations {
 			omissions.Remediations++
 			continue
 		}
-		remediations = append(remediations, buildRemediation(v, report.RepoRoot, includeActions, omissions, report.claimRemediation, report.stagedCommandRemediation))
+		remediations = append(remediations, buildRemediation(v, report.RepoRoot, omissions, report.claimRemediation, report.stagedCommandRemediation))
 	}
 	if omissions.empty() {
 		omissions = nil
 	}
 
 	return &FixPlan{
-		Schema:                 schemaURL,
-		FormatVersion:          formatVersion,
+		Schema:                 ResolveFixPlanSchema(),
+		FormatVersion:          FixPlanFormatVersion,
 		Decision:               report.Decision,
 		Summary:                renderFixPlanSummary(report),
 		RepoRoot:               report.RepoRoot,
@@ -241,7 +224,7 @@ func buildFixPlan(report *CheckReport, includeActions bool, schemaURL, formatVer
 	}
 }
 
-func buildRemediation(v Violation, repoRoot string, includeActions bool, omissions *FixPlanOmissions, ctx ClaimRemediationContext, staged bool) Remediation {
+func buildRemediation(v Violation, repoRoot string, omissions *FixPlanOmissions, ctx ClaimRemediationContext, staged bool) Remediation {
 	priority := "non-blocking"
 	if v.IsBlocking() {
 		priority = "blocking"
@@ -260,10 +243,7 @@ func buildRemediation(v Violation, repoRoot string, includeActions bool, omissio
 		CanAutofix:        false, // typed actions still require explicit authorization
 	}
 
-	var omittedItems *int
-	if omissions != nil {
-		omittedItems = &omissions.RemediationItems
-	}
+	omittedItems := &omissions.RemediationItems
 	// Per-kind remediation hints.
 	switch v.Kind {
 	case policy.KindRequireCommand, policy.KindRequireCommandSuccess:
@@ -294,9 +274,7 @@ func buildRemediation(v Violation, repoRoot string, includeActions bool, omissio
 		rem.RecommendedAction = claimRecommendedAction(ctx, repoRoot, v.RequiredClaims)
 		rem.Steps = buildClaimSteps(ctx, repoRoot, v.RequiredClaims)
 	}
-	if includeActions {
-		rem.Actions = buildActionsForViolation(v, repoRoot, omissions, ctx, staged)
-	}
+	rem.Actions = buildActionsForViolation(v, repoRoot, omissions, ctx, staged)
 	return rem
 }
 

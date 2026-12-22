@@ -20,6 +20,7 @@ import (
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/parser"
 	"reconc.dev/reconc/internal/policy"
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 const maxLockfileBytes = compiler.MaxLockfileBytes
@@ -93,7 +94,7 @@ func decodeLockfile(data []byte) (*decodedLockfile, error) {
 	if int64(len(data)) > maxLockfileBytes {
 		return nil, &rerrors.LockfileError{Message: fmt.Sprintf("compiled lockfile exceeds %d bytes", maxLockfileBytes)}
 	}
-	if err := validateBoundedJSON(data, maxLockfileJSONDepth, maxLockfileJSONItems); err != nil {
+	if err := strictjson.Validate(data, strictjson.Limits{Depth: maxLockfileJSONDepth, Items: maxLockfileJSONItems}); err != nil {
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile is not strict bounded JSON", Cause: classifyStrictLockfileJSONError(data, err)}
 	}
 	var rawFields map[string]json.RawMessage

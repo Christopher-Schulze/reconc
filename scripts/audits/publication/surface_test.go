@@ -265,11 +265,6 @@ func TestHostIntegrationDocumentationCoversStructuredContract(t *testing.T) {
 			t.Errorf("host-integration documentation omits surface %q", surface)
 		}
 	}
-	for _, disposition := range hooks.CursorEventDispositions() {
-		if !strings.Contains(documentation, "`"+disposition.NativeEvent+"`") {
-			t.Errorf("host-integration documentation omits Cursor event %q", disposition.NativeEvent)
-		}
-	}
 	for token, surfaces := range map[string][]string{
 		"output.metadata.exit":                    {documentation, rfc, skill},
 		"client.session.promptAsync":              {documentation, rfc},

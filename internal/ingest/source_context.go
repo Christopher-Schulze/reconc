@@ -94,13 +94,6 @@ func NewSourceLoadContextFromDiscoveryWithContext(ctx context.Context, discovery
 	return loadContext, nil
 }
 
-// Validate rechecks the root, default fragment inventory, and config identity
-// before or after source reads. Any change invalidates this context rather
-// than allowing a stale discovery result to steer loading.
-func (c *SourceLoadContext) Validate() error {
-	return c.ValidateWithContext(context.Background())
-}
-
 // ValidateWithContext rechecks the bound source snapshot while honoring the
 // caller lifecycle during repeated inventory checks.
 func (c *SourceLoadContext) ValidateWithContext(ctx context.Context) error {

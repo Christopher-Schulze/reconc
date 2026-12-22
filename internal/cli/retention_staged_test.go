@@ -33,7 +33,7 @@ func TestStagedEvidenceSurvivesPressureThroughRealCommitHook(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(agentsession.StateRootEnv, t.TempDir())
 	repo := makeCheckRepo(t, "rules:\n  - id: tests-required\n    kind: require_command_success\n    when_paths: ['src/**']\n    commands: ['go version']\n    mode: block\n    message: tests must pass\n")
-	if err := os.WriteFile(filepath.Join(repo, repositoryignore.RelativePath), []byte(repositoryignore.Block()), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, repositoryignore.RelativePath), []byte(repositoryignore.Body()+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	initGitRepo(t, repo)
@@ -47,7 +47,7 @@ func TestStagedEvidenceSurvivesPressureThroughRealCommitHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitCommand(t, repo, "add", "src/main.go")
-	state, err := agentsession.InitializeSessionState(repo, "pressure-session")
+	state, err := startTestSession(repo, "pressure-session")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestStagedEvidenceSurvivesPressureThroughRealCommitHook(t *testing.T) {
 func TestSessionBriefingAcceptsLargeSupportedReport(t *testing.T) {
 	t.Setenv(agentsession.StateRootEnv, t.TempDir())
 	repo := makeCheckRepo(t, "rules: []\n")
-	state, err := agentsession.InitializeSessionState(repo, "large-report")
+	state, err := startTestSession(repo, "large-report")
 	if err != nil {
 		t.Fatal(err)
 	}

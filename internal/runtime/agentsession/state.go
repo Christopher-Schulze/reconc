@@ -557,11 +557,6 @@ func (failure *unusableSessionStateError) Error() string { return failure.err.Er
 
 func (failure *unusableSessionStateError) Unwrap() error { return failure.err }
 
-func decodeSessionState(data []byte, path, root, sessionID string, loadedLegacyPath bool) (SessionState, error) {
-	state, _, err := decodeSessionStateCurrent(data, path, root, sessionID, loadedLegacyPath)
-	return state, err
-}
-
 // decodeSessionStateCurrent also reports whether every stored value was
 // already canonical, so decoding filled, migrated, and bounded nothing.
 func decodeSessionStateCurrent(data []byte, path, root, sessionID string, loadedLegacyPath bool) (SessionState, bool, error) {
@@ -635,7 +630,7 @@ func decodeSessionStateCurrent(data []byte, path, root, sessionID string, loaded
 	return state, current, nil
 }
 
-// saveSessionState writes the state file atomically. Tmp-file-then-
+// saveSessionStateLocked writes the state file atomically. Tmp-file-then-
 // rename so a crash mid-write never leaves an unreadable state.
 func saveSessionStateLocked(state SessionState) error {
 	_, err := saveSessionStateLockedIfChanged(state)
@@ -720,17 +715,6 @@ func withProjectStatePublicationLock(root string, publish func() error) error {
 		wrapOperationError("unlock project state publication", unlockErr),
 		wrapOperationError("close project state publication lock", closeErr),
 	)
-}
-
-func saveSessionState(state SessionState) error {
-	root, err := ResolveRepoRoot(state.RepoRoot)
-	if err != nil {
-		return err
-	}
-	state.RepoRoot = root
-	return withSessionLock(root, state.SessionID, func() error {
-		return saveSessionStateLocked(state)
-	})
 }
 
 func withSessionLock(repoRoot, sessionID string, fn func() error) error {
@@ -917,14 +901,6 @@ func requireExistingSessionStateResolved(root, sessionID string) error {
 	return nil
 }
 
-// marshalStateDeterministic serialises SessionState with sorted keys
-// (which Go's default json.Marshal does for struct fields anyway) and a
-// trailing newline. We dedupe + sort the slice fields first so two
-// semantically-equal states produce identical bytes.
-func marshalStateDeterministic(state SessionState) ([]byte, error) {
-	return marshalNormalizedStateDeterministic(normalizeSessionState(state))
-}
-
 func marshalNormalizedStateDeterministic(state SessionState) ([]byte, error) {
 	body, err := marshalWithoutHTMLEscape(state)
 	if err != nil {
@@ -1034,28 +1010,6 @@ func sortedUniqueExact(values []string) []string {
 
 // --- active session tracking ---------------------------------------
 
-// InitializeSessionState resets the session state (used at SessionStart).
-// Also records the sessionID as the active one for this repo so later
-// events without a session_id can fall back to it.
-func InitializeSessionState(repoRoot, sessionID string) (SessionState, error) {
-	return initializeSessionState(repoRoot, sessionID, "")
-}
-
-func initializeSessionState(repoRoot, sessionID, runtime string) (SessionState, error) {
-	if err := validateSessionID(sessionID); err != nil {
-		return SessionState{}, err
-	}
-	root, err := ResolveRepoRoot(repoRoot)
-	if err != nil {
-		return SessionState{}, err
-	}
-	return initializeSessionStateResolved(root, sessionID, runtime)
-}
-
-func initializeSessionStateResolved(root, sessionID, runtime string) (SessionState, error) {
-	return createSessionState(root, sessionID, runtime, nil)
-}
-
 func createSessionState(root, sessionID, runtime string, prepare func(SessionState) SessionState) (SessionState, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return SessionState{}, err
@@ -1079,17 +1033,6 @@ func createSessionState(root, sessionID, runtime string, prepare func(SessionSta
 		return SessionState{}, err
 	}
 	return state, nil
-}
-
-// EnsureSessionState loads the state for (repo, session_id), creating
-// an empty one if missing. Also refreshes the active-session pointer
-// so resolveActiveSessionID returns this sessionID next time.
-func EnsureSessionState(repoRoot, sessionID string) (SessionState, error) {
-	root, err := ResolveRepoRoot(repoRoot)
-	if err != nil {
-		return SessionState{}, err
-	}
-	return ensureSessionStateResolved(root, sessionID)
 }
 
 func ensureSessionStateResolved(root, sessionID string) (SessionState, error) {
@@ -1146,21 +1089,6 @@ func observeSessionStateResolved(root, sessionID string) error {
 	}
 	_, err := loadSessionStateWithLockResolved(root, sessionID)
 	return err
-}
-
-// CleanupSessionState ends one session (called at SessionEnd). A session with
-// unverified writes keeps its state, because a host also ends a session before
-// it resumes, clears, or forks it. The corresponding report file is preserved
-// so post-session diagnostics remain available.
-func CleanupSessionState(repoRoot, sessionID string) error {
-	if err := validateSessionID(sessionID); err != nil {
-		return err
-	}
-	root, err := ResolveRepoRoot(repoRoot)
-	if err != nil {
-		return err
-	}
-	return cleanupSessionStateResolved(root, sessionID)
 }
 
 func cleanupSessionStateResolved(root, sessionID string) error {
@@ -1246,20 +1174,6 @@ func ResolveActiveSessionID(repoRoot string) (string, error) {
 }
 
 const maxInspectionAttempts = 3
-
-// InspectSessionState reads one session snapshot without acquiring locks,
-// creating state directories, normalizing the file on disk, or persisting
-// evidence taint. Enforcement callers must continue using LoadSessionState.
-func InspectSessionState(repoRoot, sessionID string) (SessionState, error) {
-	if err := validateSessionID(sessionID); err != nil {
-		return SessionState{}, err
-	}
-	root, err := ResolveRepoRoot(repoRoot)
-	if err != nil {
-		return SessionState{}, err
-	}
-	return inspectSessionStateResolved(root, sessionID)
-}
 
 func inspectSessionStateResolved(root, sessionID string) (SessionState, error) {
 	state, err := readSessionStateResolved(root, sessionID)
@@ -1527,10 +1441,4 @@ func RecordMaterialEvent(state SessionState, signature string) SessionState {
 		state.MaterialEvents++
 	}
 	return state
-}
-
-// SaveSessionState exposes the tmp-file-rename writer. Public so the
-// adapter handlers can persist their mutations.
-func SaveSessionState(state SessionState) error {
-	return saveSessionState(state)
 }

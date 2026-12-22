@@ -47,7 +47,7 @@ func TestPreDecisionCacheRejectsRetargetedWriteAncestor(t *testing.T) {
 				t.Fatal(err)
 			}
 			cached := RunHookRequest(root, handler, "kimi-pre-tool-use", payload)
-			fresh := runPreToolUseResolved(root.Path(), payload)
+			fresh := runPreToolUseResolved(root.Path(), payload, runtime.NewEvaluator(), nil)
 			if fresh.ExitCode != 2 {
 				t.Fatalf("uncached write to protected target was not denied: %+v", fresh)
 			}
@@ -103,7 +103,7 @@ func TestPreDecisionCacheRejectsChangedEvidenceSegment(t *testing.T) {
 				}
 			}
 			cached := RunHookRequest(root, HookHandlerPreToolUse, "kimi-pre-tool-use", payload)
-			fresh := runPreToolUseResolved(root.Path(), payload)
+			fresh := runPreToolUseResolved(root.Path(), payload, runtime.NewEvaluator(), nil)
 			if fresh.ExitCode != 2 {
 				t.Fatalf("uncached evaluation accepted changed evidence: %+v", fresh)
 			}
@@ -203,14 +203,14 @@ func TestWorkerPreDecisionHooksReuseVerifiedEvidencePrefix(t *testing.T) {
 	payload := []byte(`{"session_id":"worker-prefix","tool_use_id":"worker-call","tool_name":"Write","tool_input":{"file_path":"src/a.go"}}`)
 	evaluator := runtime.NewEvaluator()
 	cache := NewStopDecisionCache()
-	if result := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
+	if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
 		t.Fatalf("cold worker pre-hook failed: %+v", result)
 	}
 	prefix, ok := cache.verifiedEvidencePrefix(root.Path(), sessionID)
 	if !ok || prefix.count != 2 || len(prefix.segments) != 2 {
 		t.Fatalf("cold worker pre-hook did not cache the complete prefix: ok=%t prefix=%+v", ok, prefix)
 	}
-	if result := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
+	if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
 		t.Fatalf("warm worker pre-hook failed: %+v", result)
 	}
 	warm, ok := cache.verifiedEvidencePrefix(root.Path(), sessionID)
@@ -227,7 +227,7 @@ func TestWorkerPreDecisionHooksReuseVerifiedEvidencePrefix(t *testing.T) {
 	if state.EvidenceOverflow || state.EvidenceSegmentCount != 3 {
 		t.Fatalf("append-only suffix did not produce a clean third segment: %+v", state)
 	}
-	if result := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
+	if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
 		t.Fatalf("append-only worker pre-hook failed: %+v", result)
 	}
 	appended, ok := cache.verifiedEvidencePrefix(root.Path(), sessionID)
@@ -241,7 +241,7 @@ func TestWorkerPreDecisionHooksReuseVerifiedEvidencePrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	otherPayload := []byte(`{"session_id":"worker-prefix-other","tool_use_id":"other-call","tool_name":"Write","tool_input":{"file_path":"src/a.go"}}`)
-	if result := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", otherPayload, evaluator, cache); result.ExitCode != 0 {
+	if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", otherPayload, evaluator, cache); result.ExitCode != 0 {
 		t.Fatalf("isolated worker pre-hook failed: %+v", result)
 	}
 	if other, ok := cache.verifiedEvidencePrefix(root.Path(), otherSessionID); !ok || other.count != 1 {
@@ -257,7 +257,7 @@ func TestWorkerPreDecisionHooksReuseVerifiedEvidencePrefix(t *testing.T) {
 	if err := os.WriteFile(path, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	corrupt := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache)
+	corrupt := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache)
 	if corrupt.ExitCode != 2 {
 		t.Fatalf("corrupt worker prefix was not rejected: %+v", corrupt)
 	}

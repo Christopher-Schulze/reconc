@@ -39,16 +39,6 @@ func VerificationSurfaces() []VerificationSurface {
 	return surfaces
 }
 
-// VerificationSurfaceFor resolves one exact shared matrix entry.
-func VerificationSurfaceFor(kind, surface string) (VerificationSurface, bool) {
-	for _, candidate := range VerificationSurfaces() {
-		if candidate.Kind == kind && candidate.Surface == surface {
-			return candidate, true
-		}
-	}
-	return VerificationSurface{}, false
-}
-
 // RuntimeEventFor returns the first non-compatibility route for one neutral
 // lifecycle. It is the deterministic synthetic-probe route for that platform.
 func RuntimeEventFor(kind string, event Event) (string, bool) {

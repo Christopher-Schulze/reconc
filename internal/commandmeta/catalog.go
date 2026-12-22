@@ -139,7 +139,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 		command("ci", CategoryCompile, "reconc ci [repo] (--staged | --base REF [--head REF]) [evidence flags] [--format text|json|sarif|junit]", "evaluate Git-derived changes under policy or verify signed CI evidence", flags(f("--staged", ""), f("--base", "REF"), f("--head", "REF"), f("--read", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--auto-claim", ""), f("--json", ""), f("--format", "FORMAT", "text", "json", "sarif", "junit"), f("--output", "PATH")), []Subcommand{
 			sub("verify-evidence", "reconc ci verify-evidence --evidence FILE --requirement FILE --candidate SHA --candidate-kind commit|merge-queue [--json]", "verify signed CI evidence offline against operator-owned requirements; caller must gate the exact action; exit 0 verified, 2 blocked, 1 usage/output error", flags(f("--evidence", "FILE"), f("--requirement", "FILE"), f("--candidate", "SHA"), f("--candidate-kind", "KIND", "commit", "merge-queue"), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		}, modes(OutputText, OutputJSON, OutputSARIF, OutputJUnit, OutputFile)),
-		command("impact", CategoryCompile, "reconc impact [repo] (--candidate FILE | --pack NAME) [--corpus FILE | --fixture FILE] [evidence flags] [--delta-manifest FILE] [--format text|json|sarif|junit|github]", "compare an in-memory additive policy candidate over privacy-bounded replay evidence", flags(f("--candidate", "FILE"), f("--pack", "NAME"), repeat("--corpus", "FILE"), repeat("--fixture", "FILE"), f("--case-id", "ID"), f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--delta-manifest", "FILE"), f("--json", ""), f("--format", "FORMAT", "text", "json", "sarif", "junit", "github"), f("--output", "PATH")), []Subcommand{
+		command("impact", CategoryCompile, "reconc impact [repo] (--candidate FILE | --pack NAME) [--corpus FILE | --fixture FILE] [evidence flags] [--delta-manifest FILE | --review-deltas FILE --rationale TEXT [--expires UTC]] [--format text|json|sarif|junit|github]", "compare an in-memory additive policy candidate over privacy-bounded replay evidence", flags(f("--candidate", "FILE"), f("--pack", "NAME"), repeat("--corpus", "FILE"), repeat("--fixture", "FILE"), f("--case-id", "ID"), f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--delta-manifest", "FILE"), f("--review-deltas", "FILE"), f("--rationale", "TEXT"), f("--expires", "UTC"), f("--json", ""), f("--format", "FORMAT", "text", "json", "sarif", "junit", "github"), f("--output", "PATH")), []Subcommand{
 			sub("export", "reconc impact export [repo] (--session | evidence flags) [--complete CLASS] [--case-id ID] [--output PATH]", "export a deterministic privacy-bounded replay corpus", flags(f("--session", ""), repeatValues("--complete", "CLASS", "all", "read", "write", "command", "command_outcome", "claim"), f("--case-id", "ID"), f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--output", "PATH")), nil, modes(OutputJSON, OutputFile)),
 		}, modes(OutputText, OutputJSON, OutputSARIF, OutputJUnit, OutputGitHub, OutputFile)),
 		command("policy", CategoryCompile, "reconc policy author [repo] (--candidate FILE | --detected) [authoring flags]", "validate, explain, and explicitly adopt a repository policy fragment", nil, []Subcommand{
@@ -201,7 +201,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 			sub("export", "reconc audit export [repo]", "export raw audit JSONL", nil, nil, modes(OutputJSONL)),
 			sub("verify", "reconc audit verify [repo] [--json]", "verify every retained record and detached chain head", flags(f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		}, modes(OutputText, OutputJSON, OutputJSONL)),
-		command("action", CategoryMaintenance, "reconc action <evidence|key|log>", "initialize action state, inspect decisions, or produce technical control evidence", nil, []Subcommand{
+		command("action", CategoryMaintenance, "reconc action <evidence|key|log|reconcile>", "initialize or recover action state, inspect decisions, or produce technical control evidence", nil, []Subcommand{
 			subgroup("evidence", "reconc action evidence <export|verify>", "export or verify local technical control-evidence mappings", []Subcommand{
 				sub("export", "reconc action evidence export [repo] --as-of RFC3339 [evidence flags] [--format json|markdown] [--output PATH]", "export deterministic privacy-bounded technical control evidence", actionEvidenceFlags(true), nil, modes(OutputJSON, OutputMarkdown, OutputFile)),
 				sub("verify", "reconc action evidence verify [repo] --as-of RFC3339 [evidence flags] [--json]", "verify current technical evidence and fail unless every selected mapping is covered", actionEvidenceFlags(false), nil, modes(OutputText, OutputJSON)),
@@ -215,6 +215,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 				sub("verify", "reconc action log verify [repo] [--json]", "verify retained action records, archives, and detached head", flags(f("--json", "")), nil, modes(OutputText, OutputJSON)),
 				sub("export", "reconc action log export [repo] [filters] [--output PATH]", "export complete privacy-bounded Impact Lab action cases", append(actionLogFilterFlags(false, false), f("--output", "PATH")), nil, modes(OutputJSON, OutputFile)),
 			}),
+			sub("reconcile", "reconc action reconcile [repo] [--reconc-home PATH] [--json]", "close calls a stopped MCP gateway left open and free their concurrency slots", flags(f("--reconc-home", "PATH"), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		}, modes(OutputText, OutputJSON, OutputFile)),
 		command("run", CategoryMaintenance, "reconc run <on|off|reset|status|log>", "operate durable repository run control", nil, []Subcommand{
 			sub("on", "reconc run on [repo] [--force] [--json]", "enable repository run control", flags(f("--force", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
@@ -267,11 +268,10 @@ func All() []Command {
 // those implementation surfaces into help, completions, manpages, or docs.
 func Public() []Command {
 	out := make([]Command, 0, len(commandCatalog()))
-	for _, item := range commandCatalog() {
-		if item.Stability != StabilityStable {
+	for _, command := range All() {
+		if command.Stability != StabilityStable {
 			continue
 		}
-		command := cloneCommand(item)
 		command.Subcommands = publicSubcommands(command.Subcommands)
 		out = append(out, command)
 	}
@@ -475,15 +475,6 @@ func editDistance(left, right string) int {
 		previous = current
 	}
 	return previous[len(rightRunes)]
-}
-
-func SortedNames() []string {
-	values := make([]string, 0, len(commandCatalog()))
-	for _, command := range commandCatalog() {
-		values = append(values, command.Name)
-	}
-	sort.Strings(values)
-	return values
 }
 
 func PublicSortedNames() []string {

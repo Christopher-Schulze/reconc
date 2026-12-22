@@ -29,13 +29,12 @@ func TestBuildEncodeLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pack, err := Load(body, source, options.TargetPrefix, "0.9.0")
+	decoded, err := DecodeManifest(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pack.Files) != 2 || pack.Manifest.Digest == "" ||
-		pack.Files[1].File.Mode != 0o755 {
-		t.Fatalf("loaded pack = %+v", pack)
+	if len(decoded.Files) != 2 || decoded.Digest == "" || decoded.Files[1].Mode != 0o755 {
+		t.Fatalf("decoded manifest = %+v", decoded)
 	}
 }
 
@@ -87,38 +86,6 @@ func TestDecodeRejectsUnknownFieldsAndExtraDocuments(t *testing.T) {
 		if _, err := DecodeManifest(body); err == nil {
 			t.Fatalf("invalid manifest payload was accepted")
 		}
-	}
-}
-
-func TestLoadRejectsDriftAndIncompatibleProducts(t *testing.T) {
-	source := fstest.MapFS{"file.txt": {Data: []byte("safe")}}
-	options := BuildOptions{
-		Name: "advanced", Version: "1.0.0",
-		ProductCompatibility: Compatibility{Minimum: "0.9.0", MaximumExclusive: "1.0.0"},
-		Capabilities:         []string{"advanced-audits"},
-		TargetPrefix:         "tools/reconc/harness/template",
-	}
-	manifest, err := Build(source, options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := Encode(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(body, source, options.TargetPrefix, "1.0.0"); err == nil {
-		t.Fatal("incompatible product version was accepted")
-	}
-	drifted := fstest.MapFS{"file.txt": {Data: []byte("changed")}}
-	if _, err := Load(body, drifted, options.TargetPrefix, "0.9.0"); err == nil {
-		t.Fatal("drifted pack bytes were accepted")
-	}
-	extra := fstest.MapFS{
-		"file.txt":  {Data: []byte("safe")},
-		"extra.txt": {Data: []byte("unmanifested")},
-	}
-	if _, err := Load(body, extra, options.TargetPrefix, "0.9.0"); err == nil {
-		t.Fatal("unmanifested pack file was accepted")
 	}
 }
 
@@ -318,43 +285,10 @@ func TestPublicLoadersFailClosed(t *testing.T) {
 	if err := ValidateProductCompatibility(nil, "0.9.0"); err == nil {
 		t.Fatal("nil manifest passed compatibility validation")
 	}
-	if _, err := Load([]byte("{}"), fstest.MapFS{}, "tools/reconc", "0.9.0"); err == nil {
-		t.Fatal("invalid manifest was loaded")
-	}
-
-	manifest := canonicalTestManifest(t)
-	body, err := Encode(manifest)
+	body, err := Encode(canonicalTestManifest(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(body, fstest.MapFS{}, "../escape", "0.9.0"); err == nil {
-		t.Fatal("invalid target prefix was accepted")
-	}
-	if _, err := Load(
-		body,
-		fstest.MapFS{"file.txt": {Mode: fs.ModeSymlink}},
-		"tools/reconc",
-		"0.9.0",
-	); err == nil {
-		t.Fatal("unsafe source inventory was accepted")
-	}
-	if _, err := Load(
-		body,
-		fstest.MapFS{"other.txt": {Data: []byte("safe")}},
-		"tools/reconc",
-		"0.9.0",
-	); err == nil {
-		t.Fatal("mismatched source inventory was accepted")
-	}
-	if _, err := Load(
-		body,
-		fstest.MapFS{"file.txt": {Data: []byte("evil")}},
-		"tools/reconc",
-		"0.9.0",
-	); err == nil {
-		t.Fatal("source checksum drift was accepted")
-	}
-
 	for _, archive := range [][]byte{nil, []byte("not a zip"), zipFixture(t, nil)} {
 		if _, err := LoadArchive(archive, "0.9.0"); err == nil {
 			t.Fatal("invalid archive was accepted")

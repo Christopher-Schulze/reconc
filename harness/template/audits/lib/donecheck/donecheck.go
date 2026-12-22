@@ -1,10 +1,7 @@
 // Package donecheck centralises validation rules for TASK Done state.
 //
-// The workflow-audit binary and the promote-task-done tool both need to verify
-// that a TASK detail file is complete enough to be archived to docs/tasks/done/.
-// This package is the single source of truth for those rules so the validator
-// (audit) and the mutator (promote-task-done) cannot drift apart and leave
-// half-promoted state behind.
+// The workflow audit verifies with them that a TASK detail file is complete
+// enough to be archived to docs/tasks/done/.
 //
 // All structural facts (required sections, allowed status values, allowed Spec
 // Parity values, placeholder markers, ...) live in
@@ -20,13 +17,9 @@ import (
 )
 
 const (
-	stateLine     = "State: "
-	stateDone     = "Done"
-	subTaskOpen   = "- [ ]"
-	subTaskActive = "- [~]"
-	headerStatus  = "## Status"
-	headerSubs    = "## Sub-Tasks"
-	headerFinal   = "## Final Reality Check"
+	stateLine    = "State: "
+	headerStatus = "## Status"
+	headerFinal  = "## Final Reality Check"
 )
 
 var finalFieldRe = regexp.MustCompile(`^- ([A-Za-z ]+):\s*(.+)$`)
@@ -85,45 +78,6 @@ func CheckFinalRealityCheck(content string, schema Schema) []string {
 	}
 	if strings.TrimSpace(fields["Spec Parity"]) == "MATCHES" && HasScopeReductionMarker(section) {
 		failures = append(failures, "Spec Parity MATCHES cannot be used when Final Reality Check mentions reduced/deferred/incomplete scope")
-	}
-	return failures
-}
-
-// CheckDonePromotion is the strict superset used by promote-task-done before
-// it mutates the repo. It validates H1, State == Done, no open or active
-// Sub-Tasks, at least one done Sub-Task, and a complete Final Reality Check.
-// Each open or active Sub-Task line is reported individually so the user gets
-// a precise punch list instead of "still open".
-func CheckDonePromotion(content string, taskName string, schema Schema) []string {
-	var failures []string
-	if !strings.HasPrefix(content, "# "+taskName+"\n") {
-		failures = append(failures, fmt.Sprintf("H1 must be '# %s'", taskName))
-	}
-	state := ParseState(content)
-	if state != stateDone {
-		failures = append(failures, fmt.Sprintf("Status must be 'State: Done' before promotion (got %q)", state))
-	}
-	subSection := ExtractSection(content, headerSubs)
-	for _, line := range strings.Split(subSection, "\n") {
-		trimmed := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(trimmed, subTaskOpen):
-			failures = append(failures, fmt.Sprintf("Sub-Task still open: %s", trimmed))
-		case strings.HasPrefix(trimmed, subTaskActive):
-			failures = append(failures, fmt.Sprintf("Sub-Task still active: %s", trimmed))
-		}
-	}
-	if !HasSubTaskWithIcon(subSection, "x") {
-		failures = append(failures, "Sub-Tasks section needs at least one [x] item")
-	}
-	failures = append(failures, CheckFinalRealityCheck(content, schema)...)
-	// Promotion is the per-TASK Done boundary, so the Reality-Check loop
-	// attestation is required here rather than in the schema-wide
-	// required_fields (which a full-history sweep would retroactively apply to
-	// already-archived tasks). The "PASS" prefix is enforced by
-	// CheckFinalRealityCheck whenever the field is present.
-	if strings.TrimSpace(ParseBulletFields(ExtractSection(content, headerFinal))["Reality Check Loop"]) == "" {
-		failures = append(failures, "done TASK Final Reality Check missing Reality Check Loop (run the per-TASK loop in docs/task-loop-workflow.md and record e.g. 'PASS - 2 passes, nothing left')")
 	}
 	return failures
 }

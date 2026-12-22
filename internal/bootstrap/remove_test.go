@@ -169,10 +169,7 @@ func TestBootstrapRemovePreservesOutsideManagedBlockBytes(t *testing.T) {
 func TestBootstrapRemoveStripsExactPreexistingManagedBlock(t *testing.T) {
 	bootstrapTestHome(t)
 	repo := t.TempDir()
-	ignore, err := repositoryignore.Merge("vendor/\n")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ignore := "vendor/\n\n" + repositoryignore.BlockStart + "\n" + repositoryignore.Body() + "\n" + repositoryignore.BlockEnd + "\n"
 	if err := os.WriteFile(filepath.Join(repo, repositoryignore.RelativePath), []byte(ignore), 0o644); err != nil {
 		t.Fatal(err)
 	}

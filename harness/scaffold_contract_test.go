@@ -132,7 +132,7 @@ func TestTaskCompletionLoopIsBoundedByAcceptanceAndRequiredGates(t *testing.T) {
 	for _, required := range []string{
 		"Reality Check",
 		"Loop` field",
-		"promote-task-done",
+		"reconc task promote",
 		"remains blocked unless this field is present",
 	} {
 		if !strings.Contains(workflow, required) {

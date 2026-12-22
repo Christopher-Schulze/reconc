@@ -33,7 +33,7 @@ func TestStopGenerationCacheReusesStableDirtyContent(t *testing.T) {
 	}
 	cache := NewStopDecisionCache()
 	evaluator := runtime.NewEvaluator()
-	first, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+	first, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestStopGenerationCacheReusesStableDirtyContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+	second, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestStopGenerationCacheDetectsSameSizeSameMtimeRewrite(t *testing.T) {
 	}
 	cache := NewStopDecisionCache()
 	evaluator := runtime.NewEvaluator()
-	if _, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil); err != nil {
+	if _, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(target, bytes.Repeat([]byte{'c'}, stopGenerationMinBytes), 0o644); err != nil {
@@ -93,7 +93,7 @@ func TestStopGenerationCacheDetectsSameSizeSameMtimeRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+	result, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestStopGenerationCacheDetectsDeclaredInputRewrite(t *testing.T) {
 	}
 	cache := NewStopDecisionCache()
 	evaluator := runtime.NewEvaluator()
-	if _, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil); err != nil {
+	if _, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(declaredInput, []byte(`{"status":"fail"}`+"\n"), 0o644); err != nil {
@@ -142,7 +142,7 @@ func TestStopGenerationCacheDetectsDeclaredInputRewrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+	result, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestStopGenerationReevaluatesConcurrentEvidenceBeforeWarming(t *testing.T) 
 	}
 	cache := NewStopDecisionCache()
 	evaluator := runtime.NewEvaluator()
-	if _, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil); err != nil {
+	if _, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	state, err = LoadSessionState(repo, state.SessionID)
@@ -195,7 +195,7 @@ func TestStopGenerationReevaluatesConcurrentEvidenceBeforeWarming(t *testing.T) 
 	}
 	resultCh := make(chan stopResult, 1)
 	go func() {
-		result, runErr := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+		result, runErr := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 		resultCh <- stopResult{result: result, err: runErr}
 	}()
 	deadline := time.Now().Add(5 * time.Second)
@@ -237,7 +237,7 @@ func TestStopGenerationReevaluatesConcurrentEvidenceBeforeWarming(t *testing.T) 
 	if got := mustStopPolicyEvidenceHash(state); state.StopPolicyEvidenceHash != got {
 		t.Fatalf("cached evidence hash = %q, want current %q", state.StopPolicyEvidenceHash, got)
 	}
-	result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+	result, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,14 +292,14 @@ func TestStopGenerationCacheSupportsSealedEvidenceSegments(t *testing.T) {
 	}
 	cache := NewStopDecisionCache()
 	evaluator := runtime.NewEvaluator()
-	if _, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil); err != nil {
+	if _, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	state, err = LoadSessionState(repo, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+	result, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestStopGenerationCacheCoalescesConcurrentEquivalentStops(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			_, runErr := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+			_, runErr := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 			errorsOut <- runErr
 		}()
 	}
@@ -372,7 +372,7 @@ func TestStopGenerationCacheRejectsInterruptedReportPublication(t *testing.T) {
 	}
 	cache := NewStopDecisionCache()
 	evaluator := runtime.NewEvaluator()
-	if _, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil); err != nil {
+	if _, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	state, err = LoadSessionState(repo, state.SessionID)
@@ -382,7 +382,7 @@ func TestStopGenerationCacheRejectsInterruptedReportPublication(t *testing.T) {
 	if err := os.WriteFile(state.ReportPath, []byte("{truncated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+	result, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

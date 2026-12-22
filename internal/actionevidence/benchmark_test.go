@@ -1,9 +1,12 @@
 package actionevidence
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func BenchmarkValidateCanonicalSelectors(b *testing.B) {
-	selectors := AllFactIDs()
+	selectors := slices.Clone(allFactIDs[:])
 	b.ReportAllocs()
 	b.ResetTimer()
 	for iteration := 0; iteration < b.N; iteration++ {

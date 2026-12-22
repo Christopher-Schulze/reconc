@@ -9,30 +9,9 @@ import (
 	"syscall"
 )
 
-// Lock takes a blocking exclusive lock on file and returns its unlock
-// function. The caller must keep file open until after unlock.
-func Lock(file *os.File) (func() error, error) {
-	if err := flockWithRetry(context.Background(), syscall.Flock, int(file.Fd()), syscall.LOCK_EX); err != nil {
-		return nil, err
-	}
-	return func() error {
-		return flockWithRetry(context.Background(), syscall.Flock, int(file.Fd()), syscall.LOCK_UN)
-	}, nil
-}
-
 // TryLock takes an exclusive lock without waiting for another owner.
 func TryLock(file *os.File) (func() error, error) {
 	return tryLockContext(context.Background(), file, false)
-}
-
-// RLock takes a blocking shared lock on file and returns its unlock function.
-func RLock(file *os.File) (func() error, error) {
-	if err := flockWithRetry(context.Background(), syscall.Flock, int(file.Fd()), syscall.LOCK_SH); err != nil {
-		return nil, err
-	}
-	return func() error {
-		return flockWithRetry(context.Background(), syscall.Flock, int(file.Fd()), syscall.LOCK_UN)
-	}, nil
 }
 
 // TryRLock takes a shared lock without waiting for an exclusive owner.

@@ -498,7 +498,7 @@ func TestRunDoctorDeepChecks(t *testing.T) {
 		repo := makeCheckRepo(t,
 			"rules:\n  - id: require-ci\n    kind: require_claim\n    when_paths: ['src/**']\n    claims: ['ci-green']\n    mode: warn\n    message: ci required\n")
 		t.Setenv(agentsession.StateRootEnv, t.TempDir())
-		if _, err := agentsession.InitializeSessionState(repo, "s1"); err != nil {
+		if _, err := startTestSession(repo, "s1"); err != nil {
 			t.Fatalf("InitializeSessionState: %v", err)
 		}
 		claimReport, err := agentsession.RecordClaim(repo, "ci-green", "s1")
@@ -652,7 +652,7 @@ func TestDoctorDeepHelperCoverage(t *testing.T) {
 		repo := makeCheckRepo(t,
 			"rules:\n  - id: deny-generated\n    kind: deny_write\n    paths: ['generated/**']\n    mode: warn\n    message: generated files are read-only\n")
 		t.Setenv(agentsession.StateRootEnv, t.TempDir())
-		if _, err := agentsession.InitializeSessionState(repo, "empty-claims"); err != nil {
+		if _, err := startTestSession(repo, "empty-claims"); err != nil {
 			t.Fatalf("InitializeSessionState: %v", err)
 		}
 		check := doctorCheckSessionClaims(ingest.DiscoveryResult{

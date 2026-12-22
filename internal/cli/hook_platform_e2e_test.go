@@ -747,7 +747,7 @@ func TestRunHookStatusJSONReportsActivePlugin(t *testing.T) {
 	if _, err := hooks.Install(hooks.KindKilo, repo, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := agentsession.RecordHookLiveness(repo, "kilo-session-start", "kilo-session-start"); err != nil {
+	if err := recordTestHookLiveness(repo, "kilo-session-start", "kilo-session-start"); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
@@ -778,7 +778,7 @@ func TestRunHookStatusJSONSeparatesGitHubCopilotConfigurationAndLiveness(t *test
 	if _, err := hooks.Install(hooks.KindGitHubCopilot, repo, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := agentsession.RecordHookLiveness(repo, "copilot-session-start", "copilot-session-start"); err != nil {
+	if err := recordTestHookLiveness(repo, "copilot-session-start", "copilot-session-start"); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer

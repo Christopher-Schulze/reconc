@@ -37,33 +37,6 @@ interface CombinedOutput {
   invalidUTF8: boolean
 }
 
-// Pi 1.x settles through agent_before_settle, whose result can append
-// entries and continue the run natively; older hosts only emit agent_settled.
-interface BeforeSettleEvent {
-  entries?: unknown[]
-  outcome?: "completed" | "aborted" | "error"
-}
-
-interface BeforeSettleResult {
-  entries: unknown[]
-  continue: boolean
-}
-
-interface SettledEvent {
-  aborted?: boolean
-}
-
-interface ContinuationState {
-  nativeSettle: boolean
-  inFlight: boolean
-  activityGeneration: number
-  handledGeneration: number
-  continuationCount: number
-  pendingInjectedInputs: number
-  lastDelivery: "none" | "requested" | "failed" | "suppressed"
-  lastTouched: number
-}
-
 const routeBudgets: Record<string, RouteBudget> = {"pi-before-settle":{"timeoutMilliseconds":30000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow","maxContinuations":10},"pi-continuation-failed":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow","maxContinuations":10},"pi-continuation-requested":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow","maxContinuations":10},"pi-continuation-suppressed":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow","maxContinuations":10},"pi-post-compaction":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow"},"pi-post-tool-use":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow"},"pi-post-tool-use-failure":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow"},"pi-pre-compaction":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow"},"pi-pre-tool-use":{"timeoutMilliseconds":10000,"maxOutputBytes":8192,"errorPolicy":"block","timeoutPolicy":"block"},"pi-session-end":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow"},"pi-session-start":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow"},"pi-stop":{"timeoutMilliseconds":30000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow","maxContinuations":10},"pi-user-bash":{"timeoutMilliseconds":10000,"maxOutputBytes":8192,"errorPolicy":"block","timeoutPolicy":"block"},"pi-user-prompt-submit":{"timeoutMilliseconds":5000,"maxOutputBytes":8192,"errorPolicy":"allow","timeoutPolicy":"allow"}}
 const defaultBudget: RouteBudget = {
   timeoutMilliseconds: 5000,
@@ -71,10 +44,6 @@ const defaultBudget: RouteBudget = {
   errorPolicy: "block",
   timeoutPolicy: "block",
 }
-const continuationStates = new Map<string, ContinuationState>()
-const maxContinuationSessions = 1024
-let continuationTouch = 0
-let capacityDiagnosticActive = false
 
 const isRecord = (value: unknown): value is JsonObject =>
   !!value && typeof value === "object" && !Array.isArray(value)
@@ -597,22 +566,6 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
   return { run, suspend, close, isClosed: () => closed }
 }
 
-const workerTransports = new Map<string, ReturnType<typeof createReconcWorkerTransport>>()
-const workerTransport = (repo: string): ReturnType<typeof createReconcWorkerTransport> => {
-  const existing = workerTransports.get(repo)
-  if (existing) return existing
-  const created = createReconcWorkerTransport(
-    repo,
-    (event: string) => commandFor(repo, event),
-    (event: string, payload: JsonObject, signal?: AbortSignal, timeout?: number) => runOneShot(event, payload, repo, signal, timeout),
-    "Pi canceled the Reconc hook",
-  )
-  workerTransports.set(repo, created)
-  return created
-}
-const run = (event: string, payload: JsonObject, repo: string, signal?: AbortSignal): Promise<RunResult> =>
-  workerTransport(repo).run(event, payload, signal)
-
 const failureReason = (event: string, result: RunResult): string => {
   const budget = routeBudgets[event] ?? defaultBudget
   if (result.aborted) return ""
@@ -631,18 +584,6 @@ const parseObject = (text: string): JsonObject | undefined => {
   } catch {
     return undefined
   }
-}
-
-const toolDecision = (event: string, result: RunResult): ToolCallEventResult | undefined => {
-  if (result.aborted) return undefined
-  const failure = failureReason(event, result)
-  if (failure) return { block: true, reason: failure }
-  if (!result.stdout) return undefined
-  const body = parseObject(result.stdout)
-  if (body?.decision === "block" && typeof body.reason === "string" && body.reason.trim() !== "") {
-    return { block: true, reason: body.reason.trim() }
-  }
-  return { block: true, reason: "Reconc returned an invalid Pi pre-tool response" }
 }
 
 const sessionPayload = (ctx: ExtensionContext, hookEventName: string, extra: JsonObject = {}): JsonObject => ({
@@ -664,6 +605,66 @@ const toolPayload = (
   tool_call_id: event.toolCallId,
   ...extra,
 })
+
+// Pi 1.x settles through agent_before_settle, whose result can append
+// entries and continue the run natively; older hosts only emit agent_settled.
+interface BeforeSettleEvent {
+  entries?: unknown[]
+  outcome?: "completed" | "aborted" | "error"
+}
+
+interface BeforeSettleResult {
+  entries: unknown[]
+  continue: boolean
+}
+
+interface SettledEvent {
+  aborted?: boolean
+}
+
+interface ContinuationState {
+  nativeSettle: boolean
+  inFlight: boolean
+  activityGeneration: number
+  handledGeneration: number
+  continuationCount: number
+  pendingInjectedInputs: number
+  lastDelivery: "none" | "requested" | "failed" | "suppressed"
+  lastTouched: number
+}
+
+const continuationStates = new Map<string, ContinuationState>()
+const maxContinuationSessions = 1024
+let continuationTouch = 0
+let capacityDiagnosticActive = false
+
+const workerTransports = new Map<string, ReturnType<typeof createReconcWorkerTransport>>()
+const workerTransport = (repo: string): ReturnType<typeof createReconcWorkerTransport> => {
+  const existing = workerTransports.get(repo)
+  if (existing) return existing
+  const created = createReconcWorkerTransport(
+    repo,
+    (event: string) => commandFor(repo, event),
+    (event: string, payload: JsonObject, signal?: AbortSignal, timeout?: number) => runOneShot(event, payload, repo, signal, timeout),
+    "Pi canceled the Reconc hook",
+  )
+  workerTransports.set(repo, created)
+  return created
+}
+const run = (event: string, payload: JsonObject, repo: string, signal?: AbortSignal): Promise<RunResult> =>
+  workerTransport(repo).run(event, payload, signal)
+
+const toolDecision = (event: string, result: RunResult): ToolCallEventResult | undefined => {
+  if (result.aborted) return undefined
+  const failure = failureReason(event, result)
+  if (failure) return { block: true, reason: failure }
+  if (!result.stdout) return undefined
+  const body = parseObject(result.stdout)
+  if (body?.decision === "block" && typeof body.reason === "string" && body.reason.trim() !== "") {
+    return { block: true, reason: body.reason.trim() }
+  }
+  return { block: true, reason: "Reconc returned an invalid Pi pre-tool response" }
+}
 
 const continuationState = (sessionID: string): ContinuationState | undefined => {
   const current = continuationStates.get(sessionID)

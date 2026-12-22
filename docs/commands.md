@@ -44,7 +44,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc sources` | `reconc sources [repo] [--json]` | inspect effective policy-source provenance without source bodies | text, json |
 | `reconc ci` | `reconc ci [repo] (--staged \| --base REF [--head REF]) [evidence flags] [--format text\|json\|sarif\|junit]` | evaluate Git-derived changes under policy or verify signed CI evidence | text, json, sarif, junit, file |
 | `reconc ci verify-evidence` | `reconc ci verify-evidence --evidence FILE --requirement FILE --candidate SHA --candidate-kind commit\|merge-queue [--json]` | verify signed CI evidence offline against operator-owned requirements; caller must gate the exact action; exit 0 verified, 2 blocked, 1 usage/output error | text, json |
-| `reconc impact` | `reconc impact [repo] (--candidate FILE \| --pack NAME) [--corpus FILE \| --fixture FILE] [evidence flags] [--delta-manifest FILE] [--format text\|json\|sarif\|junit\|github]` | compare an in-memory additive policy candidate over privacy-bounded replay evidence | text, json, sarif, junit, github, file |
+| `reconc impact` | `reconc impact [repo] (--candidate FILE \| --pack NAME) [--corpus FILE \| --fixture FILE] [evidence flags] [--delta-manifest FILE \| --review-deltas FILE --rationale TEXT [--expires UTC]] [--format text\|json\|sarif\|junit\|github]` | compare an in-memory additive policy candidate over privacy-bounded replay evidence | text, json, sarif, junit, github, file |
 | `reconc impact export` | `reconc impact export [repo] (--session \| evidence flags) [--complete CLASS] [--case-id ID] [--output PATH]` | export a deterministic privacy-bounded replay corpus | json, file |
 | `reconc policy` | `reconc policy author [repo] (--candidate FILE \| --detected) [authoring flags]` | validate, explain, and explicitly adopt a repository policy fragment | text, json |
 | `reconc policy author` | `reconc policy author [repo] (--candidate FILE \| --detected) [--target policies/NAME.yml] [--corpus FILE \| --fixture FILE] [evidence flags] [--apply] [--json]` | validate and explain a policy candidate, then adopt it only by explicit flag or terminal confirmation | text, json |
@@ -84,7 +84,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc audit stats` | `reconc audit stats [repo] [--json]` | aggregate audit decision statistics | text, json |
 | `reconc audit export` | `reconc audit export [repo]` | export raw audit JSONL | jsonl |
 | `reconc audit verify` | `reconc audit verify [repo] [--json]` | verify every retained record and detached chain head | text, json |
-| `reconc action` | `reconc action <evidence\|key\|log>` | initialize action state, inspect decisions, or produce technical control evidence | text, json, file |
+| `reconc action` | `reconc action <evidence\|key\|log\|reconcile>` | initialize or recover action state, inspect decisions, or produce technical control evidence | text, json, file |
 | `reconc action evidence` | `reconc action evidence <export\|verify>` | export or verify local technical control-evidence mappings | text, json, file |
 | `reconc action evidence export` | `reconc action evidence export [repo] --as-of RFC3339 [evidence flags] [--format json\|markdown] [--output PATH]` | export deterministic privacy-bounded technical control evidence | json, markdown, file |
 | `reconc action evidence verify` | `reconc action evidence verify [repo] --as-of RFC3339 [evidence flags] [--json]` | verify current technical evidence and fail unless every selected mapping is covered | text, json |
@@ -95,6 +95,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc action log stats` | `reconc action log stats [repo] [filters]` | aggregate explicit action call lifecycles | text, json |
 | `reconc action log verify` | `reconc action log verify [repo] [--json]` | verify retained action records, archives, and detached head | text, json |
 | `reconc action log export` | `reconc action log export [repo] [filters] [--output PATH]` | export complete privacy-bounded Impact Lab action cases | json, file |
+| `reconc action reconcile` | `reconc action reconcile [repo] [--reconc-home PATH] [--json]` | close calls a stopped MCP gateway left open and free their concurrency slots | text, json |
 | `reconc run` | `reconc run <on\|off\|reset\|status\|log>` | operate durable repository run control | text, json |
 | `reconc run on` | `reconc run on [repo] [--force] [--json]` | enable repository run control | text, json |
 | `reconc run off` | `reconc run off [repo] [--json]` | disable repository run control | text, json |
@@ -339,6 +340,22 @@ approval; missing elicitation support or a valid response fails closed.
 Budget-state corruption during reservation or retry is returned as a typed
 state error; it never masquerades as an empty candidate set or restored
 capacity.
+
+### `reconc action reconcile [repo] [--reconc-home PATH] [--json]`
+
+Close every call that a stopped or killed gateway left open. Such a call keeps
+its budget reservation, including its `concurrent` slot, because its outcome is
+unknown; with a small concurrency limit the next gateway would then refuse every
+call. The command frees the slots and keeps the complete reserved charge, so it
+never returns call, byte, cost, or approval budget. A pending approval bound to
+such a call becomes `unavailable` and cannot be consumed.
+
+Every gateway holds the identity key of its Reconc home for its whole lifetime.
+The command takes that key exclusively and stops with a clear message while any
+gateway runs on the same home, so a live call is never closed. Without open
+calls it reports that nothing is to be done; without action state it creates
+nothing. An interrupted run continues when the command is repeated. The report
+lists each closed call, its previous status, and its budgets.
 
 ### `reconc mcp gateway [repo] --server LABEL (--expect-lock-digest SHA256 | --allow-repository-managed-policy) --principal LABEL [trusted-context flags] -- COMMAND [ARG...]`
 
@@ -1019,7 +1036,7 @@ and publish that same immutable SHA only after exit zero. See
 for the issuer contract, exact encodings, publication recipe, trust limits,
 and migration from the legacy warning-only `ci-green-before-merge` template.
 
-### `reconc impact [repo] (--candidate FILE | --pack NAME) [--corpus FILE | --fixture FILE] [evidence flags] [--delta-manifest FILE] [--format text|json|sarif|junit|github | --json] [--output PATH]`
+### `reconc impact [repo] (--candidate FILE | --pack NAME) [--corpus FILE | --fixture FILE] [evidence flags] [--delta-manifest FILE | --review-deltas FILE --rationale TEXT [--expires UTC]] [--format text|json|sarif|junit|github | --json] [--output PATH]`
 
 Compile one additive candidate policy file or resolved preset in memory, then
 compare the fresh current policy and candidate over explicit evidence fixtures
@@ -1081,6 +1098,12 @@ case ID and identity, delta class, current and candidate outcomes, candidate
 lock digest, rationale, and either canonical UTC expiry or permanent status.
 Duplicate, wildcard, orphaned, partial, stale, expired, or digest-mismatched
 review never passes the gate.
+
+`--review-deltas FILE --rationale TEXT` writes that manifest: it acknowledges
+every gated delta of this comparison with one rationale and refuses an existing
+file. The review is permanent unless `--expires` gives a UTC time such as
+`2027-01-31T00:00:00Z`. Read the report first, commit the file, and pass it to
+later runs with `--delta-manifest`.
 
 The manifest proves that an exact delta was acknowledged; it does not prove who
 reviewed or authored the file. Reviewer identity and separation of duties must

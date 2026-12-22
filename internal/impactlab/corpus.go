@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"reconc.dev/reconc/internal/actioninspect"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/runtime"
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 // NewCorpus normalizes and sanitizes explicit evidence using the production
@@ -376,130 +378,107 @@ func rejectDuplicateCaseIDs(cases []Case) error {
 }
 
 func validateUniqueJSONKeys(body []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') {
+	if !strictjson.IsObject(body) {
 		return fmt.Errorf("impact JSON must contain an object")
 	}
-	if err := validateJSONContainer(decoder, '{'); err != nil {
-		return err
+	err := strictjson.Validate(body, strictjson.Limits{ReplaceInvalidText: true})
+	if key, _, duplicate := strictjson.DuplicateKey(err); duplicate {
+		return fmt.Errorf("duplicate or invalid JSON object key %q", key)
 	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("impact JSON must contain exactly one value")
-	}
-	return nil
+	return err
 }
 
 var rawMessageType = reflect.TypeOf(json.RawMessage{})
 
+// validateExactJSONFields requires the exact field names and value types of
+// target, where encoding/json also accepts other letter cases and null.
 func validateExactJSONFields(body []byte, target reflect.Type) error {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err := validateExactJSONValue(decoder, target, "root"); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("impact JSON must contain exactly one value")
-	}
-	return nil
+	return validateExactJSONValue(jsontext.NewDecoder(bytes.NewReader(body), jsontext.AllowInvalidUTF8(true)), target, "root")
 }
 
-func validateExactJSONValue(decoder *json.Decoder, target reflect.Type, location string) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
+func validateExactJSONValue(decoder *jsontext.Decoder, target reflect.Type, location string) error {
 	for target.Kind() == reflect.Pointer {
 		target = target.Elem()
 	}
-	if target == rawMessageType {
-		return consumeJSONToken(decoder, token)
+	if target == rawMessageType || target.Kind() == reflect.Interface {
+		return decoder.SkipValue()
 	}
-	delimiter, nested := token.(json.Delim)
+	kind := decoder.PeekKind()
 	switch target.Kind() {
 	case reflect.Struct:
-		return validateExactJSONObject(decoder, target, location, delimiter, nested)
-	case reflect.Slice, reflect.Array:
-		return validateExactJSONArray(decoder, target.Elem(), location, delimiter, nested)
+		if kind != jsontext.KindBeginObject {
+			return fmt.Errorf("impact JSON %s must be an object", location)
+		}
+		fields := exactJSONStructFields(target)
+		return validateExactJSONMembers(decoder, func(name string) error {
+			field, known := fields[name]
+			if !known {
+				return fmt.Errorf("impact JSON %s contains an unknown or incorrectly cased field", location)
+			}
+			return validateExactJSONValue(decoder, field, location+"."+name)
+		})
 	case reflect.Map:
-		return validateExactJSONMap(decoder, target, location, delimiter, nested)
-	case reflect.Interface:
-		return consumeJSONToken(decoder, token)
+		if kind != jsontext.KindBeginObject || target.Key().Kind() != reflect.String {
+			return fmt.Errorf("impact JSON %s must be a string-keyed object", location)
+		}
+		return validateExactJSONMembers(decoder, func(string) error {
+			return validateExactJSONValue(decoder, target.Elem(), location+"{}")
+		})
+	case reflect.Slice, reflect.Array:
+		if kind != jsontext.KindBeginArray {
+			return fmt.Errorf("impact JSON %s must be an array", location)
+		}
+		if _, err := decoder.ReadToken(); err != nil {
+			return err
+		}
+		for decoder.PeekKind() != jsontext.KindEndArray {
+			if err := validateExactJSONValue(decoder, target.Elem(), location+"[]"); err != nil {
+				return err
+			}
+		}
+		_, err := decoder.ReadToken()
+		return err
 	default:
-		if nested {
+		if kind == jsontext.KindBeginObject || kind == jsontext.KindBeginArray {
 			return fmt.Errorf("impact JSON %s has an invalid container value", location)
 		}
-		if !exactJSONScalarType(token, target.Kind()) {
+		if !exactJSONScalarType(kind, target.Kind()) {
 			return fmt.Errorf("impact JSON %s has an invalid scalar type", location)
 		}
-		return nil
+		return decoder.SkipValue()
 	}
 }
 
-func validateExactJSONObject(decoder *json.Decoder, target reflect.Type, location string, delimiter json.Delim, nested bool) error {
-	if !nested || delimiter != '{' {
-		return fmt.Errorf("impact JSON %s must be an object", location)
+// validateExactJSONMembers reads one object and leaves each value to member.
+func validateExactJSONMembers(decoder *jsontext.Decoder, member func(name string) error) error {
+	if _, err := decoder.ReadToken(); err != nil {
+		return err
 	}
-	fields := exactJSONStructFields(target)
-	for decoder.More() {
-		key, err := decoder.Token()
+	for decoder.PeekKind() != jsontext.KindEndObject {
+		name, err := decoder.ReadToken()
 		if err != nil {
 			return err
 		}
-		name, ok := key.(string)
-		fieldType, known := fields[name]
-		if !ok || !known {
-			return fmt.Errorf("impact JSON %s contains an unknown or incorrectly cased field", location)
-		}
-		if err := validateExactJSONValue(decoder, fieldType, location+"."+name); err != nil {
+		if err := member(name.String()); err != nil {
 			return err
 		}
 	}
-	return consumeJSONClose(decoder, '}')
+	_, err := decoder.ReadToken()
+	return err
 }
 
-func validateExactJSONArray(decoder *json.Decoder, element reflect.Type, location string, delimiter json.Delim, nested bool) error {
-	if !nested || delimiter != '[' {
-		return fmt.Errorf("impact JSON %s must be an array", location)
-	}
-	for decoder.More() {
-		if err := validateExactJSONValue(decoder, element, location+"[]"); err != nil {
-			return err
-		}
-	}
-	return consumeJSONClose(decoder, ']')
-}
-
-func validateExactJSONMap(decoder *json.Decoder, target reflect.Type, location string, delimiter json.Delim, nested bool) error {
-	if !nested || delimiter != '{' || target.Key().Kind() != reflect.String {
-		return fmt.Errorf("impact JSON %s must be a string-keyed object", location)
-	}
-	for decoder.More() {
-		if _, err := decoder.Token(); err != nil {
-			return err
-		}
-		if err := validateExactJSONValue(decoder, target.Elem(), location+"{}"); err != nil {
-			return err
-		}
-	}
-	return consumeJSONClose(decoder, '}')
-}
-
-func exactJSONScalarType(token json.Token, kind reflect.Kind) bool {
+func exactJSONScalarType(token jsontext.Kind, kind reflect.Kind) bool {
 	switch kind {
 	case reflect.String:
-		_, ok := token.(string)
-		return ok
+		return token == jsontext.KindString
 	case reflect.Bool:
-		_, ok := token.(bool)
-		return ok
+		return token == jsontext.KindTrue || token == jsontext.KindFalse
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
-		_, ok := token.(json.Number)
-		return ok
+		return token == jsontext.KindNumber
 	default:
-		return token != nil
+		return token != jsontext.KindNull
 	}
 }
 
@@ -533,72 +512,4 @@ func exactJSONStructFields(target reflect.Type) map[string]reflect.Type {
 		fields[name] = field.Type
 	}
 	return fields
-}
-
-func consumeJSONToken(decoder *json.Decoder, token json.Token) error {
-	delimiter, nested := token.(json.Delim)
-	if !nested {
-		return nil
-	}
-	for decoder.More() {
-		if delimiter == '{' {
-			if _, err := decoder.Token(); err != nil {
-				return err
-			}
-		}
-		value, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if err := consumeJSONToken(decoder, value); err != nil {
-			return err
-		}
-	}
-	close := json.Delim(']')
-	if delimiter == '{' {
-		close = '}'
-	}
-	return consumeJSONClose(decoder, close)
-}
-
-func consumeJSONClose(decoder *json.Decoder, expected json.Delim) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	if delimiter, ok := token.(json.Delim); !ok || delimiter != expected {
-		return fmt.Errorf("impact JSON container is not closed correctly")
-	}
-	return nil
-}
-
-func validateJSONContainer(decoder *json.Decoder, delimiter json.Delim) error {
-	seen := map[string]bool{}
-	for decoder.More() {
-		if delimiter == '{' {
-			key, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			text, ok := key.(string)
-			if !ok || seen[text] {
-				return fmt.Errorf("duplicate or invalid JSON object key %q", text)
-			}
-			seen[text] = true
-		}
-		value, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if nested, ok := value.(json.Delim); ok {
-			if nested != '{' && nested != '[' {
-				return fmt.Errorf("unexpected JSON delimiter")
-			}
-			if err := validateJSONContainer(decoder, nested); err != nil {
-				return err
-			}
-		}
-	}
-	_, err := decoder.Token()
-	return err
 }

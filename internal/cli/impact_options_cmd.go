@@ -18,6 +18,9 @@ type impactCompareOptions struct {
 	jsonOutput    bool
 	format        string
 	deltaManifest string
+	reviewDeltas  string
+	rationale     string
+	expires       string
 	outputPath    string
 	inputs        runtime.ExecutionInputs
 	hasEvidence   bool
@@ -37,6 +40,12 @@ func parseImpactCompareOptions(args []string, output io.Writer) (impactCompareOp
 	if len(options.corpusPaths) == 0 && !options.hasEvidence {
 		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: provide --corpus/--fixture or explicit evidence flags"}
 	}
+	if (options.reviewDeltas == "") != (options.rationale == "") || options.reviewDeltas == "" && options.expires != "" {
+		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: --review-deltas FILE requires --rationale TEXT and accepts --expires UTC"}
+	}
+	if options.reviewDeltas != "" && options.deltaManifest != "" {
+		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: --review-deltas and --delta-manifest are mutually exclusive"}
+	}
 	if options.jsonOutput && options.format != "" {
 		return options, false, &CLIError{ExitCode: 1, Message: "reconc impact: --json and --format are mutually exclusive"}
 	}
@@ -54,7 +63,8 @@ func (options *impactCompareOptions) consume(args []string, index *int, output i
 		return true, nil
 	case "--json":
 		options.jsonOutput = true
-	case "--candidate", "--pack", "--corpus", "--fixture", "--case-id", "--output", "--format", "--delta-manifest":
+	case "--candidate", "--pack", "--corpus", "--fixture", "--case-id", "--output", "--format", "--delta-manifest",
+		"--review-deltas", "--rationale", "--expires":
 		return false, options.consumeValue(flag, args, index)
 	case "--read", "--write", "--command", "--command-success", "--command-failure", "--claim":
 		return false, consumeImpactEvidence(flag, args, index, &options.inputs, &options.hasEvidence)
@@ -90,6 +100,12 @@ func (options *impactCompareOptions) consumeValue(flag string, args []string, in
 		options.format = value
 	case "--delta-manifest":
 		options.deltaManifest = value
+	case "--review-deltas":
+		options.reviewDeltas = value
+	case "--rationale":
+		options.rationale = value
+	case "--expires":
+		options.expires = value
 	}
 	return nil
 }
@@ -208,12 +224,13 @@ func parseImpactEventClasses(value string) ([]impactlab.EventClass, error) {
 }
 
 func writeImpactHelp(output io.Writer) {
-	fmt.Fprintln(output, "Usage: reconc impact [repo] (--candidate FILE | --pack NAME) [--corpus FILE | --fixture FILE] [evidence flags] [--delta-manifest FILE] [--format text|json|sarif|junit|github | --json] [--output PATH]")
+	fmt.Fprintln(output, "Usage: reconc impact [repo] (--candidate FILE | --pack NAME) [--corpus FILE | --fixture FILE] [evidence flags] [--delta-manifest FILE | --review-deltas FILE --rationale TEXT [--expires UTC]] [--format text|json|sarif|junit|github | --json] [--output PATH]")
 	fmt.Fprintln(output, "       reconc impact export [repo] (--session | evidence flags) [--complete CLASS] [--case-id ID] [--output PATH]")
 	fmt.Fprintln(output, "")
 	fmt.Fprintln(output, "Compile an additive candidate in memory and compare it with the fresh current policy over bounded replay evidence.")
 	fmt.Fprintln(output, "Evidence: --read PATH --write PATH --command CMD --command-success CMD --command-failure CMD --claim NAME")
 	fmt.Fprintln(output, "Unreviewed newly allowed or newly blocked action deltas exit 2 after rendering the report.")
+	fmt.Fprintln(output, "--review-deltas acknowledges every one of them with one rationale and writes the manifest for --delta-manifest.")
 	fmt.Fprintln(output, "Unmatched always means unmatched in this corpus, never a dead or safe rule.")
 }
 

@@ -214,7 +214,7 @@ func ValidateRegistry() error {
 	if err := validateContracts(staticRegistry.contracts); err != nil {
 		return err
 	}
-	return validateObservations(staticRegistry.observations)
+	return validateObservations(Observations())
 }
 
 func cloneContract(contract Contract) Contract {

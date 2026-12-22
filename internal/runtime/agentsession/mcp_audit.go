@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -210,18 +209,4 @@ func saturatingIncrement(value uint64) uint64 {
 		return value
 	}
 	return value + 1
-}
-
-// SortedMCPClassifiedCounts makes text and JSON-adjacent renderers stable.
-func SortedMCPClassifiedCounts(summary MCPAuditSummary) []string {
-	keys := make([]string, 0, len(summary.Classified))
-	for key := range summary.Classified {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	out := make([]string, 0, len(keys))
-	for _, key := range keys {
-		out = append(out, fmt.Sprintf("%s=%d", key, summary.Classified[key]))
-	}
-	return out
 }

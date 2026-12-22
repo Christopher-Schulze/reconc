@@ -4,7 +4,7 @@
 #   make build              -- build the reconc binary for the host OS/arch
 #   make test-fast          -- run cached root/template tests with bounded package parallelism
 #   make test               -- commit gate: formatting, publication audit, cached root/template tests
-#   make release-check      -- pre-release gate: tidy, vet, staticcheck, govulncheck, uncached race suites, release trust, self-hosting
+#   make release-check      -- pre-release gate: tidy, vet, staticcheck, unreachable code, govulncheck, uncached race suites, release trust, self-hosting
 #   make test-langchain     -- run the pinned disposable LangChain proof
 #   make fmt-check          -- reject unformatted non-ignored Go sources
 #   make fmt                -- format all Go sources
@@ -124,6 +124,7 @@ release-check: check-test-parallelism
 	(cd harness/template && $(GO) mod tidy -diff)
 	$(MAKE) --no-print-directory vet
 	$(MAKE) --no-print-directory lint
+	$(GO) run ./scripts/audits/unreachable-code
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) $(PKG)
 	(cd harness/template && $(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...)
 	$(GO) test -vet=off -p=$(TEST_PARALLELISM) -race -count=1 -timeout 20m $(PKG)

@@ -2323,7 +2323,7 @@ func TestRunSessionBriefingBoundsCurrentPolicyFeedback(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t,
 		"rules:\n  - id: r1\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: m\n")
-	state, err := agentsession.InitializeSessionState(repo, "briefing-bounds")
+	state, err := startTestSession(repo, "briefing-bounds")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2363,7 +2363,7 @@ func TestRunSessionBriefingBoundsCurrentPolicyFeedback(t *testing.T) {
 func TestRunSessionBriefingPreservesExactPolicyRuleID(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t, "rules: []\n")
-	state, err := agentsession.InitializeSessionState(repo, "briefing-exact-rule-id")
+	state, err := startTestSession(repo, "briefing-exact-rule-id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2409,7 +2409,7 @@ func TestRunSessionBriefingReportsOversizedSavedPolicyReport(t *testing.T) {
 	// A long report path must not truncate the reason out of the bounded text.
 	t.Setenv("RECONC_HOME", filepath.Join(t.TempDir(), strings.Repeat("long-temporary-directory/", 12)))
 	repo := makeAssertRepo(t, "rules: []\n")
-	state, err := agentsession.InitializeSessionState(repo, "briefing-oversize")
+	state, err := startTestSession(repo, "briefing-oversize")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2446,7 +2446,7 @@ func TestRunSessionBriefingReportsOversizedSavedPolicyReport(t *testing.T) {
 func TestRunSessionBriefingReportsWrongRootSavedPolicyReport(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t, "rules: []\n")
-	state, err := agentsession.InitializeSessionState(repo, "briefing-wrong-root")
+	state, err := startTestSession(repo, "briefing-wrong-root")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2479,7 +2479,7 @@ func TestRunSessionBriefingReportsWrongRootSavedPolicyReport(t *testing.T) {
 func TestRunSessionBriefingKeepsReportHistoricalWhenLockfileIsStale(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t, "rules:\n  - id: current-rule\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: current\n")
-	state, err := agentsession.InitializeSessionState(repo, "briefing-stale-lock")
+	state, err := startTestSession(repo, "briefing-stale-lock")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3201,15 +3201,15 @@ func TestRunCIStagedInheritsReadButRejectsUnboundCommandEvidence(t *testing.T) {
 		t.Fatalf("session start failed: %s", result.Stderr)
 	}
 	readPayload := `{"session_id":"s1","tool_name":"Read","tool_input":{"file_path":"docs/architecture.md"}}`
-	if result := agentsession.RunPostToolUse(repo, []byte(readPayload)); result.ExitCode != 0 || result.Stderr != "" {
+	if result := recordTestToolUse(repo, []byte(readPayload)); result.ExitCode != 0 || result.Stderr != "" {
 		t.Fatalf("read post tool failed: exit=%d stderr=%s", result.ExitCode, result.Stderr)
 	}
 	writePayload := `{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"src/main.go"}}`
-	if result := agentsession.RunPostToolUse(repo, []byte(writePayload)); result.ExitCode != 0 || result.Stderr != "" {
+	if result := recordTestToolUse(repo, []byte(writePayload)); result.ExitCode != 0 || result.Stderr != "" {
 		t.Fatalf("write post tool failed: exit=%d stderr=%s", result.ExitCode, result.Stderr)
 	}
 	payload := `{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"cd tools/reconc && go test ./..."},"tool_response":{"exit_code":0}}`
-	if result := agentsession.RunPostToolUse(repo, []byte(payload)); result.ExitCode != 0 || result.Stderr != "" {
+	if result := recordTestToolUse(repo, []byte(payload)); result.ExitCode != 0 || result.Stderr != "" {
 		t.Fatalf("post tool failed: exit=%d stderr=%s", result.ExitCode, result.Stderr)
 	}
 

@@ -763,17 +763,6 @@ func clonePlatform(platform Platform) Platform {
 	return platform
 }
 
-// PrimaryNativeEvent derives the advertised host event from the first
-// non-compatibility binding.
-func (capability Capability) PrimaryNativeEvent() string {
-	for _, binding := range capability.Bindings {
-		if !binding.Compatibility {
-			return binding.NativeEvent
-		}
-	}
-	return ""
-}
-
 func validatePlatform(platform Platform) error {
 	nativeEvents := map[string]struct{}{}
 	runtimeEvents := map[string]struct{}{}

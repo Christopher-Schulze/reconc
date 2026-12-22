@@ -161,14 +161,6 @@ func TestMCPApprovalResultRejectsInvalidConstructionAndUnsupportedClientIsBounde
 	if _, err := BuildMCPInputRequired(request, "not base64url!"); err == nil {
 		t.Fatal("unsealed MCP request state was accepted")
 	}
-	failure, err := UnsupportedMCPApproval(request.CallID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if failure.Outcome != "approval_required" || failure.ReasonCode != action.ReasonApprovalRequired ||
-		failure.DispatchStatus != "not_dispatched" || failure.DeliveryStatus != "blocked" {
-		t.Fatalf("unsupported MCP result = %#v", failure)
-	}
 }
 
 func bytesReplace(value, old, replacement string) string {

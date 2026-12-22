@@ -2,7 +2,6 @@ package usercli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -317,17 +316,6 @@ func validatePurgeInventory(paths receiptPaths, receiptPresent bool) error {
 		return fmt.Errorf("unknown installation state retained: %s", strings.Join(unknown, ", "))
 	}
 	return nil
-}
-
-func EncodeLifecycle(report *LifecycleReport) ([]byte, error) {
-	if report == nil {
-		return nil, errors.New("lifecycle report is required")
-	}
-	body, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("encode lifecycle report: %w", err)
-	}
-	return append(body, '\n'), nil
 }
 
 func supportedDirectTarget() bool {

@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"unicode/utf8"
+
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 var (
@@ -189,84 +191,12 @@ func readBundleFile(filePath string) ([]byte, error) {
 }
 
 func validateJSONKeys(body []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	first, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	if delimiter, ok := first.(json.Delim); !ok || delimiter != '{' {
+	if !strictjson.IsObject(body) {
 		return errors.New("root value must be an object")
 	}
-	if err := validateJSONContainer(decoder, '{'); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("multiple JSON values are not allowed")
-		}
-		return err
-	}
-	return nil
-}
-
-func validateJSONContainer(decoder *json.Decoder, delimiter json.Delim) error {
-	seen := map[string]bool{}
-	for decoder.More() {
-		if delimiter == '{' {
-			if err := readUniqueJSONObjectKey(decoder, seen); err != nil {
-				return err
-			}
-		}
-		value, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if err := validateNestedJSONToken(decoder, value); err != nil {
-			return err
-		}
-	}
-	return validateJSONClosingDelimiter(decoder, delimiter)
-}
-
-func readUniqueJSONObjectKey(decoder *json.Decoder, seen map[string]bool) error {
-	keyToken, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	key, ok := keyToken.(string)
-	if !ok {
-		return errors.New("object key is not a string")
-	}
-	if seen[key] {
+	err := strictjson.Validate(body, strictjson.Limits{ReplaceInvalidText: true})
+	if key, _, duplicate := strictjson.DuplicateKey(err); duplicate {
 		return fmt.Errorf("duplicate object key %q", key)
 	}
-	seen[key] = true
-	return nil
-}
-
-func validateNestedJSONToken(decoder *json.Decoder, value json.Token) error {
-	nested, ok := value.(json.Delim)
-	if !ok {
-		return nil
-	}
-	if nested != '{' && nested != '[' {
-		return errors.New("unexpected JSON delimiter")
-	}
-	return validateJSONContainer(decoder, nested)
-}
-
-func validateJSONClosingDelimiter(decoder *json.Decoder, delimiter json.Delim) error {
-	closing, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	want := json.Delim('}')
-	if delimiter == '[' {
-		want = ']'
-	}
-	if closing != want {
-		return errors.New("mismatched JSON delimiter")
-	}
-	return nil
+	return err
 }

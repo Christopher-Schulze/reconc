@@ -173,18 +173,6 @@ func normalizeRuntimeName(value string) string {
 	return value
 }
 
-// RunPassiveEvent validates a lifecycle payload and ensures its session exists
-// without treating passive host events as policy evidence. Grok exposes a
-// richer lifecycle than Reconc needs for policy evaluation; liveness is
-// recorded by the central dispatcher after this handler succeeds.
-func RunPassiveEvent(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (passive, warn): %s", err)}
-	}
-	return runPassiveEventResolved(root.path, payloadBytes)
-}
-
 func runPassiveEventResolved(root string, payloadBytes []byte) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {
@@ -233,34 +221,7 @@ func logRunContinuationDecision(repoRoot, branch string, payload *HookPayload, r
 	})
 }
 
-// RunPreToolUse evaluates whether the tool-use about to happen would
-// violate command safety or deny_write / blocking require_read rules.
-// If it would, returns exit 2 with a human-readable explanation on
-// stderr so Claude Code surfaces it to the agent.
-func RunPreToolUse(repoRoot string, payloadBytes []byte) Result {
-	payload, err := ParsePayload(payloadBytes)
-	if err != nil {
-		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (pre): %s", err)}
-	}
-	if !payload.IsCommandTool() && !payload.IsWriteTool() {
-		return Result{ExitCode: 0}
-	}
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (pre): %s", err)}
-	}
-	return runPreToolUseParsedWithEvaluator(root.path, payload, runtime.NewEvaluator())
-}
-
-func runPreToolUseResolved(root string, payloadBytes []byte) Result {
-	return runPreToolUseResolvedWithEvaluator(root, payloadBytes, runtime.NewEvaluator())
-}
-
-func runPreToolUseResolvedWithEvaluator(root string, payloadBytes []byte, evaluator *runtime.Evaluator) Result {
-	return runPreToolUseResolvedWithEvaluatorAndStopCache(root, payloadBytes, evaluator, nil)
-}
-
-func runPreToolUseResolvedWithEvaluatorAndStopCache(
+func runPreToolUseResolved(
 	root string,
 	payloadBytes []byte,
 	evaluator *runtime.Evaluator,
@@ -271,23 +232,10 @@ func runPreToolUseResolvedWithEvaluatorAndStopCache(
 		// Fail-closed per threat model.
 		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (pre): %s", err)}
 	}
-	return runPreToolUseParsedWithEvaluatorAndStopCache(root, payload, evaluator, stopCache)
+	return runPreToolUseParsed(root, payload, evaluator, gitAliasSnapshot{}, stopCache)
 }
 
-func runPreToolUseParsedWithEvaluator(root string, payload *HookPayload, evaluator *runtime.Evaluator) Result {
-	return runPreToolUseParsedWithEvaluatorAndStopCache(root, payload, evaluator, nil)
-}
-
-func runPreToolUseParsedWithEvaluatorAndStopCache(
-	root string,
-	payload *HookPayload,
-	evaluator *runtime.Evaluator,
-	stopCache *StopDecisionCache,
-) Result {
-	return runPreToolUseParsedWithEvaluatorAndAliasSnapshotAndStopCache(root, payload, evaluator, gitAliasSnapshot{}, stopCache)
-}
-
-func runPreToolUseParsedWithEvaluatorAndAliasSnapshotAndStopCache(
+func runPreToolUseParsed(
 	root string,
 	payload *HookPayload,
 	evaluator *runtime.Evaluator,
@@ -368,7 +316,7 @@ func evaluatePreToolUseParsed(
 			trialState.WritePaths = append(append([]string(nil), trialState.WritePaths...), literalWrites...)
 		}
 		paths := pathidentity.NewProspectiveResolver()
-		report, err := runPreCommandPolicyCheckWithEvaluator(evaluator, paths, root, trialState, commandWrites, payload.Command())
+		report, err := runPreCommandPolicyCheck(evaluator, paths, root, trialState, commandWrites, payload.Command())
 		if err != nil {
 			if isLockfileError(err) {
 				// A stale lockfile blocks every gated command, including the
@@ -387,7 +335,7 @@ func evaluatePreToolUseParsed(
 			return resultWithPolicyDecision(Result{ExitCode: 2, Stderr: firstLinesForViolations(violations, "reconc blocked this command before execution.")}, policyReports...)
 		}
 		if len(literalWrites) > 0 && !declared {
-			writeReport, writeErr := runPreWritePolicyCheckWithEvaluator(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, commandWrites, state.WriteEpochs, state.Commands, state.CommandResults, claims)
+			writeReport, writeErr := runPreWritePolicyCheck(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, commandWrites, state.WriteEpochs, state.Commands, state.CommandResults, claims)
 			if writeErr != nil {
 				return Result{ExitCode: 2, Stderr: preCheckFailureMessage("pre", "command write check", writeErr)}
 			}
@@ -414,7 +362,7 @@ func evaluatePreToolUseParsed(
 				return Result{ExitCode: 2, Stderr: "reconc hook (pre): " + staleErr.Error()}
 			}
 			if declared {
-				writeReport, writeErr := runPreWritePolicyCheckWithEvaluator(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, commandWrites, state.WriteEpochs, state.Commands, state.CommandResults, claims)
+				writeReport, writeErr := runPreWritePolicyCheck(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, commandWrites, state.WriteEpochs, state.Commands, state.CommandResults, claims)
 				if writeErr != nil {
 					return Result{ExitCode: 2, Stderr: preCheckFailureMessage("pre", "command write check", writeErr)}
 				}
@@ -470,7 +418,7 @@ func evaluatePreToolUseParsed(
 	}
 	trialWrites := append([]string{}, state.WritePaths...)
 	trialWrites = append(trialWrites, pendingWrites...)
-	report, err := runPreWritePolicyCheckWithEvaluator(evaluator, nil, root, state.ReadPaths, trialWrites, pendingWrites,
+	report, err := runPreWritePolicyCheck(evaluator, nil, root, state.ReadPaths, trialWrites, pendingWrites,
 		state.WriteEpochs, state.Commands, state.CommandResults, claims)
 	if err != nil {
 		if isLockfileError(err) {
@@ -520,51 +468,6 @@ func evaluatePreToolUseParsed(
 	}, report)
 }
 
-// RunPermissionRequest denies approval prompts that would violate the
-// same pre-execution write policy as PreToolUse. It intentionally never
-// auto-allows requests; no decision leaves the platform's normal prompt
-// flow intact.
-func RunPermissionRequest(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		body, encodeErr := PermissionRequestDenial(fmt.Sprintf("reconc hook (pre): %s", err))
-		if encodeErr != nil {
-			return resultWithEncodingError(Result{}, encodeErr)
-		}
-		return Result{ExitCode: 0, Stdout: body}
-	}
-	return runPermissionRequestResolved(root.path, payloadBytes)
-}
-
-func runPermissionRequestResolved(root string, payloadBytes []byte) Result {
-	pre := runPreToolUseResolved(root, payloadBytes)
-	if pre.ExitCode == 0 {
-		return Result{ExitCode: 0}
-	}
-	reason := strings.TrimSpace(pre.Stderr)
-	if reason == "" {
-		reason = "reconc denied this permission request before execution."
-	}
-	body, err := PermissionRequestDenial(reason)
-	if err != nil {
-		return resultWithEncodingError(Result{}, err)
-	}
-	return Result{ExitCode: 0, Stdout: body}
-}
-
-// RunPostToolUse records the tool-use as evidence.
-// Always exit 0 -- blocking here would be disruptive without
-// preventing damage. Stop is the hard policy-enforcement point; running the
-// full Stop policy after every write/shell event turns multi-edit agent runs
-// into repeated repo-wide audits.
-func RunPostToolUse(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (post, warn): %s", err)}
-	}
-	return runPostToolUseResolved(root.path, payloadBytes)
-}
-
 func runPostToolUseResolved(root string, payloadBytes []byte) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {
@@ -601,15 +504,6 @@ func runPostToolUseParsed(root string, payload *HookPayload) Result {
 	return Result{ExitCode: 0}
 }
 
-// RunPostToolUseFailure records a failed command outcome. Always exit 0.
-func RunPostToolUseFailure(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (post-fail, warn): %s", err)}
-	}
-	return runPostToolUseFailureResolved(root.path, payloadBytes)
-}
-
 func runPostToolUseFailureResolved(root string, payloadBytes []byte) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {
@@ -643,17 +537,6 @@ func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
 	return result
 }
 
-// RunPostToolUseComplete records only successful tool evidence and routes an
-// explicit failure through the failure observer. Runtimes like Devin provide
-// one post-tool event instead of separate success and failure events.
-func RunPostToolUseComplete(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (post-complete, warn): %s", err)}
-	}
-	return runPostToolUseCompleteResolved(root.path, payloadBytes)
-}
-
 func runPostToolUseCompleteResolved(root string, payloadBytes []byte) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {
@@ -667,18 +550,6 @@ func runPostToolUseCompleteParsed(root string, payload *HookPayload) Result {
 		return runPostToolUseFailureParsed(root, payload)
 	}
 	return runPostToolUseParsed(root, payload)
-}
-
-// RunPostToolUseCompleteStrict requires an explicit, internally consistent
-// shell outcome. OpenCode, Kilo, OMP, and Pi emit post-tool events even when a child
-// process exits unsuccessfully, so completion of the host callback alone is
-// not evidence that the command succeeded.
-func RunPostToolUseCompleteStrict(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (post-complete, warn): %s", err)}
-	}
-	return runPostToolUseCompleteStrictResolved(root.path, payloadBytes)
 }
 
 func runPostToolUseCompleteStrictResolved(root string, payloadBytes []byte) Result {
@@ -1021,10 +892,10 @@ func commandResultFromPayload(state SessionState, payload *HookPayload, outcome 
 	return result
 }
 
-// runCheckAndSaveWithEvaluator runs the evaluator and also writes the
+// runCheckAndSave runs the evaluator and also writes the
 // resulting CheckReport to the session's reports/ file so later inspection
 // (`reconc why`, `reconc fix`, agent tooling) finds the latest view.
-func runCheckAndSaveWithEvaluator(
+func runCheckAndSave(
 	evaluator *runtime.Evaluator,
 	repoRoot, sessionID string,
 	inputs runtime.ExecutionInputs,
@@ -1039,9 +910,9 @@ func runCheckAndSaveWithEvaluator(
 	return report, nil
 }
 
-// runPreWritePolicyCheckWithEvaluator judges a write. paths is the request's
+// runPreWritePolicyCheck judges a write. paths is the request's
 // shared prospective resolver; nil gives the check its own.
-func runPreWritePolicyCheckWithEvaluator(
+func runPreWritePolicyCheck(
 	evaluator *runtime.Evaluator,
 	paths *pathidentity.ProspectiveResolver,
 	repoRoot string,
@@ -1055,9 +926,9 @@ func runPreWritePolicyCheckWithEvaluator(
 	return evaluator.CheckRepoPolicyForPreWriteContext(hookEvaluationContext(paths, pendingWrites), repoRoot, inputs)
 }
 
-// runPreCommandPolicyCheckWithEvaluator judges a command. paths is the
+// runPreCommandPolicyCheck judges a command. paths is the
 // request's shared prospective resolver; nil gives the check its own.
-func runPreCommandPolicyCheckWithEvaluator(evaluator *runtime.Evaluator, paths *pathidentity.ProspectiveResolver, repoRoot string, state SessionState, pendingWrites []string, command string) (*runtime.CheckReport, error) {
+func runPreCommandPolicyCheck(evaluator *runtime.Evaluator, paths *pathidentity.ProspectiveResolver, repoRoot string, state SessionState, pendingWrites []string, command string) (*runtime.CheckReport, error) {
 	claims, err := claimsForEvaluation(repoRoot, state)
 	if err != nil {
 		return nil, err

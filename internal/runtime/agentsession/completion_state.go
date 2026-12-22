@@ -312,7 +312,7 @@ func RewriteSessionReport(repoRoot, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repoRoot, state, runtime.NewEvaluator(), nil, nil)
+	_, err = checkStopPolicy(repoRoot, state, runtime.NewEvaluator(), nil, nil, nil)
 	return err
 }
 

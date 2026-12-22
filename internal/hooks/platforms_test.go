@@ -1,8 +1,11 @@
 package hooks
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -176,6 +179,10 @@ func TestCursorEventDispositionsAreCompleteAndGeneratorExact(t *testing.T) {
 	if err := json.Unmarshal([]byte(artifact.Content), &document); err != nil {
 		t.Fatal(err)
 	}
+	documentation, err := os.ReadFile(filepath.Join("..", "..", "docs", "documentation.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	dispositions := CursorEventDispositions()
 	if len(dispositions) != 21 {
 		t.Fatalf("Cursor event dispositions = %d, want 21", len(dispositions))
@@ -186,6 +193,9 @@ func TestCursorEventDispositionsAreCompleteAndGeneratorExact(t *testing.T) {
 			t.Fatalf("missing or duplicate Cursor event disposition: %#v", disposition)
 		}
 		seen[disposition.NativeEvent] = true
+		if !bytes.Contains(documentation, []byte("`"+disposition.NativeEvent+"`")) {
+			t.Errorf("host-integration documentation omits Cursor event %q", disposition.NativeEvent)
+		}
 		_, generated := document.Hooks[disposition.NativeEvent]
 		if generated != disposition.Install {
 			t.Fatalf("%s generated=%v install=%v", disposition.NativeEvent, generated, disposition.Install)

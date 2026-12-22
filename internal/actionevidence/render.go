@@ -32,20 +32,6 @@ func MarshalJSON(report Report) ([]byte, error) {
 	return body, nil
 }
 
-func DecodeReport(body []byte) (Report, error) {
-	if len(body) == 0 || len(body) > MaxReportBytes {
-		return Report{}, fmt.Errorf("action evidence report must contain 1 to %d bytes", MaxReportBytes)
-	}
-	var report Report
-	if err := decodeStrictObject(body, &report); err != nil {
-		return Report{}, fmt.Errorf("decode action evidence report: %w", err)
-	}
-	if err := ValidateReport(report); err != nil {
-		return Report{}, err
-	}
-	return report, nil
-}
-
 func ValidateReport(report Report) error {
 	if report.Schema != ReportSchema || report.FormatVersion != FormatVersion ||
 		report.Disclaimer != Disclaimer || !report.OverallStatus.Valid() ||

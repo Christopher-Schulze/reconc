@@ -1,9 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -40,6 +44,14 @@ func installGeneratedHookScaffold(t *testing.T, root string) {
   require_pi_extension: true
   require_zcode_hooks: true
 `)
+	wrapper, err := os.ReadFile(filepath.Join("..", "..", "..", "bin", "hook"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "tools/reconc/bin/hook", string(wrapper))
+	if err := os.Chmod(filepath.Join(root, "tools", "reconc", "bin", "hook"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, relative := range generatedHookScaffoldFiles {
 		data, err := os.ReadFile(filepath.Join("..", "repo-root-scaffold", filepath.FromSlash(relative)))
 		if err != nil {
@@ -49,7 +61,49 @@ func installGeneratedHookScaffold(t *testing.T, root string) {
 	}
 }
 
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if builtReconcDirectory != "" {
+		_ = os.RemoveAll(builtReconcDirectory)
+	}
+	os.Exit(code)
+}
+
+var builtReconcDirectory string
+
+// buildReconc builds the CLI of this checkout once. The audit asks it for the
+// hook contract, so the tests run against the real answer.
+var buildReconc = sync.OnceValues(func() (string, error) {
+	directory, err := os.MkdirTemp("", "reconc-audit-cli-")
+	if err != nil {
+		return "", err
+	}
+	builtReconcDirectory = directory
+	name := "reconc"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	command := exec.Command("go", "build", "-o", filepath.Join(directory, name), "./cmd/reconc")
+	command.Dir = filepath.Join("..", "..", "..")
+	if output, err := command.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build reconc: %w\n%s", err, output)
+	}
+	return directory, nil
+})
+
+func useBuiltReconc(t *testing.T) {
+	t.Helper()
+	directory, err := buildReconc()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RECONC_HOME", t.TempDir())
+}
+
 func TestAuditAgentHooksAcceptsAllGeneratedPlatforms(t *testing.T) {
+	useBuiltReconc(t)
 	root := t.TempDir()
 	installGeneratedHookScaffold(t, root)
 
@@ -58,248 +112,71 @@ func TestAuditAgentHooksAcceptsAllGeneratedPlatforms(t *testing.T) {
 	}
 }
 
-func TestAuditAgentHooksRejectsMissingGeneratedPlatformContracts(t *testing.T) {
+func TestAuditAgentHooksRejectsContractDrift(t *testing.T) {
+	useBuiltReconc(t)
 	tests := []struct {
-		name     string
-		relative string
-		token    string
+		name, relative, current, replacement string
 	}{
-		{name: "codex config", relative: ".codex/config.toml", token: "hooks = true"},
-		{name: "codex hooks", relative: ".codex/hooks.json", token: "codex-subagent-stop"},
-		{name: "GitHub Copilot hooks", relative: ".github/hooks/reconc.json", token: "copilot-subagent-stop"},
-		{name: "cursor hooks", relative: ".cursor/hooks.json", token: "cursor-session-end"},
-		{name: "claude hooks", relative: ".claude/settings.json", token: "claude-compaction-recovery"},
-		{name: "devin hooks", relative: ".devin/hooks.v1.json", token: "devin-user-prompt-submit"},
-		{name: "opencode plugin", relative: ".opencode/plugins/reconc.js", token: "opencode-pre-compaction"},
-		{name: "antigravity hooks", relative: ".agents/hooks.json", token: "antigravity-post-invocation"},
-		{name: "kilo plugin", relative: ".kilo/plugin/reconc.js", token: "kilo-user-prompt-submit"},
-		{name: "grok hooks", relative: ".grok/hooks/reconc.json", token: "grok-notification"},
-		{name: "OMP extension", relative: ".omp/extensions/reconc.ts", token: "omp-post-compaction"},
-		{name: "Pi extension", relative: ".pi/extensions/reconc.ts", token: "pi-continuation-requested"},
-		{name: "ZCode hooks", relative: ".zcode/config.json", token: "zcode-permission-request"},
+		{"codex config", ".codex/config.toml", "hooks = true", "hooks = false"},
+		{"codex route", ".codex/hooks.json", "codex-subagent-stop", "route-removed"},
+		{"GitHub Copilot route", ".github/hooks/reconc.json", "copilot-subagent-stop", "route-removed"},
+		{"cursor route", ".cursor/hooks.json", "cursor-session-end", "route-removed"},
+		{"claude route", ".claude/settings.json", "claude-compaction-recovery", "route-removed"},
+		{"devin route", ".devin/hooks.v1.json", "devin-user-prompt-submit", "route-removed"},
+		{"opencode route", ".opencode/plugins/reconc.js", "opencode-pre-compaction", "route-removed"},
+		{"antigravity route", ".agents/hooks.json", "antigravity-post-invocation", "route-removed"},
+		{"kilo route", ".kilo/plugin/reconc.js", "kilo-user-prompt-submit", "route-removed"},
+		{"grok route", ".grok/hooks/reconc.json", "grok-notification", "route-removed"},
+		{"OMP route", ".omp/extensions/reconc.ts", "omp-post-compaction", "route-removed"},
+		{"Pi route", ".pi/extensions/reconc.ts", "pi-continuation-", "route-removed-"},
+		{"ZCode route", ".zcode/config.json", "zcode-permission-request", "route-removed"},
+		{"devin guard timeout", ".devin/hooks.v1.json", `"timeout": 10`, `"timeout": 120`},
+		{"antigravity guard timeout", ".agents/hooks.json", `"timeout": 10`, `"timeout": 120`},
+		{"grok guard timeout", ".grok/hooks/reconc.json", `"timeout": 10`, `"timeout": 120`},
+		{"grok observation timeout", ".grok/hooks/reconc.json", `"timeout": 5`, `"timeout": 120`},
+		{"GitHub Copilot timeout", ".github/hooks/reconc.json", `"timeoutSec": 10`, `"timeoutSec": 120`},
+		{"GitHub Copilot directory", ".github/hooks/reconc.json", `"cwd": "."`, `"cwd": ".."`},
+		{"OMP Stop budget", ".omp/extensions/reconc.ts", `"omp-stop":{"timeoutMilliseconds":29000`, `"omp-stop":{"timeoutMilliseconds":120000`},
+		{"Pi Stop budget", ".pi/extensions/reconc.ts", `"pi-stop":{"timeoutMilliseconds":30000`, `"pi-stop":{"timeoutMilliseconds":120000`},
+		{"ZCode Stop budget", ".zcode/config.json", `"timeoutMs": 30000`, `"timeoutMs": 120000`},
+		{"cursor login shell", ".cursor/hooks.json", "sh -c '", "sh -lc '"},
+		{"antigravity login shell", ".agents/hooks.json", "sh -c '", "sh -lc '"},
+		{"opencode project state", ".opencode/plugins/reconc.js", "\n", "\n// .reconc/runloop\n"},
+		{"kilo pinned binary", ".kilo/plugin/reconc.js", "\n", "\n// reconc-0.6.0-darwin-arm64\n"},
 	}
-
+	root := t.TempDir()
+	installGeneratedHookScaffold(t, root)
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			installGeneratedHookScaffold(t, root)
-			path := filepath.Join(root, filepath.FromSlash(test.relative))
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(test.relative)))
 			if err != nil {
 				t.Fatal(err)
 			}
-			content := string(data)
-			if !strings.Contains(content, test.token) {
-				t.Fatalf("fixture %s does not contain %q", test.relative, test.token)
+			if !strings.Contains(string(data), test.current) {
+				t.Fatalf("fixture %s does not contain %q", test.relative, test.current)
 			}
-			writeFile(t, root, test.relative, strings.ReplaceAll(content, test.token, "reconc-route-removed"))
+			writeFile(t, root, test.relative, strings.ReplaceAll(string(data), test.current, test.replacement))
+			defer writeFile(t, root, test.relative, string(data))
 
-			failures := auditAgentHooks(root)
-			if !containsFailure(failures, "missing required Reconc hook token") {
-				t.Fatalf("missing %s contract must fail the audit:\n%s", test.name, strings.Join(failures, "\n"))
+			if failures := auditAgentHooks(root); len(failures) != 1 || !strings.Contains(failures[0], test.relative) {
+				t.Fatalf("drift in %s must fail exactly once, got:\n%s", test.relative, strings.Join(failures, "\n"))
 			}
 		})
 	}
 }
 
-func TestAuditAgentHooksRejectsStaleTimeoutBudgets(t *testing.T) {
-	for _, relative := range []string{
-		".devin/hooks.v1.json",
-		".agents/hooks.json",
-		".grok/hooks/reconc.json",
-	} {
-		t.Run(relative, func(t *testing.T) {
-			root := t.TempDir()
-			installGeneratedHookScaffold(t, root)
-			path := filepath.Join(root, filepath.FromSlash(relative))
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			content := string(data)
-			if !strings.Contains(content, `"timeout": 10`) {
-				t.Fatalf("fixture %s has no 10-second guard budget", relative)
-			}
-			writeFile(t, root, relative, strings.Replace(content, `"timeout": 10`, `"timeout": 120`, 1))
-
-			failures := auditAgentHooks(root)
-			if !containsFailure(failures, "timeout for") {
-				t.Fatalf("stale %s timeout must fail the audit:\n%s", relative, strings.Join(failures, "\n"))
-			}
-		})
-	}
-}
-
-func TestAuditAgentHooksRejectsStaleGrokObservationTimeout(t *testing.T) {
+func TestAuditAgentHooksRejectsMissingFilesAndBinary(t *testing.T) {
+	useBuiltReconc(t)
 	root := t.TempDir()
 	installGeneratedHookScaffold(t, root)
-	relative := ".grok/hooks/reconc.json"
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if err := os.Remove(filepath.Join(root, ".cursor", "hooks.json")); err != nil {
 		t.Fatal(err)
 	}
-	content := string(data)
-	if !strings.Contains(content, `"timeout": 5`) {
-		t.Fatal("generated Grok artifact has no observation timeout")
+	if failures := auditAgentHooks(root); len(failures) != 1 || !strings.Contains(failures[0], "reconc hook install cursor") {
+		t.Fatalf("missing Cursor hooks = %v", failures)
 	}
-	writeFile(t, root, relative, strings.Replace(content, `"timeout": 5`, `"timeout": 120`, 1))
-	if failures := auditAgentHooks(root); !containsFailure(failures, "timeout for") {
-		t.Fatalf("stale Grok observation timeout must fail the audit:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditAgentHooksRejectsStaleGitHubCopilotTimeout(t *testing.T) {
-	root := t.TempDir()
-	installGeneratedHookScaffold(t, root)
-	relative := ".github/hooks/reconc.json"
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := string(data)
-	if !strings.Contains(content, `"timeoutSec": 10`) {
-		t.Fatal("generated GitHub Copilot artifact has no guard timeout")
-	}
-	writeFile(t, root, relative, strings.Replace(content, `"timeoutSec": 10`, `"timeoutSec": 120`, 1))
-	if failures := auditAgentHooks(root); !containsFailure(failures, "timeout for") {
-		t.Fatalf("stale GitHub Copilot timeout must fail the audit:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditAgentHooksRejectsStaleOMPStopBudget(t *testing.T) {
-	root := t.TempDir()
-	installGeneratedHookScaffold(t, root)
-	relative := ".omp/extensions/reconc.ts"
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := string(data)
-	const current = `"omp-stop":{"timeoutMilliseconds":29000`
-	if !strings.Contains(content, current) {
-		t.Fatal("generated OMP extension has no 29-second Stop budget")
-	}
-	writeFile(t, root, relative, strings.Replace(content, current, `"omp-stop":{"timeoutMilliseconds":120000`, 1))
-	if failures := auditAgentHooks(root); !containsFailure(failures, "missing required Reconc hook token") {
-		t.Fatalf("stale OMP Stop budget must fail the audit:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditAgentHooksRejectsStalePiStopBudget(t *testing.T) {
-	root := t.TempDir()
-	installGeneratedHookScaffold(t, root)
-	relative := ".pi/extensions/reconc.ts"
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := string(data)
-	const current = `"pi-stop":{"timeoutMilliseconds":30000`
-	if !strings.Contains(content, current) {
-		t.Fatal("generated Pi extension has no 30-second settled budget")
-	}
-	writeFile(t, root, relative, strings.Replace(content, current, `"pi-stop":{"timeoutMilliseconds":120000`, 1))
-	if failures := auditAgentHooks(root); !containsFailure(failures, "missing required Reconc hook token") {
-		t.Fatalf("stale Pi Stop budget must fail the audit:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditAgentHooksRejectsZCodeContractDrift(t *testing.T) {
-	root := t.TempDir()
-	installGeneratedHookScaffold(t, root)
-	relative := ".zcode/config.json"
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := string(data)
-	if !strings.Contains(content, `"timeoutMs": 30000`) {
-		t.Fatal("generated ZCode config has no 30-second Stop budget")
-	}
-	writeFile(t, root, relative, strings.Replace(content, `"timeoutMs": 30000`, `"timeoutMs": 120000`, 1))
-	if failures := auditAgentHooks(root); !containsFailure(failures, "drifted process, args, matcher, or timeout contract") {
-		t.Fatalf("ZCode contract drift must fail the audit:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditAgentHooksRejectsGitHubCopilotContractDrift(t *testing.T) {
-	root := t.TempDir()
-	installGeneratedHookScaffold(t, root)
-	relative := ".github/hooks/reconc.json"
-	path := filepath.Join(root, filepath.FromSlash(relative))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := string(data)
-	if !strings.Contains(content, `"cwd": "."`) {
-		t.Fatal("generated GitHub Copilot artifact has no repository cwd")
-	}
-	writeFile(t, root, relative, strings.Replace(content, `"cwd": "."`, `"cwd": ".."`, 1))
-	if failures := auditAgentHooks(root); !containsFailure(failures, "drifted command, cwd, matcher, or cross-platform route") {
-		t.Fatalf("GitHub Copilot contract drift must fail the audit:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditAgentHooksRejectsProjectSpecificPluginState(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, root, stackConfigRel, `agent_hooks:
-  require_codex_config: false
-  require_codex_hook_file: false
-  require_github_copilot_hooks: false
-  require_cursor_hooks: false
-  require_claude_settings: false
-  require_antigravity_hooks: false
-  require_devin_hooks: false
-  require_kilo_plugin: false
-  require_grok_hooks: false
-  require_omp_extension: false
-  require_pi_extension: false
-  require_zcode_hooks: false
-  require_opencode_plugin: true
-`)
-	data, err := os.ReadFile(filepath.Join("..", "repo-root-scaffold", ".opencode", "plugins", "reconc.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, root, ".opencode/plugins/reconc.js", string(data)+"\n// .reconc/runloop\n")
-
-	failures := auditAgentHooks(root)
-	if !containsFailure(failures, "forbidden Reconc hook token") {
-		t.Fatalf("project-specific plugin state must fail the audit:\n%s", strings.Join(failures, "\n"))
-	}
-}
-
-func TestAuditAgentHooksRejectsVersionPinnedPluginBinary(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, root, stackConfigRel, `agent_hooks:
-  require_codex_config: false
-  require_codex_hook_file: false
-  require_github_copilot_hooks: false
-  require_cursor_hooks: false
-  require_claude_settings: false
-  require_opencode_plugin: false
-  require_antigravity_hooks: false
-  require_devin_hooks: false
-  require_kilo_plugin: true
-  require_grok_hooks: false
-  require_omp_extension: false
-  require_pi_extension: false
-  require_zcode_hooks: false
-`)
-	data, err := os.ReadFile(filepath.Join("..", "repo-root-scaffold", ".kilo", "plugin", "reconc.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, root, ".kilo/plugin/reconc.js", string(data)+"\n// reconc-0.6.0-darwin-arm64\n")
-
-	failures := auditAgentHooks(root)
-	if !containsFailure(failures, "forbidden Reconc hook token") {
-		t.Fatalf("version-pinned plugin binary must fail the audit:\n%s", strings.Join(failures, "\n"))
+	t.Setenv("PATH", t.TempDir())
+	if failures := auditAgentHooks(root); len(failures) != 1 || !strings.Contains(failures[0], "no Reconc binary") {
+		t.Fatalf("missing Reconc binary = %v", failures)
 	}
 }

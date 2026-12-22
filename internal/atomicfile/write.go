@@ -65,23 +65,6 @@ func WritePrivateCacheIfChanged(path string, data []byte, mode os.FileMode) (Pub
 	return writeIfChanged(path, data, mode, PrivateParentMode, nil, durabilityNone)
 }
 
-// WritePreparedIfChanged is WriteIfChanged with a caller-owned preparation
-// step applied to an existing target before comparison and to a temporary file
-// before any payload bytes are written. Preparation must preserve the regular
-// file identity at path. It lets platform-native security descriptors be
-// installed before atomic publication into a shared parent directory.
-func WritePreparedIfChanged(
-	path string,
-	data []byte,
-	mode os.FileMode,
-	prepare func(string) error,
-) (PublicationResult, error) {
-	if prepare == nil {
-		return PublicationResult{}, errors.New("publication preparation callback is required")
-	}
-	return writeIfChanged(path, data, mode, PublicParentMode, prepare, durabilityFull)
-}
-
 // WritePreparedOrderedIfChanged is WritePreparedIfChanged with the ordered
 // syncs of WriteOrderedIfChanged.
 func WritePreparedOrderedIfChanged(

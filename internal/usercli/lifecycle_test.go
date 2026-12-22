@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"reconc.dev/reconc/buildprovenance"
-	"reconc.dev/reconc/internal/schema"
 )
 
 func TestSemanticVersionOrderingAndValidation(t *testing.T) {
@@ -849,33 +848,6 @@ func TestLocalReleaseRejectsUnknownAndSymlinkEntries(t *testing.T) {
 	}
 }
 
-func TestLifecycleReportEncodingIsOneBoundedDocument(t *testing.T) {
-	report := &LifecycleReport{
-		Schema: schemaURLForTest(), FormatVersion: LifecycleFormatVersion,
-		Operation: "update.check", Status: LifecycleCurrent,
-		CurrentVersion: "1.0.0", Checks: []DiagnosticCheck{},
-		Actions: []DiagnosticAction{}, NextAction: "Already current.",
-	}
-	body, err := EncodeLifecycle(report)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	var decoded LifecycleReport
-	if err := decoder.Decode(&decoded); err != nil {
-		t.Fatal(err)
-	}
-	if err := requireJSONEOF(decoder); err != nil {
-		t.Fatal(err)
-	}
-	if decoded.Status != LifecycleCurrent {
-		t.Fatalf("decoded report = %+v", decoded)
-	}
-	if _, err := EncodeLifecycle(nil); err == nil {
-		t.Fatal("nil lifecycle report passed")
-	}
-}
-
 func TestReleaseSelectionAndValidationFailureContracts(t *testing.T) {
 	if _, err := selectedChannel(UpdateRequest{Version: "v1"}); err == nil {
 		t.Fatal("invalid exact version passed")
@@ -1266,10 +1238,6 @@ func copyFileForTest(t *testing.T, source string, destination string, mode os.Fi
 	if err := os.WriteFile(destination, body, mode); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func schemaURLForTest() string {
-	return schema.GlobalLifecycleURL
 }
 
 // stallingBody returns its prefix once, then blocks until the request ends,

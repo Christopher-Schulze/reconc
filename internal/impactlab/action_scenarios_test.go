@@ -1139,16 +1139,16 @@ func TestLegacyCorpusMigratesOnlyAfterExactV1Validation(t *testing.T) {
 		t.Fatalf("migrated corpus = %+v", migrated)
 	}
 	mutated := bytes.Replace(body, []byte(`"legacy"`), []byte(`"changed"`), 1)
-	if _, err := MigrateCorpusV1(mutated); err == nil || !strings.Contains(err.Error(), "identity") {
+	if _, err := DecodeCorpus(mutated); err == nil || !strings.Contains(err.Error(), "identity") {
 		t.Fatalf("mutated legacy error = %v", err)
 	}
 	wrongCase := bytes.Replace(body, []byte(`"format_version"`), []byte(`"FORMAT_VERSION"`), 1)
-	if _, err := MigrateCorpusV1(wrongCase); err == nil || !strings.Contains(err.Error(), "incorrectly cased") {
+	if _, err := DecodeCorpus(wrongCase); err == nil || !strings.Contains(err.Error(), "incorrectly cased") {
 		t.Fatalf("incorrectly cased legacy field error = %v", err)
 	}
 	invalidUTF8 := append([]byte(`{"format_version":"reconc-impact-corpus/v1","corpus_id":"`), 0xff)
 	invalidUTF8 = append(invalidUTF8, []byte(`"}`)...)
-	if _, err := MigrateCorpusV1(invalidUTF8); err == nil || !strings.Contains(err.Error(), "invalid UTF-8") {
+	if _, err := DecodeCorpus(invalidUTF8); err == nil || !strings.Contains(err.Error(), "invalid UTF-8") {
 		t.Fatalf("legacy invalid UTF-8 error = %v", err)
 	}
 }

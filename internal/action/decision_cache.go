@@ -52,13 +52,6 @@ func NewDecisionCache() *DecisionCache {
 	return &DecisionCache{entries: make(map[string]decisionCacheEntry)}
 }
 
-func (c *DecisionCache) Lookup(
-	evaluator *Evaluator,
-	input EvaluationInput,
-) (EvaluationResult, bool, CacheReason) {
-	return c.lookupIdentity(evaluator.CacheIdentity(input))
-}
-
 // LookupPrepared performs no normalization or identity construction.
 func (c *DecisionCache) LookupPrepared(prepared *PreparedEvaluation) (EvaluationResult, bool, CacheReason) {
 	return c.lookupIdentity(preparedCacheIdentity(prepared))
@@ -82,14 +75,6 @@ func (c *DecisionCache) lookupIdentity(identity CacheResult) (EvaluationResult, 
 	stored := entry.result
 	c.mu.Unlock()
 	return cloneEvaluationResult(stored), true, CacheEligible
-}
-
-func (c *DecisionCache) Store(
-	evaluator *Evaluator,
-	input EvaluationInput,
-	result EvaluationResult,
-) bool {
-	return c.storeIdentity(evaluator.CacheIdentity(input), result)
 }
 
 // StorePrepared verifies the result against the exact prepared eligible

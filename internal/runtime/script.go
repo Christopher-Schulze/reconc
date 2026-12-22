@@ -84,33 +84,6 @@ type ScriptInput struct {
 	CommandResults []CommandResult   `json:"command_results"`
 }
 
-// RunScript executes the given script under timeout enforcement and
-// returns a structured ScriptOutcome.
-//
-// Behavior:
-//   - cwd      = repoRoot (script always sees the repo from its root)
-//   - stdin    = JSON-encoded ScriptInput
-//   - stdout   = captured up to MaxScriptOutputBytes
-//   - stderr   = captured up to MaxScriptOutputBytes
-//   - timeout  = timeoutSec (or DefaultScriptTimeoutSec when 0),
-//     hard-capped by MaxScriptTimeoutSec
-//   - Unix sends SIGTERM to the process group, then SIGKILL after
-//     killTimeoutSec (or DefaultScriptKillTimeoutSec when 0), hard-capped by
-//     MaxScriptKillTimeoutSec; Windows uses its native immediate process kill
-//
-// Errors:
-//   - script escapes the repository -> ("error", non-nil error)
-//   - script not found or not executable -> ("error", non-nil error)
-//   - subprocess crashed (signal etc.) -> ("error", non-nil error)
-//   - caller cancellation -> ("error", context error, Canceled=true)
-//   - timeout -> ("error", nil error, TimedOut=true)
-//   - exit 0 -> ("pass", nil error)
-//   - exit 2 -> ("block", nil error)
-//   - any other exit -> ("error", non-nil error)
-func RunScript(repoRoot, scriptPath string, args []string, input ScriptInput, timeoutSec, killTimeoutSec int) (ScriptOutcome, error) {
-	return RunScriptContext(context.Background(), repoRoot, scriptPath, args, input, timeoutSec, killTimeoutSec)
-}
-
 // RunScriptContext executes a policy script under the caller lifecycle and a
 // configured child timeout. The legacy RunScript entry point uses a bounded
 // background lifecycle for callers that do not own cancellation.

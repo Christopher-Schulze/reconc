@@ -460,18 +460,6 @@ func CanonicalRequest(request Request) ([]byte, error) {
 	return body, nil
 }
 
-// RequestDigest returns an in-memory correlation digest. It is not a
-// persistence identity; persisted selected-value identities require the keyed,
-// domain-separated contract owned by action state.
-func RequestDigest(request Request) (string, error) {
-	body, err := CanonicalRequest(request)
-	if err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(body)
-	return "sha256:" + hex.EncodeToString(digest[:]), nil
-}
-
 func requestDigestValidated(request Request) (string, error) {
 	body, err := json.Marshal(request)
 	if err != nil {

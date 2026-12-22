@@ -13,8 +13,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
-	"reconc.dev/reconc/internal/boundedio"
 )
 
 const (
@@ -30,9 +28,10 @@ type identityKeyRecord struct {
 }
 
 type IdentityKeyLease struct {
-	Key  *IdentityKey
-	lock *heldLock
-	mu   sync.RWMutex
+	Key       *IdentityKey
+	lock      *heldLock
+	exclusive bool
+	mu        sync.RWMutex
 }
 
 func CreateIdentityKey(home string, now time.Time) (string, error) {
@@ -92,16 +91,9 @@ func AcquireIdentityKey(ctx context.Context, home string) (*IdentityKeyLease, er
 // creating directories, lock files, or key material. It is the read-only
 // entrypoint for ledger inspection commands.
 func AcquireExistingIdentityKey(ctx context.Context, home string) (*IdentityKeyLease, error) {
-	resolved, err := ResolveHome(home)
+	actionDirectory, err := existingKeyDirectory(home)
 	if err != nil {
 		return nil, err
-	}
-	actionDirectory := filepath.Join(resolved, "action")
-	if err := validatePrivateDirectory(resolved); err != nil {
-		return nil, fmt.Errorf("validate existing Reconc home: %w", err)
-	}
-	if err := validatePrivateDirectory(actionDirectory); err != nil {
-		return nil, fmt.Errorf("validate existing action key directory: %w", err)
 	}
 	lock, err := acquireExistingSharedFileLock(
 		ctx, filepath.Join(actionDirectory, "identity-key.lock"), StateLockTimeout,
@@ -114,6 +106,21 @@ func AcquireExistingIdentityKey(ctx context.Context, home string) (*IdentityKeyL
 		return nil, errors.Join(err, lock.close())
 	}
 	return &IdentityKeyLease{Key: key, lock: lock}, nil
+}
+
+func existingKeyDirectory(home string) (string, error) {
+	resolved, err := ResolveHome(home)
+	if err != nil {
+		return "", err
+	}
+	directory := filepath.Join(resolved, "action")
+	if err := validatePrivateDirectory(resolved); err != nil {
+		return "", fmt.Errorf("validate existing Reconc home: %w", err)
+	}
+	if err := validatePrivateDirectory(directory); err != nil {
+		return "", fmt.Errorf("validate existing action key directory: %w", err)
+	}
+	return directory, nil
 }
 
 func (l *IdentityKeyLease) Close() error {
@@ -140,49 +147,6 @@ func (l *IdentityKeyLease) acquireUse() (*IdentityKey, func(), error) {
 		return nil, nil, fmt.Errorf("identity-key lease is closed")
 	}
 	return l.Key, l.mu.RUnlock, nil
-}
-
-func RotateIdentityKey(home string, now time.Time) (string, error) {
-	key, err := rotateIdentityKey(home, now)
-	if err != nil {
-		return "", err
-	}
-	return key.ID(), nil
-}
-
-func rotateIdentityKey(home string, now time.Time) (key *IdentityKey, resultErr error) {
-	paths, err := prepareKeyDirectory(home)
-	if err != nil {
-		return nil, err
-	}
-	lock, err := acquireFileLock(context.Background(), filepath.Join(paths.action, "identity-key.lock"), StateLockTimeout)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { resultErr = errors.Join(resultErr, lock.close()) }()
-	path := filepath.Join(paths.action, "identity-key.json")
-	existing, err := readIdentityKey(path)
-	if err != nil {
-		return nil, err
-	}
-	if existing == nil {
-		return nil, fmt.Errorf("existing identity key is unavailable")
-	}
-	dependent, err := dependentActionStateExists(paths.home)
-	if err != nil {
-		return nil, err
-	}
-	if dependent {
-		return nil, fmt.Errorf("identity key rotation blocked: dependent action state exists; keep the current key active or perform an explicit atomic state migration/reset")
-	}
-	key, err = generateIdentityKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	if err := writeIdentityKey(path, key, now); err != nil {
-		return nil, err
-	}
-	return key, nil
 }
 
 type keyPaths struct {
@@ -273,34 +237,4 @@ func requireJSONEOF(decoder *json.Decoder) error {
 		return err
 	}
 	return nil
-}
-
-func dependentActionStateExists(home string) (bool, error) {
-	projects := filepath.Join(home, "projects")
-	entries, err := boundedio.ReadDirNoSymlink(projects, 65536)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("inspect dependent action projects: %w", err)
-	}
-	for _, project := range entries {
-		if !project.IsDir() || project.Type()&os.ModeSymlink != 0 {
-			return false, fmt.Errorf("action project state contains an unexpected entry")
-		}
-		actionDir := filepath.Join(projects, project.Name(), "action")
-		actionEntries, readErr := boundedio.ReadDirNoSymlink(actionDir, 256)
-		if errors.Is(readErr, os.ErrNotExist) {
-			continue
-		}
-		if readErr != nil {
-			return false, fmt.Errorf("inspect dependent action state: %w", readErr)
-		}
-		for _, entry := range actionEntries {
-			if entry.Name() != "state.lock" && entry.Name() != "ledger.lock" {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
 }

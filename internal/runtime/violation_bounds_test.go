@@ -12,14 +12,15 @@ import (
 )
 
 func TestViolationFailureAggregationBoundsMaximumContexts(t *testing.T) {
+	const omitted = 262143
 	collector := newViolationTextCollector(maxViolationAggregateBytes, "; ", "failures")
 	collector.add("first-actionable-" + string([]byte{0xff}) + strings.Repeat("界", maxViolationAggregateBytes))
-	for range maxExecutionInputItems - 1 {
+	for range omitted {
 		collector.add("later failure")
 	}
 
 	text := collector.text()
-	wantMarker := fmt.Sprintf("...[%d additional failures omitted]", maxExecutionInputItems-1)
+	wantMarker := fmt.Sprintf("...[%d additional failures omitted]", omitted)
 	if len(text) > maxViolationAggregateBytes || !utf8.ValidString(text) {
 		t.Fatalf("aggregate = %d bytes, valid=%t", len(text), utf8.ValidString(text))
 	}

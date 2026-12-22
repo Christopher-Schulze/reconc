@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestAuditUnreferencedTaskFilesPointsToRootLauncher(t *testing.T) {
+func TestAuditUnreferencedTaskFilesNamesArchiveCommand(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "docs", "tasks", "TASK-9999-Unreferenced.md")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -21,12 +21,9 @@ func TestAuditUnreferencedTaskFilesPointsToRootLauncher(t *testing.T) {
 	if len(failures) != 1 {
 		t.Fatalf("failures=%v, want one", failures)
 	}
-	const launcher = "tools/reconc/harness/template/utils/promote-task-done/run-promote-task-done"
-	if !strings.Contains(failures[0], launcher) {
-		t.Fatalf("remediation missing root launcher: %s", failures[0])
-	}
-	if strings.Contains(failures[0], "go run ./tools/reconc/harness/template/utils/promote-task-done") {
-		t.Fatalf("remediation retained broken nested-module command: %s", failures[0])
+	const command = "`reconc task promote .`"
+	if !strings.Contains(failures[0], command) {
+		t.Fatalf("remediation missing the archive command: %s", failures[0])
 	}
 }
 
@@ -64,7 +61,7 @@ func TestAuditUnreferencedTaskFilesNamesNonTaskFileCause(t *testing.T) {
 					t.Fatalf("failure missing repair information %q: %s", want, got)
 				}
 			}
-			if strings.Contains(got, "utils/promote-task-done/run-promote-task-done") {
+			if strings.Contains(got, "run `reconc task promote .`") {
 				t.Fatalf("failure prescribes the impossible archive command: %s", got)
 			}
 		})

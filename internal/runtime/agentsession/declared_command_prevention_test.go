@@ -51,7 +51,7 @@ func TestDeclaredCommandEffectsReachPreventionAndCache(t *testing.T) {
 			for _, paths := range [][]string{{"other.md"}, {"./notes.md"}, {"other.md"}, {"notes.md", "notes.md"}} {
 				inputs := runtime.Empty()
 				inputs.Commands, inputs.WritePaths = []string{command}, paths
-				control, err := runtime.CheckRepoPolicyForPreCommand(fixture.repo, inputs)
+				control, err := runtime.NewEvaluator().CheckRepoPolicyForPreCommandContext(t.Context(), fixture.repo, inputs)
 				if err != nil {
 					t.Fatal(err)
 				}

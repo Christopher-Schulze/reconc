@@ -129,7 +129,13 @@ func TestTailRecoversPublishedAuditTransaction(t *testing.T) {
 		return json.Marshal(entry)
 	}
 	injected := errors.New("injected detached-head crash")
-	err := jsonl.AppendTransaction(path, jsonl.Policy{MaxBytes: DefaultMaxSizeBytes, MaxArchives: MaxArchiveFiles}, prepare, func() error {
+	// Releases before the private audit layout journaled with these defaults.
+	defaultLayout := jsonl.Layout{
+		LockPath: path + ".lock", JournalPath: path + ".append-transaction.json",
+		BackupPrefix: path + ".append-backup", DirectoryMode: 0o755, FileMode: 0o644,
+		JournalMode: 0o600, LockTimeout: jsonl.DefaultLockTimeout,
+	}
+	err := jsonl.AppendTransactionContextWithLayout(context.Background(), path, jsonl.Policy{MaxBytes: DefaultMaxSizeBytes, MaxArchives: MaxArchiveFiles}, defaultLayout, prepare, func() error {
 		return injected
 	})
 	if !errors.Is(err, injected) {
@@ -162,7 +168,7 @@ func TestRecoverPendingAppendDoesNotFallbackForLookalikeError(t *testing.T) {
 	}
 	policy := jsonl.Policy{MaxBytes: DefaultMaxSizeBytes, MaxArchives: MaxArchiveFiles}
 	injected := errors.New("audit commit failed")
-	if err := jsonl.AppendTransactionWithLayout(path, policy, layout, func() ([]byte, error) {
+	if err := jsonl.AppendTransactionContextWithLayout(context.Background(), path, policy, layout, func() ([]byte, error) {
 		return []byte("{malformed"), nil
 	}, func() error {
 		return injected
@@ -494,31 +500,6 @@ func TestRotationKeepsFixedArchiveRing(t *testing.T) {
 	}
 	if report, err := Verify(repo); err != nil || !report.Valid {
 		t.Fatalf("rotated chain must verify: %+v err=%v", report, err)
-	}
-}
-
-func TestEnforceRetentionVerifiesWithoutRewritingChainedEvidence(t *testing.T) {
-	repo := t.TempDir()
-	for index := 0; index < 3; index++ {
-		if err := Append(repo, Entry{Event: fmt.Sprintf("event-%d", index), Decision: "pass"}, 0); err != nil {
-			t.Fatal(err)
-		}
-	}
-	path := filepath.Join(repo, AuditFileRelative)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := EnforceRetention(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.BytesFreed != 0 || result.FilesRemoved != 0 {
-		t.Fatalf("writer-owned audit retention unexpectedly rewrote evidence: %+v", result)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatalf("retention changed chained audit evidence: err=%v", err)
 	}
 }
 

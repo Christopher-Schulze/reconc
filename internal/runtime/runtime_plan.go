@@ -150,14 +150,6 @@ func NewEvaluator() *Evaluator {
 	}
 }
 
-func (e *Evaluator) loadFreshRuntimePlan(root string) (*runtimePlan, error) {
-	return e.loadFreshRuntimePlanWithContext(context.Background(), root)
-}
-
-func (e *Evaluator) loadFreshRuntimePlanWithContext(ctx context.Context, root string) (*runtimePlan, error) {
-	return e.loadFreshRuntimePlanWithDiscovery(ctx, root, nil)
-}
-
 // loadFreshRuntimePlanWithDiscovery loads the plan of root; discovery, when
 // not nil, is the caller's discovery of root for this evaluation, which the
 // validation of an existing plan reuses instead of discovering again.
@@ -179,10 +171,6 @@ func (e *Evaluator) loadFreshRuntimePlanWithDiscovery(ctx context.Context, root 
 		return nil, lockfileRefreshRequired(err)
 	}
 	return plan, nil
-}
-
-func (e *Evaluator) loadRuntimePlanWithContext(ctx context.Context, root string) (*runtimePlan, error) {
-	return e.loadRuntimePlanWithDiscovery(ctx, root, nil)
 }
 
 func (e *Evaluator) loadRuntimePlanWithDiscovery(ctx context.Context, root string, discovery *ingest.DiscoveryResult) (*runtimePlan, error) {

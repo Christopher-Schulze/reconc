@@ -16,10 +16,6 @@ type LoadedApprovalRegistry struct {
 	registry *actionapproval.CompiledRegistry
 }
 
-func (r LoadedApprovalRegistry) Path() string {
-	return r.path
-}
-
 func (r LoadedApprovalRegistry) Identity() string {
 	return r.identity
 }

@@ -74,7 +74,7 @@ func briefingFilesystemInventory(t *testing.T, roots ...string) map[string]brief
 func overflowBriefingFixture(t *testing.T) (string, agentsession.SessionState, string, string) {
 	t.Helper()
 	repo := makeAssertRepo(t, "rules: []\n")
-	state, err := agentsession.InitializeSessionState(repo, "briefing-overflow-inspection")
+	state, err := startTestSession(repo, "briefing-overflow-inspection")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,14 +53,6 @@ type inspectionAccumulator struct {
 	schemaRequired bool
 }
 
-func NewEngine(plan *action.CompiledPlan, key IdentityKey) (*Engine, error) {
-	factory, err := NewEngineFactory()
-	if err != nil {
-		return nil, err
-	}
-	return factory.NewEngine(plan, key)
-}
-
 func newEngine(plan *action.CompiledPlan, key IdentityKey, pack compiledDetectorPack) (*Engine, error) {
 	if err := ValidateCompiledPlan(plan); err != nil {
 		return nil, err

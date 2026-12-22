@@ -68,14 +68,6 @@ type Finding struct {
 	AnyCommand bool
 }
 
-// Evaluate runs configured gates in declaration order. It returns operational
-// errors for unreadable or over-budget authority surfaces so callers fail
-// closed instead of silently accepting incomplete evidence.
-func Evaluate(repoRoot string, gates []policy.AssuranceGate, inputs Inputs) ([]Finding, error) {
-	findings, _, err := evaluateWithStats(repoRoot, gates, inputs)
-	return findings, err
-}
-
 // EvaluateWithInputIdentity evaluates the same native gates as Evaluate and
 // returns a deterministic identity of every filesystem fact and derived
 // directory observation that influenced the result. Completion callers use
@@ -91,15 +83,6 @@ func EvaluateWithInputIdentity(repoRoot string, gates []policy.AssuranceGate, in
 		return nil, "", fmt.Errorf("encode assurance input identity: %w", err)
 	}
 	return findings, identity, nil
-}
-
-func evaluateWithStats(repoRoot string, gates []policy.AssuranceGate, inputs Inputs) ([]Finding, analysisStats, error) {
-	return evaluateWithWorkerLimit(repoRoot, gates, inputs, maxAnalysisWorkers)
-}
-
-func evaluateWithWorkerLimit(repoRoot string, gates []policy.AssuranceGate, inputs Inputs, workerLimit int) ([]Finding, analysisStats, error) {
-	findings, state, err := evaluateWithState(repoRoot, gates, inputs, workerLimit)
-	return findings, state.analysisStats(), err
 }
 
 // detectModuleRoots is the module-root discovery seam.

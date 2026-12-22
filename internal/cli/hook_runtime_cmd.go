@@ -331,7 +331,9 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 		exitCode = 1
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook runtime: event %q is not executable", event)}
 	}
-	result := agentsession.RunHookRequestWithEvaluatorAndStopCache(root, handler, event, payload, evaluator, stopCache)
+	result := agentsession.HookRequest{
+		Root: root, Handler: handler, RuntimeEvent: event, Payload: payload, Evaluator: evaluator, StopCache: stopCache,
+	}.Run()
 	if route.PlatformKind == hooks.KindClaudeCode && route.Event == hooks.EventStop {
 		result = coverClaudeSessionCheckouts(project, root, handler, event, payload, resolveRoot, evaluator, stopCache, result)
 	}
@@ -470,7 +472,9 @@ func coverClaudeSessionCheckouts(
 		if err != nil {
 			return agentsession.Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): resolve the checkout %s this session changed: %s", checkout.Root, err)}
 		}
-		other := agentsession.RunHookRequestWithEvaluatorAndStopCache(root, handler, event, payload, evaluator, stopCache)
+		other := agentsession.HookRequest{
+			Root: root, Handler: handler, RuntimeEvent: event, Payload: payload, Evaluator: evaluator, StopCache: stopCache,
+		}.Run()
 		if other.ExitCode != 0 || other.Stdout != "" || other.Err != nil {
 			if other.Stdout == "" && other.Stderr != "" {
 				other.Stderr = fmt.Sprintf("checkout %s: %s", checkout.Root, other.Stderr)

@@ -9,16 +9,6 @@ import (
 	"os"
 )
 
-func Append(path string, record []byte, policy Policy) error {
-	return AppendContext(context.Background(), path, record, policy)
-}
-
-// AppendContext writes one record while bounding lock acquisition by the
-// caller lifecycle and the default lock timeout.
-func AppendContext(ctx context.Context, path string, record []byte, policy Policy) error {
-	return AppendContextWithLayout(ctx, path, record, policy, defaultLayout(path))
-}
-
 // AppendWithLayout is Append with caller-owned stable auxiliary paths and
 // filesystem modes.
 func AppendWithLayout(path string, record []byte, policy Policy, layout Layout) error {
@@ -49,26 +39,6 @@ func AppendContextWithLayout(ctx context.Context, path string, record []byte, po
 		}
 		return appendNormalizedLockedWithLayout(path, normalized, policy, lockedLayout, nil)
 	})
-}
-
-// AppendTransaction derives and appends one record while holding the same
-// cross-process lock used by Append, then runs commit before releasing it.
-// It is intended for chained logs whose next record depends on the current
-// tail and whose detached head must advance with the append.
-func AppendTransaction(path string, policy Policy, prepare func() ([]byte, error), commit func() error) error {
-	return AppendTransactionWithLayout(path, policy, defaultLayout(path), prepare, commit)
-}
-
-// AppendTransactionWithLayout is AppendTransaction with caller-owned stable
-// auxiliary paths and filesystem modes.
-func AppendTransactionWithLayout(
-	path string,
-	policy Policy,
-	layout Layout,
-	prepare func() ([]byte, error),
-	commit func() error,
-) error {
-	return AppendTransactionContextWithLayout(context.Background(), path, policy, layout, prepare, commit)
 }
 
 // AppendTransactionContextWithLayout bounds lock acquisition by both ctx and
@@ -108,25 +78,10 @@ func AppendTransactionContextWithLayout(
 	})
 }
 
-// Recover resolves a durable append journal left by an interrupted process.
-// Prepared writes and version-2 publications whose commit did not start roll
-// back without a callback. Once commit may have started, recovery requires the
-// same idempotent callback used by AppendTransaction. A resolved journal only
-// needs artifact cleanup and never invokes commit again.
-func Recover(path string, commit func() error) error {
-	return RecoverContext(context.Background(), path, commit)
-}
-
 // RecoverContext resolves one default-layout transaction under the caller
 // lifecycle.
 func RecoverContext(ctx context.Context, path string, commit func() error) error {
 	return RecoverContextWithLayout(ctx, path, defaultLayout(path), commit)
-}
-
-// RecoverWithLayout resolves one transaction using the exact layout supplied
-// to AppendTransactionWithLayout.
-func RecoverWithLayout(path string, layout Layout, commit func() error) error {
-	return RecoverContextWithLayout(context.Background(), path, layout, commit)
 }
 
 // RecoverContextWithLayout bounds recovery lock acquisition by ctx and the
@@ -402,10 +357,6 @@ func appendNormalizedLockedWithLayout(
 		return finishAppendJournalWithLayout(path, layout, *journal)
 	}
 	return nil
-}
-
-func appendRecordWithLayout(path string, record []byte, layout Layout, maximum int64) (resultErr error) {
-	return appendRecordWithLayoutHooks(path, record, layout, maximum, appendOpenHooks{})
 }
 
 type appendOpenHooks struct {

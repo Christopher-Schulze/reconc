@@ -1,6 +1,7 @@
 package filelock
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,14 +21,14 @@ func TestLockSerializesAccess(t *testing.T) {
 	}
 	defer second.Close()
 
-	unlockFirst, err := Lock(first)
+	unlockFirst, err := TryLock(first)
 	if err != nil {
 		t.Fatal(err)
 	}
 	acquired := make(chan func() error, 1)
 	errs := make(chan error, 1)
 	go func() {
-		unlock, lockErr := Lock(second)
+		unlock, lockErr := LockContext(context.Background(), second, 10*time.Second)
 		if lockErr != nil {
 			errs <- lockErr
 			return

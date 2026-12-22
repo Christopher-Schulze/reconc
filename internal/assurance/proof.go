@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/policy"
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 type proofDocument struct {
@@ -175,7 +176,10 @@ func parseEvidenceSamples(body []byte) ([]float64, error) {
 }
 
 func parseJSONEvidenceSamples(body []byte) ([]float64, error) {
-	if err := rejectDuplicateProofJSONKeys(body); err != nil {
+	if err := strictjson.Validate(body, strictjson.Limits{ReplaceInvalidText: true}); err != nil {
+		if key, _, duplicate := strictjson.DuplicateKey(err); duplicate {
+			return nil, fmt.Errorf("duplicate evidence object key %q", key)
+		}
 		return nil, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
@@ -258,76 +262,6 @@ func sameEvidenceSamples(declared, measured []float64) bool {
 		}
 	}
 	return true
-}
-
-func rejectDuplicateProofJSONKeys(body []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err := walkProofJSONValue(decoder); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("multiple JSON values are not allowed")
-		}
-		return err
-	}
-	return nil
-}
-
-func walkProofJSONValue(decoder *json.Decoder) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	delimiter, ok := token.(json.Delim)
-	if !ok {
-		return nil
-	}
-	switch delimiter {
-	case '{':
-		seen := map[string]struct{}{}
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			key, ok := keyToken.(string)
-			if !ok {
-				return fmt.Errorf("object key is not a string")
-			}
-			if _, exists := seen[key]; exists {
-				return fmt.Errorf("duplicate evidence object key %q", key)
-			}
-			seen[key] = struct{}{}
-			if err := walkProofJSONValue(decoder); err != nil {
-				return err
-			}
-		}
-		closing, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if closing != json.Delim('}') {
-			return fmt.Errorf("invalid evidence object termination")
-		}
-	case '[':
-		for decoder.More() {
-			if err := walkProofJSONValue(decoder); err != nil {
-				return err
-			}
-		}
-		closing, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if closing != json.Delim(']') {
-			return fmt.Errorf("invalid evidence array termination")
-		}
-	default:
-		return fmt.Errorf("unexpected evidence JSON delimiter %q", delimiter)
-	}
-	return nil
 }
 
 func aggregateSamples(aggregation string, samples []float64) (float64, error) {

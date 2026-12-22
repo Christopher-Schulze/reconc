@@ -3,7 +3,6 @@
 package completiongate
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -359,25 +358,6 @@ func persistDecisionAtStableCandidate(
 	return nil
 }
 
-// VerifyReport validates the self-digest of an already rendered completion
-// result. Candidate freshness still requires a new Evaluate call.
-func VerifyReport(report *Report) error {
-	if report == nil {
-		return errors.New("completion report is nil")
-	}
-	if !schema.AcceptsFormat(schema.CompletionReport, report.Schema, report.FormatVersion) {
-		return errors.New("unsupported completion report schema or format version")
-	}
-	expected, err := reportDigest(report)
-	if err != nil {
-		return err
-	}
-	if expected == "" || !equalDigest(report.Digest, expected) {
-		return errors.New("completion report digest mismatch")
-	}
-	return nil
-}
-
 func completionInputs(state agentsession.CompletionStateSnapshot) (runtime.ExecutionInputs, error) {
 	return runtime.ExecutionInputs{
 		ReadPaths:      append([]string{}, state.Inputs.ReadPaths...),
@@ -547,12 +527,6 @@ func hashJSON(value interface{}) (string, error) {
 	}
 	sum := sha256.Sum256(body)
 	return hex.EncodeToString(sum[:]), nil
-}
-
-func equalDigest(left, right string) bool {
-	leftBytes, leftErr := hex.DecodeString(left)
-	rightBytes, rightErr := hex.DecodeString(right)
-	return leftErr == nil && rightErr == nil && bytes.Equal(leftBytes, rightBytes)
 }
 
 func cloneEpochs(values map[string]uint64) map[string]uint64 {

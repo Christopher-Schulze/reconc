@@ -173,25 +173,19 @@ func TestImpactActionDeltaGateAndEveryReportFormat(t *testing.T) {
 		report.Cases[0].Action == nil || report.Cases[0].Action.Candidate.Outcome.Decision != action.DecisionBlock {
 		t.Fatalf("unreviewed action report = %+v", report)
 	}
-	comparison := report.Cases[0]
-	manifest, err := impactlab.NewDeltaManifest([]impactlab.ReviewedActionDelta{{
-		CaseID: comparison.ID, CaseIdentity: comparison.CaseIdentity, Delta: impactlab.DeltaNewlyBlocked,
-		CandidateLockDigest: report.Candidate.LockDigest,
-		Current:             comparison.Action.Current.Outcome,
-		Candidate:           comparison.Action.Candidate.Outcome,
-		Rationale:           "reviewed staging block",
-		Permanent:           true,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifestBody, err := impactlab.MarshalDeltaManifest(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
 	manifestPath := filepath.Join(t.TempDir(), "delta-manifest.json")
-	if err := os.WriteFile(manifestPath, manifestBody, 0o600); err != nil {
-		t.Fatal(err)
+	review := []string{
+		"impact", repo, "--candidate", candidate, "--corpus", corpusPath, "--review-deltas", manifestPath,
+	}
+	if err := Run(review, "test", &stdout, &stderr); err == nil || ExitCode(err) != 1 {
+		t.Fatalf("review without a rationale = %v", err)
+	}
+	review = append(review, "--rationale", "reviewed staging block")
+	if err := Run(review, "test", &stdout, &stderr); err != nil {
+		t.Fatalf("review deltas: %v", err)
+	}
+	if err := Run(review, "test", &stdout, &stderr); err == nil || ExitCode(err) != 1 {
+		t.Fatalf("review replaced an existing manifest: %v", err)
 	}
 
 	formats := []struct {

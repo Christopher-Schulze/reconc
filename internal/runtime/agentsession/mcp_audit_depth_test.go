@@ -50,9 +50,6 @@ func TestMCPAuditRoundTripIsRedactedBoundedAndDeterministic(t *testing.T) {
 		summary.StrictUnavailable["cursor"] != 0 || summary.StrictUnavailable["opencode"] != 1 {
 		t.Fatalf("summary counters = %+v", summary)
 	}
-	if got := strings.Join(SortedMCPClassifiedCounts(summary), ","); got != wantKey+"=2" {
-		t.Fatalf("sorted counts = %q", got)
-	}
 	body, err := os.ReadFile(mcpAuditPath(root))
 	if err != nil {
 		t.Fatal(err)

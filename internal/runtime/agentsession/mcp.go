@@ -14,53 +14,7 @@ import (
 	"reconc.dev/reconc/internal/runtime"
 )
 
-// RunMCPBefore handles a host-native MCP pre-execution event.
-func RunMCPBefore(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 2, Stderr: "reconc hook (mcp pre): " + err.Error()}
-	}
-	return runMCPBeforeResolved(root.path, payloadBytes, true)
-}
-
-// RunMCPAfter handles a host-native MCP post-execution event.
-func RunMCPAfter(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: "reconc hook (mcp post, warn): " + err.Error()}
-	}
-	return runMCPAfterResolved(root.path, payloadBytes, true)
-}
-
-// RunPreToolUseMCPAware classifies configured generic OpenCode/Kilo/OMP/Pi/ZCode tool
-// identities as MCP and leaves every other generic tool on the normal path.
-func RunPreToolUseMCPAware(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 2, Stderr: "reconc hook (mcp pre): " + err.Error()}
-	}
-	return runMCPBeforeResolved(root.path, payloadBytes, false)
-}
-
-// RunPostToolUseMCPAware applies the same exact identity decision after a
-// generic OpenCode/Kilo/OMP/Pi/ZCode tool call.
-func RunPostToolUseMCPAware(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: "reconc hook (mcp post, warn): " + err.Error()}
-	}
-	return runMCPAfterResolved(root.path, payloadBytes, false)
-}
-
-func runMCPBeforeResolved(root string, payloadBytes []byte, hostIdentified bool) Result {
-	return runMCPBeforeResolvedWithEvaluator(root, payloadBytes, hostIdentified, runtime.NewEvaluator())
-}
-
-func runMCPBeforeResolvedWithEvaluator(root string, payloadBytes []byte, hostIdentified bool, evaluator *runtime.Evaluator) Result {
-	return runMCPBeforeResolvedWithEvaluatorAndStopCache(root, payloadBytes, hostIdentified, true, evaluator, nil)
-}
-
-func runMCPBeforeResolvedWithEvaluatorAndStopCache(
+func runMCPBeforeResolved(
 	root string,
 	payloadBytes []byte,
 	hostIdentified bool,
@@ -76,7 +30,7 @@ func runMCPBeforeResolvedWithEvaluatorAndStopCache(
 		if hostIdentified {
 			return Result{ExitCode: 2, Stderr: "reconc hook (mcp pre): host event has no MCP identity"}
 		}
-		return runPreDecisionResolvedWithEvaluatorAndStopCache(root, payloadBytes, false, replayable, evaluator, stopCache)
+		return runPreDecisionResolved(root, payloadBytes, false, replayable, evaluator, stopCache)
 	}
 	if decision, paused := pausedPreToolDecision(root, payload); paused {
 		return decision
@@ -87,7 +41,7 @@ func runMCPBeforeResolvedWithEvaluatorAndStopCache(
 	}
 	classification, classified := classifyMCP(contract, payload)
 	if !classified && !hostIdentified {
-		return runPreDecisionResolvedWithEvaluatorAndStopCache(root, payloadBytes, false, replayable, evaluator, stopCache)
+		return runPreDecisionResolved(root, payloadBytes, false, replayable, evaluator, stopCache)
 	}
 	if !classified {
 		return handleUnclassifiedMCPBefore(root, contract, payload)
@@ -96,7 +50,7 @@ func runMCPBeforeResolvedWithEvaluatorAndStopCache(
 	if !valid {
 		return handleUnclassifiedMCPBefore(root, contract, payload)
 	}
-	result := enforceMCPBeforeWithStopCache(root, payload, classification, values, evaluator, stopCache)
+	result := enforceMCPBefore(root, payload, classification, values, evaluator, stopCache)
 	outcome := "allowed"
 	if result.ExitCode != 0 {
 		outcome = "denied"
@@ -107,11 +61,7 @@ func runMCPBeforeResolvedWithEvaluatorAndStopCache(
 	return result
 }
 
-func runMCPAfterResolved(root string, payloadBytes []byte, hostIdentified bool) Result {
-	return runMCPAfterResolvedWithEvaluator(root, payloadBytes, hostIdentified, runtime.NewEvaluator())
-}
-
-func runMCPAfterResolvedWithEvaluator(root string, payloadBytes []byte, hostIdentified bool, evaluator *runtime.Evaluator) Result {
+func runMCPAfterResolved(root string, payloadBytes []byte, hostIdentified bool, evaluator *runtime.Evaluator) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {
 		return Result{ExitCode: 0, Stderr: "reconc hook (mcp post, warn): " + err.Error()}
@@ -306,7 +256,7 @@ func normalizeMCPRepoPathsResolved(root string, rawPaths []string) ([]string, bo
 	return out, len(out) > 0
 }
 
-func enforceMCPBeforeWithStopCache(
+func enforceMCPBefore(
 	repoRoot string,
 	payload *HookPayload,
 	classification policy.MCPToolPolicy,
@@ -318,10 +268,10 @@ func enforceMCPBeforeWithStopCache(
 	case policy.MCPEffectRepositoryRead, policy.MCPEffectExternal:
 		return Result{ExitCode: 0}
 	case policy.MCPEffectRepositoryWrite:
-		return runMCPWritePreResolvedWithStopCache(repoRoot, payload, values.Paths, values.RawPaths, evaluator, stopCache)
+		return runMCPWritePreResolved(repoRoot, payload, values.Paths, values.RawPaths, evaluator, stopCache)
 	case policy.MCPEffectCommand:
 		for _, command := range values.Commands {
-			result := runMCPCommandPreResolvedWithStopCache(repoRoot, payload, command, evaluator, stopCache)
+			result := runMCPCommandPreResolved(repoRoot, payload, command, evaluator, stopCache)
 			if result.ExitCode != 0 {
 				return result
 			}
@@ -332,7 +282,7 @@ func enforceMCPBeforeWithStopCache(
 	}
 }
 
-func runMCPWritePreResolvedWithStopCache(
+func runMCPWritePreResolved(
 	root string,
 	payload *HookPayload,
 	paths, rawPaths []string,
@@ -355,7 +305,7 @@ func runMCPWritePreResolvedWithStopCache(
 		return Result{ExitCode: 2, Stderr: "reconc hook (mcp pre): " + err.Error()}
 	}
 	trialWrites := append(append([]string(nil), state.WritePaths...), paths...)
-	report, err := runPreWritePolicyCheckWithEvaluator(evaluator, nil, root, state.ReadPaths, trialWrites, paths, state.WriteEpochs, state.Commands, state.CommandResults, claims)
+	report, err := runPreWritePolicyCheck(evaluator, nil, root, state.ReadPaths, trialWrites, paths, state.WriteEpochs, state.Commands, state.CommandResults, claims)
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: preCheckFailureMessage("mcp pre", "write check", err)}
 	}
@@ -389,7 +339,7 @@ func runMCPWritePreResolvedWithStopCache(
 	return Result{ExitCode: 2, Stderr: firstLinesForViolations(violations, "reconc blocked this MCP repository write before execution.")}
 }
 
-func runMCPCommandPreResolvedWithStopCache(
+func runMCPCommandPreResolved(
 	root string,
 	payload *HookPayload,
 	command string,
@@ -413,7 +363,7 @@ func runMCPCommandPreResolvedWithStopCache(
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: "reconc hook (mcp pre): load evidence chain: " + err.Error()}
 	}
-	report, err := runPreCommandPolicyCheckWithEvaluator(evaluator, nil, root, state, nil, command)
+	report, err := runPreCommandPolicyCheck(evaluator, nil, root, state, nil, command)
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: preCheckFailureMessage("mcp pre", "command check", err)}
 	}

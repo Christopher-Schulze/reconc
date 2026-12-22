@@ -35,6 +35,7 @@ import (
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/jsonl"
 	"reconc.dev/reconc/internal/privatefs"
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 // Relative path under the repo root where the log lives.
@@ -219,29 +220,6 @@ func AppendContext(ctx context.Context, repoRoot string, entry Entry, maxSizeByt
 		return fmt.Errorf("audit: append: %w", err)
 	}
 	return nil
-}
-
-// EnforceRetention verifies the writer-owned bounded ring without rewriting
-// evidence. Append owns rotation and detached-head publication; a generic
-// JSONL compactor cannot safely rewrite this chained format.
-func EnforceRetention(repoRoot string) (jsonl.EnforceResult, error) {
-	return EnforceRetentionContext(context.Background(), repoRoot)
-}
-
-// EnforceRetentionContext verifies writer-owned retention under the caller
-// lifecycle.
-func EnforceRetentionContext(ctx context.Context, repoRoot string) (jsonl.EnforceResult, error) {
-	if _, err := VerifyContext(ctx, repoRoot); err != nil {
-		return jsonl.EnforceResult{}, err
-	}
-	return jsonl.EnforceResult{}, nil
-}
-
-// InspectRetention validates the private audit layout and reports any generic
-// JSONL cleanup that would be possible, while holding the audit lock for the
-// complete validated snapshot and inspection.
-func InspectRetention(repoRoot string) (jsonl.EnforceResult, error) {
-	return InspectRetentionContext(context.Background(), repoRoot)
 }
 
 // InspectRetentionContext validates and inspects the audit ring under the
@@ -934,7 +912,10 @@ func readChainHead(repoRoot string) (*chainHead, error) {
 }
 
 func decodeStrictJSON(data []byte, target interface{}) error {
-	if err := rejectDuplicateJSONKeys(data); err != nil {
+	if err := strictjson.Validate(data, strictjson.Limits{ReplaceInvalidText: true}); err != nil {
+		if key, pointer, duplicate := strictjson.DuplicateKey(err); duplicate {
+			return fmt.Errorf("duplicate JSON object key %q at %s", key, pointer)
+		}
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -948,68 +929,6 @@ func decodeStrictJSON(data []byte, target interface{}) error {
 			return errors.New("multiple JSON values are not allowed")
 		}
 		return err
-	}
-	return nil
-}
-
-func rejectDuplicateJSONKeys(data []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	return walkJSONValue(decoder, "$")
-}
-
-func walkJSONValue(decoder *json.Decoder, path string) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	delimiter, isDelimiter := token.(json.Delim)
-	if !isDelimiter {
-		return nil
-	}
-
-	switch delimiter {
-	case '{':
-		seen := make(map[string]struct{})
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			key, ok := keyToken.(string)
-			if !ok {
-				return errors.New("invalid JSON object key")
-			}
-			if _, exists := seen[key]; exists {
-				return fmt.Errorf("duplicate JSON object key %q at %s", key, path)
-			}
-			seen[key] = struct{}{}
-			if err := walkJSONValue(decoder, path+"."+key); err != nil {
-				return err
-			}
-		}
-		closing, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if closing != json.Delim('}') {
-			return errors.New("invalid JSON object termination")
-		}
-	case '[':
-		for index := 0; decoder.More(); index++ {
-			if err := walkJSONValue(decoder, fmt.Sprintf("%s[%d]", path, index)); err != nil {
-				return err
-			}
-		}
-		closing, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		if closing != json.Delim(']') {
-			return errors.New("invalid JSON array termination")
-		}
-	default:
-		return fmt.Errorf("unexpected JSON delimiter %q", delimiter)
 	}
 	return nil
 }

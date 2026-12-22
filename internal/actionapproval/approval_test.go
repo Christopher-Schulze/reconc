@@ -2,7 +2,6 @@ package actionapproval
 
 import (
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
@@ -317,44 +316,6 @@ func TestApprovalRegistryRotationAndOperatorPolicy(t *testing.T) {
 	}
 }
 
-func TestApprovalProviderTimeoutAndBoundedCopy(t *testing.T) {
-	request, _, _, _ := testApprovalFixture(t)
-	provider := providerFunc(func(ctx context.Context, _ Request) ([]byte, error) {
-		<-ctx.Done()
-		return nil, ctx.Err()
-	})
-	if _, err := RequestFromProvider(context.Background(), provider, request, time.Millisecond); err == nil {
-		t.Fatal("timed-out provider was accepted")
-	}
-	provider = providerFunc(func(ctx context.Context, _ Request) ([]byte, error) {
-		<-ctx.Done()
-		return []byte(`{"late":"receipt"}`), nil
-	})
-	if _, err := RequestFromProvider(context.Background(), provider, request, time.Millisecond); err == nil {
-		t.Fatal("provider response returned after timeout was accepted")
-	}
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-	called := false
-	provider = providerFunc(func(context.Context, Request) ([]byte, error) {
-		called = true
-		return []byte(`{"receipt":"unexpected"}`), nil
-	})
-	if _, err := RequestFromProvider(cancelled, provider, request, time.Second); err == nil || called {
-		t.Fatal("pre-cancelled approval request invoked its provider")
-	}
-	body := []byte(`{"receipt":"bounded"}`)
-	provider = providerFunc(func(context.Context, Request) ([]byte, error) { return body, nil })
-	got, err := RequestFromProvider(context.Background(), provider, request, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body[0] = 'x'
-	if got[0] != '{' {
-		t.Fatal("provider response was not cloned")
-	}
-}
-
 func TestApprovalRequestRejectsEveryToolControlCharacter(t *testing.T) {
 	request, _, _, _ := testApprovalFixture(t)
 	for _, tool := range []string{"database\x00execute", "database\nexecute", "database\u007fexecute"} {
@@ -364,12 +325,6 @@ func TestApprovalRequestRejectsEveryToolControlCharacter(t *testing.T) {
 			t.Fatalf("approval request accepted controlled tool name %q", tool)
 		}
 	}
-}
-
-type providerFunc func(context.Context, Request) ([]byte, error)
-
-func (f providerFunc) RequestApproval(ctx context.Context, request Request) ([]byte, error) {
-	return f(ctx, request)
 }
 
 func testApprovalFixture(t testing.TB) (Request, *CompiledRegistry, ed25519.PrivateKey, time.Time) {

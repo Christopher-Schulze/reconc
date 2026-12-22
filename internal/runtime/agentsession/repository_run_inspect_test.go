@@ -98,7 +98,7 @@ func TestReadRunDecisionsStreamsValidatedTail(t *testing.T) {
 	if len(decisions) != 3 || decisions[0].Branch != "branch-197" || decisions[2].Branch != "branch-199" {
 		t.Fatalf("streamed tail = %+v", decisions)
 	}
-	path, err := RunDecisionLogPath(repo)
+	path, err := runDecisionLogPath(repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestReadRunDecisionsStreamsValidatedTail(t *testing.T) {
 
 func TestReadRunDecisionsRejectsOversizeAndSymlinkFiles(t *testing.T) {
 	repo := t.TempDir()
-	path, err := RunDecisionLogPath(repo)
+	path, err := runDecisionLogPath(repo)
 	if err != nil {
 		t.Fatal(err)
 	}

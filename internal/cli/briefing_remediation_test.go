@@ -46,7 +46,7 @@ func TestSessionBriefingPreservesShellRemediation(t *testing.T) {
 		t.Fatal(err)
 	}
 	write := []byte(`{"session_id":"briefing-shell","tool_name":"Write","tool_input":{"file_path":"source.go"}}`)
-	if result := agentsession.RunPostToolUse(repo, write); result.ExitCode != 0 {
+	if result := recordTestToolUse(repo, write); result.ExitCode != 0 {
 		t.Fatalf("write evidence: %+v", result)
 	}
 	stop := agentsession.RunStop(repo, payload)

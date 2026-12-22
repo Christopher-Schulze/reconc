@@ -14,7 +14,7 @@ import (
 func TestExecSignalExitStatusMatchesRecordedEvidence(t *testing.T) {
 	repo := makeCheckRepo(t, "rules: []\n")
 	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
-	if _, err := agentsession.InitializeSessionState(repo, "exec-signal"); err != nil {
+	if _, err := startTestSession(repo, "exec-signal"); err != nil {
 		t.Fatalf("session start: %v", err)
 	}
 

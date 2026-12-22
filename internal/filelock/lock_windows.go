@@ -24,20 +24,9 @@ var (
 	procUnlockFileEx = kernel32.NewProc("UnlockFileEx")
 )
 
-// Lock takes a blocking exclusive lock on file and returns its unlock
-// function. The caller must keep file open until after unlock.
-func Lock(file *os.File) (func() error, error) {
-	return lock(file, lockfileExclusiveLock)
-}
-
 // TryLock takes an exclusive lock without waiting for another owner.
 func TryLock(file *os.File) (func() error, error) {
 	return lock(file, lockfileExclusiveLock|lockfileFailImmediately)
-}
-
-// RLock takes a blocking shared lock on file and returns its unlock function.
-func RLock(file *os.File) (func() error, error) {
-	return lock(file, 0)
 }
 
 // TryRLock takes a shared lock without waiting for an exclusive owner.

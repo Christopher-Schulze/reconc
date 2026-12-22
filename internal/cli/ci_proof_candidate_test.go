@@ -56,14 +56,14 @@ func TestCIStagedRejectsSessionHistoryWithReservedProofEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitCommand(t, repo, "add", ".")
-	state, err := agentsession.InitializeSessionState(repo, "ordinary-history")
+	state, err := startTestSession(repo, "ordinary-history")
 	if err != nil {
 		t.Fatal(err)
 	}
 	state = agentsession.AppendCommandResult(state, agentsession.CommandResult{
 		Command: "true", Outcome: productruntime.CommandOutcomeSuccess, EvidenceEpoch: productruntime.ExplicitEvidenceEpoch,
 	})
-	if err := agentsession.SaveSessionState(state); err != nil {
+	if err := saveTestSession(state); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer

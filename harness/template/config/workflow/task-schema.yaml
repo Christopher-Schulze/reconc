@@ -1,9 +1,8 @@
 # Canonical workflow schema for Project TASK detail files.
 #
 # This file is the single source of truth for the structural rules that
-# `tools/reconc/harness/template/audits/workflow-audit.go`,
-# `tools/reconc/harness/template/audits/lib/donecheck/` and
-# `tools/reconc/harness/template/utils/promote-task-done/` enforce.
+# `tools/reconc/harness/template/audits/workflow-audit.go` and
+# `tools/reconc/harness/template/audits/lib/donecheck/` enforce.
 #
 # AGENTS.md keeps the narrative explanation that LLM agents read; the audit
 # `agents-md-mirror` sub-mode verifies that AGENTS.md still mentions every

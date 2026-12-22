@@ -174,55 +174,6 @@ func ValidateProductCompatibility(manifest *Manifest, productVersion string) err
 	return nil
 }
 
-func Load(manifestBody []byte, source fs.FS, targetPrefix, productVersion string) (*Pack, error) {
-	manifest, err := DecodeManifest(manifestBody)
-	if err != nil {
-		return nil, err
-	}
-	if err := ValidateProductCompatibility(manifest, productVersion); err != nil {
-		return nil, err
-	}
-	prefix, err := validateTargetPrefix(targetPrefix)
-	if err != nil {
-		return nil, err
-	}
-	inventory, err := sourceInventory(source)
-	if err != nil {
-		return nil, err
-	}
-	if len(inventory) != len(manifest.Files) {
-		return nil, fmt.Errorf("harness pack source contains %d files, manifest contains %d", len(inventory), len(manifest.Files))
-	}
-	files := make([]Data, 0, len(manifest.Files))
-	var total int64
-	for index, file := range manifest.Files {
-		relative := strings.TrimPrefix(file.Path, prefix+"/")
-		if relative == file.Path || inventory[index] != relative {
-			return nil, fmt.Errorf("harness pack source inventory mismatch at %s", file.Path)
-		}
-		if file.Size > MaxTotalBytes-total {
-			return nil, fmt.Errorf("harness pack exceeds %d bytes before reading %s", MaxTotalBytes, file.Path)
-		}
-		body, err := readBoundedFileWithLimit(source, relative, file.Size, MaxTotalBytes-total)
-		if err != nil {
-			return nil, fmt.Errorf("read harness pack file %s: %w", file.Path, err)
-		}
-		if err := VerifyFile(file, body); err != nil {
-			return nil, err
-		}
-		total += int64(len(body))
-		files = append(files, Data{File: file, Body: body})
-	}
-	if total != manifest.TotalBytes {
-		return nil, fmt.Errorf("harness pack actual bytes are %d, manifest contains %d", total, manifest.TotalBytes)
-	}
-	return &Pack{Manifest: *manifest, Files: files}, nil
-}
-
-func LoadArchive(body []byte, productVersion string) (*Pack, error) {
-	return loadArchive(body, productVersion, false)
-}
-
 // LoadBundledArchive verifies a pack compiled into the same source build.
 // Its compatibility is established by that build's integration gates, without
 // assigning development source a product version. External packs use LoadArchive.

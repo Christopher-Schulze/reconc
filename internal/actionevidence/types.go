@@ -85,10 +85,6 @@ var allFactIDs = [...]FactID{
 	FactPolicyLockCurrent, FactScenarioCompleteness, FactHostCoverage, FactScenarioResults,
 }
 
-func AllFactIDs() []FactID {
-	return slices.Clone(allFactIDs[:])
-}
-
 func knownFactID(id FactID) bool {
 	_, found := slices.BinarySearch(allFactIDs[:], id)
 	return found

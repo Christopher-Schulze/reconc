@@ -1,6 +1,7 @@
 package actioninspect
 
 import (
+	"errors"
 	"testing"
 
 	"reconc.dev/reconc/internal/action"
@@ -36,7 +37,7 @@ func TestMCPResultAccessorsFailClosed(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if err := test.run(); !IsMalformedResult(err) {
+			if err := test.run(); !errors.Is(err, ErrMalformedResult) {
 				t.Fatalf("inaccessible MCP result container error = %v", err)
 			}
 		})

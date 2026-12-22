@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-func TestWritePreparedIfChangedSecuresTemporaryBeforePayload(t *testing.T) {
+func TestWritePreparedOrderedIfChangedSecuresTemporaryBeforePayload(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "shared", "private.json")
 	prepared := ""
-	result, err := WritePreparedIfChanged(target, []byte("secret\n"), 0o600, func(path string) error {
+	result, err := WritePreparedOrderedIfChanged(target, []byte("secret\n"), 0o600, func(path string) error {
 		prepared = path
 		info, err := os.Lstat(path)
 		if err != nil {
@@ -25,7 +25,7 @@ func TestWritePreparedIfChangedSecuresTemporaryBeforePayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Changed || result.Outcome != PublicationDurablyPublished {
+	if !result.Changed || result.Outcome != PublicationPublishedUncertain {
 		t.Fatalf("publication result = %+v", result)
 	}
 	if prepared == "" || prepared == target {
@@ -36,11 +36,11 @@ func TestWritePreparedIfChangedSecuresTemporaryBeforePayload(t *testing.T) {
 	}
 }
 
-func TestWritePreparedIfChangedPreparationFailurePublishesNothing(t *testing.T) {
+func TestWritePreparedOrderedIfChangedPreparationFailurePublishesNothing(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "shared", "private.json")
 	want := errors.New("reject preparation")
-	if _, err := WritePreparedIfChanged(target, []byte("secret\n"), 0o600, func(string) error {
+	if _, err := WritePreparedOrderedIfChanged(target, []byte("secret\n"), 0o600, func(string) error {
 		return want
 	}); !errors.Is(err, want) {
 		t.Fatalf("preparation error = %v, want %v", err, want)

@@ -94,7 +94,7 @@ func BenchmarkStopGenerationOracle(b *testing.B) {
 		b.ResetTimer()
 		b.RunParallel(func(parallel *testing.PB) {
 			for parallel.Next() {
-				result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+				result, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 				if err != nil || !result.GenerationHit {
 					b.Fatalf("concurrent generation hit=%t err=%v", result.GenerationHit, err)
 				}
@@ -148,7 +148,7 @@ func benchmarkExactStopGenerationFallback(b *testing.B, repo, sessionID string) 
 		b.Fatal(err)
 	}
 	evaluator := runtime.NewEvaluator()
-	if _, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, nil, nil); err != nil {
+	if _, err := checkStopPolicy(repo, state, evaluator, nil, nil, nil); err != nil {
 		b.Fatal(err)
 	}
 	state, err = LoadSessionState(repo, sessionID)
@@ -158,7 +158,7 @@ func benchmarkExactStopGenerationFallback(b *testing.B, repo, sessionID string) 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, nil, nil)
+		result, err := checkStopPolicy(repo, state, evaluator, nil, nil, nil)
 		if err != nil || result.GenerationHit {
 			b.Fatalf("exact fallback generation hit=%t err=%v", result.GenerationHit, err)
 		}
@@ -171,7 +171,7 @@ func benchmarkWarmStopGeneration(b *testing.B, repo, sessionID string) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil)
+		result, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil)
 		if err != nil || !result.GenerationHit {
 			b.Fatalf("generation hit=%t err=%v", result.GenerationHit, err)
 		}
@@ -186,7 +186,7 @@ func warmStopGenerationBenchmark(b *testing.B, repo, sessionID string) (SessionS
 	}
 	cache := NewStopDecisionCache()
 	evaluator := runtime.NewEvaluator()
-	if _, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repo, state, evaluator, cache, nil); err != nil {
+	if _, err := checkStopPolicy(repo, state, evaluator, cache, nil, nil); err != nil {
 		b.Fatal(err)
 	}
 	state, err = LoadSessionState(repo, sessionID)

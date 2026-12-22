@@ -17,6 +17,8 @@ import (
 
 const StateLockTimeout = 2 * time.Second
 
+var errLockTimeout = errors.New("state lock timed out")
+
 func ResolveHome(explicit string) (string, error) {
 	home := explicit
 	if home == "" {
@@ -163,7 +165,7 @@ func acquireExistingSharedFileLock(ctx context.Context, path string, timeout tim
 		case <-ctx.Done():
 			return nil, errors.Join(fmt.Errorf("acquire state lock: %w", ctx.Err()), file.Close())
 		case <-deadline.C:
-			return nil, errors.Join(fmt.Errorf("state lock timed out after %s", timeout), file.Close())
+			return nil, errors.Join(fmt.Errorf("%w after %s", errLockTimeout, timeout), file.Close())
 		case <-ticker.C:
 		}
 	}
@@ -202,7 +204,7 @@ func acquirePrivateFileLock(ctx context.Context, path string, timeout time.Durat
 		case <-ctx.Done():
 			return nil, errors.Join(fmt.Errorf("acquire state lock: %w", ctx.Err()), file.Close())
 		case <-deadline.C:
-			return nil, errors.Join(fmt.Errorf("state lock timed out after %s", timeout), file.Close())
+			return nil, errors.Join(fmt.Errorf("%w after %s", errLockTimeout, timeout), file.Close())
 		case <-ticker.C:
 		}
 	}

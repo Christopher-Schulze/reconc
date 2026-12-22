@@ -162,13 +162,6 @@ func TestRunPreToolUseNonWriteSkipsSessionStateMutation(t *testing.T) {
 	}
 }
 
-func TestRunPreToolUseNonWriteDoesNotResolveRepoRoot(t *testing.T) {
-	result := RunPreToolUse("/does/not/exist/anywhere", []byte(`{"session_id":"s-read-fast","tool_name":"Read","tool_input":{"file_path":"docs/tasks.md"}}`))
-	if result.ExitCode != 0 {
-		t.Fatalf("non-write tool should not need repo resolution, got exit=%d stderr=%s", result.ExitCode, result.Stderr)
-	}
-}
-
 func TestRunPreToolUseWriteStillRequiresRepoRoot(t *testing.T) {
 	result := RunPreToolUse("/does/not/exist/anywhere", []byte(`{"session_id":"s-write","tool_name":"Write","tool_input":{"file_path":"docs/tasks.md"}}`))
 	if result.ExitCode != 2 {

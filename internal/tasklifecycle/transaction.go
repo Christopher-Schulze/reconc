@@ -1038,14 +1038,6 @@ func sameTransactionMode(current os.FileMode, expected uint32) bool {
 	return uint32(current.Perm()) == expected
 }
 
-// Recover rolls an interrupted transaction back only when every touched file
-// still equals the recorded before or after image. Any external edit causes a
-// fail-closed conflict instead of being overwritten.
-func Recover(repoRoot string) error {
-	_, err := RecoverIfNeeded(repoRoot)
-	return err
-}
-
 // RecoverIfNeeded is the idempotent recovery contract used by the CLI. It
 // reports false when no journal exists and performs no mutation in that case.
 func RecoverIfNeeded(repoRoot string) (bool, error) {

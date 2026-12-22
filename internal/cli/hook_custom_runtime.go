@@ -212,7 +212,9 @@ func runHookBridge(args []string, input io.Reader, stdout, stderr io.Writer) err
 		response := customruntime.BuildResponse(manifest, route, 0, "", "", fmt.Errorf("neutral event %q has no executable handler", route.Event), false)
 		return writeCustomRuntimeDecision(manifest, route, response, stdout)
 	}
-	result := agentsession.RunHookRequestWithEvaluator(root, handler, manifest.Runtime()+"-"+string(route.Event), payload, evaluator)
+	result := agentsession.HookRequest{
+		Root: root, Handler: handler, RuntimeEvent: manifest.Runtime() + "-" + string(route.Event), Payload: payload, Evaluator: evaluator,
+	}.Run()
 	if err := agentsession.RecordHookLivenessResolved(root, manifest.LivenessRuntime(), customruntime.LivenessEvent(route.HostEvent)); err != nil {
 		if result.Stderr != "" {
 			result.Stderr += "; "

@@ -32,7 +32,7 @@ func runCodexSubagentStopResolved(root string, body []byte, evaluator *runtime.E
 		return finishCodexSubagentTurn(root, state.SessionID, true,
 			evidenceOverflowMessage(state)+" Subagent turn released as uncertified.")
 	}
-	checked, err := runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(root, state, evaluator, cache, nil)
+	checked, err := checkStopPolicy(root, state, evaluator, cache, nil, nil)
 	if err != nil {
 		if stopInputsMoving(err) && payload.StopHookActive {
 			return finishCodexSubagentTurn(root, state.SessionID, true,

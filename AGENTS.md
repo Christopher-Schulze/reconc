@@ -22,7 +22,7 @@ this root, and docs/comments should not depend on any external source tree.
   `mvdan.cc/sh/v3`
 - Fast test loop: `make test-fast` (cached root and portable-template tests with bounded package parallelism)
 - Commit gate: `make test` (formatting, publication audit, and cached tests of both modules)
-- Pre-release gate, only when a release is made: `make release-check` (tidy, vet, staticcheck, govulncheck, uncached race suites, release trust, and self-hosting)
+- Pre-release gate, only when a release is made: `make release-check` (tidy, vet, staticcheck, unreachable code, govulncheck, uncached race suites, release trust, and self-hosting)
 - Coverage measurement: `make coverage` (whole-module root and portable-template profiles for review evidence)
 - Entry point: `cmd/reconc/main.go`
 

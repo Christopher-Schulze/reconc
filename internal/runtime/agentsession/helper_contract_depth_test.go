@@ -42,7 +42,7 @@ func TestActiveClaimsAndDescriptionContracts(t *testing.T) {
 
 func TestRepositoryRunPathAndRecoveryErrorContracts(t *testing.T) {
 	repo := t.TempDir()
-	path, err := RunDecisionLogPath(repo)
+	path, err := runDecisionLogPath(repo)
 	if err != nil {
 		t.Fatalf("RunDecisionLogPath: %v", err)
 	}

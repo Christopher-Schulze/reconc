@@ -166,19 +166,7 @@ type completionFreshnessState struct {
 	Expired     bool   `json:"expired"`
 }
 
-func runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(
-	repoRoot string,
-	state SessionState,
-	evaluator *runtime.Evaluator,
-	cache *StopDecisionCache,
-	taskSnapshot *stopTaskSnapshot,
-) (stopPolicyCheckResult, error) {
-	return runStopPolicyCheckWithSnapshotWithEvaluatorCacheAndEvidence(
-		repoRoot, state, evaluator, cache, taskSnapshot, nil,
-	)
-}
-
-func runStopPolicyCheckWithSnapshotWithEvaluatorCacheAndEvidence(
+func checkStopPolicy(
 	repoRoot string,
 	state SessionState,
 	evaluator *runtime.Evaluator,
@@ -361,7 +349,7 @@ func runStopPolicyCheckLockedAttempt(
 			return stopPolicyCheckResult{}, fmt.Errorf("bind command results to content: %w", err)
 		}
 	}
-	report, err := runCheckAndSaveWithEvaluator(evaluator, repoRoot, state.SessionID, inputs)
+	report, err := runCheckAndSave(evaluator, repoRoot, state.SessionID, inputs)
 	if err != nil {
 		return stopPolicyCheckResult{}, err
 	}

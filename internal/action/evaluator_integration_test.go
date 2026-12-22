@@ -438,66 +438,6 @@ func TestEvaluatorFailureOutcomesAreFailClosed(t *testing.T) {
 	}
 }
 
-func TestRevalidateCompiledPlanRejectsMalformedCanonicalState(t *testing.T) {
-	t.Parallel()
-	pattern := testStringValue(t, "prod-[0-9]+")
-	tests := []struct {
-		name   string
-		rule   Rule
-		mutate func(*CompiledPlan)
-	}{
-		{
-			name: "unknown condition kind",
-			rule: testRule("condition", DecisionBlock, Predicate{
-				Source: SourceArguments, Pointer: "/target", Op: OperatorExists,
-			}),
-			mutate: func(compiled *CompiledPlan) {
-				compiled.plan.Rules[0].When = &Condition{}
-			},
-		},
-		{
-			name: "missing immutable regex program",
-			rule: testRule("condition", DecisionBlock, Predicate{
-				Source: SourceArguments, Pointer: "/target", Op: OperatorRegex, Value: &pattern,
-			}),
-			mutate: func(compiled *CompiledPlan) {
-				compiled.plan.Rules[0].When.Predicate.Value = func() *Value {
-					value := testStringValue(t, "[")
-					return &value
-				}()
-			},
-		},
-		{
-			name: "agent argument changed to allow authority",
-			rule: testRule("condition", DecisionBlock, Predicate{
-				Source: SourceArguments, Pointer: "/target", Op: OperatorExists,
-			}),
-			mutate: func(compiled *CompiledPlan) {
-				compiled.plan.Rules[0].Decision = DecisionAllow
-			},
-		},
-		{
-			name: "invalid tool index",
-			rule: Rule{ID: "condition", Decision: DecisionWarn, SourceIdentity: ".reconc.yml"},
-			mutate: func(compiled *CompiledPlan) {
-				compiled.plan.Rules[0].ID = "INVALID"
-			},
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			compiled, err := CompilePlan(Plan{Rules: []Rule{test.rule}})
-			if err != nil {
-				t.Fatalf("CompilePlan: %v", err)
-			}
-			test.mutate(compiled)
-			if _, err := RevalidateCompiledPlan(compiled); err == nil {
-				t.Fatal("malformed compiled plan was accepted")
-			}
-		})
-	}
-}
-
 func TestNewEvaluatorReusesImmutableCompiledPlan(t *testing.T) {
 	t.Parallel()
 	value := testStringValue(t, "staging")

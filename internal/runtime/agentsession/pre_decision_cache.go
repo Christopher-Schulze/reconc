@@ -61,7 +61,7 @@ func preToolCallReplayable(runtimeEvent string) bool {
 	return true
 }
 
-// runPreDecisionResolvedWithEvaluatorAndStopCache reuses a decision only
+// runPreDecisionResolved reuses a decision only
 // across identical tool-call identity, policy bytes, session-state bytes,
 // dependency snapshots, repository taint bytes, and the bounded repository
 // Git-alias snapshot. A cache hit samples before lookup and again after
@@ -69,7 +69,7 @@ func preToolCallReplayable(runtimeEvent string) bool {
 // concurrent evidence, policy, path, or alias mutation cannot validate or
 // warm a stale record. A call that no later event can replay (replayable
 // false) skips the cache and only evaluates.
-func runPreDecisionResolvedWithEvaluatorAndStopCache(
+func runPreDecisionResolved(
 	root string,
 	payloadBytes []byte,
 	permission bool,

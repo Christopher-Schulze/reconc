@@ -69,6 +69,12 @@ func runImpact(args []string, version string, stdout io.Writer) error {
 			return &CLIError{ExitCode: 1, Message: "reconc impact: delta manifest: " + manifestErr.Error()}
 		}
 	}
+	if options.reviewDeltas != "" {
+		report, err = reviewImpactDeltas(report, options)
+		if err != nil {
+			return &CLIError{ExitCode: 1, Message: "reconc impact: review deltas: " + err.Error()}
+		}
+	}
 	format, err := resolveImpactReportFormat(options.format, options.jsonOutput)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc impact: " + err.Error()}
@@ -101,6 +107,25 @@ func runImpact(args []string, version string, stdout io.Writer) error {
 		return &CLIError{ExitCode: 2, Message: ""}
 	}
 	return nil
+}
+
+func reviewImpactDeltas(report impactlab.Report, options impactCompareOptions) (impactlab.Report, error) {
+	manifest, err := impactlab.ReviewReport(report, options.rationale, options.expires)
+	if err != nil {
+		return impactlab.Report{}, err
+	}
+	reviewed, err := impactlab.ApplyDeltaManifest(report, manifest, time.Now().UTC())
+	if err != nil {
+		return impactlab.Report{}, err
+	}
+	body, err := impactlab.MarshalDeltaManifest(manifest)
+	if err != nil {
+		return impactlab.Report{}, err
+	}
+	if _, err := atomicfile.WriteNew(options.reviewDeltas, body, 0o644); err != nil {
+		return impactlab.Report{}, err
+	}
+	return reviewed, nil
 }
 
 type compiledImpactCandidate struct {

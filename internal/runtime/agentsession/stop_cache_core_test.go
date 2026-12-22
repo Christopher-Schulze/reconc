@@ -14,7 +14,7 @@ func runStopPolicyCheckWithSnapshot(repoRoot string, state SessionState) (stopPo
 }
 
 func runStopPolicyCheckWithSnapshotWithEvaluator(repoRoot string, state SessionState, evaluator *runtime.Evaluator) (stopPolicyCheckResult, error) {
-	return runStopPolicyCheckWithSnapshotWithEvaluatorAndCache(repoRoot, state, evaluator, nil, nil)
+	return checkStopPolicy(repoRoot, state, evaluator, nil, nil, nil)
 }
 
 func cachedCleanStopPolicyReportForEvidence(repoRoot string, state SessionState, evidenceHash string) (*runtime.CheckReport, bool) {

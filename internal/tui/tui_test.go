@@ -41,7 +41,7 @@ func TestBuildAndRender(t *testing.T) {
 	if view.Completion == nil || !view.Completion.OK {
 		t.Fatalf("expected completion pass, got %+v", view.Completion)
 	}
-	text := RenderText(view)
+	text := RenderTextWidth(view, 0)
 	for _, want := range []string{"reconc tui:", "completion: pass", "Sources:", "Rules:", "deny"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("rendered TUI missing %q:\n%s", want, text)

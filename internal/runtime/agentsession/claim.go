@@ -241,16 +241,6 @@ func cloneWriteEpochs(values map[string]uint64) map[string]uint64 {
 	return out
 }
 
-// ActiveClaims returns claims recorded on the currently active agent
-// session. Kept as a narrow helper for callers that need only claims.
-func ActiveClaims(repoRoot string) ([]string, error) {
-	evidence, err := ActiveEvidence(repoRoot)
-	if err != nil {
-		return nil, err
-	}
-	return evidence.Claims, nil
-}
-
 // DescribeClaimReport returns a short human-readable rendering of
 // the ClaimReport. Used by the CLI when --json is not set.
 func DescribeClaimReport(r *ClaimReport) string {

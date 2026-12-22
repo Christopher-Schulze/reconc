@@ -57,14 +57,14 @@ func BenchmarkWorkerPreHookVerifiedEvidencePrefix(b *testing.B) {
 	payload := []byte(`{"session_id":"worker-prefix-benchmark","tool_use_id":"benchmark-call","tool_name":"Write","tool_input":{"file_path":"src/a.go"}}`)
 	evaluator := runtime.NewEvaluator()
 	warmCache := NewStopDecisionCache()
-	if result := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, warmCache); result.ExitCode != 0 {
+	if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, warmCache); result.ExitCode != 0 {
 		b.Fatalf("warm-up pre-hook failed: %+v", result)
 	}
 	b.Run("cold-prefix", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
 			cache := NewStopDecisionCache()
-			if result := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
+			if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, cache); result.ExitCode != 0 {
 				b.Fatalf("cold worker pre-hook failed: %+v", result)
 			}
 		}
@@ -72,7 +72,7 @@ func BenchmarkWorkerPreHookVerifiedEvidencePrefix(b *testing.B) {
 	b.Run("warm-prefix", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
-			if result := RunHookRequestWithEvaluatorAndStopCache(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, warmCache); result.ExitCode != 0 {
+			if result := runHookRequestReusing(root, HookHandlerPreToolUse, "claude-pre-tool-use", payload, evaluator, warmCache); result.ExitCode != 0 {
 				b.Fatalf("warm worker pre-hook failed: %+v", result)
 			}
 		}

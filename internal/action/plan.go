@@ -755,16 +755,6 @@ func (p *CompiledPlan) Plan() Plan {
 	return clonePlan(p.plan)
 }
 
-// RevalidateCompiledPlan defensively rebuilds a compiled plan from its
-// canonical source form. Ordinary evaluator construction must not call this;
-// it exists for explicit trust-boundary diagnostics and tests.
-func RevalidateCompiledPlan(compiled *CompiledPlan) (*CompiledPlan, error) {
-	if compiled == nil {
-		return nil, fmt.Errorf("compiled action plan is unavailable")
-	}
-	return CompilePlan(compiled.Plan())
-}
-
 func (p *CompiledPlan) Rules() []CompiledRule {
 	if p == nil {
 		return nil

@@ -197,6 +197,25 @@ func validateManifestAssertion(assertion ActionAssertion) error {
 	return nil
 }
 
+// ReviewReport builds the manifest that acknowledges every gated delta of one
+// report with one rationale. An empty expiry makes the review permanent.
+func ReviewReport(report Report, rationale, expiresAt string) (DeltaManifest, error) {
+	required := requiredActionDeltaEntries(report)
+	if len(required) == 0 {
+		return DeltaManifest{}, fmt.Errorf("the comparison has no newly allowed or newly blocked action to review")
+	}
+	entries := make([]ReviewedActionDelta, 0, len(required))
+	for key, delta := range required {
+		caseID, kind, _ := strings.Cut(key, "\x00")
+		entries = append(entries, ReviewedActionDelta{
+			CaseID: caseID, CaseIdentity: delta.caseIdentity, Delta: ActionDeltaKind(kind),
+			CandidateLockDigest: report.Candidate.LockDigest, Current: delta.current, Candidate: delta.candidate,
+			Rationale: rationale, Permanent: expiresAt == "", ExpiresAt: expiresAt,
+		})
+	}
+	return NewDeltaManifest(entries)
+}
+
 // ApplyDeltaManifest verifies an exact manifest and marks only the matched
 // gated deltas reviewed. Orphaned, stale, or expired entries fail; a partial
 // manifest leaves the report gate failed and its unmatched cases explicit.

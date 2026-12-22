@@ -21,7 +21,7 @@ func TestCompletionUsesStartBoundNativeAssuranceEvidence(t *testing.T) {
         type: live_verification
         commands: ["go test ./..."]
 `, map[string]string{"main.go": "package main\n"})
-	if _, err := agentsession.InitializeSessionState(repo, "causal"); err != nil {
+	if _, err := startTestSession(repo, "causal"); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []runtime.Decision{runtime.DecisionBlock, runtime.DecisionPass} {

@@ -13,7 +13,7 @@ const maxSchemaBytes = 1 << 20
 
 // Schema is the canonical machine-readable description of the TASK detail
 // structure. It is loaded from tools/reconc/harness/template/config/workflow/task-schema.yaml and
-// shared by the workflow audit and the promote-task-done tool so both binaries
+// shared by the workflow audits so all of them
 // see exactly the same rules.
 type Schema struct {
 	RequiredSections   []string          `yaml:"required_sections"`

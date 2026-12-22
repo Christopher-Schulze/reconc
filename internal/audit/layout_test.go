@@ -198,7 +198,7 @@ func TestInspectRetentionUsesPrivateAuditLayout(t *testing.T) {
 	}
 	live := filepath.Join(repo, AuditFileRelative)
 	driftPrivateFileSecurity(t, live, 0o644)
-	result, err := InspectRetention(repo)
+	result, err := InspectRetentionContext(context.Background(), repo)
 	if err != nil {
 		t.Fatalf("InspectRetention: %v", err)
 	}

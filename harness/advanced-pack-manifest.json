@@ -18,15 +18,22 @@
     {
       "path": "tools/reconc/harness/template/BOOTSTRAP.md",
       "mode": 420,
-      "size": 49713,
-      "sha256": "20dac9e85029a50814b35003062e8c04b42c47251759aded5ecb9c54b4d7fae9",
+      "size": 49412,
+      "sha256": "696a283170eab5606762113d74eaeb4015934805598636946fbd08984208b33f",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/README.md",
       "mode": 420,
-      "size": 1960,
-      "sha256": "79223119cff3347ba55e3e1ca312c85f73fc684b3ae9698c7585c8df92d6e042",
+      "size": 1910,
+      "sha256": "8617474ca660395f5841ced14ee035074b1c1a5235b6cc61b0338563c57dbdb5",
+      "ownership": "pack-file"
+    },
+    {
+      "path": "tools/reconc/harness/template/audits/agent_hooks.go",
+      "mode": 420,
+      "size": 3911,
+      "sha256": "2f241f591c08c9fb69c63c12bb34119239ff0d797229acb38bbd2ede7bd67cd9",
       "ownership": "pack-file"
     },
     {
@@ -179,29 +186,29 @@
     {
       "path": "tools/reconc/harness/template/audits/hook_platform_audit_test.go",
       "mode": 420,
-      "size": 11141,
-      "sha256": "d6ac832cc4f5d1c90fbc21b47966e442c2004ce13e433fe8663f7c3c382c94e6",
+      "size": 6964,
+      "sha256": "a9ce85cdc360298f4314a685f5a4df23402227ea4eb4996ab9e12a71bce38dea",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/audits/lib/donecheck/donecheck.go",
       "mode": 420,
-      "size": 9518,
-      "sha256": "30e83f6589c5d3a3434445e892f8782886da92702a503a5dc0cc4c4b382b1389",
+      "size": 7147,
+      "sha256": "6ebf5bcde1c4d159c7f59788b27f15071fa9bd7c77ea4b3dcda8abbea8dfe0b9",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/audits/lib/donecheck/donecheck_test.go",
       "mode": 420,
-      "size": 9685,
-      "sha256": "65ee8deb54c6251e57f5feb23e9b3cc84f1ba6030670ef62cd48d11e4d8005dc",
+      "size": 7691,
+      "sha256": "91824205d49f5705c59e290f773bda864edc4ae6a1484a6023bbfa1771587b20",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/audits/lib/donecheck/schema.go",
       "mode": 420,
-      "size": 7491,
-      "sha256": "d926c39f121a777b32169279d8b46da1481f70a1b1ff7fcfe964d01735d15a84",
+      "size": 7459,
+      "sha256": "f05b214bbd21059db008a527767294fa28800be213f02af67d71dc1d41bbe149",
       "ownership": "pack-file"
     },
     {
@@ -216,41 +223,6 @@
       "mode": 420,
       "size": 548,
       "sha256": "7d74c0a95536d04c4aae90ae88b3a2dde11282f3183596e5b0ba612b2ee0c1b6",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/audits/lib/prune/coverage_depth_test.go",
-      "mode": 420,
-      "size": 3684,
-      "sha256": "b8e94a62c1cb2912eb5170fc785820a51eb1038c9af93fe33e6aa5497c294c9e",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/audits/lib/prune/prune.go",
-      "mode": 420,
-      "size": 23376,
-      "sha256": "aa77271e6438d2bc9a9203b521ecc33f22711830aa11df84a0c3cb3ece609d65",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/audits/lib/prune/prune_test.go",
-      "mode": 420,
-      "size": 14295,
-      "sha256": "ea5a9a0d781bbcacc810be84085a071b04c4d1d0a81b9855a78737bb9fcf2e34",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/audits/lib/prune/safety_test.go",
-      "mode": 420,
-      "size": 780,
-      "sha256": "8bf4cba1c144165d3f6b580a110db21c1527344ef8613ccd781f230f8bd032b2",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/audits/lib/prune/safety_unix_test.go",
-      "mode": 420,
-      "size": 3036,
-      "sha256": "d9dde46da304b51d166c6c3d131a2ea5a223c8ea7ab21876bbbcbd1043547f1b",
       "ownership": "pack-file"
     },
     {
@@ -382,22 +354,22 @@
     {
       "path": "tools/reconc/harness/template/audits/workflow-audit.go",
       "mode": 420,
-      "size": 85256,
-      "sha256": "e0707a3aed9cc82af744540011ffa3f7c3f7caa5ba9fa552c8699c9c00d71aab",
+      "size": 58908,
+      "sha256": "78805c066ad9c560a0cc9b0bd4135541f30264d12baccdcdbf3de1388f874c90",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/audits/workflow-audit_test.go",
       "mode": 420,
-      "size": 55241,
-      "sha256": "7197134af7b6bb10c91df6a4c94b968a8e88c3df0dfe37106f452568c1d56e0a",
+      "size": 52408,
+      "sha256": "3d5e3d2deb25615e6c88c9d31742633e8f3f0ac5101afde4e7ecff404638a232",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/audits/workflow_audit_remediation_test.go",
       "mode": 420,
-      "size": 3106,
-      "sha256": "2ddb3b6abd1113a9b8b3df4df4d207bbad1f68287a15c34eb6545aede5a4fdca",
+      "size": 2853,
+      "sha256": "73dd5b6b87e884e320441be69d2d574b597ce1a80b32a86bd3953056a7a17379",
       "ownership": "pack-file"
     },
     {
@@ -405,13 +377,6 @@
       "mode": 420,
       "size": 759,
       "sha256": "1cdc4dda262d3ad31fcaf162b5dfc43a784d3f0e09631e4d334ab1fbc3b18e76",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/config/workflow/prune-policy.yaml",
-      "mode": 420,
-      "size": 984,
-      "sha256": "ccebbec9060b887aa36e70faecec4e58f202d1d30ed069360611a076972d1366",
       "ownership": "pack-file"
     },
     {
@@ -431,8 +396,8 @@
     {
       "path": "tools/reconc/harness/template/config/workflow/task-schema.yaml",
       "mode": 420,
-      "size": 1724,
-      "sha256": "ded9a510409d5937dd5058ce152a7616d1708235b13f5541426870e69358acf0",
+      "size": 1664,
+      "sha256": "a2a48266a658150c97d63cf79440c7fd3351e2443bae9b9e90f3fb959235ceb0",
       "ownership": "pack-file"
     },
     {
@@ -599,8 +564,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.omp/extensions/reconc.ts",
       "mode": 420,
-      "size": 33181,
-      "sha256": "61e56916481befd0713086b52b6bc06a5d2035b5f2cf29f8f3f741c35d1444b3",
+      "size": 33159,
+      "sha256": "d6d951b311a4be5beb3c41eb60b4a2575240b612e3e0c1a22203b9dedb755ab0",
       "ownership": "pack-file"
     },
     {
@@ -613,8 +578,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.pi/extensions/reconc.ts",
       "mode": 420,
-      "size": 37438,
-      "sha256": "10e2642d08b03a1e27ef9300efba646585e0928128be3611be4ac3325b9dfbf8",
+      "size": 37439,
+      "sha256": "0e24faa28bd85a741ddce2137e534207232169db8d7312123e2ee5f87d5025b0",
       "ownership": "pack-file"
     },
     {
@@ -648,8 +613,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/AGENTS.md",
       "mode": 420,
-      "size": 44928,
-      "sha256": "8f41cf7f9698d451bd004e93386cc17c7cacd954ea97e4ce093c4ff09710c06d",
+      "size": 45034,
+      "sha256": "3117edf9d219b201807cc5b1aa1ebdb6de6f55d03e2bb24aa0a8984715609f16",
       "ownership": "pack-file"
     },
     {
@@ -683,8 +648,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/docs/task-loop-workflow.md",
       "mode": 420,
-      "size": 2325,
-      "sha256": "8ea99b066cc6388ef4037f03579f9187bbe745d21af2b2add9899e63f6289954",
+      "size": 2407,
+      "sha256": "5a4f4b2fc5ba88438638380b10b0b499ae162d1c5965bef706ec38f180e561d5",
       "ownership": "pack-file"
     },
     {
@@ -727,97 +692,6 @@
       "mode": 420,
       "size": 5481,
       "sha256": "83b250a21549a951e2155dccb651a953e3cb3be43af3a19f28c2820aac96e411",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/audit_command_unix.go",
-      "mode": 420,
-      "size": 197,
-      "sha256": "37b16f792db272851e72e589019dab35d02fc055c0e8aefa695621f12519f4f7",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/audit_command_windows.go",
-      "mode": 420,
-      "size": 237,
-      "sha256": "71519fd026e14471a300805fe7eae5443f44d0a33fdf87220d31b568e6e45dff",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/coverage_depth_test.go",
-      "mode": 420,
-      "size": 1078,
-      "sha256": "8430e331f8d6975666da0e11a2b7d4517202e1fc7b785e940eb7949017da7e64",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/lock_unix.go",
-      "mode": 420,
-      "size": 321,
-      "sha256": "43c851573c4f65620d8159b6eeee6dde4d92d6c2d0d275947fb0ba932ad54371",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/lock_windows.go",
-      "mode": 420,
-      "size": 975,
-      "sha256": "f49fa63da5d2672277d65c82fda3d9f9b8a39ea082cfa2f4ce1ac40c5cab3101",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/main.go",
-      "mode": 420,
-      "size": 25064,
-      "sha256": "06957fa96fbf094aba13c13a4fb2029db844b4b51886cc25259c023944623890",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/main_test.go",
-      "mode": 420,
-      "size": 26059,
-      "sha256": "48d8fd88309ee33d94ff34fb165c467a68042674ab1effb1a4ea5e5d4eb9d802",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/run-promote-task-done",
-      "mode": 493,
-      "size": 371,
-      "sha256": "70a2d008e1a1004f91185b71473a29d7781c43d77055dfe169db5fc9023cb452",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/safety_test.go",
-      "mode": 420,
-      "size": 1944,
-      "sha256": "e8cbafb036f1d2a016dd54b780126b593c0a295e838cc886c6b99038d597a266",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/promote-task-done/safety_unix_test.go",
-      "mode": 420,
-      "size": 1097,
-      "sha256": "7cab78b897d4bb9111e85c91dbe09d26466acd96314be675bb4eeaae4b63d2d5",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/reconc-prune/main.go",
-      "mode": 420,
-      "size": 2672,
-      "sha256": "4d7b7907ff8d82854bc98af72c12c14d9ccdcc4511d64a13a7fe8e9b1978f244",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/reconc-prune/main_test.go",
-      "mode": 420,
-      "size": 3050,
-      "sha256": "3b817a0603c13ec2c08ae5ffdd53791af50d8541bc5fc856fafce5b0dfee9cc2",
-      "ownership": "pack-file"
-    },
-    {
-      "path": "tools/reconc/harness/template/utils/reconc-prune/run-reconc-prune",
-      "mode": 493,
-      "size": 361,
-      "sha256": "6c11a0047406cc271da016d74a47fe5c6508288c9342b6cc1ecab4bfd2d8b088",
       "ownership": "pack-file"
     },
     {
@@ -870,6 +744,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 924512,
-  "digest": "8f3884571093c5040c0f0395e36ce0cc2444d81b790fb8290cef551ab7e53c3f"
+  "total_bytes": 780590,
+  "digest": "6fd07707a33c0d000393586950297767d32b9342a4ad1433c0e4487a0a81f997"
 }

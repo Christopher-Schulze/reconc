@@ -47,11 +47,11 @@ type existingActionLedger struct {
 
 func runAction(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return actionLogCLIError("action", "missing subcommand (evidence | key | log)")
+		return actionLogCLIError("action", "missing subcommand (evidence | key | log | reconcile)")
 	}
 	if len(args) == 1 && isHelpFlag(args[0]) {
-		fmt.Fprintln(stdout, "Usage: reconc action <evidence|key|log>")
-		fmt.Fprintln(stdout, "Initialize action state, inspect its ledger, or produce local technical control evidence.")
+		fmt.Fprintln(stdout, "Usage: reconc action <evidence|key|log|reconcile>")
+		fmt.Fprintln(stdout, "Initialize or recover action state, inspect its ledger, or produce local technical control evidence.")
 		return nil
 	}
 	switch args[0] {
@@ -61,8 +61,10 @@ func runAction(args []string, stdout io.Writer) error {
 		return runActionKey(args[1:], stdout)
 	case "log":
 		return runActionLog(args[1:], stdout)
+	case "reconcile":
+		return runActionReconcile(args[1:], stdout)
 	default:
-		return actionLogCLIError("action", fmt.Sprintf("unknown subcommand %q (expected evidence, key, or log)", args[0]))
+		return actionLogCLIError("action", fmt.Sprintf("unknown subcommand %q (expected evidence, key, log, or reconcile)", args[0]))
 	}
 }
 

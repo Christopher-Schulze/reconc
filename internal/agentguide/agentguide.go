@@ -38,11 +38,6 @@ func Markdown() string {
 	return strings.TrimSuffix(guideMD[:marker], "\n") + "\n"
 }
 
-// FullMarkdown returns the complete embedded guide, including lazy references.
-func FullMarkdown() string {
-	return guideMD
-}
-
 // Section returns a single heading section by its (case-insensitive) title or
 // stable id. Legacy substring matching remains a fallback for callers that
 // used a human heading fragment. Returns empty string if no heading matches.

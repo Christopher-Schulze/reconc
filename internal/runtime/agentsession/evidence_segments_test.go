@@ -295,7 +295,7 @@ func TestStopPolicyConsumesPreloadedEvidenceWithoutReloadingChain(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runStopPolicyCheckWithSnapshotWithEvaluatorCacheAndEvidence(
+	result, err := checkStopPolicy(
 		repo, complete, runtime.NewEvaluator(), nil, &taskSnapshot, loaded,
 	)
 	if err != nil || result.Report == nil {

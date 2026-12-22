@@ -41,13 +41,6 @@ func TestFixPlanCarriesLiteralShellActionStructure(t *testing.T) {
 	if !bytes.Contains(body, []byte(`"actions"`)) {
 		t.Fatalf("fix plan has no typed executable action: %s", body)
 	}
-	legacy, err := json.Marshal(BuildLegacyFixPlan(report))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(legacy, []byte(`"actions"`)) || !bytes.Contains(legacy, []byte(`"format_version":"1"`)) {
-		t.Fatalf("legacy compatibility output changed shape: %s", legacy)
-	}
 	text := RenderFixPlanText(plan)
 	for _, want := range []string{"Action: run_command (argv)", "Argv:", "$HOME", "operator_approval"} {
 		if !strings.Contains(text, want) {

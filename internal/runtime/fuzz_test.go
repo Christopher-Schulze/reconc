@@ -99,33 +99,6 @@ func FuzzMatchTemplateNoPanic(f *testing.F) {
 	})
 }
 
-func FuzzLoadExecutionInputsTextNoPanic(f *testing.F) {
-	for _, seed := range []string{
-		`{}`,
-		`{"read_paths":["docs/spec.md"],"write_paths":["src/main.go"]}`,
-		`{"events":[{"kind":"claim","claim":"ci-green"}]}`,
-		`{"events":[{"kind":"command","command":"go test ./...","outcome":"success"}]}`,
-		`{"events":"bad"}`,
-		`{} {}`,
-		`{} trailing`,
-		`not-json`,
-	} {
-		f.Add(seed)
-	}
-
-	f.Fuzz(func(t *testing.T, payload string) {
-		inputs, err := LoadExecutionInputsText(payload, "fuzz")
-		if err != nil {
-			return
-		}
-		for _, commandResult := range inputs.CommandResults {
-			if commandResult.Outcome != CommandOutcomeSuccess && commandResult.Outcome != CommandOutcomeFailure {
-				t.Fatalf("invalid command outcome accepted: %q", commandResult.Outcome)
-			}
-		}
-	})
-}
-
 func FuzzNormalizeCommandSemanticsIdempotent(f *testing.F) {
 	for _, seed := range []string{
 		"rtk rtk go test ./...",

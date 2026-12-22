@@ -114,13 +114,6 @@ func ResolveHome() (string, error) {
 	return filepath.Join(home, ".reconc"), nil
 }
 
-// Home is the compatibility accessor for callers that cannot return an error.
-// It returns an empty path on discovery failure rather than a CWD-relative path.
-func Home() string {
-	home, _ := ResolveHome()
-	return home
-}
-
 // UserDirectory resolves and validates one direct Reconc home subdirectory.
 // A missing directory is valid; an existing symlink or non-directory is not.
 func UserDirectory(name string) (string, error) {

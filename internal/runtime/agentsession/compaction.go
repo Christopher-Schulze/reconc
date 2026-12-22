@@ -22,16 +22,6 @@ const (
 	maxTaskOverviewBytes         = 64 * 1024
 )
 
-// RunPostCompaction returns a small, project-neutral recovery packet instead
-// of replaying logs or large task files into the model context.
-func RunPostCompaction(repoRoot string, payloadBytes []byte) Result {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (compaction, warn): %s", err)}
-	}
-	return runPostCompactionResolved(root.path, payloadBytes)
-}
-
 func runPostCompactionResolved(root string, payloadBytes []byte) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {

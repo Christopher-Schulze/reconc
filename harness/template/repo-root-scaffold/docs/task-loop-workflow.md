@@ -36,6 +36,7 @@ The loop is enforced, not advisory. Record its outcome in the `Reality Check
 Loop` field of the TASK's `## Final Reality Check`, starting with `PASS` and
 stating that acceptance, required verification, and scoped review completed
 with no unresolved in-scope work (for example, `PASS - 2 passes, acceptance,
-gates, and scoped review complete`). The `promote-task-done` step that archives
-the TASK to `docs/tasks/done/` remains blocked unless this field is present and
-asserts completion.
+gates, and scoped review complete`). `reconc task promote .` archives
+the TASK to `docs/tasks/done/`; the archived TASK remains blocked unless this field is present
+and asserts completion, because the `task-state` audit checks every TASK
+that a change archives.

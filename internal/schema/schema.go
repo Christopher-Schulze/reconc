@@ -97,15 +97,6 @@ const (
 	LegacyPolicyLockV3URLV091 = "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.1/schemas/v3/policy-lock.schema.json"
 )
 
-// DefaultURL returns the registered, format-versioned schema identity.
-func DefaultURL(artifact Artifact) string {
-	contract, ok := CurrentContract(artifact)
-	if !ok {
-		return ""
-	}
-	return contract.DefaultURL
-}
-
 // Resolve returns the schema URL to stamp on a newly emitted artifact.
 // Enterprise mirrors use the exact per-contract path owned by the registry.
 func Resolve(artifact Artifact) string {

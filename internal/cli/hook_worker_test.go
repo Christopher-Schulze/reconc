@@ -506,12 +506,12 @@ func TestHookWorkerBoundsEachRequestByItsRouteBudget(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "touched.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	state, err := agentsession.InitializeSessionState(repo, "worker-budget")
+	state, err := startTestSession(repo, "worker-budget")
 	if err != nil {
 		t.Fatal(err)
 	}
 	state.WritePaths = []string{"touched.txt"}
-	if err := agentsession.SaveSessionState(state); err != nil {
+	if err := saveTestSession(state); err != nil {
 		t.Fatal(err)
 	}
 	evaluator, stopCache := policyruntime.NewEvaluator(), agentsession.NewStopDecisionCache()

@@ -1189,6 +1189,7 @@ reconc impact . --candidate candidate.yml --write src/main.go
 reconc impact export . --session --complete write,command,command_outcome --output impact-corpus.json
 reconc impact . --pack go-assurance --corpus impact-corpus.json --json --output impact-report.json
 reconc impact . --candidate candidate-actions.yml --corpus action-corpus.json --format github
+reconc impact . --candidate candidate-actions.yml --corpus action-corpus.json --review-deltas reviewed-deltas.json --rationale "staging writes are blocked on purpose"
 reconc impact . --candidate candidate-actions.yml --corpus action-corpus.json --delta-manifest reviewed-deltas.json
 reconc policy author . --candidate candidate.yml --write src/main.go
 reconc policy author . --detected --json
@@ -2023,8 +2024,8 @@ configuration cannot hide a submodule bump from path rules, and Git
 diagnostics on stderr never enter porcelain parsing: a status that wrote
 diagnostics is treated as unverified rather than complete.
 Portable workflow audits reserve `docs/tasks/` and `docs/tasks/done/` for
-referenced `TASK-NNNN-Name.md` details. An unreferenced conforming detail keeps
-the atomic `promote-task-done` remediation; any other Markdown file is reported
+referenced `TASK-NNNN-Name.md` details. An unreferenced conforming detail is
+answered with `reconc task promote`; any other Markdown file is reported
 as a non-TASK file and must be moved outside the reserved tree. `.gitignore`
 cannot clear this filesystem audit.
 
@@ -3202,10 +3203,6 @@ Global temp and project-root scanning use independent six-hour markers, so
 multiple repos do not re-walk either tree on every session start.
 Durable publication and CLI output paths propagate write, sync, close, and
 unlock failures instead of reporting partial output as success.
-The legacy `reconc-prune` compatibility utility applies the documented defaults
-to a zero-valued policy, bounds every override, and refuses linked state
-directories, linked audit logs, special files, or identities that move before
-deletion or replacement. Product-core `reconc prune` remains the normal owner.
 
 ## Policy Packs And Native Assurance
 
@@ -4033,10 +4030,10 @@ be integers from 1 through 8 MiB, and an explicit zero is invalid. A
 `result_bytes` budget may select only a tool with that declaration. Its
 pre-dispatch reservation charges the exact declared maximum; terminal
 settlement may reduce the charge to the actual result size, while excess raw
-result bytes are withheld. If an operator conservatively reconciles an
-indeterminate result as committed without a known byte count, each applicable
-budget consumes its own reserved result-byte ceiling independently; a narrower
-scope is never charged another scope's wider reservation.
+result bytes are withheld. When `reconc action reconcile` closes a call whose
+result size is unknown, each applicable budget consumes its own reserved
+result-byte ceiling independently; a narrower scope is never charged another
+scope's wider reservation.
 
 Each state transaction is read through one private regular-file snapshot and
 retains that exact file identity through recovery. Final journal cleanup opens
@@ -4091,12 +4088,15 @@ An ordinary blocked pre-decision may still be followed by its reservation and
 denial evidence. If a checkpoint already summarized that call as terminal, the
 ledger revalidates the retained chain and complete request history before
 accepting those transitions; genuinely terminal calls cannot be reopened.
-When a reservation owner is explicitly reconciled as abandoned, every pending
-approval bound to that owner's transitioned reservations becomes terminal
+When `reconc action reconcile` closes the calls of a gateway that no longer
+runs, every pending approval bound to those calls becomes terminal
 `unavailable`, the persisted approval-budget reservation is released, and the
 call reservation becomes indeterminate in the same crash-recoverable state
 transaction. `unavailable` records authority unavailability and sealed request
-state for such a record is permanently non-consumable.
+state for such a record is permanently non-consumable. A second transaction then
+closes each call with its complete reserved charge and frees its concurrency
+slot. The command requires the exclusive identity-key lease, which no running
+gateway leaves available.
 
 The action ledger uses
 `$RECONC_HOME/projects/<repository-key>/action/ledger.jsonl`, two bounded
@@ -4528,8 +4528,8 @@ latest retained record, rebuilds current evidence, and succeeds only when every
 selected mapping is `covered`. This is bounded technical evidence mapping only; organizational control operation, legal assessment, and
 external assurance remain outside Reconc. The MCP stdio gateway is live only
 for routed tools.
-Key rotation cannot return budget capacity: it is serialized against live key
-leases and refused while dependent action state exists.
+The identity key is created once and never replaced, so no key change can return
+budget capacity.
 
 The full proposed contract, exact resource limits, timeouts, failure matrix,
 versioning rules, package ownership, and deterministic conformance vectors are
@@ -4578,6 +4578,7 @@ summarizes the core runtime responsibilities:
 - `internal/filelock`: Unix/Windows cross-process file locking with bounded context acquisition and Unix interrupted-syscall retry
 - `internal/grokacp`: strict Grok ACP client plus Unix-socket and Windows named-pipe leader steering/probing
 - `internal/jsonl`: bounded, locked JSONL append and archive rings; a failed or short append is cut back to the file's prior size under the held lock, so no torn record joins the next one
+- `internal/strictjson`: one validator for JSON that decides about policy or evidence; it rejects duplicate keys, trailing values, and documents beyond a depth or item limit
 - `internal/pathidentity`: Unix symlink and Windows reparse-point/8.3 filesystem identity; on macOS only directories and regular files are opened for their descriptor path, so a FIFO or device never blocks resolution
 - `internal/commandproof`: staged and worktree content-bound command-success receipts
 - `internal/cievidence`: offline authenticated CI snapshots bound to independently required checks and an exact Git candidate

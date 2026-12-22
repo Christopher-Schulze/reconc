@@ -33,7 +33,7 @@ func TestActionEvidenceExportAndVerifyUseCurrentVerifiedRuntimeEvidence(t *testi
 		len(report.MappingPacks) != 4 || len(report.Controls) == 0 || report.Identity == "" {
 		t.Fatalf("evidence export = %#v", report)
 	}
-	if _, err := actionevidence.DecodeReport(stdout.Bytes()); err != nil {
+	if err := validateEvidenceReport(stdout.Bytes()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -43,7 +43,7 @@ func TestActionEvidenceExportAndVerifyUseCurrentVerifiedRuntimeEvidence(t *testi
 	if err := runAction(verifyArguments, &stdout); err == nil || !strings.Contains(err.Error(), "technical evidence status") {
 		t.Fatalf("verify error = %v, output = %s", err, stdout.String())
 	}
-	if _, err := actionevidence.DecodeReport(stdout.Bytes()); err != nil {
+	if err := validateEvidenceReport(stdout.Bytes()); err != nil {
 		t.Fatalf("verify did not emit its exact downgraded report: %v", err)
 	}
 }
@@ -113,4 +113,12 @@ func TestActionEvidenceLedgerResampleRequiresExactVerificationState(t *testing.T
 	if sameEvidenceLedgerSnapshot(nil, initial, nil, changed) {
 		t.Fatal("ledger integrity mutation with unchanged records was accepted")
 	}
+}
+
+func validateEvidenceReport(body []byte) error {
+	var report actionevidence.Report
+	if err := json.Unmarshal(body, &report); err != nil {
+		return err
+	}
+	return actionevidence.ValidateReport(report)
 }

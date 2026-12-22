@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,7 +45,7 @@ func TestExecKeepsItsStartSessionAndWriteEpoch(t *testing.T) {
 			t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
 			repo := makeCheckRepo(t, "rules:\n  - id: fresh-command\n    kind: require_command_success\n    when_paths: ['src/**']\n    commands: ['go version']\n    mode: block\n    message: command must follow the write\n")
 			if !test.noSession {
-				if _, err := agentsession.InitializeSessionState(repo, "original"); err != nil {
+				if _, err := startTestSession(repo, "original"); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := agentsession.MutateSessionState(repo, "original", func(state agentsession.SessionState) agentsession.SessionState {
@@ -71,23 +72,23 @@ func TestExecKeepsItsStartSessionAndWriteEpoch(t *testing.T) {
 					})
 					return err
 				case "verified session ended before record":
-					return agentsession.CleanupSessionState(repo, "original")
+					return endTestSession(repo, "original")
 				case "unverified session ended before record":
-					if err := agentsession.CleanupSessionState(repo, "original"); err != nil {
+					if err := endTestSession(repo, "original"); err != nil {
 						return err
 					}
-					_, err := agentsession.InitializeSessionState(repo, "replacement")
+					_, err := startTestSession(repo, "replacement")
 					return err
 				case "same session ID restarted before record":
-					if _, err := agentsession.InitializeSessionState(repo, "original"); err != nil {
-						return err
+					if result := agentsession.RunSessionStart(repo, []byte(`{"session_id":"original","source":"clear"}`)); result.ExitCode != 0 {
+						return errors.New(result.Stderr)
 					}
 					_, err := agentsession.MutateSessionState(repo, "original", func(state agentsession.SessionState) agentsession.SessionState {
 						return agentsession.RecordWriteEvent(state, []string{"src/main.go"})
 					})
 					return err
 				default:
-					_, err := agentsession.InitializeSessionState(repo, "replacement")
+					_, err := startTestSession(repo, "replacement")
 					return err
 				}
 			}}

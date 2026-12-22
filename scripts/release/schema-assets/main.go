@@ -17,6 +17,7 @@ import (
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/schema"
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 func main() {
@@ -101,7 +102,10 @@ func readRegisteredSchema(root string, contract schema.Contract) ([]byte, error)
 	if got := fmt.Sprintf("%x", digest); got != contract.SHA256 {
 		return nil, fmt.Errorf("local schema %s digest %s does not match registry %s", contract.LocalPath, got, contract.SHA256)
 	}
-	if err := rejectDuplicateJSONNames(local); err != nil {
+	if err := strictjson.Validate(local, strictjson.Limits{Depth: 256}); err != nil {
+		if name, _, duplicate := strictjson.DuplicateKey(err); duplicate {
+			return nil, fmt.Errorf("decode local schema %s: duplicate object name %q", contract.LocalPath, name)
+		}
 		return nil, fmt.Errorf("decode local schema %s: %w", contract.LocalPath, err)
 	}
 	var document struct {
@@ -124,76 +128,6 @@ func readRegisteredSchema(root string, contract schema.Contract) ([]byte, error)
 		}
 	}
 	return local, nil
-}
-
-func rejectDuplicateJSONNames(body []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err := consumeJSONValue(decoder, 0); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("schema contains more than one JSON value")
-		}
-		return err
-	}
-	return nil
-}
-
-func consumeJSONValue(decoder *json.Decoder, depth int) error {
-	if depth > 256 {
-		return errors.New("schema exceeds 256 JSON container levels")
-	}
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	delimiter, container := token.(json.Delim)
-	if !container {
-		return nil
-	}
-	switch delimiter {
-	case '{':
-		seen := map[string]struct{}{}
-		for decoder.More() {
-			nameToken, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			name, ok := nameToken.(string)
-			if !ok {
-				return errors.New("schema object name is not a string")
-			}
-			if _, duplicate := seen[name]; duplicate {
-				return fmt.Errorf("schema contains duplicate object name %q", name)
-			}
-			seen[name] = struct{}{}
-			if err := consumeJSONValue(decoder, depth+1); err != nil {
-				return err
-			}
-		}
-	case '[':
-		for decoder.More() {
-			if err := consumeJSONValue(decoder, depth+1); err != nil {
-				return err
-			}
-		}
-	default:
-		return fmt.Errorf("schema contains unexpected JSON delimiter %q", delimiter)
-	}
-	closing, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	want := json.Delim('}')
-	if delimiter == '[' {
-		want = ']'
-	}
-	if closing != want {
-		return fmt.Errorf("schema JSON delimiter %q closes with %q", delimiter, closing)
-	}
-	return nil
 }
 
 func publicationClient() *http.Client {

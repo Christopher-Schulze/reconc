@@ -19,8 +19,8 @@ standalone repository for a normal rollout. After updating the global CLI, use
 Contents:
 
 - `audits/` - template harness audits and tests.
-- `config/workflow/` - task schema, prune policy, claim bindings and stack config.
-- `utils/` - repository run, TASK promotion, claim and prune utilities.
+- `config/workflow/` - task schema, claim bindings and stack config.
+- `utils/` - the TASK claim helper.
 - `repo-root-scaffold/` - root files/excerpts copied or merged into a target repo by the bootstrap agent.
 
 Hook artifacts inside `repo-root-scaffold/` are generated from the Reconc hook generator. Refresh them with `reconc hook sync-scaffold tools/reconc/harness/template/repo-root-scaffold`; never hand-edit or copy them from a source-specific harness.

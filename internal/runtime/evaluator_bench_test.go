@@ -74,35 +74,6 @@ func BenchmarkLoadLockfile(b *testing.B) {
 	}
 }
 
-func BenchmarkLoadExecutionInputsEvents256(b *testing.B) {
-	benchmarkLoadExecutionInputsEvents(b, 256)
-}
-
-func BenchmarkLoadExecutionInputsEvents8192(b *testing.B) {
-	benchmarkLoadExecutionInputsEvents(b, 8192)
-}
-
-func benchmarkLoadExecutionInputsEvents(b *testing.B, count int) {
-	events := make([]interface{}, 0, count)
-	for index := 0; index < count; index++ {
-		events = append(events, map[string]interface{}{
-			"kind": EventKindWrite,
-			"path": "src/" + strconv.Itoa(index) + ".go",
-		})
-	}
-	payload := map[string]interface{}{
-		"read_paths": []interface{}{"README.md"},
-		"events":     events,
-	}
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		if _, err := LoadExecutionInputs(payload); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkDecodeCurrentLockfileRepresentative(b *testing.B) {
 	benchmarkDecodeCurrentLockfile(b, 64)
 }

@@ -85,17 +85,6 @@ func hookObservationPath(repoRoot, runtime, event string) string {
 	return filepath.Join(projectDir(repoRoot), "hook-observations", runtime, event+".json")
 }
 
-// RecordHookLiveness records at most one timestamp per runtime route every six
-// hours. A bounded marker and stable state generation keep the common path
-// read-only without trusting a marker for a route that has been trimmed.
-func RecordHookLiveness(repoRoot, runtime, event string) error {
-	root, err := ResolveRepoRootRef(repoRoot)
-	if err != nil {
-		return err
-	}
-	return RecordHookLivenessResolved(root, runtime, event)
-}
-
 // RecordHookLivenessResolved records liveness without rediscovering a root
 // already validated by the hook request boundary.
 func RecordHookLivenessResolved(root ResolvedRepoRoot, runtime, event string) error {

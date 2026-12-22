@@ -36,10 +36,6 @@ func (r *repositorySourceReader) Close() error {
 	return err
 }
 
-func (r *repositorySourceReader) Read(relative string) ([]byte, error) {
-	return r.ReadContext(context.Background(), relative)
-}
-
 // ReadContext reads one bounded repository source while checking the caller
 // lifecycle before and after the potentially expensive byte transfer.
 func (r *repositorySourceReader) ReadContext(ctx context.Context, relative string) ([]byte, error) {

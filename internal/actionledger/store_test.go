@@ -222,7 +222,7 @@ func TestStoreWaitsForBoundedLedgerContention(t *testing.T) {
 		holderDone <- boundedio.WithRegularFileSnapshot(
 			fixture.store.layout.LockPath, 1,
 			func(file *os.File, _ os.FileInfo) error {
-				unlock, err := filelock.Lock(file)
+				unlock, err := filelock.TryLock(file)
 				if err != nil {
 					return err
 				}
@@ -256,7 +256,7 @@ func TestExistingStateSerializesWithLedgerWriter(t *testing.T) {
 		writerDone <- boundedio.WithRegularFileSnapshot(
 			fixture.store.layout.LockPath, 1,
 			func(file *os.File, _ os.FileInfo) error {
-				unlock, err := filelock.Lock(file)
+				unlock, err := filelock.TryLock(file)
 				if err != nil {
 					return err
 				}

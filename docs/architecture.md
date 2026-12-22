@@ -166,6 +166,7 @@ internal/
   semver/         strict Semantic Versioning parsing and precedence comparison
   shellcommand/   bounded shell parsing and executable-command discovery
   stackdetect/    shared bounded manifest/source stack discovery; path-only admission for assurance module manifests
+  strictjson/     duplicate-key, trailing-value, depth, and item checks shared by every JSON contract
   tasklifecycle/  typed TASK profiles + recoverable state transactions
   templates/      bundled rule-shape templates (embed.FS) + user overlays
   testtemp/       test-only: short private TMPDIR on macOS so go test's cache lookup stays cheap
@@ -487,7 +488,7 @@ and consumes these boundaries before dispatch and again before result delivery.
 
 The private versioned state store serializes processes, journals atomic state
 replacement, preserves capacity across governing-generation changes, blocks
-clock rollback and unsafe key rotation, and models reserved, approval-pending,
+clock rollback, and models reserved, approval-pending,
 dispatched, indeterminate, and terminal transitions. Generic project-root
 retention protects this durable state instead of silently returning capacity.
 
@@ -1281,6 +1282,12 @@ Prospective hook-install targets, agent-session repository identities, evaluator
 evidence paths, `require_script` targets, and assurance inputs share
 `internal/pathidentity`; each caller retains only its bounded purpose-specific
 containment policy.
+
+JSON that decides about policy or evidence passes `internal/strictjson` before
+it is decoded: lockfiles, audit records, proof bundles, assurance evidence,
+custom runtime manifests, and impact corpora reject duplicate keys and trailing
+values with one implementation, each with the depth and item limits of its
+contract.
 
 `require_script` splits the two checks it needs. Containment is enforced on the
 resolved parent directory, because a path whose every segment is a plain name

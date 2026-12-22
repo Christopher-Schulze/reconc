@@ -38,31 +38,23 @@ const (
 	HookHandlerAntigravityStop       HookHandler = "antigravity-stop"
 )
 
-// RunHookRequest executes a normalized hook payload against one validated
-// repository root. runtimeEvent is explicit request data, never process-global
-// environment state, so concurrent in-process requests cannot cross-contaminate
-// runtime attribution.
-func RunHookRequest(root ResolvedRepoRoot, handler HookHandler, runtimeEvent string, payload []byte) Result {
-	return RunHookRequestWithEvaluator(root, handler, runtimeEvent, payload, runtime.NewEvaluator())
+// HookRequest is one normalized hook event for one validated repository root.
+// RuntimeEvent is explicit request data, never process-global environment
+// state, so concurrent in-process requests cannot cross-contaminate runtime
+// attribution. A persistent worker sets Evaluator and StopCache to reuse its
+// immutable runtime plans and its conservative Stop generation oracle.
+type HookRequest struct {
+	Root         ResolvedRepoRoot
+	Handler      HookHandler
+	RuntimeEvent string
+	Payload      []byte
+	Evaluator    *runtime.Evaluator
+	StopCache    *StopDecisionCache
 }
 
-// RunHookRequestWithEvaluator lets a session-owned hook worker reuse one
-// immutable policy-plan owner while preserving the same normalized dispatch.
-func RunHookRequestWithEvaluator(root ResolvedRepoRoot, handler HookHandler, runtimeEvent string, payload []byte, evaluator *runtime.Evaluator) Result {
-	return RunHookRequestWithEvaluatorAndStopCache(root, handler, runtimeEvent, payload, evaluator, nil)
-}
-
-// RunHookRequestWithEvaluatorAndStopCache lets a persistent worker reuse both
-// its immutable runtime plans and its conservative Stop generation oracle.
-func RunHookRequestWithEvaluatorAndStopCache(
-	root ResolvedRepoRoot,
-	handler HookHandler,
-	runtimeEvent string,
-	payload []byte,
-	evaluator *runtime.Evaluator,
-	stopCache *StopDecisionCache,
-) Result {
-	result := dispatchHookRequest(root, handler, runtimeEvent, payload, evaluator, stopCache)
+// Run executes the request.
+func (request HookRequest) Run() Result {
+	result := request.dispatch()
 	if result.ExitCode != 0 && hookRequestBudgetElapsed() {
 		result.Stderr = joinStderr(result.Stderr, "Reconc stopped this hook when its host time budget ran out: "+
 			"a session lock held by another Reconc process, Git, or a policy script did not finish in time. Retry the action.")
@@ -70,75 +62,70 @@ func RunHookRequestWithEvaluatorAndStopCache(
 	return result
 }
 
-func dispatchHookRequest(
-	root ResolvedRepoRoot,
-	handler HookHandler,
-	runtimeEvent string,
-	payload []byte,
-	evaluator *runtime.Evaluator,
-	stopCache *StopDecisionCache,
-) Result {
+func (request HookRequest) dispatch() Result {
+	root, payload, stopCache := request.Root.path, request.Payload, request.StopCache
+	if root == "" {
+		return Result{ExitCode: 2, Stderr: "reconc hook: resolved repository root is empty"}
+	}
+	evaluator := request.Evaluator
 	if evaluator == nil {
 		evaluator = runtime.NewEvaluator()
 	}
-	if root.path == "" {
-		return Result{ExitCode: 2, Stderr: "reconc hook: resolved repository root is empty"}
-	}
-	switch handler {
+	switch request.Handler {
 	case HookHandlerSessionStart:
-		return runSessionStartResolved(root.path, payload, normalizeRuntimeName(runtimeEvent))
+		return runSessionStartResolved(root, payload, normalizeRuntimeName(request.RuntimeEvent))
 	case HookHandlerUserPrompt:
-		return runUserPromptResolved(root.path, payload)
+		return runUserPromptResolved(root, payload)
 	case HookHandlerPassive:
-		return runPassiveEventResolved(root.path, payload)
+		return runPassiveEventResolved(root, payload)
 	case HookHandlerWorkspaceOpen:
 		return Result{}
 	case HookHandlerPreToolUse:
-		return runPreDecisionResolvedWithEvaluatorAndStopCache(root.path, payload, false, preToolCallReplayable(runtimeEvent), evaluator, stopCache)
+		return runPreDecisionResolved(root, payload, false, preToolCallReplayable(request.RuntimeEvent), evaluator, stopCache)
 	case HookHandlerDevinPreToolUse:
-		return runDevinPreToolUseResolved(root.path, payload, evaluator, stopCache)
+		return runDevinPreToolUseResolved(root, payload, evaluator, stopCache)
 	case HookHandlerPermissionRequest:
-		return runPreDecisionResolvedWithEvaluatorAndStopCache(root.path, payload, true, true, evaluator, stopCache)
+		return runPreDecisionResolved(root, payload, true, true, evaluator, stopCache)
 	case HookHandlerPostToolUse:
-		return runPostToolUseResolved(root.path, payload)
+		return runPostToolUseResolved(root, payload)
 	case HookHandlerPostToolUseFailure:
-		return runPostToolUseFailureResolved(root.path, payload)
+		return runPostToolUseFailureResolved(root, payload)
 	case HookHandlerPostToolUseComplete:
-		return runPostToolUseCompleteResolved(root.path, payload)
+		return runPostToolUseCompleteResolved(root, payload)
 	case HookHandlerPostToolUseStrict:
-		return runPostToolUseCompleteStrictResolved(root.path, payload)
+		return runPostToolUseCompleteStrictResolved(root, payload)
 	case HookHandlerDevinPostToolUse:
-		return runDevinPostToolUseResolved(root.path, payload)
+		return runDevinPostToolUseResolved(root, payload)
 	case HookHandlerCodexPostToolUse:
-		return runCodexPostToolUseResolved(root.path, payload)
+		return runCodexPostToolUseResolved(root, payload)
 	case HookHandlerCodexPermission:
-		return runCodexPermissionResolved(root.path, payload, evaluator, stopCache)
+		return runCodexPermissionResolved(root, payload, evaluator, stopCache)
 	case HookHandlerCodexSubagentStop:
-		return runCodexSubagentStopResolved(root.path, payload, evaluator, stopCache)
+		return runCodexSubagentStopResolved(root, payload, evaluator, stopCache)
 	case HookHandlerMCPBefore:
-		return runMCPBeforeResolvedWithEvaluatorAndStopCache(root.path, payload, true, true, evaluator, stopCache)
+		return runMCPBeforeResolved(root, payload, true, true, evaluator, stopCache)
 	case HookHandlerMCPAfter:
-		return runMCPAfterResolvedWithEvaluator(root.path, payload, true, evaluator)
+		return runMCPAfterResolved(root, payload, true, evaluator)
 	case HookHandlerMCPAwarePreToolUse:
-		return runMCPBeforeResolvedWithEvaluatorAndStopCache(root.path, payload, false, preToolCallReplayable(runtimeEvent), evaluator, stopCache)
+		return runMCPBeforeResolved(root, payload, false, preToolCallReplayable(request.RuntimeEvent), evaluator, stopCache)
 	case HookHandlerMCPAwarePostToolUse:
-		return runMCPAfterResolvedWithEvaluator(root.path, payload, false, evaluator)
+		return runMCPAfterResolved(root, payload, false, evaluator)
 	case HookHandlerStop:
-		return runStopResolvedWithEvaluatorAndCache(root.path, payload, normalizeRuntimeName(runtimeEvent), evaluator, stopCache)
+		return runStopResolved(root, payload, normalizeRuntimeName(request.RuntimeEvent), evaluator, stopCache)
 	case HookHandlerSessionEnd:
-		return runSessionEndResolved(root.path, payload)
+		return runSessionEndResolved(root, payload)
 	case HookHandlerPostCompaction:
-		return runPostCompactionResolved(root.path, payload)
+		return runPostCompactionResolved(root, payload)
 	case HookHandlerAntigravityPreInvoke:
-		return runAntigravityPreInvocationResolved(root.path, payload)
+		return runAntigravityPreInvocationResolved(root, payload)
 	case HookHandlerAntigravityPreTool:
-		return runAntigravityPreToolUseResolvedWithEvaluatorAndStopCache(root.path, payload, evaluator, stopCache)
+		return runAntigravityPreToolUseResolved(root, payload, evaluator, stopCache)
 	case HookHandlerAntigravityPostTool:
-		return runAntigravityPostToolUseResolved(root.path, payload)
+		return runAntigravityPostToolUseResolved(root, payload)
 	case HookHandlerAntigravityPostInvoke:
-		return runAntigravityPostInvocationResolved(root.path, payload)
+		return runAntigravityPostInvocationResolved(root, payload)
 	case HookHandlerAntigravityStop:
-		return runAntigravityStopResolvedWithEvaluatorAndCache(root.path, payload, normalizeRuntimeName(runtimeEvent), evaluator, stopCache)
+		return runAntigravityStopResolved(root, payload, normalizeRuntimeName(request.RuntimeEvent), evaluator, stopCache)
 	default:
 		return Result{ExitCode: 1, Stderr: "reconc hook: unsupported normalized handler"}
 	}

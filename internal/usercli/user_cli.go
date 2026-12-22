@@ -86,33 +86,6 @@ type InstallOptions struct {
 	SkillDir       string
 }
 
-func InspectRunningOnPATH() (*BareStatus, error) {
-	source, err := currentExecutable()
-	if err != nil {
-		return nil, err
-	}
-	expected, err := fileSHA256(source)
-	if err != nil {
-		return nil, err
-	}
-	status := &BareStatus{RunningPath: source, ExpectedSHA256: expected}
-	candidates, err := pathCandidates()
-	if err != nil {
-		return nil, fmt.Errorf("inspect bare Reconc PATH identity: %w", err)
-	}
-	if len(candidates) == 0 {
-		return status, nil
-	}
-	status.PathVisible = true
-	status.ResolvedPath = candidates[0]
-	status.ResolvedSHA256, err = fileSHA256(status.ResolvedPath)
-	if err != nil {
-		return nil, fmt.Errorf("inspect bare Reconc checksum identity: %w", err)
-	}
-	status.ChecksumCurrent = status.ResolvedSHA256 == status.ExpectedSHA256
-	return status, nil
-}
-
 func InspectCurrent(installDir string) (*Status, error) {
 	return inspectCurrentWithOperations(installDir, fileSHA256, inspectExecutableTarget)
 }
@@ -226,10 +199,6 @@ func inspectExecutableTargetWithHooks(target, resolved string, hooks executableT
 		return executableTargetSnapshot{}, fmt.Errorf("open or hash %s for checksum: %w", target, err)
 	}
 	return snapshot, nil
-}
-
-func InstallCurrent(installDir string) (*InstallReport, error) {
-	return installCurrent(installDir, InstallOptions{}, false)
 }
 
 func InstallCurrentWithReceipt(installDir string, options InstallOptions) (*InstallReport, error) {

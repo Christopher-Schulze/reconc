@@ -96,7 +96,7 @@ func writeCommandRemediationSource(t *testing.T, repo, value string) {
 	if err := os.WriteFile(filepath.Join(repo, "source.go"), []byte("package example\n// "+value+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if result := agentsession.RunPostToolUse(repo, []byte(`{"session_id":"command-remediation","tool_name":"Write","tool_input":{"file_path":"source.go"}}`)); result.ExitCode != 0 {
+	if result := recordTestToolUse(repo, []byte(`{"session_id":"command-remediation","tool_name":"Write","tool_input":{"file_path":"source.go"}}`)); result.ExitCode != 0 {
 		t.Fatalf("write: %+v", result)
 	}
 }

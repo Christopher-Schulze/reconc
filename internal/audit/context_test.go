@@ -20,7 +20,6 @@ func TestAuditContextEntryPointsRejectCanceledLifecycle(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{name: "retention-enforce", run: func() error { _, err := EnforceRetentionContext(ctx, repo); return err }},
 		{name: "retention-inspect", run: func() error { _, err := InspectRetentionContext(ctx, repo); return err }},
 		{name: "tail", run: func() error { _, err := TailContext(ctx, repo, TailOptions{}); return err }},
 		{name: "stats", run: func() error { _, err := StatsContext(ctx, repo); return err }},

@@ -270,24 +270,6 @@ func TestBuildFixPlanBoundsCurrentOutputAndReportsOmissions(t *testing.T) {
 	}
 }
 
-func TestBuildLegacyFixPlanRetainsV1ShapeWhenCurrentPlanIsBounded(t *testing.T) {
-	violations := make([]Violation, MaxFixPlanRemediations+1)
-	for index := range violations {
-		violations[index] = Violation{RuleID: fmt.Sprintf("legacy-%d", index), Kind: policy.KindRequireClaim, RequiredClaims: []string{"claim"}}
-	}
-	legacy := BuildLegacyFixPlan(&CheckReport{Violations: violations, ViolationCount: len(violations)})
-	if len(legacy.Remediations) != len(violations) || legacy.Omissions != nil {
-		t.Fatalf("legacy plan was bounded or gained metadata: len=%d omissions=%#v", len(legacy.Remediations), legacy.Omissions)
-	}
-	body, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(body), `"omissions"`) || strings.Contains(string(body), `"actions"`) {
-		t.Fatalf("legacy shape changed: %s", body)
-	}
-}
-
 func TestRenderCheckReportMarkdown(t *testing.T) {
 	report := &CheckReport{
 		Decision:       DecisionBlock,

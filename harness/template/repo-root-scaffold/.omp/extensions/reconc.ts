@@ -169,7 +169,6 @@ const runOneShot = async (
   }
   signal?.addEventListener("abort", abort, { once: true })
   try {
-    const body = JSON.stringify(payload)
     const command = await commandFor(repo, event)
     if (aborted) {
       return { code: 1, stdout: "", stderr: "OMP canceled the Reconc hook", timedOut, aborted, truncated: false, invalidUTF8: false }
@@ -178,7 +177,7 @@ const runOneShot = async (
     // keeps its own exit code and output instead of a broken-pipe error.
     const proc = Bun.spawn(command, {
       cwd: repo,
-      stdin: new TextEncoder().encode(body),
+      stdin: new TextEncoder().encode(JSON.stringify(payload)),
       stdout: "pipe",
       stderr: "pipe",
       killSignal: "SIGKILL",
@@ -590,6 +589,26 @@ const parseObject = (text: string): JsonObject | undefined => {
   }
 }
 
+const sessionPayload = (ctx: ExtensionContext, hookEventName: string, extra: JsonObject = {}): JsonObject => ({
+  hook_event_name: hookEventName,
+  session_id: ctx.sessionManager.getSessionId(),
+  session_file: ctx.sessionManager.getSessionFile(),
+  cwd: ctx.cwd,
+  ...extra,
+})
+
+const toolPayload = (
+  ctx: ExtensionContext,
+  event: ToolCallEvent | ToolResultEvent,
+  hookEventName: string,
+  extra: JsonObject = {},
+): JsonObject => sessionPayload(ctx, hookEventName, {
+  tool_name: event.toolName,
+  tool_input: event.input,
+  tool_call_id: event.toolCallId,
+  ...extra,
+})
+
 const toolDecision = (event: string, result: RunResult): ToolCallEventResult | undefined => {
   const failure = failureReason(event, result)
   if (failure) return { block: true, reason: failure }
@@ -620,26 +639,6 @@ const stopDecision = (event: string, result: RunResult): SessionStopEventResult 
   }
   return continueSession("Reconc returned an invalid OMP Stop response")
 }
-
-const sessionPayload = (ctx: ExtensionContext, hookEventName: string, extra: JsonObject = {}): JsonObject => ({
-  hook_event_name: hookEventName,
-  session_id: ctx.sessionManager.getSessionId(),
-  session_file: ctx.sessionManager.getSessionFile(),
-  cwd: ctx.cwd,
-  ...extra,
-})
-
-const toolPayload = (
-  ctx: ExtensionContext,
-  event: ToolCallEvent | ToolResultEvent,
-  hookEventName: string,
-  extra: JsonObject = {},
-): JsonObject => sessionPayload(ctx, hookEventName, {
-  tool_name: event.toolName,
-  tool_input: event.input,
-  tool_call_id: event.toolCallId,
-  ...extra,
-})
 
 export default function ReconcOMPExtension(pi: ExtensionAPI): void {
   const workerTransports = new Map<string, ReturnType<typeof createReconcWorkerTransport>>()

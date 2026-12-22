@@ -22,31 +22,12 @@ const (
 // readPolicyDirectory lists one directory for a policy glob; tests count it.
 var readPolicyDirectory = boundedio.ReadDir
 
-// ExpandPolicyIncludePattern returns the bounded regular-file matches for one
-// already validated repository-relative policy include pattern.
-func ExpandPolicyIncludePattern(root, pattern string) ([]string, error) {
-	return boundedPolicyGlob(root, pattern)
-}
-
-// ExpandPolicyIncludePatternWithContext expands one bounded include while
-// honoring cancellation between directory and entry operations.
-func ExpandPolicyIncludePatternWithContext(ctx context.Context, root, pattern string) ([]string, error) {
-	return boundedPolicyGlobWithContext(ctx, root, pattern)
-}
-
 // ExpandPolicyIncludePatternsWithContext expands bounded includes in order,
 // one match list per pattern. Each directory is read and each candidate
 // inspected once for the whole set, so patterns that share a directory share
 // its listing.
 func ExpandPolicyIncludePatternsWithContext(ctx context.Context, root string, patterns []string) ([][]string, error) {
 	return boundedPolicyGlobsWithContext(ctx, root, patterns)
-}
-
-// boundedPolicyGlob expands one repository-relative glob without ever
-// materializing an unbounded filepath.Glob result. The grammar is segment
-// based (`*`, `?`, and character classes); `**` is not recursive magic.
-func boundedPolicyGlob(root, pattern string) ([]string, error) {
-	return boundedPolicyGlobWithContext(context.Background(), root, pattern)
 }
 
 func boundedPolicyGlobWithContext(ctx context.Context, root, pattern string) ([]string, error) {

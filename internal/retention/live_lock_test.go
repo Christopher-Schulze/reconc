@@ -311,7 +311,7 @@ func TestRetentionLockHolderProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unlock, err := filelock.Lock(file)
+	unlock, err := filelock.TryLock(file)
 	if err != nil {
 		_ = file.Close()
 		t.Fatal(err)

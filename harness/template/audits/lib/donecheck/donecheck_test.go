@@ -95,14 +95,6 @@ func TestCheckFinalRealityCheckRejectsMissingPassPrefix(t *testing.T) {
 	}
 }
 
-func TestCheckDonePromotionRequiresLoopField(t *testing.T) {
-	frc := strings.Replace(validFRC, "- Reality Check Loop: PASS - 2 passes, nothing left\n", "", 1)
-	got := CheckDonePromotion(detail("TASK-0001-X", "Done", "- [x] done", frc), "TASK-0001-X", DefaultSchema())
-	if !contains(got, "missing Reality Check Loop") {
-		t.Fatalf("expected promotion to require loop field, got %v", got)
-	}
-}
-
 func TestCheckFinalRealityCheckDoesNotRequireLoopFieldRetroactively(t *testing.T) {
 	frc := strings.Replace(validFRC, "- Reality Check Loop: PASS - 2 passes, nothing left\n", "", 1)
 	got := CheckFinalRealityCheck(detail("X", "Done", "- [x] done", frc), DefaultSchema())
@@ -160,47 +152,6 @@ func TestCheckFinalRealityCheckAllowsMatchesWithNegatedFollowUp(t *testing.T) {
 	got := CheckFinalRealityCheck(detail("X", "Done", "- [x] done", frc), DefaultSchema())
 	if len(got) != 0 {
 		t.Fatalf("expected no failures, got %v", got)
-	}
-}
-
-func TestCheckDonePromotionHappy(t *testing.T) {
-	got := CheckDonePromotion(detail("TASK-0001-X", "Done", "- [x] One done", validFRC), "TASK-0001-X", DefaultSchema())
-	if len(got) != 0 {
-		t.Fatalf("expected no failures, got %v", got)
-	}
-}
-
-func TestCheckDonePromotionRejectsActiveState(t *testing.T) {
-	got := CheckDonePromotion(detail("TASK-0001-X", "Active", "- [~] working", validFRC), "TASK-0001-X", DefaultSchema())
-	if !contains(got, "Status must be 'State: Done'") || !contains(got, "Sub-Task still active") {
-		t.Fatalf("expected state+active subtask failures, got %v", got)
-	}
-}
-
-func TestCheckDonePromotionRejectsBadH1(t *testing.T) {
-	got := CheckDonePromotion(detail("TASK-0001-Other", "Done", "- [x] done", validFRC), "TASK-0001-X", DefaultSchema())
-	if !contains(got, "H1 must be '# TASK-0001-X'") {
-		t.Fatalf("expected H1 failure, got %v", got)
-	}
-}
-
-func TestCheckDonePromotionListsEachOpenSubTask(t *testing.T) {
-	got := CheckDonePromotion(detail("TASK-0001-X", "Done", "- [x] one done\n- [ ] still pending\n- [ ] also pending", validFRC), "TASK-0001-X", DefaultSchema())
-	count := 0
-	for _, f := range got {
-		if strings.Contains(f, "Sub-Task still open") {
-			count++
-		}
-	}
-	if count != 2 {
-		t.Fatalf("expected 2 open-subtask failures, got %d (%v)", count, got)
-	}
-}
-
-func TestCheckDonePromotionRequiresAtLeastOneDoneSubTask(t *testing.T) {
-	got := CheckDonePromotion(detail("TASK-0001-X", "Done", "no items here", validFRC), "TASK-0001-X", DefaultSchema())
-	if !contains(got, "needs at least one [x] item") {
-		t.Fatalf("expected at-least-one-done failure, got %v", got)
 	}
 }
 

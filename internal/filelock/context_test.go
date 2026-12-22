@@ -16,7 +16,7 @@ func TestLockContextCancelsAndTimesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	unlock, err := Lock(first)
+	unlock, err := TryLock(first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestLockContextSucceedsAfterReleaseAndPropagatesUnlockError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unlockFirst, err := Lock(first)
+	unlockFirst, err := TryLock(first)
 	if err != nil {
 		t.Fatal(err)
 	}

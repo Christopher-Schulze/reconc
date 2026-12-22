@@ -426,10 +426,3 @@ func randomID(prefix string, reader io.Reader) (string, error) {
 	}
 	return prefix + string(raw), nil
 }
-
-func CredentialIdentity(key *IdentityKey, label string, value []byte) (string, error) {
-	if key == nil || !action.SafeLabel(label) || len(value) == 0 || len(value) > MaxCredentialIdentityBytes {
-		return "", fmt.Errorf("credential identity input is invalid")
-	}
-	return key.Identity(DomainCredential, []byte(label), value), nil
-}

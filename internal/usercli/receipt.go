@@ -157,52 +157,6 @@ func NewReceipt(input ReceiptInput) (*Receipt, error) {
 	return receipt, nil
 }
 
-func LoadReceipt() (*Receipt, string, error) {
-	paths, err := resolveReceiptPaths()
-	if err != nil {
-		return nil, "", err
-	}
-	receipt, err := loadReceiptFile(paths.receipt)
-	return receipt, paths.receipt, err
-}
-
-func WriteReceipt(receipt *Receipt) (bool, string, error) {
-	paths, err := resolveReceiptPaths()
-	if err != nil {
-		return false, "", err
-	}
-	var changed bool
-	err = withReceiptLock(paths, func() error {
-		var writeErr error
-		changed, writeErr = writeReceiptUnlocked(paths.receipt, receipt)
-		return writeErr
-	})
-	return changed, paths.receipt, err
-}
-
-func RemoveReceiptIfOwned(receipt *Receipt) error {
-	if receipt == nil {
-		return errors.New("installation receipt is required")
-	}
-	paths, err := resolveReceiptPaths()
-	if err != nil {
-		return err
-	}
-	return withReceiptLock(paths, func() error {
-		current, loadErr := loadReceiptFile(paths.receipt)
-		if loadErr != nil {
-			return loadErr
-		}
-		if current.ReceiptDigest != receipt.ReceiptDigest {
-			return errors.New("installation receipt changed before removal")
-		}
-		if err := os.Remove(paths.receipt); err != nil {
-			return fmt.Errorf("remove installation receipt: %w", err)
-		}
-		return nil
-	})
-}
-
 func sourceReceiptInput(status *Status, version string, installedAt time.Time) (ReceiptInput, error) {
 	if status == nil || !status.Ready {
 		return ReceiptInput{}, errors.New("ready user CLI status is required for receipt publication")

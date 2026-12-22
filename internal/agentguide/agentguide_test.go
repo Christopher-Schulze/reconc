@@ -12,7 +12,7 @@ func TestMarkdownNonEmpty(t *testing.T) {
 	if len(Markdown()) > CoreByteBudget {
 		t.Fatalf("default guide is %d bytes, budget is %d", len(Markdown()), CoreByteBudget)
 	}
-	if len(FullMarkdown()) <= len(Markdown()) {
+	if len(guideMD) <= len(Markdown()) {
 		t.Fatal("full guide should retain lazy reference material")
 	}
 }
@@ -65,7 +65,7 @@ func TestSectionNotFound(t *testing.T) {
 }
 
 func TestSectionEmptyNameReturnsFullDoc(t *testing.T) {
-	if Section("") != FullMarkdown() {
+	if Section("") != guideMD {
 		t.Error("empty section name should return full markdown")
 	}
 }

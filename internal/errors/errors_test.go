@@ -38,20 +38,6 @@ func TestLockfileErrorNoCause(t *testing.T) {
 	}
 }
 
-func TestEvidenceErrorFormat(t *testing.T) {
-	err := &EvidenceError{Message: "missing path"}
-	if got, want := err.Error(), "evidence: missing path"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestReportErrorFormat(t *testing.T) {
-	err := &ReportError{Message: "schema drift"}
-	if got, want := err.Error(), "report: schema drift"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 func TestPresetErrorFormat(t *testing.T) {
 	err := &PresetError{Message: "malformed"}
 	if got, want := err.Error(), "preset: malformed"; got != want {
@@ -115,20 +101,6 @@ func TestTypedErrorsExposeNoCauseBranchesAndUnwrap(t *testing.T) {
 			wantNoCause:   "lockfile: stale",
 			wantWithCause: "lockfile: stale: root",
 			wrap:          func(c error) error { return &LockfileError{Message: "stale", Cause: c} },
-		},
-		{
-			name:          "evidence",
-			err:           &EvidenceError{Message: "missing path"},
-			wantNoCause:   "evidence: missing path",
-			wantWithCause: "evidence: missing path: root",
-			wrap:          func(c error) error { return &EvidenceError{Message: "missing path", Cause: c} },
-		},
-		{
-			name:          "report",
-			err:           &ReportError{Message: "schema drift"},
-			wantNoCause:   "report: schema drift",
-			wantWithCause: "report: schema drift: root",
-			wrap:          func(c error) error { return &ReportError{Message: "schema drift", Cause: c} },
 		},
 		{
 			name:          "preset",

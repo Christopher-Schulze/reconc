@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -141,7 +142,7 @@ func TestDecodeMCPToolResultRejectsMalformedKnownContent(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := DecodeMCPToolResult([]byte(test.raw), ProtocolCurrent); !IsMalformedResult(err) {
+			if _, err := DecodeMCPToolResult([]byte(test.raw), ProtocolCurrent); !errors.Is(err, ErrMalformedResult) {
 				t.Fatalf("error = %v", err)
 			}
 		})

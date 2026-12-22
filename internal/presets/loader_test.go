@@ -247,14 +247,17 @@ func TestPathUnknownReturnsNotFound(t *testing.T) {
 func TestHomeRespectsEnvVar(t *testing.T) {
 	override := filepath.Join(t.TempDir(), "custom", "path")
 	t.Setenv(HomeEnvVar, override)
-	if got := Home(); got != override {
+	if got, err := ResolveHome(); err != nil || got != override {
 		t.Errorf("expected %s, got %s", override, got)
 	}
 }
 
 func TestHomeFallsBackToHomeDotReconc(t *testing.T) {
 	t.Setenv(HomeEnvVar, "")
-	got := Home()
+	got, err := ResolveHome()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if filepath.Base(got) != ".reconc" {
 		t.Errorf("expected final path component .reconc, got %s", got)
 	}
@@ -267,9 +270,6 @@ func TestHomeResolutionFailureNeverFallsBackRelative(t *testing.T) {
 	t.Cleanup(func() { resolveUserHome = original })
 	if home, err := ResolveHome(); err == nil || home != "" {
 		t.Fatalf("ResolveHome() = %q, %v; want explicit failure", home, err)
-	}
-	if home := Home(); home != "" {
-		t.Fatalf("Home() = %q; failure must not become a relative path", home)
 	}
 	if _, err := List(); err == nil || !strings.Contains(err.Error(), "home unavailable") {
 		t.Fatalf("List did not propagate home failure: %v", err)
