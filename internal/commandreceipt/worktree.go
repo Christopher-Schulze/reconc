@@ -20,7 +20,7 @@ const (
 	WorktreeMaxSize = 2 << 20
 )
 
-// WorktreeProof is one successful command bound to the exact worktree content
+// WorktreeProof is one ended command bound to the exact worktree content
 // it ran on. ChangedDuringRun names paths that changed while it ran; they are
 // not proven by this receipt.
 type WorktreeProof struct {
@@ -30,6 +30,7 @@ type WorktreeProof struct {
 	State            workstate.State `json:"state"`
 	ChangedDuringRun []string        `json:"changed_during_run,omitempty"`
 	Command          string          `json:"command"`
+	Outcome          string          `json:"outcome"`
 	StartedAt        time.Time       `json:"started_at"`
 	CompletedAt      time.Time       `json:"completed_at"`
 	Digest           string          `json:"digest"`
@@ -93,6 +94,8 @@ func (proof WorktreeProof) validate() error {
 		return errors.New("worktree proof state is invalid")
 	case strings.TrimSpace(proof.Command) == "":
 		return errors.New("worktree proof command is empty")
+	case proof.Outcome != "success" && proof.Outcome != "failure":
+		return errors.New("worktree proof outcome is invalid")
 	case proof.StartedAt.IsZero() || proof.CompletedAt.Before(proof.StartedAt):
 		return errors.New("worktree proof timestamps are invalid")
 	}
@@ -109,12 +112,14 @@ func (proof WorktreeProof) computeDigest() (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// Identity names one command on one exact worktree content.
+// Identity names one command on one exact worktree content, whatever its
+// outcome.
 func (proof WorktreeProof) Identity() (string, error) {
 	state, err := proof.State.Digest()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{WorktreeSchema, proof.RepoRoot, state, proof.Command}, "\x00")))
+	fields := append([]string{WorktreeSchema, proof.RepoRoot, state, proof.Command}, proof.ChangedDuringRun...)
+	sum := sha256.Sum256([]byte(strings.Join(fields, "\x00")))
 	return hex.EncodeToString(sum[:]), nil
 }

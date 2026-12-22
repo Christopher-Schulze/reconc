@@ -96,7 +96,7 @@ func evaluateSubstantiveProof(root string, gate policy.AssuranceGate, inputs Inp
 				findings = append(findings, proofFinding(gate, gate.ProofFile, fmt.Sprintf("%s measured value %.9g does not satisfy %s %.9g", label, computed, proof.Comparator, *proof.Threshold)))
 			}
 		}
-		if !successful[normalizeScopedCommand(proof.Command)] {
+		if !successful[scopedCommandKey(root, proof.Command, scope)] {
 			findings = append(findings, proofFinding(gate, gate.ProofFile, label+" command has no current successful runtime evidence: "+proof.Command))
 		}
 		verifiedAt, parseErr := time.Parse(time.RFC3339, proof.VerifiedAt)

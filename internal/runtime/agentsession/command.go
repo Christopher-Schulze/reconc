@@ -98,17 +98,16 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 		return errors.New("command outcome must be success or failure")
 	}
 	contentBound := false
-	if outcome == "success" {
-		var storeErr error
-		switch {
-		case binding.stagedHead != "":
-			contentBound, storeErr = storeStagedWorktreeSuccess(binding.root.Path(), binding.stagedHead, command, binding.startedAt)
-		case binding.observed:
-			contentBound, storeErr = storeWorktreeSuccess(binding.root.Path(), binding.state, command, binding.startedAt)
-		}
-		if storeErr != nil {
-			return fmt.Errorf("store worktree proof: %w", storeErr)
-		}
+	run := commandRun{command: command, outcome: outcome, startedAt: binding.startedAt}
+	var storeErr error
+	switch {
+	case binding.stagedHead != "":
+		contentBound, storeErr = storeStagedWorktreeResult(binding.root.Path(), binding.stagedHead, run)
+	case binding.observed:
+		contentBound, storeErr = storeWorktreeResult(binding.root.Path(), binding.state, run)
+	}
+	if storeErr != nil {
+		return fmt.Errorf("store worktree proof: %w", storeErr)
 	}
 	if binding.sessionID == "" {
 		return nil

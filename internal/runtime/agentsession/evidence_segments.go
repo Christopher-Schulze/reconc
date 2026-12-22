@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -663,8 +664,8 @@ func validateEvidenceSegmentShape(segment evidenceSegment) error {
 		return errors.New("evidence collections are not canonical and bounded")
 	}
 	for index, result := range segment.CommandResults {
-		if result.Outcome != "success" && result.Outcome != "failure" {
-			return fmt.Errorf("command_results[%d].outcome must be success|failure", index)
+		if !recordedOutcome(result.Outcome) {
+			return fmt.Errorf("command_results[%d].outcome must be success|failure|unfinished", index)
 		}
 	}
 	return nil
@@ -750,6 +751,10 @@ func (m *evidenceMerger) merge(
 	for _, result := range results {
 		key := commandResultIdentity(result)
 		if _, found := m.results[key]; found {
+			repeated := slices.IndexFunc(m.state.CommandResults, func(current CommandResult) bool {
+				return commandResultIdentity(current) == key
+			})
+			m.state.CommandResults = moveResultToEnd(m.state.CommandResults, repeated)
 			continue
 		}
 		encodedBytes := commandResultEncodedBytes(result)

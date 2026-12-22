@@ -225,7 +225,7 @@ func ActiveEvidence(repoRoot string) (ActiveEvidenceSnapshot, error) {
 		WriteEpochs:            cloneWriteEpochs(state.WriteEpochs),
 		EvidenceEpoch:          state.EvidenceEpoch,
 		Commands:               append([]string{}, state.Commands...),
-		CommandResults:         append([]CommandResult{}, state.CommandResults...),
+		CommandResults:         append([]CommandResult{}, settledCommandResults(state.CommandResults)...),
 		Claims:                 append([]string{}, claims...),
 		EvidenceOverflow:       state.EvidenceOverflow,
 		EvidenceOverflowReason: state.EvidenceOverflowReason,

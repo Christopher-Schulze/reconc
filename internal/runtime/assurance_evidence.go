@@ -1,8 +1,13 @@
 package runtime
 
-import "reconc.dev/reconc/internal/assurance"
+import (
+	"slices"
 
-// SuccessfulAssuranceCommandEvidence shares normalized causal evidence between
+	"reconc.dev/reconc/internal/assurance"
+)
+
+// SuccessfulAssuranceCommandEvidence lists results in order of completion, so
+// a later failure supersedes an earlier success. It shares normalized causal evidence between
 // runtime evaluation and completion input capture.
 func SuccessfulAssuranceCommandEvidence(results []CommandResult, repoRoot string) []assurance.CommandEvidence {
 	return successfulAssuranceEvidence(newCommandEvidenceIndex(ExecutionInputs{CommandResults: results}, repoRoot))
@@ -11,19 +16,18 @@ func SuccessfulAssuranceCommandEvidence(results []CommandResult, repoRoot string
 func successfulAssuranceEvidence(index *commandEvidenceIndex) []assurance.CommandEvidence {
 	evidence := make([]assurance.CommandEvidence, 0, len(index.results))
 	for _, result := range index.results {
-		if result.outcome != CommandOutcomeSuccess {
-			continue
-		}
-		evidence = append(evidence, assuranceCommandEvidence(result.raw, result))
-		if result.normalized != result.raw {
-			evidence = append(evidence, assuranceCommandEvidence(result.normalized, result))
+		spellings := []string{result.raw, result.normalized, stripTrailingRedirects(result.normalized)}
+		for index, command := range spellings {
+			if !slices.Contains(spellings[:index], command) {
+				evidence = append(evidence, assuranceCommandEvidence(command, result))
+			}
 		}
 	}
 	return evidence
 }
 
 func assuranceCommandEvidence(command string, result normalizedCommandEvidence) assurance.CommandEvidence {
-	evidence := assurance.CommandEvidence{Command: command, EvidenceEpoch: result.epoch}
+	evidence := assurance.CommandEvidence{Command: command, EvidenceEpoch: result.epoch, Failed: result.outcome != CommandOutcomeSuccess}
 	if content := result.content; content != nil {
 		evidence.ContentBound = true
 		evidence.ContentUnknown = content.Unknown

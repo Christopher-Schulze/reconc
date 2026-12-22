@@ -108,15 +108,18 @@ func hookRequestBudgetElapsed() bool {
 // them without importing runtime types back into the state file.
 type CommandResult struct {
 	Command       string `json:"command"`
-	Outcome       string `json:"outcome"` // "success" | "failure"
+	Outcome       string `json:"outcome"` // "success" | "failure" | "unfinished"
 	EvidenceEpoch uint64 `json:"evidence_epoch,omitempty"`
 	ToolUseID     string `json:"tool_use_id,omitempty"`
 	ExitCode      *int   `json:"exit_code,omitempty"`
 	Error         string `json:"error,omitempty"`
 	IsInterrupt   *bool  `json:"is_interrupt,omitempty"`
-	// ContentBound marks a success whose repository receipt carries the exact
+	// ContentBound marks a result whose repository receipt carries the exact
 	// content it ran on. The receipt, not the epoch, proves such a result.
 	ContentBound bool `json:"content_bound,omitempty"`
+	// Located marks a Command that Reconc spelled from the repository root. The
+	// text the agent ran is in the session's commands.
+	Located bool `json:"located,omitempty"`
 }
 
 type PendingToolCall struct {
@@ -563,8 +566,8 @@ func decodeSessionState(data []byte, path, root, sessionID string, loadedLegacyP
 		if strings.TrimSpace(cr.Command) == "" {
 			return SessionState{}, fmt.Errorf("%s: command_results[%d].command is empty", path, i)
 		}
-		if cr.Outcome != "success" && cr.Outcome != "failure" {
-			return SessionState{}, fmt.Errorf("%s: command_results[%d].outcome must be success|failure", path, i)
+		if !recordedOutcome(cr.Outcome) {
+			return SessionState{}, fmt.Errorf("%s: command_results[%d].outcome must be success|failure|unfinished", path, i)
 		}
 	}
 	expectedReportPath := sessionReportPath(root, sessionID)

@@ -344,8 +344,12 @@ func scopeCommandEvidence(repoRoot string, inputs Inputs, scope *moduleScope) ma
 	commands := map[string]bool{}
 	minimumEpoch := minimumCommandEpoch(inputs, scope)
 	for _, item := range commandEvidenceForInputs(inputs) {
-		command := normalizeScopedCommand(item.Command)
+		command := scopedCommandKey(repoRoot, item.Command, scope)
 		if command == "" || !commandEvidenceCurrent(item, minimumEpoch, scope) || !commandEvidenceCoversScope(repoRoot, item, scope) {
+			continue
+		}
+		if item.Failed {
+			delete(commands, command)
 			continue
 		}
 		commands[command] = true
@@ -406,6 +410,12 @@ func scopePackageScriptEvidence(repoRoot string, inputs Inputs, scope *moduleSco
 				command = stripCommandDirectoryFlag(command)
 			}
 			command = normalizePackageScriptEvidence(command)
+			if item.Failed {
+				if epoch >= commands[command] {
+					delete(commands, command)
+				}
+				continue
+			}
 			previous, exists := commands[command]
 			if !exists || epoch > previous {
 				commands[command] = epoch
@@ -462,6 +472,30 @@ func commandEvidenceForInputs(inputs Inputs) []CommandEvidence {
 		evidence = append(evidence, CommandEvidence{Command: command})
 	}
 	return append(evidence, inputs.SuccessfulCommandEvidence...)
+}
+
+// scopedCommandKey identifies a command within a scope. At the repository root
+// the directory is part of the command: a run in a subdirectory proves only
+// that subdirectory. A module scope has already matched the directory.
+func scopedCommandKey(repoRoot, command string, scope *moduleScope) string {
+	key := normalizeScopedCommand(command)
+	if key == "" || scope != nil && scope.rootRel != "." {
+		return key
+	}
+	normalized := normalizeCommand(command)
+	if !strings.HasPrefix(normalized, "cd ") {
+		return key
+	}
+	directory := filepath.FromSlash(commandDirectory(normalized))
+	if filepath.IsAbs(directory) {
+		if relative, err := filepath.Rel(repoRoot, directory); err == nil {
+			directory = relative
+		}
+	}
+	if directory = filepath.ToSlash(filepath.Clean(directory)); directory == "." {
+		return key
+	}
+	return "cd " + directory + " && " + key
 }
 
 func normalizeScopedCommand(command string) string {

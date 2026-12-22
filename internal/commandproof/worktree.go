@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -26,7 +27,9 @@ const MaxReceiptFiles = maxProofFiles
 // WorktreeStart is the content observed before a host runs a command. The post
 // event of the same call turns it into a receipt or discards it.
 type WorktreeStart struct {
-	Command   string          `json:"command"`
+	Command string `json:"command"`
+	// Located is the command spelled from the repository root.
+	Located   string          `json:"located"`
 	Epoch     uint64          `json:"epoch"`
 	State     workstate.State `json:"state"`
 	StartedAt time.Time       `json:"started_at"`
@@ -77,9 +80,9 @@ func worktreeStartPath(repoRoot, key string) string {
 	return filepath.Join(WorktreeProofDir(repoRoot), worktreeStartPrefix+key+".json")
 }
 
-// StoreWorktreeSuccess publishes one successful command with the content it
-// ran on.
-func StoreWorktreeSuccess(proof commandreceipt.WorktreeProof) error {
+// StoreWorktreeProof publishes one ended command with the content it ran on.
+// A later run on the same content replaces the earlier one.
+func StoreWorktreeProof(proof commandreceipt.WorktreeProof) error {
 	proof.Command = strings.TrimSpace(proof.Command)
 	sealed, err := proof.Seal()
 	if err != nil {
@@ -110,10 +113,10 @@ func writeWorktreeFile(repoRoot, name string, data []byte) error {
 	return nil
 }
 
-// LoadWorktreeSuccesses returns every unexpired, untampered worktree receipt
-// of the repository. The caller decides which content is still current.
+// LoadWorktreeProofs returns every unexpired, untampered worktree receipt of
+// the repository in order of completion. The caller decides which content is still current.
 // Invalid receipts never become policy evidence.
-func LoadWorktreeSuccesses(repoRoot string, now time.Time) ([]commandreceipt.WorktreeProof, error) {
+func LoadWorktreeProofs(repoRoot string, now time.Time) ([]commandreceipt.WorktreeProof, error) {
 	dir := WorktreeProofDir(repoRoot)
 	entries, err := boundedio.ReadDirNoSymlink(dir, maxProofFiles)
 	if errors.Is(err, os.ErrNotExist) {
@@ -138,5 +141,6 @@ func LoadWorktreeSuccesses(repoRoot string, now time.Time) ([]commandreceipt.Wor
 		}
 		proofs = append(proofs, proof)
 	}
+	sort.SliceStable(proofs, func(i, j int) bool { return proofs[i].CompletedAt.Before(proofs[j].CompletedAt) })
 	return proofs, nil
 }

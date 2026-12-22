@@ -42,6 +42,15 @@ type CommandResult struct {
 	// Content replaces the epoch when the repository content the command ran on
 	// is known. It is derived for one evaluation and never serialized.
 	Content *ContentBinding `json:"-"`
+	// Located marks a Command that Reconc spelled from the repository root. It
+	// proves an outcome, but it is not the text the agent ran.
+	Located bool `json:"-"`
+}
+
+// ranInSession reports whether Command is text the evaluated session ran. A
+// known binding belongs to a receipt, which may come from another session.
+func (result CommandResult) ranInSession() bool {
+	return !result.Located && (result.Content == nil || result.Content.Unknown)
 }
 
 // ContentBinding relates a command success to the present repository content.
@@ -67,6 +76,10 @@ type ExecutionInputs struct {
 	Commands       []string          `json:"commands"`
 	Claims         []string          `json:"claims"`
 	CommandResults []CommandResult   `json:"command_results"`
+
+	// UnfinishedCommands ran, but the host could not report how they ended.
+	// They only explain a missing result and are never serialized.
+	UnfinishedCommands []string `json:"-"`
 }
 
 // Empty returns a zero-value ExecutionInputs with non-nil empty slices.

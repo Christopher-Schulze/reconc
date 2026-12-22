@@ -398,13 +398,16 @@ func finishInputNormalization(inputs ExecutionInputs, reads, writes []string, ep
 	writes = dedupePreservingOrder(writes)
 	commands := append([]string{}, inputs.Commands...)
 	for _, result := range results {
-		commands = append(commands, result.Command)
+		if result.ranInSession() {
+			commands = append(commands, result.Command)
+		}
 	}
 	return normalizedEvaluationInputSet{
 		inputs: ExecutionInputs{
 			ReadPaths: reads, WritePaths: writes, WriteEpochs: epochs,
 			Commands: dedupePreservingOrder(normalizeCommands(commands)),
 			Claims:   normalizeCommands(inputs.Claims), CommandResults: results,
+			UnfinishedCommands: inputs.UnfinishedCommands,
 		},
 		rawCommands:     rawCommandsPreservingSyntax(inputs.Commands, inputs.CommandResults),
 		currentCommands: rawCommandsPreservingSyntax(inputs.Commands, nil),

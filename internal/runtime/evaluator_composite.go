@@ -397,7 +397,7 @@ func evalCheckRequireCommand(ctx *evalContext, c policy.Check, inputs ExecutionI
 			return false, "", err
 		}
 		if len(matched) == 0 {
-			if stale, err := staleCommandEvidence(ctx, inputs, c.Commands, scope, c.CommandMatch); err != nil {
+			if stale, err := missingSuccessDetail(ctx, inputs, c.Commands, scope, minimumEpoch, c.CommandMatch); err != nil {
 				return false, "", err
 			} else if stale != "" {
 				return false, stale, nil

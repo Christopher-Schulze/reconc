@@ -91,7 +91,7 @@ func evaluateCommands(root string, gate policy.AssuranceGate, inputs Inputs, sco
 	missing := []string{}
 	matched := 0
 	for _, command := range gate.Commands {
-		if successSet[normalizeScopedCommand(command)] {
+		if successSet[scopedCommandKey(root, command, scope)] {
 			matched++
 			continue
 		}

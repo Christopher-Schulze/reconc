@@ -370,6 +370,8 @@ func completionInputs(state agentsession.CompletionStateSnapshot) (runtime.Execu
 		Commands:       append([]string{}, state.Inputs.Commands...),
 		Claims:         append([]string{}, state.Inputs.Claims...),
 		CommandResults: append([]runtime.CommandResult{}, state.Inputs.CommandResults...),
+
+		UnfinishedCommands: append([]string(nil), state.Inputs.UnfinishedCommands...),
 	}, nil
 }
 

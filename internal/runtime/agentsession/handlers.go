@@ -564,10 +564,14 @@ func runPostToolUseResolved(root string, payloadBytes []byte) Result {
 }
 
 func runPostToolUseParsed(root string, payload *HookPayload) Result {
-	binding, bindingErr := finishCommandObservation(root, payload, true)
+	outcome := hostCommandOutcome(payload)
+	if outcome == runtime.CommandOutcomeFailure {
+		return runPostToolUseFailureParsed(root, payload)
+	}
+	binding, bindingErr := finishCommandObservation(root, payload, outcome)
 	var recordErr error
 	updated, err := mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
-		updated, err := recordToolUse(state, payload, binding)
+		updated, err := recordToolUse(state, payload, outcome, binding)
 		recordErr = err
 		return updated
 	})
@@ -604,11 +608,10 @@ func runPostToolUseFailureResolved(root string, payloadBytes []byte) Result {
 }
 
 func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
-	// A failed run proves nothing; its start record only has to go.
-	_, _ = finishCommandObservation(root, payload, false)
+	binding, bindingErr := finishCommandObservation(root, payload, runtime.CommandOutcomeFailure)
 	var recordErr error
 	updated, err := mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
-		updated, err := recordToolFailure(state, payload)
+		updated, err := recordToolFailure(state, payload, binding)
 		recordErr = err
 		return updated
 	})
@@ -622,7 +625,11 @@ func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
 	if err != nil {
 		return resultWithEncodingError(Result{}, err)
 	}
-	return Result{ExitCode: 0, Stdout: body}
+	result := Result{ExitCode: 0, Stdout: body}
+	if bindingErr != nil {
+		result.Stderr = fmt.Sprintf("reconc hook (post-fail, warn): bind command to content: %s", bindingErr)
+	}
+	return result
 }
 
 // RunPostToolUseComplete records only successful tool evidence and routes an
@@ -824,7 +831,7 @@ func retentionWarning(report retention.Report) string {
 // recordToolUse inspects the payload's tool_name and appends the
 // matching evidence (read path, write path, command) to the state.
 // Returns a new SessionState; caller must save.
-func recordToolUse(state SessionState, payload *HookPayload, binding commandContentBinding) (SessionState, error) {
+func recordToolUse(state SessionState, payload *HookPayload, outcome string, binding commandContentBinding) (SessionState, error) {
 	if state.EvidenceOverflow {
 		return state, nil
 	}
@@ -870,7 +877,7 @@ func recordToolUse(state SessionState, payload *HookPayload, binding commandCont
 		if cmd == "" {
 			return state, nil
 		}
-		signature, signatureErr := materialEventSignature(payload, "success")
+		signature, signatureErr := materialEventSignature(payload, outcome)
 		if signatureErr != nil {
 			return state, signatureErr
 		}
@@ -878,12 +885,7 @@ func recordToolUse(state SessionState, payload *HookPayload, binding commandCont
 			return state, nil
 		}
 		state = AppendCommand(state, cmd)
-		result := commandResultFromPayload(state, payload, "success")
-		if binding.observed {
-			// An edit during the run is newer than what the command tested.
-			result.EvidenceEpoch, result.ContentBound = min(binding.epoch, state.EvidenceEpoch), binding.bound
-		}
-		state = AppendCommandResult(state, result)
+		state = AppendCommandResult(state, commandResultFromPayload(state, payload, outcome, binding))
 		return RecordMaterialEvent(state, signature), nil
 	}
 	return state, nil
@@ -927,7 +929,7 @@ func pairCursorWriteEvent(state SessionState, payload *HookPayload, paths []stri
 // recordToolFailure appends a command-result with outcome "failure"
 // if the payload describes a Bash tool failure. Non-Bash failures are
 // ignored (reads / writes don't have a success/failure binary).
-func recordToolFailure(state SessionState, payload *HookPayload) (SessionState, error) {
+func recordToolFailure(state SessionState, payload *HookPayload, binding commandContentBinding) (SessionState, error) {
 	if state.EvidenceOverflow {
 		return state, nil
 	}
@@ -949,7 +951,11 @@ func recordToolFailure(state SessionState, payload *HookPayload) (SessionState, 
 	if signature != "" && signature == state.LastMaterialSignature {
 		return state, nil
 	}
-	state = AppendCommandResult(state, commandResultFromPayload(state, payload, "failure"))
+	result := commandResultFromPayload(state, payload, runtime.CommandOutcomeFailure, binding)
+	if result.Located {
+		state = AppendCommand(state, cmd)
+	}
+	state = AppendCommandResult(state, result)
 	return RecordMaterialEvent(state, signature), nil
 }
 
@@ -983,8 +989,8 @@ func materialEventSignature(payload *HookPayload, outcome string) (string, error
 
 // commandResultFromPayload extracts the normalised CommandResult from
 // a Bash tool-use payload.
-func commandResultFromPayload(state SessionState, payload *HookPayload, outcome string) CommandResult {
-	return CommandResult{
+func commandResultFromPayload(state SessionState, payload *HookPayload, outcome string, binding commandContentBinding) CommandResult {
+	result := CommandResult{
 		Command:       payload.Command(),
 		Outcome:       outcome,
 		EvidenceEpoch: state.EvidenceEpoch,
@@ -992,7 +998,16 @@ func commandResultFromPayload(state SessionState, payload *HookPayload, outcome 
 		ExitCode:      payload.ExitCode(),
 		Error:         payload.Error,
 		IsInterrupt:   payload.IsInterrupt,
+		ContentBound:  binding.bound,
 	}
+	if binding.located != "" && binding.located != result.Command {
+		result.Command, result.Located = binding.located, true
+	}
+	if binding.observed {
+		// An edit during the run is newer than what the command ran on.
+		result.EvidenceEpoch = min(binding.epoch, state.EvidenceEpoch)
+	}
+	return result
 }
 
 // runCheckAndSaveWithEvaluator runs the evaluator and also writes the
@@ -1124,12 +1139,14 @@ func executionInputs(
 	cmdResults []CommandResult,
 	claims []string,
 ) runtime.ExecutionInputs {
-	evalResults := make([]runtime.CommandResult, len(cmdResults))
-	for i, r := range cmdResults {
+	settled := settledCommandResults(cmdResults)
+	evalResults := make([]runtime.CommandResult, len(settled))
+	for i, r := range settled {
 		evalResults[i] = runtime.CommandResult{
 			Command:       r.Command,
 			Outcome:       r.Outcome,
 			EvidenceEpoch: r.EvidenceEpoch,
+			Located:       r.Located,
 		}
 	}
 	return runtime.ExecutionInputs{
@@ -1139,6 +1156,8 @@ func executionInputs(
 		Commands:       commands,
 		Claims:         claims,
 		CommandResults: evalResults,
+
+		UnfinishedCommands: unfinishedCommands(cmdResults),
 	}
 }
 

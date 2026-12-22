@@ -218,7 +218,7 @@ func activeImpactInputs(repo string) (runtime.ExecutionInputs, error) {
 	}
 	for _, result := range active.CommandResults {
 		inputs.CommandResults = append(inputs.CommandResults, runtime.CommandResult{
-			Command: result.Command, Outcome: result.Outcome, EvidenceEpoch: result.EvidenceEpoch,
+			Command: result.Command, Outcome: result.Outcome, EvidenceEpoch: result.EvidenceEpoch, Located: result.Located,
 		})
 	}
 	return inputs, nil

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -371,6 +372,17 @@ func appendBoundedCommandResult(state *SessionState, result CommandResult) {
 	appendBoundedCommandResultPrepared(state, result, nil, &retainedBytes)
 }
 
+// moveResultToEnd keeps results in order of completion when an identical one
+// repeats: the latest result of a command decides.
+func moveResultToEnd(results []CommandResult, index int) []CommandResult {
+	if index == len(results)-1 {
+		return results
+	}
+	moved := make([]CommandResult, 0, len(results))
+	moved = append(append(moved, results[:index]...), results[index+1:]...)
+	return append(moved, results[index])
+}
+
 func appendNormalizedCommandResults(state *SessionState, results []CommandResult) {
 	seen := make(map[commandResultKey]struct{}, len(results))
 	retainedBytes := int64(0)
@@ -396,10 +408,11 @@ func appendBoundedCommandResultPrepared(state *SessionState, result CommandResul
 			return
 		}
 	} else {
-		for _, current := range state.CommandResults {
-			if commandResultsEqual(current, result) {
-				return
-			}
+		if repeated := slices.IndexFunc(state.CommandResults, func(current CommandResult) bool {
+			return commandResultsEqual(current, result)
+		}); repeated >= 0 {
+			state.CommandResults = moveResultToEnd(state.CommandResults, repeated)
+			return
 		}
 	}
 	encoded, err := json.Marshal(result)
@@ -713,6 +726,7 @@ type commandResultKey struct {
 	HasInterrupt  bool
 	IsInterrupt   bool
 	ContentBound  bool
+	Located       bool
 }
 
 func commandResultIdentity(result CommandResult) commandResultKey {
@@ -723,6 +737,7 @@ func commandResultIdentity(result CommandResult) commandResultKey {
 		ToolUseID:     result.ToolUseID,
 		Error:         result.Error,
 		ContentBound:  result.ContentBound,
+		Located:       result.Located,
 	}
 	if result.ExitCode != nil {
 		key.HasExitCode = true

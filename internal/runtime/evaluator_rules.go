@@ -857,9 +857,7 @@ func rawCommandsPreservingSyntax(commands []string, results []CommandResult) []s
 	all := make([]string, 0, len(commands)+len(results))
 	all = append(all, commands...)
 	for _, result := range results {
-		// A content-bound result is either listed in commands already or comes
-		// from another session, whose commands this one did not run.
-		if result.Content == nil {
+		if result.ranInSession() {
 			all = append(all, result.Command)
 		}
 	}
@@ -908,13 +906,13 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	violation := buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil)
 	if requireSuccess {
 		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths")}
-		stale, err := staleCommandEvidence(ctx, inputs, required, scope, ruleCommandMatchMode(rule))
+		detail, err := missingSuccessDetail(ctx, inputs, required, scope, latestWriteEpoch(triggered, inputs.WriteEpochs), ruleCommandMatchMode(rule))
 		if err != nil {
 			return nil, err
 		}
-		if stale != "" {
-			violation.Explanation += " " + stale
-			violation.RecommendedAction = stale + " " + violation.RecommendedAction
+		if detail != "" {
+			violation.Explanation += " " + detail
+			violation.RecommendedAction = detail + " " + violation.RecommendedAction
 			boundViolationText(violation)
 		}
 	}

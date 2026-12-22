@@ -3221,6 +3221,10 @@ owner's executable bit, a symlink's target, and a submodule's state.
   the tested content, an exact revert, and changes elsewhere do not.
 - **Changes during the run.** A path that changed between start and end is not
   proven, and the violation names at most eight such paths.
+- **Which result decides.** The latest ended run of a command whose content is
+  still current. A failure on the current content ends an earlier success until
+  the command passes again. A failure on content that has since changed has no
+  effect, so an exact revert to tested content counts again.
 - **Where it lives.** A receipt in the private project state directory
   `worktree-proofs`, for 24 hours. It belongs to the repository content, so a
   new session, an ended session, and `reconc exec` without a session all work.
@@ -3236,6 +3240,36 @@ Comparison spans at most four earlier commits per evaluation; receipts from
 older ones do not count. Ignored files, environment variables, toolchain
 versions, network services, and paths marked `assume-unchanged` or
 `skip-worktree` are not part of the observed content.
+
+### Command outcomes and directories
+
+Only the end of a process creates a success or a failure. A host also completes
+the tool call when a command merely started in the background, was moved there
+after a timeout, or was interrupted. Reconc records such a run as `unfinished`:
+it satisfies no success requirement and cancels no earlier result. The
+violation then says that the host hook cannot see how the command ended and
+names `reconc exec . --shell -- '<command>'`, which records the real result in
+the foreground and in the background.
+
+| Host signal | Outcome |
+| --- | --- |
+| `tool_input.run_in_background` is true and no exit code is reported | `unfinished` |
+| `tool_response` has `backgroundTaskId`, `timedOutAfterMs`, `backgroundedAfterJob`, `backgroundedToDeliverMessage`, or `backgroundedForAgentReport` | `unfinished` |
+| `tool_response.interrupted` is true | `unfinished` |
+| `tool_response.hiddenRunFailure` is set | `failure` |
+
+These are the Claude Code fields; they are read from every host that uses the
+same tool contract. Hosts that must report an exit code record nothing without
+one, and an Oh My Pi background start is not recorded. A host that sends none
+of these signals is taken at its word when it reports a completed command.
+
+A result belongs to the directory the command ran in. A run in a subdirectory
+counts as `cd <directory> && <command>`, so it does not satisfy a rule that
+expects the plain command at the repository root, while a rule that names the
+directory accepts it. A directory outside the repository satisfies no rule. The
+directory is the one the host reports before the run. When the host reports
+none, the command counts as run at the root. `forbid_command`,
+`require_command`, and approvals see the text the agent ran.
 
 ### Recording commands
 

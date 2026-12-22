@@ -143,15 +143,16 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 	// Normalise both sides of the comparison (whitespace + RTK prefix +
 	// absolute repoRoot in cd). See matchingCommands for the rationale.
 	normalizedExpected := cache.normalizedExpectedCommands(expected, repoRoot)
-	out := []string{}
 	if evidence == nil {
 		evidence = newCommandEvidenceIndex(ExecutionInputs{CommandResults: results}, repoRoot)
 	}
+	// Results are in order of completion. For one command, the latest run on
+	// content that is still current decides, so a failure ends an earlier
+	// success until the command passes again or the content changes.
+	matched := map[string][]string{}
+	order := []string{}
 	for index := range evidence.results {
 		result := &evidence.results[index]
-		if result.outcome != outcome {
-			continue
-		}
 		if result.content == nil {
 			if result.epoch < minimumEpoch {
 				continue
@@ -159,10 +160,6 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 		} else if current, err := scope.current(result.content); err != nil {
 			return nil, err
 		} else if !current {
-			continue
-		}
-		if successfulCommandMatchesExpected(result.normalized, normalizedExpected, match) {
-			out = append(out, result.raw)
 			continue
 		}
 		// Tolerate trailing output REDIRECTIONS only (e.g. a rule
@@ -177,11 +174,23 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 			result.stripped = stripTrailingRedirects(result.normalized)
 			result.strippedReady = true
 		}
-		if result.stripped != result.normalized {
-			if successfulCommandMatchesExpected(result.stripped, normalizedExpected, match) {
-				out = append(out, result.raw)
-			}
+		if !successfulCommandMatchesExpected(result.normalized, normalizedExpected, match) &&
+			!successfulCommandMatchesExpected(result.stripped, normalizedExpected, match) {
+			continue
 		}
+		if result.outcome != outcome {
+			delete(matched, result.stripped)
+			continue
+		}
+		if _, known := matched[result.stripped]; !known {
+			order = append(order, result.stripped)
+		}
+		matched[result.stripped] = append(matched[result.stripped], result.raw)
+	}
+	out := []string{}
+	for _, command := range order {
+		out = append(out, matched[command]...)
+		delete(matched, command)
 	}
 	return out, nil
 }
@@ -250,7 +259,7 @@ func staleReceipt(result CommandResult) bool {
 func currentReceiptCommands(ctx *evalContext, inputs ExecutionInputs, expected []string, match policy.CommandMatch) []string {
 	var commands []string
 	for _, result := range inputs.CommandResults {
-		if result.Content != nil && result.Content.proven() {
+		if result.Outcome == CommandOutcomeSuccess && result.Content != nil && result.Content.proven() {
 			commands = append(commands, result.Command)
 		}
 	}
@@ -263,33 +272,58 @@ func currentReceiptCommands(ctx *evalContext, inputs ExecutionInputs, expected [
 // maxStalePathsShown bounds the paths one explanation names.
 const maxStalePathsShown = 8
 
-// staleCommandEvidence explains why an earlier success of a required command
-// no longer counts. It returns "" when no such success exists.
-func staleCommandEvidence(ctx *evalContext, inputs ExecutionInputs, expected []string, scope contentScope, match policy.CommandMatch) (string, error) {
+// missingSuccessDetail explains why no recorded run of a required command
+// counts. It returns "" when none is known.
+func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []string, scope contentScope, minimumEpoch uint64, match policy.CommandMatch) (string, error) {
 	evidence := ctx.commandEvidence
 	if evidence == nil {
 		evidence = newCommandEvidenceIndex(inputs, ctx.repoRoot)
 	}
 	normalizedExpected := ctx.commandCache.normalizedExpectedCommands(expected, ctx.repoRoot)
+	matches := func(command string) bool {
+		return successfulCommandMatchesExpected(command, normalizedExpected, match) ||
+			successfulCommandMatchesExpected(stripTrailingRedirects(command), normalizedExpected, match)
+	}
+	for _, command := range inputs.UnfinishedCommands {
+		if matches(normalizeCommandSemantics(command, ctx.repoRoot)) {
+			return fmt.Sprintf("%s started, but the host hook cannot see how it ended.", quote(command)), nil
+		}
+	}
 	for index := len(evidence.results) - 1; index >= 0; index-- {
 		result := &evidence.results[index]
-		if result.content == nil || result.content.Unknown || result.outcome != CommandOutcomeSuccess ||
-			!successfulCommandMatchesExpected(result.normalized, normalizedExpected, match) &&
-				!successfulCommandMatchesExpected(stripTrailingRedirects(result.normalized), normalizedExpected, match) {
+		if !matches(result.normalized) {
+			if _, elsewhere, moved := strings.Cut(result.normalized, " && "); moved && result.outcome == CommandOutcomeSuccess &&
+				strings.HasPrefix(result.normalized, "cd ") && matches(elsewhere) {
+				return fmt.Sprintf("%s passed, but not in the directory the rule expects.", quote(result.raw)), nil
+			}
+			continue
+		}
+		failed := result.outcome != CommandOutcomeSuccess
+		if result.content == nil {
+			if failed && result.epoch >= minimumEpoch {
+				return fmt.Sprintf("The latest run of %s failed.", quote(result.raw)), nil
+			}
+			continue
+		}
+		if result.content.Unknown {
 			continue
 		}
 		during, err := scope.relevant(result.content.ChangedDuringRun)
 		if err != nil {
 			return "", err
 		}
-		if len(during) > 0 {
-			return fmt.Sprintf("%s passed, but %s changed while it ran.", quote(result.raw), boundedPathList(during)), nil
-		}
 		since, err := scope.relevant(result.content.ChangedSince)
 		if err != nil {
 			return "", err
 		}
-		if len(since) > 0 {
+		switch {
+		case failed && len(during)+len(since) == 0:
+			return fmt.Sprintf("The latest run of %s failed on the current content.", quote(result.raw)), nil
+		case failed:
+			continue
+		case len(during) > 0:
+			return fmt.Sprintf("%s passed, but %s changed while it ran.", quote(result.raw), boundedPathList(during)), nil
+		case len(since) > 0:
 			return fmt.Sprintf("%s passed earlier, but %s changed since.", quote(result.raw), boundedPathList(since)), nil
 		}
 	}

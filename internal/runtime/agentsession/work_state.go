@@ -191,7 +191,8 @@ func observeCommandStart(root string, payload *HookPayload, evaluator *runtime.E
 		return
 	}
 	compiled, _, err := evaluator.CurrentCompiledPolicyEvaluator(root)
-	if err != nil || !compiled.ExpectsCommandSuccess(root, payload.Command()) {
+	located := startedCommand(root, payload)
+	if err != nil || !compiled.ExpectsCommandSuccess(root, located) {
 		return
 	}
 	epoch := uint64(0)
@@ -209,7 +210,7 @@ func observeCommandStart(root string, payload *HookPayload, evaluator *runtime.E
 		ambiguous = exists || loadErr != nil
 	}
 	_ = commandproof.SaveWorktreeStart(root, key, commandproof.WorktreeStart{
-		Command: payload.Command(), Epoch: epoch, State: current.state,
+		Command: payload.Command(), Located: located, Epoch: epoch, State: current.state,
 		StartedAt: time.Now().UTC(), Ambiguous: ambiguous,
 	})
 }
@@ -219,30 +220,44 @@ type commandContentBinding struct {
 	observed bool
 	bound    bool
 	epoch    uint64
+	// located is the command spelled from the repository root.
+	located string
 }
 
 // finishCommandObservation pairs a command result with its start record. A
-// success becomes a repository receipt; every other outcome drops the record.
-func finishCommandObservation(root string, payload *HookPayload, success bool) (commandContentBinding, error) {
+// success or failure becomes a repository receipt; an unfinished run proves
+// neither and only drops the record.
+func finishCommandObservation(root string, payload *HookPayload, outcome string) (commandContentBinding, error) {
 	if payload == nil || !payload.IsCommandTool() {
 		return commandContentBinding{}, nil
 	}
 	key := worktreeStartKey(payload)
 	start, found, err := commandproof.LoadWorktreeStart(root, key)
 	if err != nil || !found {
-		return commandContentBinding{}, err
+		return commandContentBinding{located: finishedCommand(root, payload)}, err
 	}
 	removeErr := commandproof.RemoveWorktreeStart(root, key)
-	if !success || start.Ambiguous || start.Command != payload.Command() {
-		return commandContentBinding{observed: true, epoch: start.Epoch}, removeErr
+	if start.Command != payload.Command() {
+		return commandContentBinding{observed: true, epoch: start.Epoch, located: finishedCommand(root, payload)}, removeErr
 	}
-	bound, err := storeWorktreeSuccess(root, start.State, start.Command, start.StartedAt)
-	return commandContentBinding{observed: true, bound: bound, epoch: start.Epoch}, errors.Join(removeErr, err)
+	binding := commandContentBinding{observed: true, epoch: start.Epoch, located: start.Located}
+	if outcome == commandUnfinished || start.Ambiguous {
+		return binding, removeErr
+	}
+	binding.bound, err = storeWorktreeResult(root, start.State, commandRun{command: start.Located, outcome: outcome, startedAt: start.StartedAt})
+	return binding, errors.Join(removeErr, err)
 }
 
-// storeWorktreeSuccess publishes a receipt for the content at the end of the
+// commandRun is one ended command.
+type commandRun struct {
+	command   string
+	outcome   string
+	startedAt time.Time
+}
+
+// storeWorktreeResult publishes a receipt for the content at the end of the
 // command and names every path that changed while it ran.
-func storeWorktreeSuccess(root string, before workstate.State, command string, startedAt time.Time) (bool, error) {
+func storeWorktreeResult(root string, before workstate.State, run commandRun) (bool, error) {
 	after, err := captureWorkState(root)
 	if err != nil {
 		return false, nil
@@ -251,12 +266,12 @@ func storeWorktreeSuccess(root string, before workstate.State, command string, s
 	if err != nil {
 		return false, nil
 	}
-	return publishWorktreeSuccess(root, after.state, changed, command, startedAt)
+	return publishWorktreeResult(root, after.state, changed, run)
 }
 
-// storeStagedWorktreeSuccess publishes a receipt for a run whose caller proved
+// storeStagedWorktreeResult publishes a receipt for a run whose caller proved
 // an unchanged HEAD, index, and worktree.
-func storeStagedWorktreeSuccess(root, head, command string, startedAt time.Time) (bool, error) {
+func storeStagedWorktreeResult(root, head string, run commandRun) (bool, error) {
 	snapshot := completionPolicyGitSnapshotFor(root)
 	if !snapshot.StatusOK || !gitWorktreeMatchesIndex(snapshot.Status) {
 		return false, nil
@@ -265,13 +280,13 @@ func storeStagedWorktreeSuccess(root, head, command string, startedAt time.Time)
 	if err != nil || !strings.EqualFold(after.state.Head, head) {
 		return false, nil
 	}
-	return publishWorktreeSuccess(root, after.state, nil, command, startedAt)
+	return publishWorktreeResult(root, after.state, nil, run)
 }
 
-func publishWorktreeSuccess(root string, state workstate.State, changed []string, command string, startedAt time.Time) (bool, error) {
-	err := commandproof.StoreWorktreeSuccess(commandreceipt.WorktreeProof{
+func publishWorktreeResult(root string, state workstate.State, changed []string, run commandRun) (bool, error) {
+	err := commandproof.StoreWorktreeProof(commandreceipt.WorktreeProof{
 		RepoRoot: root, State: state, ChangedDuringRun: changed,
-		Command: command, StartedAt: startedAt.UTC(), CompletedAt: time.Now().UTC(),
+		Command: run.command, Outcome: run.outcome, StartedAt: run.startedAt.UTC(), CompletedAt: time.Now().UTC(),
 	})
 	return err == nil, err
 }
@@ -280,9 +295,9 @@ func publishWorktreeSuccess(root string, state workstate.State, changed []string
 // repository for every result that has a receipt. Results without one keep
 // their causal epoch.
 func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded []CommandResult, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) error {
-	for index, result := range recorded {
+	for index, result := range settledCommandResults(recorded) {
 		if result.ContentBound && index < len(inputs.CommandResults) {
-			// The receipt carries this success. Without it nothing proves the
+			// The receipt carries this result. Without it nothing proves the
 			// content, so the recorded copy alone never does.
 			inputs.CommandResults[index].Content = &runtime.ContentBinding{Unknown: true}
 		}
@@ -290,7 +305,7 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 	if !snapshot.StatusOK {
 		return nil
 	}
-	proofs, err := commandproof.LoadWorktreeSuccesses(root, time.Now())
+	proofs, err := commandproof.LoadWorktreeProofs(root, time.Now())
 	if err != nil || len(proofs) == 0 {
 		return err
 	}
@@ -320,7 +335,7 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 			epoch = latest
 		}
 		inputs.CommandResults = append(inputs.CommandResults, runtime.CommandResult{
-			Command: proof.Command, Outcome: runtime.CommandOutcomeSuccess, EvidenceEpoch: epoch, Content: binding,
+			Command: proof.Command, Outcome: proof.Outcome, EvidenceEpoch: epoch, Content: binding,
 		})
 	}
 	return nil

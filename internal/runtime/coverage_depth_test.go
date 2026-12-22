@@ -221,6 +221,10 @@ func TestCommandEvidenceIndexPreservesOrderAndFreshness(t *testing.T) {
 	if got := matchingCommandsWithEvidence(index, cache, inputs.Commands, []string{"go  test ./..."}, "/repo", policy.CommandMatchExact); !reflect.DeepEqual(got, []string{"rtk go  test ./...", "go test ./..."}) {
 		t.Fatalf("command evidence matching = %#v", got)
 	}
+	if got := matchingCommandResultsWithoutScope(index, cache, inputs.CommandResults, []string{"go test ./..."}, CommandOutcomeSuccess, "/repo", 9, policy.CommandMatchExact); len(got) != 0 {
+		t.Fatalf("a later failure of the same command left the success standing: %#v", got)
+	}
+	index.results = index.results[:1]
 	if got := matchingCommandResultsWithoutScope(index, cache, inputs.CommandResults, []string{"go test ./..."}, CommandOutcomeSuccess, "/repo", 9, policy.CommandMatchExact); !reflect.DeepEqual(got, []string{"cd /repo && go test ./... > result.log"}) {
 		t.Fatalf("fresh result matching = %#v", got)
 	}

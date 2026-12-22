@@ -43,6 +43,9 @@ type CommandEvidence struct {
 	Command          string
 	WorkingDirectory string
 	EvidenceEpoch    uint64
+	// Failed marks a run that ended without success. The latest current run of
+	// a command decides.
+	Failed bool
 	// ContentBound replaces the epoch: the command proves every path except
 	// ChangedPaths. ContentUnknown marks content that can no longer be proven.
 	ContentBound   bool
@@ -165,6 +168,7 @@ type assuranceIdentityCommandEvidence struct {
 	Command          string   `json:"command"`
 	WorkingDirectory string   `json:"working_directory,omitempty"`
 	EvidenceEpoch    uint64   `json:"evidence_epoch"`
+	Failed           bool     `json:"failed,omitempty"`
 	ContentBound     bool     `json:"content_bound,omitempty"`
 	ContentUnknown   bool     `json:"content_unknown,omitempty"`
 	ChangedPaths     []string `json:"changed_paths,omitempty"`
