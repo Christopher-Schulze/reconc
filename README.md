@@ -382,6 +382,10 @@ the safe profile and hooks, creates only absent files, records portable
 ownership, and never overwrites drift. Mature or ambiguous repositories receive
 one exact explicit-profile command instead of a guess.
 
+Init also finds your test command and requires it: from then on an agent cannot
+finish until the tests passed on its last change. A terminal asks first;
+`--tests "COMMAND"` names another command and `--no-tests` skips the rule.
+
 Init performs one deterministic lifecycle: inspect, select, plan, apply,
 compile when required, publish private rollback state and the committable
 `.reconc/install.lock.json` ownership receipt, then verify. A fresh repository

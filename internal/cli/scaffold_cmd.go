@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	reconbootstrap "reconc.dev/reconc/internal/bootstrap"
@@ -70,6 +72,17 @@ func parseInitOptions(args []string) (initCLIOptions, bool, error) {
 			}
 			options.request.Hooks = append(options.request.Hooks, value)
 			options.request.HooksExplicit = true
+		case "--tests":
+			value, ok := nextArgValue(args, &index, arg, argValueNoLeadingDash)
+			if !ok || strings.TrimSpace(value) == "" {
+				return options, false, initCLIError("--tests requires a command")
+			}
+			if options.request.Tests != "" {
+				return options, false, initCLIError("--tests may be specified only once")
+			}
+			options.request.Tests = strings.TrimSpace(value)
+		case "--no-tests":
+			options.request.NoTests = true
 		case "--no-hooks":
 			options.request.NoHooks = true
 		case "--accept-managed-blocks":
@@ -100,15 +113,20 @@ func parseInitOptions(args []string) (initCLIOptions, bool, error) {
 	if options.request.NoHooks && options.request.HooksExplicit {
 		return options, false, initCLIError("--hook and --no-hooks are mutually exclusive")
 	}
+	if options.request.NoTests && options.request.Tests != "" {
+		return options, false, initCLIError("--tests and --no-tests are mutually exclusive")
+	}
 	return options, false, nil
 }
 
 func printInitHelp(stdout io.Writer) {
 	fmt.Fprintln(stdout, "Usage: reconc init [repo] [--profile existing|minimal|governed|advanced]")
 	fmt.Fprintln(stdout, "                   [--pack NAME ...] [--hook KIND ... | --no-hooks]")
+	fmt.Fprintln(stdout, "                   [--tests COMMAND | --no-tests]")
 	fmt.Fprintln(stdout, "                   [--accept-managed-blocks] [--json] [--output PATH]")
 	fmt.Fprintln(stdout, "")
-	fmt.Fprintln(stdout, "Canonical non-interactive repository onboarding.")
+	fmt.Fprintln(stdout, "Canonical repository onboarding. A new policy requires the detected test")
+	fmt.Fprintln(stdout, "command to pass before an agent may finish; a terminal asks once, default yes.")
 	fmt.Fprintln(stdout, "The command inspects, plans, applies, records, and verifies one create-only")
 	fmt.Fprintln(stdout, "transaction. Existing user content is never overwritten.")
 	fmt.Fprintln(stdout, "Fresh repositories default to minimal. Existing unreceipted control state")
@@ -128,6 +146,11 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 			return renderErr
 		}
 		return commitOutput(closeOutput, initResultError(options.jsonOut, err))
+	}
+	if !options.jsonOut && inputIsTerminal(os.Stdin) && writerIsTerminal(stdout) {
+		options.request.ConfirmTests = func(rules []reconbootstrap.TestRule) (bool, error) {
+			return confirmTestRules(os.Stdin, stdout, rules)
+		}
 	}
 	report, initErr := reconbootstrap.Initialize(options.request, version)
 	if report != nil {
@@ -161,6 +184,10 @@ func renderInitResult(stdout io.Writer, report *reconbootstrap.InitReport, jsonO
 		return nil
 	}
 	style := newTextStyler(stdout)
+	if report.Status == reconbootstrap.InitComplete {
+		renderCompletedInit(stdout, style, report)
+		return nil
+	}
 	fmt.Fprintf(stdout, "Reconc init: %s\n", style.decision(string(report.Status)))
 	fmt.Fprintf(stdout, "Repository: %s\n", report.RepoRoot)
 	if report.Profile != "" {
@@ -190,11 +217,70 @@ func renderInitResult(stdout io.Writer, report *reconbootstrap.InitReport, jsonO
 	return nil
 }
 
+// renderCompletedInit keeps a finished setup short. --json has every detail.
+func renderCompletedInit(stdout io.Writer, style textStyler, report *reconbootstrap.InitReport) {
+	fmt.Fprintf(stdout, "Reconc init: %s\n", style.decision(string(report.Status)))
+	fmt.Fprintf(stdout, "Repository: %s\n", report.RepoRoot)
+	fmt.Fprintf(stdout, "Profile: %s, packs: %s\n", report.Profile, displayBootstrapList(report.PolicyPacks))
+	if len(report.HarnessPacks) > 0 {
+		fmt.Fprintf(stdout, "Harness packs: %s\n", displayHarnessPacks(report.HarnessPacks))
+	}
+	fmt.Fprintf(stdout, "Hooks: %s\n", displayBootstrapList(report.Hooks))
+	if len(report.Tests) > 0 {
+		fmt.Fprintf(stdout, "Tests: %s must pass before an agent may finish.\n", testCommandList(report.Tests))
+		fmt.Fprintf(stdout, "  Undo: delete %s in .reconc.yml, then run `reconc refresh .`\n", testRuleList(report.Tests))
+	}
+	if report.TestNote != "" {
+		fmt.Fprintf(stdout, "Tests: %s.\n", report.TestNote)
+	}
+	for _, warning := range report.Warnings {
+		fmt.Fprintf(stdout, "Warning: %s\n", warning)
+	}
+	for _, check := range report.Checks {
+		if check.Status != "PASS" {
+			fmt.Fprintf(stdout, "  %s  %s: %s\n", style.statusTag(check.Status, 4), check.Name, check.Detail)
+		}
+	}
+	for _, kind := range report.Hooks {
+		if kind != "git-pre-commit" {
+			fmt.Fprintln(stdout, "You are done. Start your agent.")
+			return
+		}
+	}
+	fmt.Fprintln(stdout, "Next: connect your agent with `reconc hook install claude-code` (or codex, cursor, ...; `reconc hook --help` lists all)")
+}
+
+func testCommandList(rules []reconbootstrap.TestRule) string {
+	commands := make([]string, len(rules))
+	for index, rule := range rules {
+		commands[index] = "`" + rule.Commands[0] + "`"
+	}
+	return strings.Join(commands, " and ")
+}
+
+func testRuleList(rules []reconbootstrap.TestRule) string {
+	names := make([]string, len(rules))
+	for index, rule := range rules {
+		names[index] = rule.ID
+	}
+	return strings.Join(names, ", ")
+}
+
+func confirmTestRules(input io.Reader, output io.Writer, rules []reconbootstrap.TestRule) (bool, error) {
+	fmt.Fprintf(output, "Require %s to pass before an agent may finish? [Y/n] ", testCommandList(rules))
+	line, err := bufio.NewReader(io.LimitReader(input, 33)).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return false, err
+	}
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "" || answer == "y" || answer == "yes", nil
+}
+
 func failedInitReport(repo, version, next string) *reconbootstrap.InitReport {
 	return &reconbootstrap.InitReport{
 		FormatVersion: reconbootstrap.InitFormatVersion, Operation: "init",
 		Status: reconbootstrap.InitRefused, CurrentVersion: version, RepoRoot: repo,
-		PolicyPacks: []string{}, Hooks: []string{}, Checks: []reconbootstrap.Check{},
+		PolicyPacks: []string{}, Hooks: []string{}, Tests: []reconbootstrap.TestRule{}, Checks: []reconbootstrap.Check{},
 		HarnessPacks: []reconbootstrap.HarnessPackSelection{},
 		Actions:      []reconbootstrap.Action{}, Candidates: []string{}, Warnings: []string{},
 		NextAction: next,

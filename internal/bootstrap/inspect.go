@@ -78,6 +78,7 @@ func Inspect(repoRoot string) (*Inspection, error) {
 		RepositoryMarkers: detection.RepositoryMarkers, Ambiguities: detection.Ambiguities,
 		PackSuggestions: packNames, DetectedPlatforms: platforms, PlatformStatuses: platformStatuses, ExistingPaths: existing,
 		BinaryResolution: ResolveRepoBinary(root, runtime.GOOS, runtime.GOARCH),
+		detection:        detection,
 	}, nil
 }
 

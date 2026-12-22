@@ -136,3 +136,18 @@ func releaseNotice(violations []runtime.Violation) string {
 	}
 	return line + "."
 }
+
+// warningNotice tells the person once per session that a passing Stop left
+// warnings open.
+func warningNotice(root string, state SessionState, report *runtime.CheckReport) (string, error) {
+	if len(report.Violations) == 0 || state.WarningsShown {
+		return "", nil
+	}
+	if _, err := mutateSessionStateResolved(root, state.SessionID, func(state SessionState) SessionState {
+		state.WarningsShown = true
+		return state
+	}); err != nil {
+		return "", fmt.Errorf("record shown warnings: %w", err)
+	}
+	return fmt.Sprintf("Reconc: %d open warning(s). `reconc done .` lists them.", len(report.Violations)), nil
+}

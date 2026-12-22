@@ -66,11 +66,16 @@ const (
 	StatusFail Status = "fail"
 )
 
+// WarningCheckPrefix starts the ID of a check that reports a policy warning.
+const WarningCheckPrefix = "policy/warning/"
+
 // Options selects explicit policy choices without weakening the mandatory
 // policy/TASK/state checks. WindowMinutes is retained only for CLI input
 // compatibility and never manufactures a pass by waiting.
 type Options struct {
 	RequireCleanGit bool
+	// Strict treats warnings of the current policy as blocks.
+	Strict          bool
 	WindowMinutes   int
 	PersistDecision bool
 	DecisionEvent   string
@@ -257,6 +262,15 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 		} else {
 			for _, violation := range violations {
 				add("policy/current/"+violation.RuleID, StatusFail, violation.Message, exactPolicyAction(violation))
+			}
+		}
+		for _, violation := range policyReport.Violations {
+			switch {
+			case violation.IsBlocking():
+			case options.Strict:
+				add("policy/current/"+violation.RuleID, StatusFail, violation.Message, exactPolicyAction(violation))
+			default:
+				add(WarningCheckPrefix+violation.RuleID, StatusWarn, violation.Message, "")
 			}
 		}
 	}

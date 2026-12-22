@@ -64,7 +64,7 @@ func TestScanNodeRepoRequiresRealScriptsAndUnambiguousManager(t *testing.T) {
 		t.Fatalf("empty lint script must not become a gate: %v", ids)
 	}
 	for _, suggestion := range report.Suggestions {
-		if len(suggestion.Commands) > 0 && !strings.HasPrefix(suggestion.Commands[0], "pnpm run ") {
+		if len(suggestion.Commands) > 0 && !strings.HasPrefix(suggestion.Commands[0], "pnpm ") {
 			t.Fatalf("metadata-selected command = %v", suggestion.Commands)
 		}
 	}

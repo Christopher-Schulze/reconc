@@ -252,7 +252,11 @@ func runStopResolvedWithEvaluatorCacheAndClose(
 		}
 	}
 
-	return Result{ExitCode: 0}
+	notice, err := warningNotice(root, state, report)
+	if err != nil {
+		return Result{ExitCode: 0, Stderr: "reconc hook (stop, warn): " + err.Error()}
+	}
+	return Result{ExitCode: 0, Notice: notice, Stderr: notice}
 }
 
 // pendingBackgroundWork counts Claude Code's in-flight background tasks and

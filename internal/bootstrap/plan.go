@@ -211,6 +211,9 @@ func ValidatePlan(plan *Plan) error {
 	if err := presets.ValidateSelection(plan.Selection.Packs); err != nil {
 		return fmt.Errorf("validate bootstrap plan packs: %w", err)
 	}
+	if err := validateTestRules(plan.Selection, profile); err != nil {
+		return err
+	}
 	harnessPack, err := validatedHarnessPack(plan.Selection, plan.ProductVersion)
 	if err != nil {
 		return err
@@ -347,7 +350,7 @@ func normalizeSelection(request Request, inspection *Inspection) (Selection, err
 	return Selection{
 		Profile: profile.Name, Packs: packs, HarnessPacks: []HarnessPackSelection{},
 		Hooks: hookKinds, Binary: request.Binary,
-		TrustExistingWrapper: request.TrustExistingWrapper,
+		TrustExistingWrapper: request.TrustExistingWrapper, TestRules: request.TestRules, KeepPolicy: request.KeepPolicy,
 	}, nil
 }
 

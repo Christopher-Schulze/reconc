@@ -36,7 +36,7 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 	report := &InitReport{
 		FormatVersion: InitFormatVersion, Operation: "init", Status: InitRefused,
 		CurrentVersion: productVersion, PolicyPacks: []string{},
-		HarnessPacks: []HarnessPackSelection{}, Hooks: []string{},
+		HarnessPacks: []HarnessPackSelection{}, Hooks: []string{}, Tests: []TestRule{},
 		Checks: []Check{}, Actions: []Action{}, Candidates: []string{},
 		Warnings: append([]string{}, request.CompatibilityWarning...),
 	}
@@ -110,9 +110,20 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 			return err
 		}
 	}
+	selectedProfile, err := profileByName(profile)
+	if err != nil {
+		result.Status = InitRefused
+		return err
+	}
+	testRules, keepPolicy, err := selectTestRules(request, selectedProfile, packs, inspection, recordedPlan, result)
+	if err != nil {
+		result.Status = InitRefused
+		result.Profile = profile
+		return err
+	}
 	plan, err := BuildPlan(Request{
 		RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
-		TrustExistingWrapper: profile == ProfileMinimal,
+		TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules, KeepPolicy: keepPolicy,
 	}, productVersion)
 	if err != nil {
 		result.Status = InitRefused
@@ -157,7 +168,7 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		acceptedPlan := plan
 		plan, err = BuildPlan(Request{
 			RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
-			TrustExistingWrapper: profile == ProfileMinimal,
+			TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules, KeepPolicy: keepPolicy,
 		}, productVersion)
 		if err != nil {
 			result.Status = InitDrift

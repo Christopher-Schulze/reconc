@@ -58,8 +58,10 @@ type Suggestion struct {
 	// WhenPaths scopes when the rule applies (required by
 	// require_command / require_claim / couple_change / require_fresh_file).
 	WhenPaths []string `json:"when_paths,omitempty"`
-	// Commands is used for require_command rules.
+	// Commands is used for require_command_success rules.
 	Commands []string `json:"commands,omitempty"`
+	// CommandMatch widens how a recorded command matches.
+	CommandMatch string `json:"command_match,omitempty"`
 	// Claims is used for require_claim rules.
 	Claims []string `json:"claims,omitempty"`
 	// Evidence is the marker file(s) that triggered this suggestion,
@@ -76,6 +78,7 @@ type Report struct {
 	Ambiguities     []string         `json:"ambiguities"`
 	Suggestions     []Suggestion     `json:"suggestions"`
 	PackSuggestions []PackSuggestion `json:"pack_suggestions"`
+	tests           []stackdetect.TestCommand
 }
 
 // PackSuggestion is a stack-evidenced preset recommendation. It is never
@@ -115,7 +118,7 @@ func Scan(repoRoot string) (Report, error) {
 			r.Ambiguities = append(r.Ambiguities, "package.json is malformed: "+err.Error())
 		} else {
 			if runner, unambiguous := detectRootJSRunner(detection.PackageManagers); unambiguous {
-				for _, script := range []string{"test", "lint", "build", "typecheck"} {
+				for _, script := range []string{"lint", "build", "typecheck"} {
 					if strings.TrimSpace(manifest.Scripts[script]) == "" {
 						continue
 					}
@@ -139,7 +142,7 @@ func Scan(repoRoot string) (Report, error) {
 		if contains(py, "ruff") {
 			r.Suggestions = append(r.Suggestions, Suggestion{
 				ID:        "adopt-py-ruff",
-				Kind:      "require_command",
+				Kind:      "require_command_success",
 				Mode:      "warn",
 				Message:   "Run ruff before declaring done.",
 				WhenPaths: []string{"**/*.py"},
@@ -148,22 +151,10 @@ func Scan(repoRoot string) (Report, error) {
 				Reason:    "pyproject.toml mentions ruff",
 			})
 		}
-		if contains(py, "pytest") {
-			r.Suggestions = append(r.Suggestions, Suggestion{
-				ID:        "adopt-py-pytest",
-				Kind:      "require_command",
-				Mode:      "warn",
-				Message:   "Run pytest before declaring done.",
-				WhenPaths: []string{"**/*.py"},
-				Commands:  []string{"pytest -q"},
-				Evidence:  []string{"pyproject.toml"},
-				Reason:    "pyproject.toml mentions pytest",
-			})
-		}
 		if contains(py, "mypy") {
 			r.Suggestions = append(r.Suggestions, Suggestion{
 				ID:        "adopt-py-mypy",
-				Kind:      "require_command",
+				Kind:      "require_command_success",
 				Mode:      "warn",
 				Message:   "Run mypy before declaring done.",
 				WhenPaths: []string{"**/*.py"},
@@ -177,18 +168,8 @@ func Scan(repoRoot string) (Report, error) {
 	if exists(filepath.Join(repoRoot, "Cargo.toml")) {
 		r.Detected = append(r.Detected, "Cargo.toml")
 		r.Suggestions = append(r.Suggestions, Suggestion{
-			ID:        "adopt-rust-test",
-			Kind:      "require_command",
-			Mode:      "warn",
-			Message:   "Run cargo test before declaring done.",
-			WhenPaths: []string{"**/*.rs"},
-			Commands:  []string{"cargo test"},
-			Evidence:  []string{"Cargo.toml"},
-			Reason:    "Cargo.toml is present",
-		})
-		r.Suggestions = append(r.Suggestions, Suggestion{
 			ID:        "adopt-rust-clippy",
-			Kind:      "require_command",
+			Kind:      "require_command_success",
 			Mode:      "warn",
 			Message:   "Run cargo clippy with -D warnings before declaring done.",
 			WhenPaths: []string{"**/*.rs"},
@@ -202,18 +183,8 @@ func Scan(repoRoot string) (Report, error) {
 	if exists(filepath.Join(repoRoot, "go.mod")) {
 		r.Detected = append(r.Detected, "go.mod")
 		r.Suggestions = append(r.Suggestions, Suggestion{
-			ID:        "adopt-go-test",
-			Kind:      "require_command",
-			Mode:      "warn",
-			Message:   "Run go test ./... before declaring done.",
-			WhenPaths: []string{"**/*.go"},
-			Commands:  []string{"go test ./..."},
-			Evidence:  []string{"go.mod"},
-			Reason:    "go.mod is present",
-		})
-		r.Suggestions = append(r.Suggestions, Suggestion{
 			ID:        "adopt-go-vet",
-			Kind:      "require_command",
+			Kind:      "require_command_success",
 			Mode:      "warn",
 			Message:   "Run go vet ./... before declaring done.",
 			WhenPaths: []string{"**/*.go"},
@@ -221,6 +192,12 @@ func Scan(repoRoot string) (Report, error) {
 			Evidence:  []string{"go.mod"},
 			Reason:    "go.mod is present",
 		})
+	}
+
+	// --- Tests of every stack ---
+	r.tests = stackdetect.DetectTests(repoRoot, detection).Commands
+	for _, command := range r.tests {
+		r.Suggestions = append(r.Suggestions, testSuggestion(command))
 	}
 
 	// --- GitHub Actions / CI ---
@@ -336,35 +313,7 @@ func RenderYAML(r Report) string {
 func RenderRulesYAML(suggestions []Suggestion) string {
 	var b strings.Builder
 	for _, s := range suggestions {
-		b.WriteString("  - id: ")
-		b.WriteString(s.ID)
-		b.WriteString("\n    kind: ")
-		b.WriteString(s.Kind)
-		b.WriteString("\n    mode: ")
-		b.WriteString(s.Mode)
-		b.WriteString("\n    message: ")
-		b.WriteString(quoteYAML(s.Message))
-		b.WriteString("\n")
-		if len(s.Paths) > 0 {
-			b.WriteString("    paths: [")
-			b.WriteString(joinQuoted(s.Paths))
-			b.WriteString("]\n")
-		}
-		if len(s.WhenPaths) > 0 {
-			b.WriteString("    when_paths: [")
-			b.WriteString(joinQuoted(s.WhenPaths))
-			b.WriteString("]\n")
-		}
-		if len(s.Commands) > 0 {
-			b.WriteString("    commands: [")
-			b.WriteString(joinQuoted(s.Commands))
-			b.WriteString("]\n")
-		}
-		if len(s.Claims) > 0 {
-			b.WriteString("    claims: [")
-			b.WriteString(joinQuoted(s.Claims))
-			b.WriteString("]\n")
-		}
+		writeRule(&b, s)
 		b.WriteString("    # evidence: ")
 		b.WriteString(strings.Join(s.Evidence, ", "))
 		b.WriteString("\n")
@@ -373,6 +322,55 @@ func RenderRulesYAML(suggestions []Suggestion) string {
 		b.WriteString("\n\n")
 	}
 	return b.String()
+}
+
+func writeRule(b *strings.Builder, s Suggestion) {
+	fmt.Fprintf(b, "  - id: %s\n    kind: %s\n    mode: %s\n    message: %s\n", s.ID, s.Kind, s.Mode, quoteYAML(s.Message))
+	if s.CommandMatch != "" {
+		fmt.Fprintf(b, "    command_match: %s\n", s.CommandMatch)
+	}
+	for _, field := range []struct {
+		name   string
+		values []string
+	}{{"paths", s.Paths}, {"when_paths", s.WhenPaths}, {"commands", s.Commands}, {"claims", s.Claims}} {
+		if len(field.values) > 0 {
+			fmt.Fprintf(b, "    %s: [%s]\n", field.name, joinQuoted(field.values))
+		}
+	}
+}
+
+// Enforce turns the test suggestions into the blocking rule that `reconc init`
+// installs. Every other suggestion keeps its mode.
+func Enforce(r Report) Report {
+	suggestions := make([]Suggestion, 0, len(r.Suggestions))
+	for _, suggestion := range r.Suggestions {
+		if suggestion.CommandMatch == "" {
+			suggestions = append(suggestions, suggestion)
+		}
+	}
+	for index, rule := range bootstrap.TestRules(r.tests) {
+		suggestion := testSuggestion(r.tests[index])
+		suggestion.ID, suggestion.Mode, suggestion.Message = rule.ID, "block", bootstrap.TestRuleMessage
+		suggestions = append(suggestions, suggestion)
+	}
+	r.Suggestions = suggestions
+	return r
+}
+
+func testSuggestion(command stackdetect.TestCommand) Suggestion {
+	ids := map[string]string{"javascript": "adopt-js-tests", "python": "adopt-py-pytest"}
+	id := ids[command.Stack]
+	if id == "" {
+		id = "adopt-" + command.Stack + "-test"
+	}
+	if command.Root != "." {
+		id += "-" + strings.TrimPrefix(bootstrap.TestRules([]stackdetect.TestCommand{command, command})[0].ID, bootstrap.TestRuleID+"-"+command.Stack+"-")
+	}
+	return Suggestion{
+		ID: id, Kind: "require_command_success", Mode: "warn", CommandMatch: "prefix",
+		Message: "Run " + command.Commands[0] + " before declaring done.", WhenPaths: command.WhenPaths, Commands: command.Commands,
+		Evidence: []string{command.Evidence}, Reason: command.Evidence + " names the test command",
+	}
 }
 
 // RenderText emits a compact human-readable summary. Used as the
@@ -454,6 +452,7 @@ func RenderText(r Report) string {
 		b.WriteString("  - Apply rules to .reconc.yml: reconc adopt ")
 		b.WriteString(r.RepoRoot)
 		b.WriteString(" --apply\n")
+		b.WriteString("  - warn reports an unmet rule; block also stops the agent. Add --enforce to block on the tests.\n")
 	}
 	b.WriteString("  - JSON for agents: reconc adopt ")
 	b.WriteString(r.RepoRoot)
@@ -488,40 +487,16 @@ func applyLocked(repoRoot string, r Report) (added []string, err error) {
 		return nil, fmt.Errorf("validate existing .reconc.yml: %w", err)
 	}
 
+	enforced := false
+	for id := range existingIDs {
+		enforced = enforced || id == bootstrap.TestRuleID || strings.HasPrefix(id, bootstrap.TestRuleID+"-")
+	}
 	var items strings.Builder
 	for _, s := range r.Suggestions {
-		if _, exists := existingIDs[s.ID]; exists {
+		if _, exists := existingIDs[s.ID]; exists || s.CommandMatch != "" && enforced {
 			continue
 		}
-		items.WriteString("  - id: ")
-		items.WriteString(s.ID)
-		items.WriteString("\n    kind: ")
-		items.WriteString(s.Kind)
-		items.WriteString("\n    mode: ")
-		items.WriteString(s.Mode)
-		items.WriteString("\n    message: ")
-		items.WriteString(quoteYAML(s.Message))
-		items.WriteString("\n")
-		if len(s.Paths) > 0 {
-			items.WriteString("    paths: [")
-			items.WriteString(joinQuoted(s.Paths))
-			items.WriteString("]\n")
-		}
-		if len(s.WhenPaths) > 0 {
-			items.WriteString("    when_paths: [")
-			items.WriteString(joinQuoted(s.WhenPaths))
-			items.WriteString("]\n")
-		}
-		if len(s.Commands) > 0 {
-			items.WriteString("    commands: [")
-			items.WriteString(joinQuoted(s.Commands))
-			items.WriteString("]\n")
-		}
-		if len(s.Claims) > 0 {
-			items.WriteString("    claims: [")
-			items.WriteString(joinQuoted(s.Claims))
-			items.WriteString("]\n")
-		}
+		writeRule(&items, s)
 		added = append(added, s.ID)
 	}
 
@@ -669,14 +644,13 @@ func packageScriptSuggestion(runner, script string) Suggestion {
 		message string
 		reason  string
 	}{
-		"test":      {id: "adopt-js-tests", message: "Run the JS/TS test suite before declaring done.", reason: "package.json declares a non-empty 'test' script"},
 		"lint":      {id: "adopt-js-lint", message: "Run the JS/TS linter before declaring done.", reason: "package.json declares a non-empty 'lint' script"},
 		"build":     {id: "adopt-js-build", message: "Run the JS/TS build before declaring done.", reason: "package.json declares a non-empty 'build' script"},
 		"typecheck": {id: "adopt-ts-typecheck", message: "Run the TypeScript typecheck before declaring done.", reason: "package.json declares a non-empty 'typecheck' script"},
 	}
 	label := labels[script]
 	return Suggestion{
-		ID: label.id, Kind: "require_command", Mode: "warn", Message: label.message,
+		ID: label.id, Kind: "require_command_success", Mode: "warn", Message: label.message,
 		WhenPaths: []string{"**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"}, Commands: []string{runner + " " + script},
 		Evidence: []string{"package.json"}, Reason: label.reason,
 	}

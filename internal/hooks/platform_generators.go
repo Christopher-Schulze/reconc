@@ -772,7 +772,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
       }
       if (!continuation.reason) {
         state.lastDelivery = "none"
-        if (result.stderr.startsWith("Reconc: finished without proof.")) console.error(result.stderr.split("\n", 1)[0])
+        if (result.stderr.startsWith("Reconc: ")) console.error(result.stderr.split("\n", 1)[0])
         return
       }
       if (!Number.isSafeInteger(budget.maxContinuations) || budget.maxContinuations <= 0 ||

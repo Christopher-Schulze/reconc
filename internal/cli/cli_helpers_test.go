@@ -65,7 +65,7 @@ func TestNextArgValueCallSiteContracts(t *testing.T) {
 		{file: "proof_cmd.go", wantOrdinary: 2},
 		{file: "proof_verify_cmd.go", wantOrdinary: 1},
 		{file: "repo_cmd.go", wantOrdinary: 4},
-		{file: "scaffold_cmd.go", wantOrdinary: 5},
+		{file: "scaffold_cmd.go", wantOrdinary: 6},
 		{file: "workflow_cmd.go", wantOrdinary: 1},
 	}
 	ordinaryTotal := 0
@@ -80,8 +80,8 @@ func TestNextArgValueCallSiteContracts(t *testing.T) {
 			leadingDashTotal += leadingDash
 		})
 	}
-	if ordinaryTotal != 55 || leadingDashTotal != 19 {
-		t.Fatalf("contract totals = ordinary %d, leading-dash %d; want ordinary 55, leading-dash 19", ordinaryTotal, leadingDashTotal)
+	if ordinaryTotal != 56 || leadingDashTotal != 19 {
+		t.Fatalf("contract totals = ordinary %d, leading-dash %d; want ordinary 56, leading-dash 19", ordinaryTotal, leadingDashTotal)
 	}
 }
 

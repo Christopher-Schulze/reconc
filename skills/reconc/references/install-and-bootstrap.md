@@ -51,7 +51,9 @@ reconc init .
 reconc session-briefing . --json
 ```
 
-`init` is the canonical CLI onboarding path. It scaffolds `.reconc.yml` and
+`init` is the canonical CLI onboarding path. For a new policy it requires the
+detected test command through the blocking rule `tests-before-done`; use
+`--tests "COMMAND"` to name another one or `--no-tests` to skip it. It scaffolds `.reconc.yml` and
 `AGENTS.md` when missing, compiles the lockfile, installs git hooks, and wires
 native agent hooks when supported directories such as `.claude/`, `.codex/`,
 `.cursor/`, `.opencode/`, `.devin/`, `.agents/`, `.kilo/`, `.omp/`, `.dsh/`, `.pi/`,

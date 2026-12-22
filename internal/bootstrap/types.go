@@ -2,6 +2,8 @@
 // onboarding transactions.
 package bootstrap
 
+import "reconc.dev/reconc/internal/stackdetect"
+
 const (
 	InspectFormatVersion = "reconc.bootstrap.inspect/v2"
 	PlanFormatVersion    = "reconc.bootstrap.plan/v1"
@@ -62,6 +64,8 @@ type Request struct {
 	Hooks                []string
 	Binary               *BinarySelection
 	TrustExistingWrapper bool
+	TestRules            []TestRule
+	KeepPolicy           bool
 }
 
 type Selection struct {
@@ -71,6 +75,9 @@ type Selection struct {
 	Hooks                []string               `json:"hooks"`
 	Binary               *BinarySelection       `json:"binary,omitempty"`
 	TrustExistingWrapper bool                   `json:"trust_existing_wrapper,omitempty"`
+	TestRules            []TestRule             `json:"test_rules,omitempty"`
+	// KeepPolicy leaves a policy file that its owner edited out of the plan.
+	KeepPolicy bool `json:"keep_policy,omitempty"`
 }
 
 type HarnessPackSelection struct {
@@ -100,6 +107,7 @@ type Inspection struct {
 	PlatformStatuses  []PlatformInspection `json:"platform_statuses"`
 	ExistingPaths     []string             `json:"existing_paths"`
 	BinaryResolution  ArtifactResolution   `json:"binary_resolution"`
+	detection         stackdetect.Result
 }
 
 type DetectionEvidence struct {
@@ -260,6 +268,13 @@ type InitRequest struct {
 	SkipGitHook          bool
 	SkipAgentHooks       bool
 	CompatibilityWarning []string
+	// Tests names the test command; NoTests installs no test rule. Without
+	// either one, init installs the detected commands.
+	Tests   string
+	NoTests bool
+	// ConfirmTests asks the person before detected rules are installed. It is
+	// nil without a terminal.
+	ConfirmTests func([]TestRule) (bool, error)
 }
 
 // InitReport is the stable result shared by text and JSON rendering.
@@ -281,6 +296,8 @@ type InitReport struct {
 	PolicyPacks    []string               `json:"policy_packs"`
 	HarnessPacks   []HarnessPackSelection `json:"harness_packs"`
 	Hooks          []string               `json:"hooks"`
+	Tests          []TestRule             `json:"tests"`
+	TestNote       string                 `json:"test_note,omitempty"`
 	Checks         []Check                `json:"checks"`
 	Actions        []Action               `json:"actions"`
 	Candidates     []string               `json:"candidates"`

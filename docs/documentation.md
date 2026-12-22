@@ -1643,6 +1643,19 @@ expose the same engine without duplicating business logic. `--profile advanced` 
 materializes the immutable public harness pack from the installed binary, binds
 its version and digest into the plan and receipt, and requires no toolkit copy.
 
+A new policy requires the repository's own tests. Init derives the command from
+the manifests (`go.mod`, `Cargo.toml`, a real `test` script in `package.json`
+with the package manager of its lockfile, a pytest configuration, a Gradle or
+Maven wrapper, a .NET project, `mix.exs`, `build.zig`, a Composer test script,
+or as a last resort the `test` target of a `Makefile`) and writes the rule
+`tests-before-done`: `require_command_success`, `mode: block`, triggered by
+sources, tests, and dependency manifests, never by documentation. Several
+stacks get one rule each; modules without a root module get rules scoped to
+their directory. Missing or ambiguous evidence installs no rule and names the
+reason. Init never runs the tests and never changes an existing policy. Once
+its owner edits the generated policy, later inits leave the file out of their
+plan.
+
 ### How do I update Reconc?
 
 Run `reconc update`. That single command verifies installation ownership,
@@ -2026,7 +2039,9 @@ chain retains the final `RetryableStateDriftError` cause.
 A blocking `check` or `ci` decision for the
 same candidate remains unresolved until a later non-blocking decision clears its
 tamper-evident receipt. A decision the current evaluation repeats is listed
-once, and a what-if question with evidence flags records no decision. Time and retention never clear it. With no
+once, and a what-if question with evidence flags records no decision. Open
+warnings are listed after `done` without blocking, `--strict` makes them block,
+and a passing Stop tells the person their number once per session. Time and retention never clear it. With no
 typed TASK lifecycle, the TASK check is a minimal pass; configured lifecycle
 state must be terminal and satisfy every required section, evidence field, and
 optional committed-control-plane rule. `--require-clean-git` adds a clean-tree
@@ -3630,6 +3645,8 @@ module root. Next.js and Svelte detection additionally requires their
 declared package dependency in a bounded, valid `package.json`; generic React
 or package metadata alone does not create a framework recommendation. A
 proposal is review-only.
+`adopt` and `init` share one test-command detection. `adopt --enforce` writes
+the blocking test rule of `init`; every other suggestion is `warn`.
 `adopt --apply` adds individual rule suggestions but never mutates `extends`;
 the agent or user must explicitly select a pack in `.reconc.yml` after
 confirming that its contract fits the repository.

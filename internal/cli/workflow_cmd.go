@@ -937,6 +937,7 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 	repoSet := false
 	jsonOut := false
 	requireCleanGit := false
+	strict := false
 	windowMinutes := 0
 	i := 0
 	for i < len(args) {
@@ -946,6 +947,8 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 			jsonOut = true
 		case "--require-clean-git":
 			requireCleanGit = true
+		case "--strict":
+			strict = true
 		case "--window":
 			val, ok := nextArgValue(args, &i, a, argValueNoLeadingDash)
 			if !ok {
@@ -957,8 +960,9 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 			}
 			windowMinutes = n
 		case "-h", "--help":
-			fmt.Fprintln(stdout, "Usage: reconc done [repo] [--require-clean-git] [--json]")
+			fmt.Fprintln(stdout, "Usage: reconc done [repo] [--strict] [--require-clean-git] [--json]")
 			fmt.Fprintln(stdout, "")
+			fmt.Fprintln(stdout, "Open warnings are listed and do not block; --strict makes them block.")
 			fmt.Fprintln(stdout, "Evidence-complete task-finish gate. Exit 0 = done, 2 = blocked, 1 = error.")
 			return nil
 		default:
@@ -975,7 +979,7 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 	}
 
 	report, err := completiongate.Evaluate(repo, completiongate.Options{
-		RequireCleanGit: requireCleanGit, WindowMinutes: windowMinutes,
+		RequireCleanGit: requireCleanGit, Strict: strict, WindowMinutes: windowMinutes,
 		PersistDecision: true, DecisionEvent: "done",
 	})
 	if err != nil {
@@ -994,6 +998,11 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 	}
 	if report.OK {
 		fmt.Fprintln(stdout, "done")
+		for _, check := range report.Checks {
+			if rule, warning := strings.CutPrefix(check.ID, completiongate.WarningCheckPrefix); warning {
+				fmt.Fprintf(stdout, "warning: [%s] %s\n", rule, check.Detail)
+			}
+		}
 		return nil
 	}
 	renderCompletionBlock(stdout, report)

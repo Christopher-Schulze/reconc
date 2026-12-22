@@ -202,6 +202,8 @@ type SessionState struct {
 	EvidenceOverflowLimit      string   `json:"evidence_overflow_limit,omitempty"`
 	EvidenceTaintToken         string   `json:"evidence_taint_token,omitempty"`
 	UncertifiedTermination     bool     `json:"uncertified_termination,omitempty"`
+	// WarningsShown reports that Stop told the person about open warnings.
+	WarningsShown bool `json:"warnings_shown,omitempty"`
 	// EvidenceGaps names lost tool results until the next passing Stop.
 	EvidenceGaps []EvidenceGap `json:"evidence_gaps,omitempty"`
 	// ClaimApprovalQuotes keeps, per user-approved claim, the words the agent

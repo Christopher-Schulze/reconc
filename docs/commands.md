@@ -15,7 +15,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc status` | `reconc status [repo] [--json] [--output PATH]` | one-line policy health summary | text, json, file |
 | `reconc check` | `reconc check [repo] [evidence flags] [--format text\|json\|terse\|sarif\|junit]` | evaluate runtime evidence against compiled policy | text, json, sarif, junit, file |
 | `reconc next` | `reconc next [repo] [evidence flags]` | show the next remediation | text, json, file |
-| `reconc done` | `reconc done [repo] [--require-clean-git] [--json]` | evidence-complete task-finish gate | text, json |
+| `reconc done` | `reconc done [repo] [--strict] [--require-clean-git] [--json]` | evidence-complete task-finish gate | text, json |
 | `reconc proof` | `reconc proof [repo] [--format json\|markdown] [--output PATH] \| reconc proof verify FILE [--repo REPO] [--json]` | export or strictly verify a portable completion proof bundle | text, json, markdown, file |
 | `reconc proof verify` | `reconc proof verify FILE [--repo REPO] [--json]` | strictly verify a received proof offline; unsigned self-digest proves integrity, not identity; Exit 0 valid, 2 blocking or mismatch, 1 invalid | text, json |
 | `reconc bootstrap` | `reconc bootstrap <subcommand>` | inspect, plan, apply, verify, or remove repository onboarding | text, json, file |
@@ -37,7 +37,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc update` | `reconc update [check\|apply] [--version VERSION] [--allow-downgrade] [--from-dir PATH] [--json]` | inspect and update the owned binary and portable skill | text, json |
 | `reconc uninstall` | `reconc uninstall [--purge-state] [--remove-skill] [--json]` | remove the owned CLI and optionally its verified skill | text, json |
 | `reconc init` | `reconc init [repo] [--profile PROFILE] [selection flags]` | transactionally onboard a repository | text, json, file |
-| `reconc adopt` | `reconc adopt [repo] [--yaml \| --json \| --apply]` | detect tooling and suggest rules | text, yaml, json |
+| `reconc adopt` | `reconc adopt [repo] [--yaml \| --json \| --apply] [--enforce]` | detect tooling and suggest rules | text, yaml, json |
 | `reconc extract` | `reconc extract [repo] [--from PATH] [--yaml \| --json]` | scan instruction prose for rule hints | text, yaml, json |
 | `reconc doctor` | `reconc doctor [repo] [--deep] [--json] [--output PATH] \| reconc doctor --global [--json] [--output PATH]` | inspect repository or global installation state | text, json, file |
 | `reconc refresh` | `reconc refresh [repo] [--strict-conflicts] [--json] [--output PATH]` | explicitly refresh the policy lockfile | text, json, file |
@@ -562,8 +562,8 @@ and its directory remain permanently so concurrent and future operations keep
 one lock inode; unknown entries fail closed and remain. Repository policies,
 TASKs, docs, hooks, bootstrap receipts, and runtime evidence are never removed.
 
-### `reconc init [repo] [--profile existing|minimal|governed|advanced] [--pack NAME] [--hook KIND | --no-hooks] [--accept-managed-blocks] [--json] [--output PATH]`
-Canonical non-interactive repository onboarding. Init installs and verifies the
+### `reconc init [repo] [--profile existing|minimal|governed|advanced] [--pack NAME] [--hook KIND | --no-hooks] [--tests COMMAND | --no-tests] [--accept-managed-blocks] [--json] [--output PATH]`
+Canonical repository onboarding. Init installs and verifies the
 running global CLI, inspects the repository, selects a deterministic profile,
 builds and applies one bootstrap plan, compiles policy when needed, writes a
 durable plan, a private rollback receipt, and the portable
@@ -578,6 +578,14 @@ marker-only changes require explicit checksum-bound
 `--accept-managed-blocks`. Pre-1.0 parser compatibility may accept historical
 aliases, but they are intentionally absent from help, completion, and this
 primary contract. `--output` mirrors the exact text or JSON result to a file.
+
+A new policy requires the repository's own tests: init detects the test command
+and installs the blocking rule `tests-before-done`. A terminal asks once, with
+yes as the default; without one the rule is installed and the output names the
+undo. `--tests` names the command and `--no-tests` installs no rule. Init never
+runs the tests. An existing policy is never changed; one line names the command
+that adds the rule. A policy file edited after init stays with its owner on
+every later init.
 
 ### `reconc bootstrap inspect [repo] [--json]`
 Read-only discovery of canonical repository root; detected Go, JavaScript,
@@ -755,7 +763,7 @@ drift, policy-lock freshness, governed TASK structure, selected hook activation,
 selected binary checksum/resolution, and the exact running user CLI resolved by
 bare `reconc`. Any failed check exits 1.
 
-### `reconc adopt [repo] [--yaml | --json | --apply]`
+### `reconc adopt [repo] [--yaml | --json | --apply] [--enforce]`
 Detects common tooling (JavaScript, TypeScript, npm, pnpm, Yarn, Bun, Python,
 Rust, Go, Shell, C/C++, Java, PHP, C#, Next.js, Svelte/SvelteKit, Zig, Elixir,
 PowerShell, CI, generated dirs) and emits matching-rule suggestions. Node
@@ -764,7 +772,10 @@ when one package manager is evidenced at that boundary; ambiguity is rendered
 for review and no manager is guessed. Stack evidence can
 also produce review-only manifested policy-pack recommendations. `--apply`
 appends individual rules to `.reconc.yml` idempotently and never changes
-`extends`. The complete read-merge-write operation shares the canonical
+`extends`. Command rules use `require_command_success`. A `warn` rule is
+reported and never stops the agent; a `block` rule does. All suggestions are
+`warn` by default, and `--enforce` writes the test rule as the blocking
+`tests-before-done` rule of `init`. The complete read-merge-write operation shares the canonical
 repository transaction lock with init and sync, revalidates the source snapshot
 immediately before atomic publication, and refuses concurrent drift. Emitted
 YAML scalars are deterministic and round-trip exactly through yaml.v3.
@@ -834,7 +845,7 @@ Text also names the external-MCP inspection limit. JSON exposes
 `mcp_bypass_routes: "unenforced"`; these are boundary facts, not inspection of
 an arbitrary LangChain configuration.
 
-### `reconc done [repo] [--require-clean-git] [--json]`
+### `reconc done [repo] [--strict] [--require-clean-git] [--json]`
 Evidence-complete task-finish gate. It binds current policy, the exact
 HEAD/index/worktree candidate when Git is available, active-session evidence,
 saved report integrity, current staged command proofs, and typed TASK completion
@@ -842,7 +853,9 @@ into a versioned, digested report. An unresolved `check` or `ci` block for the s
 candidate remains blocking until a later non-blocking decision of either
 command clears it. Text mode prints every failed check and exactly one next
 action; JSON emits the full completion report. Exit 0 = done, 2 = blocked,
-1 = runtime/input error. `--require-clean-git` adds a clean-tree check.
+1 = runtime/input error. Open warnings follow `done` as one line each and keep
+exit 0; `--strict` makes them block. `--require-clean-git` adds a clean-tree
+check.
 Elapsed time never proves completion. If the before/after candidate snapshots
 drift, the gate takes one fresh retry; persistent drift returns an exact
 retry-limit diagnostic after two coherent attempts while preserving a typed

@@ -582,7 +582,7 @@ func TestRunBootstrapHintsAndAgentInstall(t *testing.T) {
 			t.Fatalf("init missing-tooling repo: %v", err)
 		}
 		out := stdout.String()
-		for _, expected := range []string{"Reconc init: complete", "Hooks: none", "Next: reconc check"} {
+		for _, expected := range []string{"Reconc init: complete", "Hooks: none", "Next: connect your agent with `reconc hook install"} {
 			if !strings.Contains(out, expected) {
 				t.Fatalf("expected focused bootstrap output %q, got %q", expected, out)
 			}
