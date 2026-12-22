@@ -3449,6 +3449,11 @@ tests, so every failure that decides a result is repeated once.
   and an intended change of behavior is correctly `expectations_changed`.
   `supported` means that a test notices the change, not that the behavior is
   right.
+- **Changes without code.** If only full-line comments, blank lines, or layout
+  changed and the tests pass with and without them, the answer is
+  `no_code_change` and asks for nothing. Compiler directives such as `//go:` count
+  as code. A changed line inside a multi-line string that looks like a comment
+  is taken for one.
 - **What it is compared with.** `--base`, else the commit the session started
   on if it is an ancestor of HEAD, else HEAD if the rule covers uncommitted
   changes, else the merge base with the upstream branch, else the parent commit.
@@ -3536,7 +3541,7 @@ The rule asks only after its command is proven for the present content:
 
 | Situation | `warn` | `block` |
 | --- | --- | --- |
-| no code changed in the scope of the rule | pass | pass |
+| no code changed in the scope of the rule, or the result is `no_code_change` | pass | pass |
 | the result is in `accept` | pass | pass |
 | `unnoticed`, `not_loaded`, or `expectations_changed` | warn | block |
 | no receipt for the present code, tests, command, rule, and base | warn | block |

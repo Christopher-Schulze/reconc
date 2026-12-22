@@ -117,6 +117,8 @@ type Change struct {
 	// Mixed is true when a file holds code and tests, so the halves cannot be
 	// separated by file. Only its parts can be taken back then.
 	Mixed bool
+	// NoCodeLines is true when only comments, blank lines and layout changed.
+	NoCodeLines bool
 }
 
 // Statement is everything one challenge found out.
@@ -160,8 +162,10 @@ func decide(change Change, statement Statement) Statement {
 	oldTestsLost := len(statement.OldTestsNotBuilding) > 0
 	oldTestsHold := len(change.EditedTests) == 0 || cells.NewOld.Outcome == Green || cells.NewOld.Outcome == NoBuild
 	add(ExpectationsChanged, cells.NewOld.Outcome == Red && cells.OldOld.Outcome == Green)
-	add(NotLoaded, unnoticed && statement.Canary == CanaryNotLoaded)
-	add(Unnoticed, unnoticed && statement.Canary != CanaryNotLoaded)
+	// No test has to notice a comment, so this asks nothing of the author.
+	add(NoCodeChange, unnoticed && change.NoCodeLines)
+	add(NotLoaded, unnoticed && !change.NoCodeLines && statement.Canary == CanaryNotLoaded)
+	add(Unnoticed, unnoticed && !change.NoCodeLines && statement.Canary != CanaryNotLoaded)
 	add(PartlyUnnoticed, partly)
 	add(Supported, noticed && oldTestsHold)
 	add(BaselineRed, cells.NewOld.Outcome == Red && cells.OldOld.Outcome == Red)

@@ -1178,7 +1178,7 @@ passing run of the rule's command on the present content.
 | `not_loaded` | the test command never loads the changed files | 2 |
 | `expectations_changed` | the previous tests fail on the new code; only the edited ones pass | 2 |
 | `baseline_red` | the previous tests already failed before the change | 0 |
-| `no_code_change` | nothing to challenge | 0 |
+| `no_code_change` | no code changed, or only comments, blank lines, or layout, and the tests pass with and without that | 0 |
 | `inconclusive` | no statement is possible; `reason` says why | 0 |
 
 `--rule` is needed only when several test rules cover the change. `--budget`

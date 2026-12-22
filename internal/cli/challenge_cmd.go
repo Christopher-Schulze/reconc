@@ -96,7 +96,7 @@ var challengeStatements = map[challenge.Result]string{
 	challenge.PartlyUnnoticed:     "the tests notice only a part of your change",
 	challenge.Supported:           "the tests fail without your change",
 	challenge.BaselineRed:         "the previous tests already failed before your change",
-	challenge.NoCodeChange:        "no changed code in the scope of the rule",
+	challenge.NoCodeChange:        "no code changed that a test could notice",
 	challenge.Inconclusive:        "no statement is possible",
 	challenge.OldTestsDoNotBuild:  "the previous tests no longer build with your code",
 }

@@ -487,5 +487,7 @@ func (subject *subject) inCopy(ctx context.Context, options Options, report *Rep
 		names[index] = check.command
 	}
 	report.BuildCheck = strings.Join(names, " && ")
-	return challenge.Examine(ctx, subject.change, space, options.Detail)
+	change := subject.change
+	change.NoCodeLines = space.lines.code == 0
+	return challenge.Examine(ctx, change, space, options.Detail)
 }

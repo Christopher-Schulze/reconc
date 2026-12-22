@@ -76,7 +76,7 @@ func (e *examination) run(change Change, detail bool) error {
 			return err
 		}
 	}
-	if cells.OldNew.Outcome == Green && change.PresentCodeFiles > 0 && e.ctx.Err() == nil {
+	if cells.OldNew.Outcome == Green && !change.NoCodeLines && change.PresentCodeFiles > 0 && e.ctx.Err() == nil {
 		run, err := e.workspace.Test(e.ctx, Arrangement{Unreadable: AllCode})
 		if err != nil {
 			return err
