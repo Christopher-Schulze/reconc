@@ -199,3 +199,35 @@ func TestUncertifiedReleaseIsVisibleInTheRunLog(t *testing.T) {
 		t.Fatalf("run log does not record the uncertified release: %+v", decisions)
 	}
 }
+
+func TestStopFeedbackNeverShowsAPartOfACommand(t *testing.T) {
+	command := "reconc exec . --shell -- 'PYTHONPATH=src /opt/projects/" + strings.Repeat("deep/", 60) + "bin/python -m pytest -q'"
+	huge := "reconc exec . -- go test " + strings.Repeat("./pkg/", 900)
+	approval := "Explain it to the user and ask them to accept it. Then record it: `reconc hook claim . operator:challenge-" + strings.Repeat("rule-", 40) + " --for 1h`."
+	tests := map[string]struct {
+		count        int
+		action, want string
+	}{
+		"command after text":  {1, "The tests are stale. Run: " + command, "Run: " + command},
+		"three commands":      {3, "The tests are stale. Run: " + command, "Run: " + command},
+		"command in quotes":   {1, approval, approval},
+		"command too long":    {1, "The tests are stale. Run: " + huge, "The tests are stale. Run: the command in the report."},
+		"quoted too long":     {1, "Record it: `" + huge + "`.", "Record it: the command in the report."},
+		"text after commands": {1, "Run `go test` first. " + strings.Repeat("word ", 200), "Run `go test` first. word"},
+		"output stays short":  {1, strings.Repeat("x", 600), strings.Repeat("x", stopFeedbackLineMaxRunes) + "..."},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			reason := stopReasonForViolations(violationsOf(test.count, "rule", test.action), "/tmp/report.json", "RB-123456789abc", false, "Repository run: disabled")
+			if strings.Count(reason, test.want) != test.count {
+				t.Fatalf("want %d times %q in:\n%s", test.count, test.want, reason)
+			}
+			if strings.Contains(reason, "./pkg/") {
+				t.Fatalf("a part of a command is shown:\n%s", reason)
+			}
+			if size := len(encodedStopBlock(t, reason+stopBlockDurabilityWarning)); size > stopFeedbackMaxBytes {
+				t.Fatalf("encoded response has %d bytes", size)
+			}
+		})
+	}
+}

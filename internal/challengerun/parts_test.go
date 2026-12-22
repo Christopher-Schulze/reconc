@@ -239,7 +239,7 @@ func TestNoise(t *testing.T) {
 
 func TestShortBudgetKeepsFinishedParts(t *testing.T) {
 	t.Parallel()
-	base, change := files{"test.sh": "sleep 0.1\nsh a.sh\n"}, files{}
+	base, change := files{"test.sh": "sleep 0.5\nsh a.sh\n"}, files{}
 	var before, after strings.Builder
 	for line := range 40 {
 		fmt.Fprintf(&before, "echo %d\ntrue\n", line)
@@ -249,10 +249,12 @@ func TestShortBudgetKeepsFinishedParts(t *testing.T) {
 	project := newProject(t, "sh test.sh", base)
 	project.write(change)
 	project.prove()
+	// Long enough for a first part on a busy machine, too short for all.
+	const budget = 4 * time.Second
 	started := time.Now()
-	report := project.challenge(Options{Detail: true, Budget: time.Second})
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
-		t.Errorf("a budget of 1 s took %s", elapsed)
+	report := project.challenge(Options{Detail: true, Budget: budget})
+	if elapsed := time.Since(started); elapsed > budget+2*time.Second {
+		t.Errorf("a budget of %s took %s", budget, elapsed)
 	}
 	if report.Detail == nil || report.Detail.CheckedLines == 0 || report.Detail.CheckedLines == report.Detail.CodeLines {
 		t.Fatalf("detail = %+v", report.Detail)

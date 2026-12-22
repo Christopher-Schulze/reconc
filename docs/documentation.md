@@ -2941,8 +2941,10 @@ each, the count of the omitted rest, and the path of the session report that
 keeps the full text. The complete encoded block response stays within 4,095
 bytes, half of the route's output budget less its frame. Violation lines shrink
 until the encoded text fits, because JSON escaping expands a character to as
-many as six bytes; a report path that cannot fit is named as omitted instead of
-being shortened into a path that names no file. Identifiers come first, so the
+many as six bytes. A line that names a command gets more room and shows the
+command whole; if it cannot fit, the line points to the report. A report path
+that cannot fit is named as omitted instead of being shortened into a path that
+names no file. Identifiers come first, so the
 report path, feedback ID, and run status survive on hosts whose adapter applies
 the smaller 1,024-byte reason limit. Other Stop diagnostics stay within the same
 byte limit and never split a UTF-8 sequence.

@@ -1198,6 +1198,9 @@ const (
 	// durability warning.
 	stopFeedbackReasonMaxBytes = stopFeedbackMaxBytes - 256
 	stopFeedbackLineMaxRunes   = 240
+	// stopFeedbackCommandMaxRunes bounds a line that tells the agent what to
+	// run. A cut command is useless, so such a line gets more room.
+	stopFeedbackCommandMaxRunes = 700
 
 	stopBlockDurabilityWarning = "\nWarning: repeated-stop state durability is unconfirmed; this stop remains blocked until session state storage recovers."
 	stopReportPathOmitted      = "stored in the session state directory; its path is too long to show here"
@@ -1324,7 +1327,7 @@ func writeViolationLines(b *strings.Builder, violations []runtime.Violation, lin
 		b.WriteString("\n- [")
 		b.WriteString(boundedFeedbackLine(v.RuleID, lineLimit))
 		b.WriteString("] ")
-		b.WriteString(boundedFeedbackLine(action, lineLimit))
+		b.WriteString(boundedActionLine(action, lineLimit))
 	}
 	if n > 3 {
 		b.WriteString(fmt.Sprintf("\n- %d more violation(s) remain.", n-3))
@@ -1342,6 +1345,31 @@ func boundedFeedbackLine(text string, lineLimit int) string {
 		return string(runes[:lineLimit]) + "..."
 	}
 	return text
+}
+
+// boundedActionLine is boundedFeedbackLine for a line that can name a command,
+// after "Run: " or between backticks. It shows a command whole or points to the
+// report.
+func boundedActionLine(text string, lineLimit int) string {
+	const introduction = "Run: "
+	if lineLimit == stopFeedbackLineMaxRunes && (strings.Contains(text, introduction) || strings.Contains(text, "`")) {
+		lineLimit = stopFeedbackCommandMaxRunes
+	}
+	bounded := boundedFeedbackLine(text, lineLimit)
+	shown, cut := strings.CutSuffix(bounded, "...")
+	if !cut || strings.HasPrefix(strings.TrimSpace(text), bounded) {
+		return bounded
+	}
+	start := -1
+	if index := strings.LastIndex(shown, introduction); index >= 0 {
+		start = index + len(introduction)
+	} else if strings.Count(shown, "`")%2 == 1 {
+		start = strings.LastIndex(shown, "`")
+	}
+	if start < 0 {
+		return bounded
+	}
+	return shown[:start] + "the command in the report."
 }
 
 func boundedRuleList(rules []string, lineLimit int) string {
