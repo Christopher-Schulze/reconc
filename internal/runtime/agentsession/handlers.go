@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -362,11 +363,12 @@ func evaluatePreToolUseParsed(
 		// Literal shell write targets meet write policy before execution, as
 		// Edit and Write calls do.
 		literalWrites := literalCommandWritePaths(root, payload)
+		commandWrites := slices.Concat(normalizedWrites.WritePaths, literalWrites)
 		if len(literalWrites) > 0 {
 			trialState.WritePaths = append(append([]string(nil), trialState.WritePaths...), literalWrites...)
 		}
 		paths := pathidentity.NewProspectiveResolver()
-		report, err := runPreCommandPolicyCheckWithEvaluator(evaluator, paths, root, trialState, payload.Command())
+		report, err := runPreCommandPolicyCheckWithEvaluator(evaluator, paths, root, trialState, commandWrites, payload.Command())
 		if err != nil {
 			if isLockfileError(err) {
 				// A stale lockfile blocks every gated command, including the
@@ -385,7 +387,7 @@ func evaluatePreToolUseParsed(
 			return resultWithPolicyDecision(Result{ExitCode: 2, Stderr: firstLinesForViolations(violations, "reconc blocked this command before execution.")}, policyReports...)
 		}
 		if len(literalWrites) > 0 && !declared {
-			writeReport, writeErr := runPreWritePolicyCheckWithEvaluator(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, state.WriteEpochs, state.Commands, state.CommandResults, claims)
+			writeReport, writeErr := runPreWritePolicyCheckWithEvaluator(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, commandWrites, state.WriteEpochs, state.Commands, state.CommandResults, claims)
 			if writeErr != nil {
 				return Result{ExitCode: 2, Stderr: preCheckFailureMessage("pre", "command write check", writeErr)}
 			}
@@ -412,7 +414,7 @@ func evaluatePreToolUseParsed(
 				return Result{ExitCode: 2, Stderr: "reconc hook (pre): " + staleErr.Error()}
 			}
 			if declared {
-				writeReport, writeErr := runPreWritePolicyCheckWithEvaluator(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, state.WriteEpochs, state.Commands, state.CommandResults, claims)
+				writeReport, writeErr := runPreWritePolicyCheckWithEvaluator(evaluator, paths, root, state.ReadPaths, trialState.WritePaths, commandWrites, state.WriteEpochs, state.Commands, state.CommandResults, claims)
 				if writeErr != nil {
 					return Result{ExitCode: 2, Stderr: preCheckFailureMessage("pre", "command write check", writeErr)}
 				}
@@ -468,7 +470,7 @@ func evaluatePreToolUseParsed(
 	}
 	trialWrites := append([]string{}, state.WritePaths...)
 	trialWrites = append(trialWrites, pendingWrites...)
-	report, err := runPreWritePolicyCheckWithEvaluator(evaluator, nil, root, state.ReadPaths, trialWrites,
+	report, err := runPreWritePolicyCheckWithEvaluator(evaluator, nil, root, state.ReadPaths, trialWrites, pendingWrites,
 		state.WriteEpochs, state.Commands, state.CommandResults, claims)
 	if err != nil {
 		if isLockfileError(err) {
@@ -1027,7 +1029,7 @@ func runCheckAndSaveWithEvaluator(
 	repoRoot, sessionID string,
 	inputs runtime.ExecutionInputs,
 ) (*runtime.CheckReport, error) {
-	report, err := evaluator.CheckRepoPolicyContext(hookEvaluationContext(nil), repoRoot, inputs)
+	report, err := evaluator.CheckRepoPolicyContext(hookEvaluationContext(nil, nil), repoRoot, inputs)
 	if err != nil {
 		return nil, err
 	}
@@ -1043,36 +1045,39 @@ func runPreWritePolicyCheckWithEvaluator(
 	evaluator *runtime.Evaluator,
 	paths *pathidentity.ProspectiveResolver,
 	repoRoot string,
-	readPaths, writePaths []string,
+	readPaths, writePaths, pendingWrites []string,
 	writeEpochs map[string]uint64,
 	commands []string,
 	cmdResults []CommandResult,
 	claims []string,
 ) (*runtime.CheckReport, error) {
 	inputs := executionInputs(readPaths, writePaths, writeEpochs, commands, cmdResults, claims)
-	return evaluator.CheckRepoPolicyForPreWriteContext(hookEvaluationContext(paths), repoRoot, inputs)
+	return evaluator.CheckRepoPolicyForPreWriteContext(hookEvaluationContext(paths, pendingWrites), repoRoot, inputs)
 }
 
 // runPreCommandPolicyCheckWithEvaluator judges a command. paths is the
 // request's shared prospective resolver; nil gives the check its own.
-func runPreCommandPolicyCheckWithEvaluator(evaluator *runtime.Evaluator, paths *pathidentity.ProspectiveResolver, repoRoot string, state SessionState, command string) (*runtime.CheckReport, error) {
+func runPreCommandPolicyCheckWithEvaluator(evaluator *runtime.Evaluator, paths *pathidentity.ProspectiveResolver, repoRoot string, state SessionState, pendingWrites []string, command string) (*runtime.CheckReport, error) {
 	claims, err := claimsForEvaluation(repoRoot, state)
 	if err != nil {
 		return nil, err
 	}
 	inputs := executionInputs(state.ReadPaths, state.WritePaths, state.WriteEpochs, []string{command}, state.CommandResults, claims)
-	return evaluator.CheckRepoPolicyForPreCommandContext(hookEvaluationContext(paths), repoRoot, inputs)
+	return evaluator.CheckRepoPolicyForPreCommandContext(hookEvaluationContext(paths, pendingWrites), repoRoot, inputs)
 }
 
 // hookEvaluationContext shares paths (nil gives the check its own resolver)
 // and has the evaluator drop absolute read evidence outside the repository,
 // which the hooks record for reads anywhere on disk. It ends with the hook
 // request's budget, so a policy script stops with the request.
-func hookEvaluationContext(paths *pathidentity.ProspectiveResolver) context.Context {
+// pendingWrites are the write paths the request decides about; every other
+// write path of the evaluation is recorded evidence.
+func hookEvaluationContext(paths *pathidentity.ProspectiveResolver, pendingWrites []string) context.Context {
 	if paths == nil {
 		paths = pathidentity.NewProspectiveResolver()
 	}
-	return runtime.WithForeignReadPathsDropped(runtime.WithProspectiveResolver(hookRequestContext(), paths))
+	ctx := runtime.WithPendingWritePaths(hookRequestContext(), pendingWrites)
+	return runtime.WithForeignReadPathsDropped(runtime.WithProspectiveResolver(ctx, paths))
 }
 
 // filterRepoScopedReadPaths keeps relative read paths and the absolute ones

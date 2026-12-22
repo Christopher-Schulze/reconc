@@ -488,7 +488,7 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 		return nil, err
 	}
 	normalized, err := normalizeEvaluationInputWithRootResolver(
-		root, inputs, resolveRoot, prospectiveResolverFrom(lifecycle), foreignReadPathsDropped(lifecycle),
+		root, inputs, resolveRoot, prospectiveResolverFrom(lifecycle), foreignReadPathsDropped(lifecycle), recordedWritePath(lifecycle),
 	)
 	if err != nil {
 		return nil, err

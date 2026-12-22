@@ -243,6 +243,10 @@ func (r *ProspectiveResolver) resolveListed(absolute string) (string, bool) {
 	}
 	parent, seen := r.listedParents[directory]
 	if !seen {
+		if r.skipConfirmedMissing(directory) != directory {
+			// Below a missing ancestor there is nothing to inspect or record.
+			return "", false
+		}
 		parent = r.inspectListedParent(directory)
 		r.listedParents[directory] = parent
 	}
@@ -254,17 +258,16 @@ func (r *ProspectiveResolver) resolveListed(absolute string) (string, bool) {
 	if !listed || (!mode.IsDir() && !mode.IsRegular()) {
 		return "", false
 	}
+	if parent.identity == directory {
+		return absolute, true
+	}
 	return filepath.Join(parent.identity, name), true
 }
 
 // inspectListedParent resolves a parent without the listing shortcut:
 // resolving it from its own parent's listing would list every ancestor up to
-// the root, including large shared directories. A parent below an ancestor
-// that is still confirmed missing is missing too.
+// the root, including large shared directories.
 func (r *ProspectiveResolver) inspectListedParent(directory string) listedParent {
-	if r.skipConfirmedMissing(directory) != directory {
-		return listedParent{}
-	}
 	identity, err := r.resolveAbsolute(directory, directory)
 	if err != nil {
 		return listedParent{}
@@ -342,6 +345,7 @@ func (r *ProspectiveResolver) resolveExisting(path string, info os.FileInfo) (st
 	if !composesExistingIdentity || info.Mode()&os.ModeSymlink != 0 || parent == path {
 		return ResolveExisting(path)
 	}
+	r.resolveParentBelowKnownAncestor(parent)
 	if cached, ok := r.ancestors[parent]; ok && cached.info != nil {
 		current, err := r.lstat(parent)
 		if err == nil && r.reusable(parent, cached, current) {
@@ -357,18 +361,93 @@ func (r *ProspectiveResolver) resolveExisting(path string, info os.FileInfo) (st
 		// only later siblings could reuse, so one-path resolutions cost no more.
 		return ResolveExisting(path)
 	}
-	// The parent's metadata is captured before resolution, so a parent that
+	// The directories' metadata is captured before resolution, so one that
 	// changes during resolution fails the next revalidation.
-	parentInfo, parentErr := r.lstat(parent)
+	directories := r.observeUninspectedDirectories(parent)
 	resolved, parentProven, err := resolveExistingOSWithParent(path)
 	if err != nil {
 		return "", fmt.Errorf("resolve filesystem identity %q: %w", path, err)
 	}
 	resolved = filepath.Clean(resolved)
-	if parentProven && parentErr == nil {
-		r.remember(parent, prospectiveAncestor{identity: filepath.Dir(resolved), info: parentInfo})
+	if parentProven {
+		r.rememberProvenDirectories(directories, filepath.Dir(resolved))
 	}
 	return resolved, nil
+}
+
+// observedDirectory is one directory's metadata before a resolution below it.
+type observedDirectory struct {
+	path string
+	info os.FileInfo
+}
+
+// observeUninspectedDirectories inspects directory and then its ancestors, up
+// to the first one already cached or that cannot be inspected.
+func (r *ProspectiveResolver) observeUninspectedDirectories(directory string) []observedDirectory {
+	var observed []observedDirectory
+	for {
+		if _, inspected := r.ancestors[directory]; inspected {
+			return observed
+		}
+		info, err := r.lstat(directory)
+		if err != nil {
+			return observed
+		}
+		observed = append(observed, observedDirectory{path: directory, info: info})
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return observed
+		}
+		directory = parent
+	}
+}
+
+// rememberProvenDirectories caches the directories a resolution proved.
+// identity belongs to the first one. While a directory is no symlink and
+// keeps its name in its identity, its parent's identity is the parent of its
+// own.
+func (r *ProspectiveResolver) rememberProvenDirectories(directories []observedDirectory, identity string) {
+	for _, directory := range directories {
+		r.remember(directory.path, prospectiveAncestor{identity: identity, info: directory.info})
+		if !directory.info.IsDir() || filepath.Base(directory.path) != filepath.Base(identity) {
+			return
+		}
+		identity = filepath.Dir(identity)
+	}
+}
+
+// resolveParentBelowKnownAncestor caches the identity of an uninspected
+// parent when an ancestor of it is already cached, so a tree of directories
+// composes each one from its own parent instead of resolving every component
+// up to the root again. It is an optimization only: a parent it cannot
+// resolve stays uncached, and the caller resolves the full path.
+func (r *ProspectiveResolver) resolveParentBelowKnownAncestor(parent string) {
+	if _, inspected := r.ancestors[parent]; inspected || !r.knowsAncestor(parent) {
+		return
+	}
+	info, err := r.lstat(parent)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	identity, err := r.resolveExisting(parent, info)
+	if err != nil {
+		return
+	}
+	r.remember(parent, prospectiveAncestor{identity: identity, info: info})
+}
+
+// knowsAncestor reports whether a directory above path is cached as existing.
+func (r *ProspectiveResolver) knowsAncestor(path string) bool {
+	for {
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		if cached, ok := r.ancestors[parent]; ok && cached.info != nil {
+			return true
+		}
+		path = parent
+	}
 }
 
 // reusable reports whether a cached existing observation of path still
@@ -406,10 +485,11 @@ func (r *ProspectiveResolver) remember(path string, observation prospectiveAnces
 // firstMissingComponent returns the child of ancestor on the way to absolute.
 func firstMissingComponent(absolute, ancestor string) string {
 	rest := strings.TrimLeftFunc(absolute[len(ancestor):], isPathSeparatorRune)
-	if index := strings.IndexFunc(rest, isPathSeparatorRune); index >= 0 {
-		rest = rest[:index]
+	index := strings.IndexFunc(rest, isPathSeparatorRune)
+	if index < 0 {
+		return absolute
 	}
-	return filepath.Join(ancestor, rest)
+	return absolute[:len(absolute)-len(rest)+index]
 }
 
 func isPathSeparatorRune(r rune) bool {
@@ -421,6 +501,9 @@ func isPathSeparatorRune(r rune) bool {
 func joinProspectiveSuffix(identity, absolute, ancestor string) string {
 	if ancestor == absolute {
 		return filepath.Clean(identity)
+	}
+	if identity == ancestor {
+		return absolute
 	}
 	return filepath.Join(identity, absolute[len(ancestor):])
 }

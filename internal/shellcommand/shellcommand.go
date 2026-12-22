@@ -749,6 +749,9 @@ func evalCommandArgument(words []commandWord) (string, bool) {
 // StripLineContinuations applies shell backslash-newline folding everywhere
 // except single-quoted literal text.
 func StripLineContinuations(command string) string {
+	if !strings.Contains(command, "\\\n") && !strings.Contains(command, "\\\r\n") {
+		return command
+	}
 	var out strings.Builder
 	out.Grow(len(command))
 	var quote byte

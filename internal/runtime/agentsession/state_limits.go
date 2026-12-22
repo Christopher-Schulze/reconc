@@ -49,6 +49,12 @@ func normalizeSessionState(state SessionState) SessionState {
 	if sessionStateIsNormalized(state) {
 		return state
 	}
+	return rebuildNormalizedSessionState(state)
+}
+
+// rebuildNormalizedSessionState sorts, deduplicates, and bounds every evidence
+// collection of a state that is not normalized.
+func rebuildNormalizedSessionState(state SessionState) SessionState {
 	overflow := state.EvidenceOverflow
 	reason := state.EvidenceOverflowReason
 	limit := state.EvidenceOverflowLimit
@@ -219,8 +225,15 @@ func normalizedStrings(values []string, maxItems, maxBytes, maxItemBytes int) bo
 }
 
 func normalizedCommandResults(results []CommandResult, encodedBytes int64) bool {
+	retainedBytes, ok := normalizedCommandResultBytes(results)
+	return ok && encodedBytes == retainedBytes
+}
+
+// normalizedCommandResultBytes returns the encoded size of results, or false
+// when normalizing them could change one.
+func normalizedCommandResultBytes(results []CommandResult) (int64, bool) {
 	if results == nil || len(results) > maxCommandResultItems {
-		return false
+		return 0, false
 	}
 	var seen map[commandResultKey]struct{}
 	if len(results) > 0 {
@@ -230,23 +243,23 @@ func normalizedCommandResults(results []CommandResult, encodedBytes int64) bool 
 	for _, result := range results {
 		if result.Command == "" || strings.TrimSpace(result.Command) != result.Command || len(result.Command) > maxCommandBytes ||
 			len(result.Error) > maxResultErrorBytes || len(result.ToolUseID) > maxToolUseIDBytes {
-			return false
+			return 0, false
 		}
 		key := commandResultIdentity(result)
 		if _, duplicate := seen[key]; duplicate {
-			return false
+			return 0, false
 		}
 		seen[key] = struct{}{}
 		encoded, err := json.Marshal(result)
 		if err != nil {
-			return false
+			return 0, false
 		}
 		retainedBytes += int64(len(encoded))
 		if retainedBytes > maxCommandResultBytes {
-			return false
+			return 0, false
 		}
 	}
-	return encodedBytes == retainedBytes
+	return retainedBytes, true
 }
 
 func normalizedPendingToolCalls(calls map[string]PendingToolCall) bool {

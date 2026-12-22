@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -90,13 +91,16 @@ func stopPathMetadataGeneration(path string, info os.FileInfo) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return fmt.Sprintf(
-		"mode=%s;size=%d;mtime=%d;platform=%s",
-		info.Mode().String(),
-		info.Size(),
-		info.ModTime().UnixNano(),
-		platform,
-	), true
+	generation := make([]byte, 0, 192)
+	generation = append(generation, "mode="...)
+	generation = append(generation, info.Mode().String()...)
+	generation = append(generation, ";size="...)
+	generation = strconv.AppendInt(generation, info.Size(), 10)
+	generation = append(generation, ";mtime="...)
+	generation = strconv.AppendInt(generation, info.ModTime().UnixNano(), 10)
+	generation = append(generation, ";platform="...)
+	generation = append(generation, platform...)
+	return string(generation), true
 }
 
 func stopWorktreeGeneration(repoRoot, path, indexEntry string) (string, bool) {
@@ -130,9 +134,9 @@ func stopWorktreeGeneration(repoRoot, path, indexEntry string) (string, bool) {
 }
 
 func stopDirectoryGeneration(root string) (string, bool) {
-	hasher := sha256.New()
+	hasher := newStopTreeHasher()
 	_, err := walkStopTree(root, func(path string, info os.FileInfo) error {
-		rel, err := filepath.Rel(root, path)
+		rel, err := stopTreeRelative(root, path)
 		if err != nil {
 			return err
 		}
@@ -147,8 +151,8 @@ func stopDirectoryGeneration(root string) (string, bool) {
 			}
 			generation += ";target=" + hashBytes([]byte(target))
 		}
-		writeStopTreeComponent(hasher, filepath.ToSlash(rel))
-		writeStopTreeComponent(hasher, generation)
+		hasher.writeComponent(filepath.ToSlash(rel))
+		hasher.writeComponent(generation)
 		return nil
 	})
 	if err != nil {
@@ -158,10 +162,10 @@ func stopDirectoryGeneration(root string) (string, bool) {
 }
 
 func stopDirectoryContentHashObserved(root string, observe func(int64)) string {
-	hasher := sha256.New()
+	hasher := newStopTreeHasher()
 	var totalBytes int64
 	_, err := walkStopTree(root, func(path string, info os.FileInfo) error {
-		rel, err := filepath.Rel(root, path)
+		rel, err := stopTreeRelative(root, path)
 		if err != nil {
 			return err
 		}
@@ -169,13 +173,13 @@ func stopDirectoryContentHashObserved(root string, observe func(int64)) string {
 		if !ok {
 			return fmt.Errorf("platform identity unavailable for %s", filepath.ToSlash(rel))
 		}
-		writeStopTreeComponent(hasher, filepath.ToSlash(rel))
-		writeStopTreeComponent(hasher, metadata)
+		hasher.writeComponent(filepath.ToSlash(rel))
+		hasher.writeComponent(metadata)
 		switch {
 		case info.Mode()&os.ModeSymlink != 0:
 			return fmt.Errorf("tree contains symlink %s", filepath.ToSlash(rel))
 		case info.IsDir():
-			writeStopTreeComponent(hasher, "directory")
+			hasher.writeComponent("directory")
 		case info.Mode().IsRegular():
 			totalBytes += info.Size()
 			if totalBytes > maxStopTreeBytes {
@@ -191,7 +195,7 @@ func stopDirectoryContentHashObserved(root string, observe func(int64)) string {
 			if observe != nil {
 				observe(info.Size())
 			}
-			writeStopTreeComponent(hasher, contentHash)
+			hasher.writeComponent(contentHash)
 		default:
 			return fmt.Errorf("tree contains unsupported mode %s", info.Mode())
 		}
@@ -208,12 +212,12 @@ func stopDirectoryContentHashObserved(root string, observe func(int64)) string {
 // content failure ends only the content identity; the metadata generation
 // keeps walking, as its own walk would.
 func stopDirectoryIdentityAndGeneration(root string, observe func(int64)) (string, string, bool) {
-	contentHasher := sha256.New()
-	generationHasher := sha256.New()
+	contentHasher := newStopTreeHasher()
+	generationHasher := newStopTreeHasher()
 	var totalBytes int64
 	var contentErr error
 	_, walkErr := walkStopTree(root, func(path string, info os.FileInfo) error {
-		rel, err := filepath.Rel(root, path)
+		rel, err := stopTreeRelative(root, path)
 		if err != nil {
 			return err
 		}
@@ -235,8 +239,8 @@ func stopDirectoryIdentityAndGeneration(root string, observe func(int64)) (strin
 			}
 			generation += ";target=" + hashBytes([]byte(target))
 		}
-		writeStopTreeComponent(generationHasher, filepath.ToSlash(rel))
-		writeStopTreeComponent(generationHasher, generation)
+		generationHasher.writeComponent(filepath.ToSlash(rel))
+		generationHasher.writeComponent(generation)
 		if contentErr == nil {
 			contentErr = writeStopContentComponent(contentHasher, path, rel, metadata, info, &totalBytes, observe)
 		}
@@ -257,14 +261,14 @@ func stopDirectoryIdentityAndGeneration(root string, observe func(int64)) (strin
 
 // writeStopContentComponent adds one walked entry to a content identity, with
 // the checks of stopDirectoryContentHashObserved.
-func writeStopContentComponent(hasher hash.Hash, path, rel, metadata string, info os.FileInfo, totalBytes *int64, observe func(int64)) error {
-	writeStopTreeComponent(hasher, filepath.ToSlash(rel))
-	writeStopTreeComponent(hasher, metadata)
+func writeStopContentComponent(hasher *stopTreeHasher, path, rel, metadata string, info os.FileInfo, totalBytes *int64, observe func(int64)) error {
+	hasher.writeComponent(filepath.ToSlash(rel))
+	hasher.writeComponent(metadata)
 	switch {
 	case info.Mode()&os.ModeSymlink != 0:
 		return fmt.Errorf("tree contains symlink %s", filepath.ToSlash(rel))
 	case info.IsDir():
-		writeStopTreeComponent(hasher, "directory")
+		hasher.writeComponent("directory")
 	case info.Mode().IsRegular():
 		*totalBytes += info.Size()
 		if *totalBytes > maxStopTreeBytes {
@@ -280,7 +284,7 @@ func writeStopContentComponent(hasher hash.Hash, path, rel, metadata string, inf
 		if observe != nil {
 			observe(info.Size())
 		}
-		writeStopTreeComponent(hasher, contentHash)
+		hasher.writeComponent(contentHash)
 	default:
 		return fmt.Errorf("tree contains unsupported mode %s", info.Mode())
 	}
@@ -288,9 +292,9 @@ func writeStopContentComponent(hasher hash.Hash, path, rel, metadata string, inf
 }
 
 func stopPolicyDirectoryGeneration(root string) (string, bool) {
-	hasher := sha256.New()
+	hasher := newStopTreeHasher()
 	_, err := walkStopTree(root, func(path string, info os.FileInfo) error {
-		rel, err := filepath.Rel(root, path)
+		rel, err := stopTreeRelative(root, path)
 		if err != nil {
 			return err
 		}
@@ -301,8 +305,8 @@ func stopPolicyDirectoryGeneration(root string) (string, bool) {
 		if !ok {
 			return fmt.Errorf("platform identity unavailable for %s", filepath.ToSlash(rel))
 		}
-		writeStopTreeComponent(hasher, filepath.ToSlash(rel))
-		writeStopTreeComponent(hasher, generation)
+		hasher.writeComponent(filepath.ToSlash(rel))
+		hasher.writeComponent(generation)
 		return nil
 	})
 	if err != nil {
@@ -363,7 +367,7 @@ func readStopDirectoryEntries(path string, expected os.FileInfo, limit int) ([]o
 		}
 		return nil, errors.Join(statErr, directory.Close())
 	}
-	entries := make([]os.DirEntry, 0, min(limit, 1_024))
+	var entries []os.DirEntry
 	for {
 		readLimit := min(1_024, limit+1-len(entries))
 		if readLimit <= 0 {
@@ -373,7 +377,11 @@ func readStopDirectoryEntries(path string, expected os.FileInfo, limit int) ([]o
 			)
 		}
 		batch, readErr := directory.ReadDir(readLimit)
-		entries = append(entries, batch...)
+		if entries == nil {
+			entries = batch
+		} else {
+			entries = append(entries, batch...)
+		}
 		if len(entries) > limit {
 			return nil, errors.Join(
 				fmt.Errorf("tree exceeds %d entries", maxStopTreeEntries),
@@ -396,9 +404,30 @@ func readStopDirectoryEntries(path string, expected os.FileInfo, limit int) ([]o
 	return entries, nil
 }
 
-func writeStopTreeComponent(hasher hash.Hash, value string) {
-	var length [8]byte
-	binary.LittleEndian.PutUint64(length[:], uint64(len(value)))
-	_, _ = hasher.Write(length[:])
-	_, _ = hasher.Write([]byte(value))
+// stopTreeRelative returns the walked path below root. A walk joins every
+// path from its root, so the usual answer is the text after that root.
+func stopTreeRelative(root, path string) (string, error) {
+	if path == root {
+		return ".", nil
+	}
+	if below, ok := strings.CutPrefix(path, root); ok && len(below) > 1 && os.IsPathSeparator(below[0]) {
+		return below[1:], nil
+	}
+	return filepath.Rel(root, path)
+}
+
+// stopTreeHasher hashes length-prefixed components through one reused buffer.
+type stopTreeHasher struct {
+	hash.Hash
+	component []byte
+}
+
+func newStopTreeHasher() *stopTreeHasher {
+	return &stopTreeHasher{Hash: sha256.New()}
+}
+
+func (hasher *stopTreeHasher) writeComponent(value string) {
+	hasher.component = binary.LittleEndian.AppendUint64(hasher.component[:0], uint64(len(value)))
+	hasher.component = append(hasher.component, value...)
+	_, _ = hasher.Write(hasher.component)
 }

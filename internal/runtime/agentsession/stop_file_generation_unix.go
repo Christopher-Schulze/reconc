@@ -3,69 +3,67 @@
 package agentsession
 
 import (
-	"fmt"
 	"os"
 	"reflect"
+	"strconv"
+	"syscall"
 )
 
 func platformFileGeneration(_ string, info os.FileInfo) (string, bool) {
-	value := reflect.ValueOf(info.Sys())
-	if !value.IsValid() {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat == nil {
 		return "", false
 	}
-	if value.Kind() == reflect.Pointer {
-		if value.IsNil() {
-			return "", false
-		}
-		value = value.Elem()
-	}
-	if value.Kind() != reflect.Struct {
+	change, ok := statChangeTime(stat)
+	if !ok {
 		return "", false
 	}
-	device, deviceOK := integerStructField(value, "Dev")
-	inode, inodeOK := integerStructField(value, "Ino")
-	change, changeOK := timespecStructField(value, "Ctim", "Ctimespec")
-	if !deviceOK || !inodeOK || !changeOK {
-		return "", false
-	}
-	return fmt.Sprintf("dev=%s;ino=%s;change=%s", device, inode, change), true
+	generation := make([]byte, 0, 96)
+	generation = append(generation, "dev="...)
+	generation = appendInteger(generation, stat.Dev)
+	generation = append(generation, ";ino="...)
+	generation = appendInteger(generation, stat.Ino)
+	generation = append(generation, ";change="...)
+	generation = appendInteger(generation, change.Sec)
+	generation = append(generation, ':')
+	generation = appendInteger(generation, change.Nsec)
+	return string(generation), true
 }
 
-func integerStructField(value reflect.Value, name string) (string, bool) {
-	field := value.FieldByName(name)
-	if !field.IsValid() {
-		return "", false
+// platformGenerationUnchanged reports whether two observations of one open
+// file have the same platform generation, or both have none.
+func platformGenerationUnchanged(_ string, before, after os.FileInfo) bool {
+	beforeStat, beforeOK := before.Sys().(*syscall.Stat_t)
+	afterStat, afterOK := after.Sys().(*syscall.Stat_t)
+	if !beforeOK || !afterOK || beforeStat == nil || afterStat == nil {
+		return beforeOK == afterOK && (beforeStat == nil) == (afterStat == nil)
 	}
-	switch field.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return fmt.Sprintf("%d", field.Int()), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return fmt.Sprintf("%d", field.Uint()), true
-	default:
-		return "", false
+	beforeChange, beforeOK := statChangeTime(beforeStat)
+	afterChange, afterOK := statChangeTime(afterStat)
+	if !beforeOK || !afterOK {
+		return beforeOK == afterOK
 	}
+	return beforeStat.Dev == afterStat.Dev && beforeStat.Ino == afterStat.Ino && *beforeChange == *afterChange
 }
 
-func timespecStructField(value reflect.Value, names ...string) (string, bool) {
-	for _, name := range names {
-		field := value.FieldByName(name)
-		if !field.IsValid() {
-			continue
-		}
-		if field.Kind() == reflect.Pointer {
-			if field.IsNil() {
-				continue
-			}
-			field = field.Elem()
-		}
-		if field.Kind() != reflect.Struct {
-			continue
-		}
-		seconds, secondsOK := integerStructField(field, "Sec")
-		nanos, nanosOK := integerStructField(field, "Nsec")
-		if secondsOK && nanosOK {
-			return seconds + ":" + nanos, true
+// appendInteger formats a stat field, whose width and sign differ between
+// Unix systems.
+func appendInteger[T int32 | int64 | uint32 | uint64](text []byte, value T) []byte {
+	if value < 0 {
+		return strconv.AppendInt(text, int64(value), 10)
+	}
+	return strconv.AppendUint(text, uint64(value), 10)
+}
+
+// statChangeTime reads the inode change time, whose field name differs
+// between Unix systems.
+func statChangeTime(stat *syscall.Stat_t) (*syscall.Timespec, bool) {
+	value := reflect.ValueOf(stat).Elem()
+	for _, name := range [...]string{"Ctim", "Ctimespec"} {
+		if field := value.FieldByName(name); field.IsValid() {
+			change, ok := field.Addr().Interface().(*syscall.Timespec)
+			return change, ok
 		}
 	}
-	return "", false
+	return nil, false
 }

@@ -25,6 +25,14 @@ type windowsFileIDInfo struct {
 	FileID             [16]byte
 }
 
+// platformGenerationUnchanged compares the generation the path has now for
+// both observations, as Windows reads it from the path.
+func platformGenerationUnchanged(path string, before, after os.FileInfo) bool {
+	beforeGeneration, beforeOK := platformFileGeneration(path, before)
+	afterGeneration, afterOK := platformFileGeneration(path, after)
+	return beforeOK == afterOK && (!beforeOK || beforeGeneration == afterGeneration)
+}
+
 func platformFileGeneration(path string, _ os.FileInfo) (generation string, reliable bool) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {

@@ -354,10 +354,13 @@ type normalizedEvaluationInputSet struct {
 }
 
 func normalizeEvaluationInput(root string, inputs ExecutionInputs) (normalizedEvaluationInputSet, error) {
-	return normalizeEvaluationInputWithRootResolver(root, inputs, pathidentity.ResolveExisting, nil, false)
+	return normalizeEvaluationInputWithRootResolver(root, inputs, pathidentity.ResolveExisting, nil, false, nil)
 }
 
-func normalizeEvaluationInputWithRootResolver(root string, inputs ExecutionInputs, resolveRoot func(string) (string, error), prospective *pathidentity.ProspectiveResolver, dropForeignReads bool) (normalizedEvaluationInputSet, error) {
+// normalizeEvaluationInputWithRootResolver normalizes one evaluation's
+// inputs. recordedWrite names the write paths that are recorded evidence; nil
+// treats every write path as pending.
+func normalizeEvaluationInputWithRootResolver(root string, inputs ExecutionInputs, resolveRoot func(string) (string, error), prospective *pathidentity.ProspectiveResolver, dropForeignReads bool, recordedWrite func(string) bool) (normalizedEvaluationInputSet, error) {
 	paths, err := newEvaluationPathStateWithRootResolver(root, resolveRoot, prospective)
 	if err != nil {
 		return normalizedEvaluationInputSet{}, err
@@ -366,25 +369,29 @@ func normalizeEvaluationInputWithRootResolver(root string, inputs ExecutionInput
 	if dropForeignReads {
 		normalizeReads = normalizeRepoReadPathsWithResolver
 	}
-	// Recorded reads are evidence, not write targets, so their directories are
-	// inspected once for the whole set rather than once per path.
+	// Recorded reads and writes are evidence, not write targets, so their
+	// directories are inspected once for the whole set rather than once per
+	// path. Pending writes are observed on every use.
 	var reads []string
+	writePaths := newWritePathNormalization(inputs.WritePaths)
 	if err := paths.prospective.WithListedParents(func() error {
 		var normalizeErr error
 		reads, normalizeErr = normalizeReads(inputs.ReadPaths, paths.resolvedRoot, paths.prospective)
-		return normalizeErr
+		if normalizeErr != nil || recordedWrite == nil {
+			return normalizeErr
+		}
+		return writePaths.normalize(paths.resolvedRoot, paths.prospective, recordedWrite)
 	}); err != nil {
 		return normalizedEvaluationInputSet{}, err
 	}
-	var writes []string
-	var epochs map[string]uint64
 	if err := paths.prospective.WithConfirmedSpellings(func() error {
-		var normalizeErr error
-		writes, epochs, normalizeErr = normalizeWritesAndEpochsWithResolver(inputs.WritePaths, inputs.WriteEpochs, paths.resolvedRoot, paths.prospective)
-		return normalizeErr
+		return writePaths.normalize(paths.resolvedRoot, paths.prospective, func(path string) bool {
+			return recordedWrite == nil || !recordedWrite(path)
+		})
 	}); err != nil {
 		return normalizedEvaluationInputSet{}, err
 	}
+	writes, epochs := writePaths.pathsAndEpochs(inputs.WriteEpochs)
 	normalized := finishInputNormalization(inputs, reads, writes, epochs)
 	normalized.paths = paths
 	return normalized, nil

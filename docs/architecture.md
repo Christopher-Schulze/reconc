@@ -777,8 +777,11 @@ and byte-compares the notice before checksums and provenance are accepted.
     path on Windows, so a rename of any ancestor, including a case-only one,
     is never reused; a Linux identity keeps its requested spelling, which a
     renamed ancestor stops resolving. One bulk normalization pass confirms
-    each reused identity once. Recorded read evidence is the one bulk
-    exception for inspection: while its set is normalized, every path is
+    each reused identity once. A resolution also proves the directories above
+    its path that are no symlinks, from metadata read before it, so nested
+    directories derive their identity from each other. Recorded evidence is
+    the one bulk exception for inspection: while the recorded reads and, in a
+    hook evaluation, the recorded writes are normalized, every path is
     observed at most once for the whole set. Each parent directory is
     resolved like any other directory rather than through its ancestors'
     listings, a parent below a confirmed-missing ancestor is missing without
@@ -790,11 +793,11 @@ and byte-compares the notice before checksums and provenance are accepted.
     removed, replaced, or renamed meanwhile, the pass runs once more with
     every path observed on every use, so no returned identity rests on an
     observation that changed during the pass. A directory replaced during
-    that second run can still go unnoticed for its later paths; write paths
-    keep the per-path revalidation, and the pre-decision sample additionally
+    that second run can still go unnoticed for its later paths; the write
+    paths a request decides about keep the per-path revalidation, and the pre-decision sample additionally
     re-resolves every dependency with a fresh resolver.
-    Write-epoch keys use the same resolver and one pass over the write-path
-    sequence, merging aliases by maximum epoch after normalized containment.
+    Write-epoch keys use the same resolver and resolve each write path once,
+    merging aliases by maximum epoch after normalized containment.
      Action predicate evaluation reuses one immutable materialized context
     root per evaluation; context-member pointers retain binary-search lookup,
     while arguments, results, and progress are already canonical roots. The

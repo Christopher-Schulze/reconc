@@ -90,32 +90,55 @@ func normalizePathWithResolver(raw, resolvedRoot string, prospective *pathidenti
 	return posix, true, nil
 }
 
-// normalizeWritesAndEpochsWithResolver normalizes every write path once and
-// returns both the kept paths and their epochs re-keyed onto that form.
-func normalizeWritesAndEpochsWithResolver(paths []string, epochs map[string]uint64, resolvedRoot string, prospective *pathidentity.ProspectiveResolver) ([]string, map[string]uint64, error) {
-	writes := make([]string, 0, len(paths))
-	out := make(map[string]uint64, len(epochs))
-	if prospective == nil {
-		prospective = pathidentity.NewProspectiveResolver()
-	}
-	for _, raw := range paths {
+// writePathNormalization normalizes every write path once, possibly in two
+// passes, and keeps the recorded order.
+type writePathNormalization struct {
+	raw        []string
+	normalized []string
+}
+
+func newWritePathNormalization(paths []string) *writePathNormalization {
+	return &writePathNormalization{raw: paths, normalized: make([]string, len(paths))}
+}
+
+// normalize resolves the paths selected by include. A repeated call replaces
+// the results of the paths it selects. A dropped path stays empty.
+func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pathidentity.ProspectiveResolver, include func(string) bool) error {
+	for index, raw := range n.raw {
+		if !include(raw) {
+			continue
+		}
 		normalized, keep, err := normalizeEvidencePath(raw, resolvedRoot, prospective)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		if !keep {
+			normalized = ""
+		}
+		n.normalized[index] = normalized
+	}
+	return nil
+}
+
+// pathsAndEpochs returns the kept paths and their epochs re-keyed onto the
+// normalized form; the highest epoch of several spellings wins.
+func (n *writePathNormalization) pathsAndEpochs(epochs map[string]uint64) ([]string, map[string]uint64) {
+	writes := make([]string, 0, len(n.raw))
+	out := make(map[string]uint64, len(epochs))
+	for index, normalized := range n.normalized {
+		if normalized == "" {
 			continue
 		}
 		writes = append(writes, normalized)
-		epoch := epochs[raw]
+		epoch := epochs[n.raw[index]]
 		if epoch == 0 {
-			epoch = epochs[filepath.ToSlash(raw)]
+			epoch = epochs[filepath.ToSlash(n.raw[index])]
 		}
 		if epoch > out[normalized] {
 			out[normalized] = epoch
 		}
 	}
-	return writes, out, nil
+	return writes, out
 }
 
 // RelativizeEpochKeys bridges the write-epoch key formats between agent
@@ -458,6 +481,20 @@ func lineContinuationEnd(command string, index int) (int, bool) {
 // are semantic data and must survive command normalization byte-for-byte.
 func normalizeShellWhitespace(command string) string {
 	command = shellcommand.StripLineContinuations(command)
+	if hasOnlySingleInnerSpaces(command) {
+		return command
+	}
+	return collapseShellWhitespace(command)
+}
+
+// hasOnlySingleInnerSpaces reports whether command has no whitespace that
+// collapsing could change, whatever its quoting.
+func hasOnlySingleInnerSpaces(command string) bool {
+	return !strings.HasPrefix(command, " ") && !strings.HasSuffix(command, " ") &&
+		!strings.ContainsAny(command, "\t\r\n") && !strings.Contains(command, "  ")
+}
+
+func collapseShellWhitespace(command string) string {
 	var normalized strings.Builder
 	normalized.Grow(len(command))
 	var quote byte
@@ -546,7 +583,7 @@ func normalizeCommandResults(results []CommandResult) []CommandResult {
 }
 
 func dedupePreservingOrder(values []string) []string {
-	seen := map[string]struct{}{}
+	seen := make(map[string]struct{}, len(values))
 	out := make([]string, 0, len(values))
 	for _, v := range values {
 		if _, ok := seen[v]; ok {

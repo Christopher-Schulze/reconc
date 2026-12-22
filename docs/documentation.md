@@ -6800,8 +6800,8 @@ Security posture:
 - Batch path normalization and policy evidence resolution use one
   request-local `pathidentity` prospective resolver: a hook request shares it
   between its read-path filter and every policy check. Every reused
-  observation is `Lstat`-revalidated before use (within a bulk read pass once
-  per pass and once more when the pass ends): an existing ancestor must keep
+  observation is `Lstat`-revalidated before use (within the bulk pass over
+  recorded evidence once per pass and once more when the pass ends): an existing ancestor must keep
   its identity and metadata, and a missing ancestor must still be missing, so
   deeper missing components are not inspected again. On Unix and macOS an
   existing non-symlink derives its identity from its revalidated parent
@@ -6811,7 +6811,7 @@ Security posture:
   existing path through its final handle path. This preserves
   symlink/reparse, containment, case, and replacement semantics without a full
   resolution per recorded path.
-- Write-epoch normalization runs through the same resolver in one ordered pass
+- Write-epoch normalization runs through the same resolver once per write path
   and merges normalized aliases with the maximum observed epoch, preserving
   causal freshness when absolute and relative spellings collide.
 - Stop report reuse binds exactly the repository paths the compiled policy

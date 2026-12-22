@@ -692,9 +692,7 @@ func hashFileContentExpected(path string, expected os.FileInfo) (string, error) 
 	if !os.SameFile(info, after) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
 		return "", fmt.Errorf("hash content: %s changed while reading", path)
 	}
-	beforeGeneration, beforeOK := stopPathMetadataGeneration(path, info)
-	afterGeneration, afterOK := stopPathMetadataGeneration(path, after)
-	if beforeOK != afterOK || (beforeOK && beforeGeneration != afterGeneration) {
+	if info.Mode() != after.Mode() || !platformGenerationUnchanged(path, info, after) {
 		return "", fmt.Errorf("hash content: %s changed while reading", path)
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil

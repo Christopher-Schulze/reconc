@@ -51,6 +51,33 @@ func foreignReadPathsDropped(ctx context.Context) bool {
 	return dropped
 }
 
+type pendingWritePathsKey struct{}
+
+// WithPendingWritePaths returns a context whose evaluations know which write
+// paths the request decides about. Each of them is observed on every use; all
+// other write paths are recorded evidence, whose directories are inspected
+// once per evaluation like those of recorded reads.
+func WithPendingWritePaths(ctx context.Context, pending []string) context.Context {
+	paths := make(map[string]struct{}, len(pending))
+	for _, path := range pending {
+		paths[path] = struct{}{}
+	}
+	return context.WithValue(ctx, pendingWritePathsKey{}, paths)
+}
+
+// recordedWritePath returns the predicate for recorded write paths, or nil
+// when the caller did not separate them from pending ones.
+func recordedWritePath(ctx context.Context) func(string) bool {
+	pending, ok := ctx.Value(pendingWritePathsKey{}).(map[string]struct{})
+	if !ok {
+		return nil
+	}
+	return func(path string) bool {
+		_, isPending := pending[path]
+		return !isPending
+	}
+}
+
 func newEvaluationPathState(repoRoot string) (*evaluationPathState, error) {
 	return newEvaluationPathStateWithRootResolver(repoRoot, pathidentity.ResolveExisting, nil)
 }

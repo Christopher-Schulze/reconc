@@ -355,7 +355,7 @@ func runMCPWritePreResolvedWithStopCache(
 		return Result{ExitCode: 2, Stderr: "reconc hook (mcp pre): " + err.Error()}
 	}
 	trialWrites := append(append([]string(nil), state.WritePaths...), paths...)
-	report, err := runPreWritePolicyCheckWithEvaluator(evaluator, nil, root, state.ReadPaths, trialWrites, state.WriteEpochs, state.Commands, state.CommandResults, claims)
+	report, err := runPreWritePolicyCheckWithEvaluator(evaluator, nil, root, state.ReadPaths, trialWrites, paths, state.WriteEpochs, state.Commands, state.CommandResults, claims)
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: preCheckFailureMessage("mcp pre", "write check", err)}
 	}
@@ -413,7 +413,7 @@ func runMCPCommandPreResolvedWithStopCache(
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: "reconc hook (mcp pre): load evidence chain: " + err.Error()}
 	}
-	report, err := runPreCommandPolicyCheckWithEvaluator(evaluator, nil, root, state, command)
+	report, err := runPreCommandPolicyCheckWithEvaluator(evaluator, nil, root, state, nil, command)
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: preCheckFailureMessage("mcp pre", "command check", err)}
 	}

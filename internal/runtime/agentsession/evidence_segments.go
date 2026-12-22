@@ -634,6 +634,9 @@ func decodeEvidenceSegment(repoRoot, sessionID string, index uint64, body []byte
 	if err := validateEvidenceSegmentShape(segment); err != nil {
 		return evidenceSegment{}, &evidenceIntegrityError{cause: fmt.Errorf("evidence segment %d shape mismatch: %w", index, err)}
 	}
+	if storedEvidenceSegmentDigestHolds(body, segment.Digest) {
+		return segment, nil
+	}
 	digest, err := evidenceSegmentDigest(segment)
 	if err != nil {
 		return evidenceSegment{}, err
@@ -654,6 +657,9 @@ func validateEvidenceSegmentShape(segment evidenceSegment) error {
 		EvidenceEpoch: segment.EvidenceEpoch, Commands: segment.Commands, Claims: segment.Claims,
 		CommandResults: segment.CommandResults,
 	}
+	if evidenceSegmentCollectionsNormalized(state) {
+		return validateEvidenceSegmentOutcomes(segment)
+	}
 	normalized := normalizeSessionState(state)
 	if normalized.EvidenceOverflow || !reflect.DeepEqual(normalized.ReadPaths, segment.ReadPaths) ||
 		!reflect.DeepEqual(normalized.WritePaths, segment.WritePaths) ||
@@ -663,6 +669,26 @@ func validateEvidenceSegmentShape(segment evidenceSegment) error {
 		!equalWriteEpochs(normalized.WriteEpochs, segment.WriteEpochs) {
 		return errors.New("evidence collections are not canonical and bounded")
 	}
+	return validateEvidenceSegmentOutcomes(segment)
+}
+
+// evidenceSegmentCollectionsNormalized reports whether normalizing the
+// segment's collections would change nothing. A segment stores neither the
+// derived result byte count nor approval identities.
+func evidenceSegmentCollectionsNormalized(state SessionState) bool {
+	if _, ok := normalizedCommandResultBytes(state.CommandResults); !ok {
+		return false
+	}
+	state.ConsumedApprovalIdentities = []string{}
+	if state.WriteEpochs == nil {
+		state.WriteEpochs = map[string]uint64{}
+	}
+	state.CommandResults = []CommandResult{}
+	state.CommandResultBytes = 0
+	return sessionStateIsNormalized(state)
+}
+
+func validateEvidenceSegmentOutcomes(segment evidenceSegment) error {
 	for index, result := range segment.CommandResults {
 		if !recordedOutcome(result.Outcome) {
 			return fmt.Errorf("command_results[%d].outcome must be success|failure|unfinished", index)
@@ -681,6 +707,28 @@ func equalWriteEpochs(left, right map[string]uint64) bool {
 		}
 	}
 	return true
+}
+
+// storedEvidenceSegmentDigestHolds verifies a digest over the stored bytes.
+// The digest is the last field and covers the encoding in which it is empty,
+// so a match proves the stored encoding without marshaling it again. Any
+// other encoding reports false and is judged by its marshaled content.
+func storedEvidenceSegmentDigestHolds(body []byte, digest string) bool {
+	covered, ok := bytes.CutSuffix(bytes.TrimSuffix(body, []byte("\n")), []byte(digest+`"}`))
+	if !ok || len(digest) != hex.EncodedLen(sha256.Size) {
+		return false
+	}
+	if bytes.ContainsAny(covered, "<>&") {
+		// The digest covers the HTML-escaped encoding of the same content.
+		var escaped bytes.Buffer
+		escaped.Grow(len(covered) + len(covered)/8)
+		json.HTMLEscape(&escaped, covered)
+		covered = escaped.Bytes()
+	}
+	hasher := sha256.New()
+	_, _ = hasher.Write(covered)
+	_, _ = hasher.Write([]byte(`"}`))
+	return hex.EncodeToString(hasher.Sum(nil)) == digest
 }
 
 func evidenceSegmentDigest(segment evidenceSegment) (string, error) {
@@ -771,6 +819,7 @@ func (m *evidenceMerger) merge(
 }
 
 func (m *evidenceMerger) appendStrings(target *[]string, added []string, seen map[string]struct{}) bool {
+	*target = slices.Grow(*target, len(added))
 	for _, value := range added {
 		if _, found := seen[value]; found {
 			continue

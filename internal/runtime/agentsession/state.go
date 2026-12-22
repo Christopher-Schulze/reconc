@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -455,13 +456,16 @@ func loadSessionStateResolvedPersisted(root, sessionID string) (SessionState, pe
 	if taint, err := loadEvidenceTaint(root); err != nil {
 		return SessionState{}, persistedSessionState{}, err
 	} else if taint != nil {
+		before := evidenceTaintFields(state)
 		applyEvidenceTaint(&state, *taint)
+		persisted.current = persisted.current && evidenceTaintFields(state) == before
 	} else if state.EvidenceOverflow {
 		resolved, err := evidenceTaintWasResolved(state)
 		if err != nil {
 			return SessionState{}, persistedSessionState{}, err
 		}
 		if resolved {
+			persisted.current = false
 			state.EvidenceOverflow = false
 			state.EvidenceOverflowReason = ""
 			state.EvidenceOverflowLimit = ""
@@ -475,23 +479,35 @@ func loadSessionStateResolvedPersisted(root, sessionID string) (SessionState, pe
 	return state, persisted, nil
 }
 
-// persistedSessionState is the canonical state file one load read: its bytes
-// and metadata, or nothing when the state was absent or came from the legacy
-// location.
+// persistedSessionState describes the canonical state file one load read, or
+// nothing when the state was absent or came from the legacy location.
 type persistedSessionState struct {
-	data []byte
 	info os.FileInfo
+	// current reports that loading changed no stored value: no default,
+	// migration, bound, or evidence taint altered what the file holds.
+	current bool
 }
 
-// holds reports whether the canonical file already stores exactly state with
-// private permissions, so saving it again would change nothing. Windows always
-// republishes, because its private-file contract is an ACL, not a mode.
-func (persisted persistedSessionState) holds(state SessionState) bool {
-	if persisted.info == nil || filepath.Separator == '\\' || persisted.info.Mode().Perm() != 0o600 {
-		return false
+// holdsLoaded reports whether the canonical file already stores the state its
+// load returned with private permissions, so saving that state again would
+// change nothing. Windows always republishes, because its private-file
+// contract is an ACL, not a mode.
+func (persisted persistedSessionState) holdsLoaded() bool {
+	return persisted.current && persisted.info != nil && filepath.Separator != '\\' &&
+		persisted.info.Mode().Perm() == 0o600
+}
+
+// evidenceTaintValues are the state fields an evidence taint sets.
+type evidenceTaintValues struct {
+	overflow             bool
+	reason, limit, token string
+}
+
+func evidenceTaintFields(state SessionState) evidenceTaintValues {
+	return evidenceTaintValues{
+		overflow: state.EvidenceOverflow, reason: state.EvidenceOverflowReason,
+		limit: state.EvidenceOverflowLimit, token: state.EvidenceTaintToken,
 	}
-	data, err := marshalStateDeterministic(state)
-	return err == nil && bytes.Equal(data, persisted.data)
 }
 
 func readSessionStateResolved(root, sessionID string) (SessionState, error) {
@@ -520,14 +536,14 @@ func readSessionStateResolvedPersisted(root, sessionID string) (SessionState, pe
 		}
 		return SessionState{}, persistedSessionState{}, fmt.Errorf("read session state %s: %w", path, err)
 	}
-	state, err := decodeSessionState(data, path, root, sessionID, loadedLegacyPath)
+	state, current, err := decodeSessionStateCurrent(data, path, root, sessionID, loadedLegacyPath)
 	if err != nil {
 		return SessionState{}, persistedSessionState{}, &unusableSessionStateError{path: path, err: err}
 	}
 	if loadedLegacyPath {
 		return state, persistedSessionState{}, nil
 	}
-	return state, persistedSessionState{data: data, info: info}, nil
+	return state, persistedSessionState{info: info, current: current}, nil
 }
 
 // unusableSessionStateError marks a state file that exists but cannot be
@@ -542,29 +558,38 @@ func (failure *unusableSessionStateError) Error() string { return failure.err.Er
 func (failure *unusableSessionStateError) Unwrap() error { return failure.err }
 
 func decodeSessionState(data []byte, path, root, sessionID string, loadedLegacyPath bool) (SessionState, error) {
+	state, _, err := decodeSessionStateCurrent(data, path, root, sessionID, loadedLegacyPath)
+	return state, err
+}
+
+// decodeSessionStateCurrent also reports whether every stored value was
+// already canonical, so decoding filled, migrated, and bounded nothing.
+func decodeSessionStateCurrent(data []byte, path, root, sessionID string, loadedLegacyPath bool) (SessionState, bool, error) {
 	var state SessionState
 	if err := json.Unmarshal(data, &state); err != nil {
-		return SessionState{}, fmt.Errorf("session state is not valid JSON: %s: %w", path, err)
+		return SessionState{}, false, fmt.Errorf("session state is not valid JSON: %s: %w", path, err)
 	}
+	storedSessionID, storedRuntime := state.SessionID, state.Runtime
+	storedRoot, storedReport := state.RepoRoot, state.ReportPath
+	migrated := false
 	// Validate identity and command-result invariants before normalizing the
 	// bounded evidence collections below.
 	if loadedLegacyPath && state.SessionID == "" {
-		return SessionState{}, fmt.Errorf("%s: legacy session state has no session_id", path)
+		return SessionState{}, false, fmt.Errorf("%s: legacy session state has no session_id", path)
 	}
 	if state.SessionID != "" && state.SessionID != sessionID {
-		return SessionState{}, fmt.Errorf("%s: session_id %q does not match requested session %q", path, state.SessionID, sessionID)
+		return SessionState{}, false, fmt.Errorf("%s: session_id %q does not match requested session %q", path, state.SessionID, sessionID)
 	}
 	state.SessionID = sessionID
 	state.Runtime = normalizeRuntimeName(state.Runtime)
 	if state.RepoRoot != "" {
-		storedRoot := filepath.Clean(state.RepoRoot)
-		if storedRoot != filepath.Clean(root) {
+		if filepath.Clean(state.RepoRoot) != filepath.Clean(root) {
 			resolvedStoredRoot, resolveErr := pathidentity.ResolveExisting(state.RepoRoot)
 			if resolveErr != nil || filepath.Clean(resolvedStoredRoot) != filepath.Clean(root) {
-				return SessionState{}, fmt.Errorf("%s: repo_root %q does not match resolved repository %q", path, state.RepoRoot, root)
+				return SessionState{}, false, fmt.Errorf("%s: repo_root %q does not match resolved repository %q", path, state.RepoRoot, root)
 			}
 		} else if _, resolveErr := os.Stat(state.RepoRoot); resolveErr != nil {
-			return SessionState{}, fmt.Errorf("%s: repo_root %q does not match resolved repository %q", path, state.RepoRoot, root)
+			return SessionState{}, false, fmt.Errorf("%s: repo_root %q does not match resolved repository %q", path, state.RepoRoot, root)
 		}
 	}
 	state.RepoRoot = root
@@ -572,6 +597,7 @@ func decodeSessionState(data []byte, path, root, sessionID string, loadedLegacyP
 		// Legacy states cannot prove whether recorded commands ran before or
 		// after their writes. Put every legacy write one epoch ahead so old
 		// command outcomes fail closed until the command is rerun.
+		migrated = true
 		state.EvidenceEpoch = 1
 		state.WriteEpochs = make(map[string]uint64, len(state.WritePaths))
 		for _, writePath := range state.WritePaths {
@@ -580,22 +606,33 @@ func decodeSessionState(data []byte, path, root, sessionID string, loadedLegacyP
 	}
 	for i, cr := range state.CommandResults {
 		if strings.TrimSpace(cr.Command) == "" {
-			return SessionState{}, fmt.Errorf("%s: command_results[%d].command is empty", path, i)
+			return SessionState{}, false, fmt.Errorf("%s: command_results[%d].command is empty", path, i)
 		}
 		if !recordedOutcome(cr.Outcome) {
-			return SessionState{}, fmt.Errorf("%s: command_results[%d].outcome must be success|failure|unfinished", path, i)
+			return SessionState{}, false, fmt.Errorf("%s: command_results[%d].outcome must be success|failure|unfinished", path, i)
 		}
 	}
 	expectedReportPath := sessionReportPath(root, sessionID)
 	if state.ReportPath != "" && filepath.Clean(state.ReportPath) != filepath.Clean(expectedReportPath) {
 		legacyReportPath := legacySessionReportPath(root, sessionID)
 		if !loadedLegacyPath || filepath.Clean(state.ReportPath) != filepath.Clean(legacyReportPath) {
-			return SessionState{}, fmt.Errorf("%s: report_path %q does not match session report %q", path, state.ReportPath, expectedReportPath)
+			return SessionState{}, false, fmt.Errorf("%s: report_path %q does not match session report %q", path, state.ReportPath, expectedReportPath)
 		}
 	}
 	state.ReportPath = expectedReportPath
-	state = normalizeSessionState(state)
-	return state, nil
+	// The canonical encoding omits these two collections when they are empty.
+	if state.WriteEpochs == nil {
+		state.WriteEpochs = map[string]uint64{}
+	}
+	if state.ConsumedApprovalIdentities == nil {
+		state.ConsumedApprovalIdentities = []string{}
+	}
+	if !sessionStateIsNormalized(state) {
+		return rebuildNormalizedSessionState(state), false, nil
+	}
+	current := !migrated && len(data) <= MaxSessionStateBytes && isCompactJSONLine(data) && storedSessionID == state.SessionID && storedRuntime == state.Runtime &&
+		storedRoot == state.RepoRoot && storedReport == state.ReportPath
+	return state, current, nil
 }
 
 // saveSessionState writes the state file atomically. Tmp-file-then-
@@ -899,9 +936,14 @@ func marshalNormalizedStateDeterministic(state SessionState) ([]byte, error) {
 	return body, nil
 }
 
+// sortedUnique trims, sorts, and deduplicates xs. An input that already is
+// that result is returned as it is.
 func sortedUnique(xs []string) []string {
 	if len(xs) == 0 {
 		return []string{}
+	}
+	if strictlyAscending(xs) && !slices.ContainsFunc(xs, func(value string) bool { return strings.TrimSpace(value) != value }) {
+		return slices.Clip(xs)
 	}
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(xs))
@@ -920,9 +962,59 @@ func sortedUnique(xs []string) []string {
 	return out
 }
 
+// strictlyAscending reports whether values are sorted, distinct, and not empty.
+func strictlyAscending(values []string) bool {
+	for index, value := range values {
+		if value == "" || (index > 0 && values[index-1] >= value) {
+			return false
+		}
+	}
+	return true
+}
+
+// isCompactJSONLine reports whether valid JSON has no whitespace between its
+// tokens and ends in one newline, as every saved state does.
+func isCompactJSONLine(data []byte) bool {
+	body, ok := bytes.CutSuffix(data, []byte("\n"))
+	if !ok {
+		return false
+	}
+	for len(body) > 0 {
+		quote := bytes.IndexByte(body, '"')
+		between := body
+		if quote >= 0 {
+			between = body[:quote]
+		}
+		if bytes.ContainsAny(between, " \t\r\n") {
+			return false
+		}
+		if quote < 0 {
+			return true
+		}
+		body = body[quote+1:]
+		for {
+			end := bytes.IndexAny(body, `"\`)
+			if end < 0 {
+				return false
+			}
+			if body[end] == '"' {
+				body = body[end+1:]
+				break
+			}
+			body = body[min(end+2, len(body)):]
+		}
+	}
+	return true
+}
+
+// sortedUniqueExact sorts and deduplicates values without trimming them. An
+// input that already is that result is returned as it is.
 func sortedUniqueExact(values []string) []string {
 	if len(values) == 0 {
 		return []string{}
+	}
+	if strictlyAscending(values) {
+		return slices.Clip(values)
 	}
 	seen := map[string]struct{}{}
 	result := make([]string, 0, len(values))
@@ -1011,7 +1103,7 @@ func ensureSessionStateResolved(root, sessionID string) (SessionState, error) {
 		// Persist any default-normalisation done by LoadSessionState unless
 		// the canonical file already holds it, and record this as the active
 		// session.
-		if !persisted.holds(state) {
+		if !persisted.holdsLoaded() {
 			if err := saveSessionStateLocked(state); err != nil {
 				return err
 			}
