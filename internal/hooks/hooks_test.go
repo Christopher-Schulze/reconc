@@ -263,7 +263,7 @@ func TestGenerateClaudeCodeIsValidJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(a.Content), &settings); err != nil {
 		t.Fatal(err)
 	}
-	blocking := map[string]bool{"claude-pre-tool-use": true, "claude-mcp-before": true, "claude-permission-request": true, "claude-config-change": true}
+	blocking := map[string]bool{"claude-pre-tool-use": true, "claude-pre-skill-shell-command": true, "claude-mcp-before": true, "claude-permission-request": true, "claude-config-change": true}
 	for event, groups := range settings.Hooks {
 		for _, group := range groups {
 			for _, hook := range group.Hooks {

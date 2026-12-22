@@ -1153,3 +1153,48 @@ func TestHookRuntimeClaudePowerShellCommandsAreGated(t *testing.T) {
 		t.Fatalf("a harmless PowerShell command must pass, got code %d", code)
 	}
 }
+
+func TestHookRuntimeGuardsCommandsASkillInjects(t *testing.T) {
+	repo := bootstrapE2ERepo(t)
+	rules := `rules:
+  - {id: deny-gen, kind: deny_write, paths: ['generated/**'], mode: block, message: generated}
+  - {id: no-host, kind: forbid_command, commands: ['hostname'], mode: block, message: hostname}
+  - {id: tested, kind: require_command_success, when_paths: ['src/**'], commands: ['make test'], mode: block, message: tests}
+`
+	if err := os.WriteFile(filepath.Join(repo, "policies", "rules.yml"), []byte(rules), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := compiler.CompileRepoPolicy(repo, "e2e"); err != nil {
+		t.Fatal(err)
+	}
+	const event = "claude-pre-skill-shell-command"
+	payload := func(command string) string {
+		return fmt.Sprintf(`{"session_id":"skill","cwd":%q,"hook_event_name":"PreSkillShellCommand","tool_name":"Bash","tool_input":{"command":%q},"tool_use_id":"skill-1","command_name":"probe","command_source":"project","invoked_by":"user"}`, repo, command)
+	}
+	for _, test := range []struct {
+		name, payload, reason string
+		code                  int
+	}{
+		{name: "allow", payload: payload("git status")},
+		{name: "forbidden command", payload: payload("hostname"), code: 2, reason: "no-host"},
+		{name: "protected path", payload: payload("echo x > generated/a.txt"), code: 2, reason: "deny-gen"},
+		{name: "no command", payload: strings.Replace(payload("x"), `"command":"x"`, `"command":""`, 1), code: 2, reason: "no parseable command"},
+		{name: "malformed", payload: `[]`, code: 2, reason: "reconc hook"},
+	} {
+		stdout, stderr, code := runWithStdin(t, test.payload, "hook", "runtime", event, repo)
+		if code != test.code || stdout != "" || !strings.Contains(stderr, test.reason) {
+			t.Fatalf("%s: code=%d stdout=%q stderr=%q", test.name, code, stdout, stderr)
+		}
+	}
+	// The host reports no result for such a command, so it proves nothing.
+	if _, stderr, code := runWithStdin(t, payload("make test"), "hook", "runtime", event, repo); code != 0 {
+		t.Fatalf("make test: code=%d stderr=%q", code, stderr)
+	}
+	state, err := agentsession.LoadSessionState(repo, "skill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Commands) != 0 || len(state.CommandResults) != 0 {
+		t.Fatalf("a skill command became evidence: %+v %+v", state.Commands, state.CommandResults)
+	}
+}

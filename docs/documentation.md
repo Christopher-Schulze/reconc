@@ -5763,9 +5763,15 @@ generated hooks match under the coverage rule above; Cursor's `preToolUse`
 guard covers its write tools, so a Claude-route `Bash` or `NotebookEdit` call is
 gated on the Claude route. Claude routes its native prompt,
 permission-denied, failed-tool, Stop-failure, notification, subagent,
-pre/post-compaction, and session events. Claude Code accepts 33 hook events.
-Reconc installs the 16 that carry a policy decision or authoritative session
-evidence, plus the `SessionStart` `compact` recovery matcher. Claude Code
+pre/post-compaction, and session events. Claude Code accepts 35 hook events.
+Reconc installs the 17 that carry a policy decision or authoritative session
+evidence, plus the `SessionStart` `compact` recovery matcher.
+`PreSkillShellCommand` (Claude Code v2.1.332) covers the commands a skill runs
+while it loads, which fire no `PreToolUse`. They meet the same command and
+write policy; a denied command does not run, and the skill loads with the reason
+in its place. Claude reports no result for them, so they never count as
+evidence. Commands of the Monitor tool reach the `Bash` guard from v2.1.314 and
+have no post-tool event either. Older versions ignore the event. Claude Code
 hot-reloads settings files, so `ConfigChange` gates `user_settings`,
 `project_settings`, and `local_settings`: a change that sets an effective
 `disableAllHooks: true` or leaves `.claude/settings.json` without Reconc's

@@ -138,6 +138,14 @@ func generateClaudeCode() (*Artifact, error) {
 					},
 				},
 			},
+			"PreSkillShellCommand": []interface{}{
+				map[string]interface{}{
+					"matcher": "Bash|PowerShell",
+					"hooks": []interface{}{
+						command("claude-pre-skill-shell-command", EventPreToolUse),
+					},
+				},
+			},
 			"PermissionRequest": []interface{}{
 				map[string]interface{}{
 					"matcher": guardedTools,

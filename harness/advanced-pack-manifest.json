@@ -382,8 +382,8 @@
     {
       "path": "tools/reconc/harness/template/audits/workflow-audit.go",
       "mode": 420,
-      "size": 85219,
-      "sha256": "3534766935b7d987cc7af97261ffc4f8ed77822d7bee8bbb36afc67e384907ab",
+      "size": 85256,
+      "sha256": "e0707a3aed9cc82af744540011ffa3f7c3f7caa5ba9fa552c8699c9c00d71aab",
       "ownership": "pack-file"
     },
     {
@@ -487,8 +487,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.claude/settings.json",
       "mode": 420,
-      "size": 7940,
-      "sha256": "274cd8f5ba0573e75028539e100b751b4366116d16954b270dbc68903f20a770",
+      "size": 8388,
+      "sha256": "8818736f2fe80d9560fec2aa8cf91e8a78da3421dba60ca1643e7b34ea796af9",
       "ownership": "pack-file"
     },
     {
@@ -870,6 +870,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 924027,
-  "digest": "6bb7f6dc8d8eab94fa62e93b71f06069ee2cb7bea7729e506e989375bbd3d9eb"
+  "total_bytes": 924512,
+  "digest": "8f3884571093c5040c0f0395e36ce0cc2444d81b790fb8290cef551ab7e53c3f"
 }

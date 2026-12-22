@@ -133,7 +133,7 @@ reconc_unavailable() {
       printf '%s\n' '{"permissionDecision":"deny","permissionDecisionReason":"'"$reconc_reason"'"}'
       exit 0
       ;;
-    claude-config-change|claude-mcp-before|claude-pre-tool-use|claude-stop|codex-mcp-before|codex-pre-tool-use|codex-stop|codex-subagent-stop|devin-permission-request|devin-pre-tool-use|devin-stop|dsh-pre-tool-use|kilo-permission-request|kilo-pre-tool-use|kilo-stop|kimi-pre-tool-use|kimi-stop|omp-pre-tool-use|omp-stop|omp-user-bash|opencode-permission-request|opencode-pre-tool-use|opencode-stop|pi-pre-tool-use|pi-user-bash|zcode-permission-request|zcode-pre-tool-use|zcode-stop)
+    claude-config-change|claude-mcp-before|claude-pre-skill-shell-command|claude-pre-tool-use|claude-stop|codex-mcp-before|codex-pre-tool-use|codex-stop|codex-subagent-stop|devin-permission-request|devin-pre-tool-use|devin-stop|dsh-pre-tool-use|kilo-permission-request|kilo-pre-tool-use|kilo-stop|kimi-pre-tool-use|kimi-stop|omp-pre-tool-use|omp-stop|omp-user-bash|opencode-permission-request|opencode-pre-tool-use|opencode-stop|pi-pre-tool-use|pi-user-bash|zcode-permission-request|zcode-pre-tool-use|zcode-stop)
       printf '%s\n' "$reconc_reason" >&2
       exit 2
       ;;

@@ -1104,6 +1104,7 @@ func auditAgentHooks(root string) []string {
 			"claude-mcp-after",
 			"claude-user-prompt-submit",
 			"claude-pre-tool-use",
+			"claude-pre-skill-shell-command",
 			"claude-permission-request",
 			"claude-permission-denied",
 			"claude-post-tool-use",

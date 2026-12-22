@@ -203,7 +203,7 @@ var platformRegistry = []platformDefinition{
 		Platform: Platform{Kind: KindClaudeCode, DisplayName: "Claude Code", TargetPath: ClaudeCodeSettingsPath, ScaffoldPath: ClaudeCodeSettingsPath, InstallMode: InstallNestedJSON, Activation: ActivationProbe{Mode: ActivationAutomatic, ConfigDirs: []string{".claude"}, RequiresWrapper: true}, Capabilities: []Capability{
 			capability(EventSessionStart, "SessionStart", SupportNative, FailureAllow, FailureAllow, 5, "claude-session-start"),
 			capability(EventUserPromptSubmit, "UserPromptSubmit", SupportNative, FailureAllow, FailureAllow, 5, "claude-user-prompt-submit"),
-			capability(EventPreToolUse, "PreToolUse", SupportNative, FailureBlock, FailureBlock, 10, "claude-pre-tool-use"),
+			claudePreToolCapability(),
 			capability(EventPermissionRequest, "PermissionRequest", SupportNative, FailureBlock, FailureBlock, 10, "claude-permission-request"),
 			capability(EventPermissionDenied, "PermissionDenied", SupportNative, FailureAllow, FailureAllow, 5, "claude-permission-denied"),
 			capability(EventPostToolUse, "PostToolUse", SupportNative, FailureAllow, FailureAllow, 5, "claude-post-tool-use"),
@@ -472,6 +472,15 @@ func capability(event Event, native string, support SupportMode, errors, timeout
 		bindings = append(bindings, NativeBinding{NativeEvent: native, RuntimeEvent: runtimeEvent})
 	}
 	return Capability{Event: event, Bindings: bindings, Support: support, ErrorPolicy: errors, TimeoutPolicy: timeouts, TimeoutSeconds: timeoutSeconds, MaxOutputBytes: defaultHookOutputBytes}
+}
+
+// claudePreToolCapability also binds the commands Claude Code runs while a
+// skill loads. They fire no PreToolUse and no event after they finish, so they
+// are guarded and never become evidence.
+func claudePreToolCapability() Capability {
+	value := capability(EventPreToolUse, "PreToolUse", SupportNative, FailureBlock, FailureBlock, 10, "claude-pre-tool-use")
+	value.Bindings = append(value.Bindings, NativeBinding{NativeEvent: "PreSkillShellCommand", RuntimeEvent: "claude-pre-skill-shell-command"})
+	return value
 }
 
 func cursorPreToolCapability() Capability {

@@ -37,7 +37,7 @@
       "fixtures": [
         {
           "path": "internal/hooks/testdata/host-events/claude-code.json",
-          "sha256": "d570de5dd97739537be9ae02dd8c6591a20785785bb0c6adbe66146f4e36d992"
+          "sha256": "edaf384933cd67f27d221ac5ab6816bfcac53d1aed2107c1859b68d935ea8754"
         }
       ],
       "sources": [

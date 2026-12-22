@@ -2,7 +2,7 @@
   "host": "claude-code",
   "display_name": "Claude Code",
   "source_url": "https://code.claude.com/docs/en/hooks",
-  "capture_date": "2026-10-19",
+  "capture_date": "2026-12-22",
   "scope": "Every event Claude Code accepts in settings.json.",
   "events": [
     {
@@ -15,6 +15,10 @@
     },
     {
       "name": "PreToolUse",
+      "bound": true
+    },
+    {
+      "name": "PreSkillShellCommand",
       "bound": true
     },
     {
@@ -40,6 +44,11 @@
     {
       "name": "StopFailure",
       "bound": true
+    },
+    {
+      "name": "Interrupt",
+      "bound": false,
+      "reason": "the host ignores its output; an interrupted turn fires no Stop, so there is no completion to judge or release"
     },
     {
       "name": "SessionEnd",
