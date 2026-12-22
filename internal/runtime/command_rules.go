@@ -1,6 +1,10 @@
 package runtime
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"slices"
 
 	"reconc.dev/reconc/internal/policy"
@@ -33,10 +37,29 @@ func RunnableCommand(repoRoot, command string) string {
 
 // CommandRulePaths returns the paths whose change asks for the rule's command.
 func (e *CompiledPolicyEvaluator) CommandRulePaths(rule policy.Rule, paths []string) ([]string, error) {
-	scope := contentScope{matchers: e.plan.pathMatchers, patterns: rule.WhenPaths}
+	return commandRulePaths(e.plan.pathMatchers, &rule, paths)
+}
+
+func commandRulePaths(matchers *runtimePathMatchers, rule *policy.Rule, paths []string) ([]string, error) {
+	scope := contentScope{matchers: matchers, patterns: rule.WhenPaths}
 	relevant, err := scope.relevant(paths)
 	if err != nil || len(rule.ScopePaths) == 0 {
 		return relevant, err
 	}
-	return matchingPathsWithMatchers(e.plan.pathMatchers, relevant, rule.ScopePaths)
+	return matchingPathsWithMatchers(matchers, relevant, rule.ScopePaths)
+}
+
+// RuleTestPaths returns the paths that the rule itself names as tests.
+func (e *CompiledPolicyEvaluator) RuleTestPaths(rule policy.Rule, paths []string) ([]string, error) {
+	return matchingPathsWithMatchers(e.plan.pathMatchers, paths, rule.TestPaths)
+}
+
+// CommandRuleDigest identifies everything the rule asks for.
+func CommandRuleDigest(rule policy.Rule) (string, error) {
+	body, err := json.Marshal(rule)
+	if err != nil {
+		return "", fmt.Errorf("marshal rule %s: %w", rule.ID, err)
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:]), nil
 }

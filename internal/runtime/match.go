@@ -104,6 +104,7 @@ func compileRuntimePathMatchers(rules []policy.Rule) (*runtimePathMatchers, erro
 		add(rule.ExcludePaths)
 		add(rule.BeforePaths)
 		add(rule.WhenPaths)
+		add(rule.TestPaths)
 		add(rule.ScopePaths)
 		for checkIndex := range rule.Checks {
 			check := &rule.Checks[checkIndex]

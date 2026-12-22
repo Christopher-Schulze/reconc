@@ -693,8 +693,8 @@ func TestGrantFileUsesTimedFormatOnlyForTimedGrants(t *testing.T) {
 		switch {
 		case strings.Contains(string(body), `"`+claimGrantHeadFormat+`"`) && !strings.Contains(string(body), "expires_at"):
 			return claimGrantHeadFormat
-		case strings.Contains(string(body), `"`+claimGrantFormatVersion+`"`):
-			return claimGrantFormatVersion
+		case strings.Contains(string(body), `"`+claimGrantTimedFormat+`"`):
+			return claimGrantTimedFormat
 		}
 		t.Fatalf("unexpected grant file: %s", body)
 		return ""
@@ -711,7 +711,7 @@ func TestGrantFileUsesTimedFormatOnlyForTimedGrants(t *testing.T) {
 	if _, err := RecordOperatorClaimFor(repo, protectedClaim, "s1", time.Hour, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if got := format(); got != claimGrantFormatVersion {
+	if got := format(); got != claimGrantTimedFormat {
 		t.Fatalf("timed grant file format = %s", got)
 	}
 	if _, err := RevokeClaim(repo, protectedClaim, "s1"); err != nil {

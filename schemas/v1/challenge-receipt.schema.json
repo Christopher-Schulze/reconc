@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:c3d45449acaeaa184201ddad21d91d11c4bdd3622d74d54dcb6eb38904f59a07",
+  "title": "Reconc challenge receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo_root", "base", "base_source", "state", "content_digest", "rule_id", "rule_digest", "command", "build_check", "cells", "canary", "result", "also", "files", "changed_lines", "started_at", "completed_at", "digest"],
+  "properties": {
+    "schema": { "const": "reconc.challenge-receipt/v1" },
+    "repo_root": { "type": "string", "minLength": 1 },
+    "base": { "type": "string", "pattern": "^(unborn|[0-9a-f]{40}|[0-9a-f]{64})$" },
+    "base_source": { "type": "string", "minLength": 1 },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["head", "paths"],
+      "properties": {
+        "head": { "type": "string", "minLength": 1 },
+        "paths": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "content_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "rule_id": { "type": "string", "minLength": 1 },
+    "rule_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "command": { "type": "string", "minLength": 1 },
+    "build_check": { "type": "string" },
+    "cells": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old_code_old_tests", "old_code_new_tests", "new_code_old_tests", "new_code_new_tests"],
+      "properties": {
+        "old_code_old_tests": { "$ref": "#/$defs/cell" },
+        "old_code_new_tests": { "$ref": "#/$defs/cell" },
+        "new_code_old_tests": { "$ref": "#/$defs/cell" },
+        "new_code_new_tests": { "$ref": "#/$defs/cell" }
+      }
+    },
+    "canary": { "enum": ["not_run", "loaded", "not_loaded"] },
+    "result": { "$ref": "#/$defs/result" },
+    "also": { "type": "array", "items": { "anyOf": [ { "$ref": "#/$defs/result" }, { "const": "old_tests_do_not_build" } ] } },
+    "reason": { "enum": ["not_reproduced", "unstable", "timeout", "budget", "no_tests_ran", "change_not_separable", "copy_unavailable", "repository_changed"] },
+    "unclassified": { "type": "boolean" },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "tests", "mixed", "support", "outside_rule"],
+      "properties": {
+        "code": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "tests": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "support": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "outside_rule": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "changed_lines": { "type": "integer", "minimum": 0 },
+    "detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "code_lines", "checked_lines"],
+      "properties": {
+        "parts": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/part" } },
+        "code_lines": { "type": "integer", "minimum": 0 },
+        "checked_lines": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "old_tests_not_building": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "interfering": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "started_at": { "type": "string", "format": "date-time" },
+    "completed_at": { "type": "string", "format": "date-time" },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  },
+  "$defs": {
+    "result": { "enum": ["expectations_changed", "not_loaded", "unnoticed", "partly_unnoticed", "supported", "baseline_red", "no_code_change", "inconclusive"] },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "runs", "ms"],
+      "properties": {
+        "outcome": { "enum": ["not_run", "green", "red", "no_build", "timeout", "unstable", "no_tests"] },
+        "runs": { "type": "integer", "minimum": 0 },
+        "ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "kind", "start", "end", "old_start", "old_end", "lines", "state"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["file", "hunk"] },
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "old_start": { "type": "integer", "minimum": 0 },
+        "old_end": { "type": "integer", "minimum": 0 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "state": { "enum": ["noticed", "unnoticed", "not_loaded", "not_checkable", "unstable", "not_tried"] }
+      }
+    }
+  }
+}

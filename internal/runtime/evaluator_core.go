@@ -33,6 +33,7 @@ type evalContext struct {
 	contextMemo         *matchContextMemo
 	assuranceEvaluation *assurance.Evaluation
 	operationalFailure  bool
+	challenges          []ChallengeOutcome
 	// commandScope is the content scope of the composite rule being evaluated.
 	commandScope contentScope
 }
@@ -360,6 +361,7 @@ func (e *Evaluator) AssertRuleByIDContext(lifecycle context.Context, startPath, 
 	report.Finalize()
 	report.NextAction = nextActionForViolations(report.Violations)
 	report.cacheableDecision = !ctx.operationalFailure
+	report.challenges = ctx.challenges
 	return &report, nil
 }
 
@@ -533,6 +535,7 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 	report.Finalize()
 	report.NextAction = nextActionForViolations(report.Violations)
 	report.cacheableDecision = !ctx.operationalFailure
+	report.challenges = ctx.challenges
 	return &report, nil
 }
 

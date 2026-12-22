@@ -209,6 +209,7 @@ func renderCompletedInit(stdout io.Writer, style textStyler, report *reconbootst
 	if len(report.Tests) > 0 {
 		fmt.Fprintf(stdout, "Tests: %s must pass before an agent may finish.\n", testCommandList(report.Tests))
 		fmt.Fprintf(stdout, "  Undo: delete %s in .reconc.yml, then run `reconc refresh .`\n", testRuleList(report.Tests))
+		fmt.Fprintln(stdout, "  Do the tests notice a change? After a green run, `reconc challenge .` answers.")
 	}
 	if report.TestNote != "" {
 		fmt.Fprintf(stdout, "Tests: %s.\n", report.TestNote)

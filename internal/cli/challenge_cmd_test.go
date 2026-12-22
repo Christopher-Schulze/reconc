@@ -12,14 +12,12 @@ const challengeTotal = "echo $(($1 - $2))\n"
 
 func newChallengeLab(t *testing.T) *contentLab {
 	t.Helper()
-	lab := newContentLabWithPolicy(t, `rules:
-  - id: checked
-    kind: require_command_success
-    mode: block
-    when_paths: ["src/**"]
-    commands: ["sh check.sh"]
-    message: run the check
-`)
+	return newChallengeLabWithPolicy(t, challengePolicy(""))
+}
+
+func newChallengeLabWithPolicy(t *testing.T, rules string) *contentLab {
+	t.Helper()
+	lab := newContentLabWithPolicy(t, rules)
 	lab.write("src/total.sh", challengeTotal)
 	lab.write("src/tests/zero.sh", "set -e\nout=$(sh src/total.sh 2 0)\ntest \"$out\" = 2\n")
 	lab.write("check.sh", "set -e\nfor file in src/tests/*.sh; do sh $file; done\n")

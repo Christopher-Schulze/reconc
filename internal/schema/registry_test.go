@@ -55,8 +55,8 @@ func TestRegistryHasOneCurrentContractPerArtifact(t *testing.T) {
 			current[contract.Artifact]++
 		}
 	}
-	if len(current) != 28 {
-		t.Fatalf("current artifact count = %d, want 28", len(current))
+	if len(current) != 29 {
+		t.Fatalf("current artifact count = %d, want 29", len(current))
 	}
 	for _, artifact := range []schema.Artifact{schema.CIEvidence, schema.CIRequirement, schema.CIStatement, schema.CIVerification} {
 		if current[artifact] != 1 {
@@ -93,11 +93,15 @@ func TestActionLedgerRevisionPreservesPublishedV1(t *testing.T) {
 }
 
 func TestCurrentSchemasUseReleaseIndependentIdentitiesAndRetainPublishedAliases(t *testing.T) {
+	current, ok := schema.CurrentContract(schema.PolicyLock)
+	if !ok || current.SchemaVersion != "7" || current.IntroductionTag != "" || current.DefaultURL != schema.PolicyLockURL {
+		t.Fatalf("current policy-lock contract = %#v, want release-independent v7", current)
+	}
 	v6, ok := schema.ContractVersion(schema.PolicyLock, "6")
 	if !ok {
-		t.Fatal("current policy-lock v6 contract is absent")
+		t.Fatal("published policy-lock v6 contract is absent")
 	}
-	if v6.IntroductionTag != "" || v6.DefaultURL != schema.PolicyLockURL {
+	if v6.IntroductionTag != "" || v6.DefaultURL != schema.LegacyPolicyLockV6URL {
 		t.Fatalf("v6 identity = %#v, want release-independent identity", v6)
 	}
 	previousFound := false
@@ -116,11 +120,15 @@ func TestCurrentSchemasUseReleaseIndependentIdentitiesAndRetainPublishedAliases(
 	if !schema.AcceptsFormat(schema.PolicyLock, schema.PreviousPolicyLockV6URL, "6") {
 		t.Fatal("v6 compatibility alias is not accepted for format 6")
 	}
+	currentConfig, ok := schema.CurrentContract(schema.PolicyConfig)
+	if !ok || currentConfig.SchemaVersion != "5" || currentConfig.IntroductionTag != "" || currentConfig.DefaultURL != schema.PolicyConfigURL {
+		t.Fatalf("current policy-config contract = %#v, want release-independent v5", currentConfig)
+	}
 	config, ok := schema.ContractVersion(schema.PolicyConfig, "4")
 	if !ok {
-		t.Fatal("current policy-config v4 contract is absent")
+		t.Fatal("published policy-config v4 contract is absent")
 	}
-	if config.IntroductionTag != "" || config.DefaultURL != schema.PolicyConfigURL {
+	if config.IntroductionTag != "" || config.DefaultURL != schema.LegacyPolicyConfigV4URL {
 		t.Fatalf("policy-config v4 identity = %#v, want release-independent identity", config)
 	}
 	if !schema.Accepts(schema.PolicyConfig, schema.PreviousPolicyConfigV4URL) {

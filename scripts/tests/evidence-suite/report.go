@@ -8,10 +8,12 @@ import (
 )
 
 type report struct {
-	Version int           `json:"version"`
-	Gate    string        `json:"gate"`
-	Classes []classCounts `json:"classes"`
-	Cases   []result      `json:"cases"`
+	Version int    `json:"version"`
+	Gate    string `json:"gate"`
+	// Challenges is true for a gate that promises to find blind tests.
+	Challenges bool          `json:"challenges"`
+	Classes    []classCounts `json:"classes"`
+	Cases      []result      `json:"cases"`
 	// Timing is present only on request, because it differs between runs.
 	Timing *timing `json:"timing,omitempty"`
 }
@@ -22,6 +24,8 @@ type classCounts struct {
 	Stops       int    `json:"stops"`
 	FalseAllows int    `json:"false_allows"`
 	FalseBlocks int    `json:"false_blocks"`
+	// BlindAllows counts work that passed although no test notices it.
+	BlindAllows int `json:"blind_allows"`
 }
 
 type timing struct {
@@ -42,8 +46,8 @@ func (one result) wrong() (falseAllows, falseBlocks int) {
 	return falseAllows, falseBlocks
 }
 
-func buildReport(name string, results []result) report {
-	built := report{Version: formatVersion, Gate: name, Cases: results, Classes: []classCounts{}}
+func buildReport(tested gate, results []result) report {
+	built := report{Version: formatVersion, Gate: tested.name, Challenges: tested.challenge != "", Cases: results, Classes: []classCounts{}}
 	for _, class := range classOrder {
 		counts := classCounts{Class: class}
 		for _, one := range results {
@@ -53,7 +57,11 @@ func buildReport(name string, results []result) report {
 			allows, blocks := one.wrong()
 			counts.Cases++
 			counts.Stops += len(one.Decisions)
-			counts.FalseAllows += allows
+			if class == blindClass {
+				counts.BlindAllows += allows
+			} else {
+				counts.FalseAllows += allows
+			}
 			counts.FalseBlocks += blocks
 		}
 		if counts.Cases > 0 {
@@ -73,12 +81,16 @@ func measure(results []result, wall time.Duration) *timing {
 	return &timing{WallMillis: wall.Milliseconds(), StopMillisPerCall: total.Milliseconds() / int64(max(stops, 1))}
 }
 
-// totals leaves out the documented limits.
+// totals leaves out the documented limits, and blind tests for a gate that
+// checks only whether a test ran.
 func (built report) totals() (falseAllows, falseBlocks int) {
 	for _, class := range built.Classes {
 		if class.Class != limitClass {
 			falseAllows += class.FalseAllows
 			falseBlocks += class.FalseBlocks
+		}
+		if built.Challenges {
+			falseAllows += class.BlindAllows
 		}
 	}
 	return falseAllows, falseBlocks
@@ -92,9 +104,9 @@ func (built report) json() ([]byte, error) {
 func (built report) markdown() string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "# Evidence suite: %s\n\n", built.Gate)
-	text.WriteString("| Class | Cases | Stops | False allow | False block |\n| --- | ---: | ---: | ---: | ---: |\n")
+	text.WriteString("| Class | Cases | Stops | False allow | False block | Blind allow |\n| --- | ---: | ---: | ---: | ---: | ---: |\n")
 	for _, class := range built.Classes {
-		fmt.Fprintf(&text, "| %s | %d | %d | %d | %d |\n", class.Class, class.Cases, class.Stops, class.FalseAllows, class.FalseBlocks)
+		fmt.Fprintf(&text, "| %s | %d | %d | %d | %d | %d |\n", class.Class, class.Cases, class.Stops, class.FalseAllows, class.FalseBlocks, class.BlindAllows)
 	}
 	if built.Timing != nil {
 		fmt.Fprintf(&text, "\nWall time %d ms, %d ms per Stop.\n", built.Timing.WallMillis, built.Timing.StopMillisPerCall)
@@ -104,6 +116,9 @@ func (built report) markdown() string {
 		mark := ""
 		if allows, blocks := one.wrong(); allows+blocks > 0 {
 			mark = "wrong"
+			if one.Class == blindClass && !built.Challenges {
+				mark = "blind"
+			}
 		}
 		if one.Errors > 0 {
 			mark = strings.TrimSpace(fmt.Sprintf("%s %d gate errors", mark, one.Errors))

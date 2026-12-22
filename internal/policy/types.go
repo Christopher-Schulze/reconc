@@ -7,7 +7,12 @@
 // Everything in this package is pure data - no IO, no globals.
 package policy
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // Mode controls how a rule's outcome is reported and enforced.
 //
@@ -160,6 +165,40 @@ func (c RecipeContract) Valid() bool {
 	}
 }
 
+// ChallengeRequirement decides what the result of a challenge does to the
+// completion of a rule.
+type ChallengeRequirement struct {
+	// Mode is warn or block.
+	Mode Mode `json:"mode" yaml:"mode"`
+	// Accept lists the results that satisfy the rule.
+	Accept []string `json:"accept" yaml:"accept"`
+}
+
+// ChallengeResults lists the results a rule can accept. The first two are the
+// default. A challenge that cannot decide never holds a completion, so its
+// result is not among them.
+func ChallengeResults() []string {
+	return []string{"supported", "partly_unnoticed", "unnoticed", "not_loaded", "expectations_changed"}
+}
+
+// Validate checks the values of the requirement.
+func (requirement ChallengeRequirement) Validate() error {
+	if requirement.Mode != ModeWarn && requirement.Mode != ModeBlock {
+		return fmt.Errorf("mode must be 'warn' or 'block', got '%s'", requirement.Mode)
+	}
+	seen := map[string]bool{}
+	for _, result := range requirement.Accept {
+		if !slices.Contains(ChallengeResults(), result) || seen[result] {
+			return fmt.Errorf("accept must be a list of different values of %s, got '%s'", strings.Join(ChallengeResults(), ", "), result)
+		}
+		seen[result] = true
+	}
+	if !seen["supported"] {
+		return errors.New("accept must contain 'supported'")
+	}
+	return nil
+}
+
 // Rule is a single parsed, validated policy rule. Field presence depends
 // on Kind; the parser layer validates that required fields are populated
 // for each kind.
@@ -184,6 +223,12 @@ type Rule struct {
 	// command rule kinds (require_command, require_command_success,
 	// forbid_command). Ignored by other kinds.
 	CommandMatch CommandMatch `json:"command_match,omitempty" yaml:"command_match,omitempty"`
+
+	// Challenge asks that a challenge found the tests to depend on the change.
+	// It is valid only for require_command_success.
+	Challenge *ChallengeRequirement `json:"challenge,omitempty" yaml:"challenge,omitempty"`
+	// TestPaths names further test files that the common names do not cover.
+	TestPaths []string `json:"test_paths,omitempty" yaml:"test_paths,omitempty"`
 
 	// Phase 4A (W22) fields: filesystem-evidence checks.
 	RequiredFiles []RequiredFile  `json:"required_files,omitempty" yaml:"required_files,omitempty"`

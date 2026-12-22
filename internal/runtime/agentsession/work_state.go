@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/commandproof"
 	"reconc.dev/reconc/internal/commandreceipt"
 	"reconc.dev/reconc/internal/runtime"
@@ -343,26 +342,5 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 
 // worktreeProofGeneration identifies the receipts an evaluation could read.
 func worktreeProofGeneration(root string) string {
-	entries, err := boundedio.ReadDirNoSymlink(commandproof.WorktreeProofDir(root), commandproof.MaxReceiptFiles)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return ""
-		}
-		return "error:" + err.Error()
-	}
-	var names strings.Builder
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "start-") || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return "error:" + err.Error()
-		}
-		fmt.Fprintf(&names, "%s:%d:%d\n", entry.Name(), info.Size(), info.ModTime().UnixNano())
-	}
-	if names.Len() == 0 {
-		return ""
-	}
-	return hashBytes([]byte(names.String()))
+	return receiptGeneration(commandproof.WorktreeProofDir(root), commandproof.MaxReceiptFiles)
 }

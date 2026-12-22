@@ -454,7 +454,8 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 		return nil
 	}
 	failed := completion.FirstFailure()
-	if completion.PolicyReport != nil && completion.PolicyReport.Decision == runtime.DecisionBlock && strings.HasPrefix(failed.ID, "policy/current/") {
+	if completion.PolicyReport != nil && completion.PolicyReport.Decision == runtime.DecisionBlock &&
+		(strings.HasPrefix(failed.ID, "policy/current/") || strings.HasPrefix(failed.ID, completiongate.ChallengeCheckPrefix)) {
 		return writeNextStep(out, closeOutput, completion.PolicyReport, candidate.RepoRoot, jsonOut)
 	}
 	if jsonOut {

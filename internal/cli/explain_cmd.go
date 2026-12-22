@@ -280,7 +280,7 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "Status:  %s\n", line)
 	}
-	for _, key := range []string{"paths", "before_paths", "when_paths", "commands", "claims"} {
+	for _, key := range []string{"paths", "before_paths", "when_paths", "test_paths", "commands", "claims"} {
 		if list, ok := target[key].([]interface{}); ok && len(list) > 0 {
 			items := []string{}
 			for _, x := range list {
@@ -290,6 +290,15 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 			}
 			fmt.Fprintf(stdout, "%-9s %s\n", key+":", strings.Join(items, ", "))
 		}
+	}
+	if required, ok := target["challenge"].(map[string]interface{}); ok {
+		accepted := []string{}
+		if list, ok := required["accept"].([]interface{}); ok {
+			for _, result := range list {
+				accepted = append(accepted, strOrEmpty(result))
+			}
+		}
+		fmt.Fprintf(stdout, "challenge: %s unless the result is %s\n", strOrEmpty(required["mode"]), strings.Join(accepted, " or "))
 	}
 	if rf, ok := target["required_files"].([]interface{}); ok && len(rf) > 0 {
 		fmt.Fprintf(stdout, "required_files:\n")

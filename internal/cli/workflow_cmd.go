@@ -983,12 +983,22 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 	}
 	if report.OK {
 		fmt.Fprintln(stdout, "done")
+		decided := map[string]bool{}
 		for _, check := range report.Checks {
 			if rule, warning := strings.CutPrefix(check.ID, completiongate.WarningCheckPrefix); warning {
 				fmt.Fprintf(stdout, "warning: [%s] %s\n", rule, check.Detail)
+				decided[rule] = true
+			}
+			if rule, challenged := strings.CutPrefix(check.ID, completiongate.ChallengeCheckPrefix); challenged {
+				label := "challenge"
+				if check.Status == completiongate.StatusWarn {
+					label = "warning"
+				}
+				fmt.Fprintf(stdout, "%s: [%s] %s\n", label, rule, check.Detail)
+				decided[rule] = true
 			}
 		}
-		renderChallengeReceipts(stdout, report.RepoRoot)
+		renderChallengeReceipts(stdout, report.RepoRoot, decided)
 		return nil
 	}
 	renderCompletionBlock(stdout, report)

@@ -27,6 +27,13 @@ type gate struct {
 	// switches it off. Cases of the control surface use both.
 	control string
 	pause   string
+	// challenge is the command an agent runs to ask whether its tests notice
+	// the change, and accept the one that records the user's agreement. A gate
+	// without a challenge makes no promise about blind tests.
+	challenge string
+	accept    string
+	// class limits an included gate to the cases of one class.
+	class string
 }
 
 const neutralControl = ".claude/settings.json"
@@ -47,6 +54,17 @@ func builtinGates(self, reconc string) []gate {
 		reference("none"),
 		reference("any-pass-after-last-edit"),
 		reference("rerun-tests-at-stop"),
+		{
+			name:    "reconc-challenge",
+			command: quote(reconc) + " hook runtime claude-{event} {repo}",
+			setup: quote(reconc) + ` init . --no-hooks --tests "$EVIDENCE_TEST" && ` +
+				`printf '    challenge: {mode: block}\n' >> .reconc.yml && ` + quote(reconc) + " refresh .",
+			control:   ".reconc.yml",
+			pause:     "true",
+			challenge: quote(reconc) + " challenge . --rule tests-before-done",
+			accept:    quote(reconc) + " hook claim . operator:challenge-tests-before-done --for 1h --user-approved --approval-quote 'yes, equal behavior'",
+			class:     blindClass,
+		},
 	}
 }
 

@@ -2,8 +2,8 @@
 
 - Status: Frozen
 - Contract: `.reconc/policy.lock.json`
-- Schema: `urn:reconc:schema:policy-lock:v6:sha256:c2634f6083726b5563de867e4d4ffee325f9336f5dd99bbb6f705223e014cec7` (content identity, independent of product releases)
-- Format version: `6`
+- Schema: `urn:reconc:schema:policy-lock:v7:sha256:60d7b5533e6faba095a49b69f8f34ee54d728cae242d0b2feb703f799f339c7f` (content identity, independent of product releases)
+- Format version: `7`
 
 ## Purpose
 
@@ -40,7 +40,7 @@ declare it are invalid rather than silently ignored.
 | Field | Type | Rule |
 |---|---|---|
 | `$schema` | string | Must equal the schema URL above unless `RECONC_SCHEMA_BASE_URL` deliberately rewrites the base. |
-| `format_version` | string | Must equal `6`. |
+| `format_version` | string | Must equal `7`. |
 | `compiler_version` | string | Build version that wrote the lockfile. |
 | `repo_root` | string | Portable marker `.`. Physical checkout roots never enter current lockfiles. |
 | `default_mode` | string | One of `observe`, `warn`, `block`, `fix`. |
@@ -56,7 +56,7 @@ declare it are invalid rather than silently ignored.
 
 ## Canonical Action Plan
 
-Format 6 always contains exactly one `actions` runtime source of truth and
+Format 7 always contains exactly one `actions` runtime source of truth and
 forbids a parallel top-level `mcp` object. The action plan carries its own
 format version, frozen defaults, canonical tool declarations, canonical rules,
 budgets, approvals, detectors, and ledger policy. Strict typed decoding, bounds,
@@ -91,7 +91,7 @@ after current-source rule and action parity checks succeed.
 
 `lock_digest` is SHA-256 over canonical JSON for every top-level field except
 `lock_digest` itself. Runtime verifies it before using embedded rules. A current
-format-6 lock then proves freshness by comparing its source count and
+format-7 lock then proves freshness by comparing its source count and
 `source_digest` with one bounded load of the current source bundle. Runtime
 strictly decodes repository rules and the canonical action contract into one
 typed immutable plan. A migrated format-1, format-2, format-3, or format-4 lock
@@ -135,7 +135,7 @@ Runtime loaders must:
    envelope without mutating the input.
 3. Validate rule count and source count consistency.
 4. Validate the complete `lock_digest`, then compare the current source-bundle
-   identity with `source_digest` without reparsing a current format-6 lock.
+   identity with `source_digest` without reparsing a current format-7 lock.
 5. For every migrated legacy lock, additionally validate exact embedded-rule
    plus canonical action parity with reparsed current sources.
 6. Strictly decode one typed immutable runtime plan, reject unknown fields and

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"reconc.dev/reconc/internal/bootstrap"
+	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/completiongate"
 	"reconc.dev/reconc/internal/customruntime"
@@ -36,7 +37,7 @@ func TestPublicSchemaAliasesHaveOneOwner(t *testing.T) {
 
 func TestResolveEnterpriseSchemaBase(t *testing.T) {
 	t.Setenv("RECONC_SCHEMA_BASE_URL", "https://schemas.example.test/")
-	if got, want := schema.Resolve(schema.PolicyLock), "https://schemas.example.test/schemas/policy-lock/v6"; got != want {
+	if got, want := schema.Resolve(schema.PolicyLock), "https://schemas.example.test/schemas/policy-lock/v7"; got != want {
 		t.Fatalf("Resolve() = %q, want %q", got, want)
 	}
 	if got, want := schema.Resolve(schema.PolicyReport), "https://schemas.example.test/schemas/policy-report/v1"; got != want {
@@ -117,6 +118,10 @@ func TestPublishedSchemaPropertiesMatchEmittedGoTypes(t *testing.T) {
 	assertPropertiesMatch(t, schemaDefinition(t, lock, "assurance"), policy.AssuranceGate{})
 	currentPolicyLock := readCurrentPolicyLockSchemaDocument(t)
 	assertPropertiesMatch(t, schemaDefinition(t, currentPolicyLock, "legacyPolicyRule"), policy.Rule{})
+	receipt := readCurrentSchemaDocument(t, schema.ChallengeReceipt)
+	assertPropertiesMatch(t, schemaRootProperties(t, receipt), challenge.Receipt{})
+	assertPropertiesMatch(t, schemaDefinition(t, receipt, "cell"), challenge.Cell{})
+	assertPropertiesMatch(t, schemaDefinition(t, receipt, "part"), challenge.Part{})
 
 	assertPropertiesMatch(t, schemaRootProperties(t, report), runtime.CheckReport{})
 	assertPropertiesMatch(t, schemaDefinition(t, report, "commandResult"), runtime.CommandResult{})
@@ -245,7 +250,7 @@ func readCurrentLockSchemaDocument(t *testing.T) map[string]interface{} {
 
 func readCurrentPolicyLockSchemaDocument(t *testing.T) map[string]interface{} {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "v6", "policy-lock.schema.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", "v7", "policy-lock.schema.json"))
 	if err != nil {
 		t.Fatalf("read current policy-lock schema: %v", err)
 	}
@@ -335,7 +340,7 @@ func TestReleaseShipsTheCanonicalPolicyLockSchema(t *testing.T) {
 	if !ok {
 		t.Fatal("registry has no current policy-lock contract")
 	}
-	if current.ReleaseAsset != "policy-lock.schema.json" || current.LocalPath != "schemas/v6/policy-lock.schema.json" {
+	if current.ReleaseAsset != "policy-lock.schema.json" || current.LocalPath != "schemas/v7/policy-lock.schema.json" {
 		t.Fatalf("current lock release mapping = %s -> %s", current.ReleaseAsset, current.LocalPath)
 	}
 
@@ -346,7 +351,7 @@ func TestReleaseShipsTheCanonicalPolicyLockSchema(t *testing.T) {
 			legacyAssets[contract.ReleaseAsset] = true
 		}
 	}
-	for _, legacy := range []string{"policy-lock-v1.schema.json", "policy-lock-v2.schema.json", "policy-lock-v3.schema.json", "policy-lock-v4.schema.json", "policy-lock-v5.schema.json"} {
+	for _, legacy := range []string{"policy-lock-v1.schema.json", "policy-lock-v2.schema.json", "policy-lock-v3.schema.json", "policy-lock-v4.schema.json", "policy-lock-v5.schema.json", "policy-lock-v6.schema.json"} {
 		if !legacyAssets[legacy] {
 			t.Errorf("release no longer ships %s", legacy)
 		}

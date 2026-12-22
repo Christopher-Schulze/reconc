@@ -910,6 +910,9 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 		}
 	}
 	if len(matched) > 0 {
+		if requireSuccess {
+			return evalChallenge(ctx, rule, inputs, triggered)
+		}
 		return nil, nil
 	}
 	violation := buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil)

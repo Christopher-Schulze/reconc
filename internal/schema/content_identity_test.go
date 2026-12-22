@@ -42,8 +42,8 @@ func TestContentPublicationRequiresExplicitTagWithoutChangingIdentity(t *testing
 		tag  string
 		want string
 	}{
-		{tag: "reconc-v12.34.56", want: "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v12.34.56/schemas/v6/policy-lock.schema.json"},
-		{tag: "reconc-v98.76.54", want: "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v98.76.54/schemas/v6/policy-lock.schema.json"},
+		{tag: "reconc-v12.34.56", want: "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v12.34.56/schemas/v7/policy-lock.schema.json"},
+		{tag: "reconc-v98.76.54", want: "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v98.76.54/schemas/v7/policy-lock.schema.json"},
 		{tag: ""}, {tag: "main"}, {tag: "reconc-v01.2.3"}, {tag: "reconc-v1.2.3/../main"},
 	}
 	for _, test := range tests {

@@ -22,9 +22,9 @@ func TestPolicyLockRFCReportsCurrentFormat(t *testing.T) {
 	root := publicSurfaceRoot(t)
 	rfc := readPublicSurfaceFile(t, root, "docs/rfcs/RECONC-0001-policy-lockfile.md")
 	assertContainsAll(t, "RECONC-0001", rfc,
-		"- Format version: `6`",
-		"| `format_version` | string | Must equal `6`. |",
-		"format-6 lock",
+		"- Format version: `7`",
+		"| `format_version` | string | Must equal `7`. |",
+		"format-7 lock",
 	)
 	if strings.Contains(rfc, "| `format_version` | string | Must equal `5`. |") {
 		t.Fatal("RECONC-0001 still attributes the current lock contract to format 5")

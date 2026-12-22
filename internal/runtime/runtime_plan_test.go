@@ -103,7 +103,7 @@ func TestRuntimePlanRejectsInvalidAssuranceCommandPolicyAcrossAllLockFormats(t *
 	if err := decoder.Decode(&current); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"1", "2", "3", "4", "5", "6"} {
+	for _, version := range []string{"1", "2", "3", "4", "5", "6", "7"} {
 		for _, commandPolicy := range []interface{}{nil, "unknown"} {
 			malformed := cloneRuntimeLockPayload(t, current)
 			gate := malformed["rules"].([]interface{})[0].(map[string]interface{})["assurance"].([]interface{})[0].(map[string]interface{})
@@ -153,7 +153,7 @@ func TestRuntimePlanRejectsDeadCheckPathFieldsAcrossAllLockFormats(t *testing.T)
 	if err := decoder.Decode(&current); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"1", "2", "3", "4", "5", "6"} {
+	for _, version := range []string{"1", "2", "3", "4", "5", "6", "7"} {
 		version := version
 		t.Run("format-"+version, func(t *testing.T) {
 			valid := cloneRuntimeLockPayload(t, current)

@@ -15,7 +15,8 @@ import (
 	"reconc.dev/reconc/internal/retention"
 )
 
-const maxReceiptFiles = 4096
+// MaxReceiptFiles bounds the entries of the receipt directory.
+const MaxReceiptFiles = 4096
 
 // ReceiptDir is the private directory of challenge receipts. repoRoot is the
 // canonical repository root.
@@ -50,7 +51,7 @@ func Store(receipt Receipt) (Receipt, error) {
 // newest first. The caller decides which content is still current.
 func Load(repoRoot string, now time.Time) ([]Receipt, error) {
 	directory := ReceiptDir(repoRoot)
-	entries, err := boundedio.ReadDirNoSymlink(directory, maxReceiptFiles)
+	entries, err := boundedio.ReadDirNoSymlink(directory, MaxReceiptFiles)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

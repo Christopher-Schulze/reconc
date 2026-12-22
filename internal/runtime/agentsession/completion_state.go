@@ -201,6 +201,9 @@ func completionExecutionInputs(
 			inputs.CommandResults[index].EvidenceEpoch = 0
 		}
 	}
+	if gitAvailable {
+		inputs.Challenges = newChallengeSource(root, state, claims, gitSnapshot, scanCache)
+	}
 	if !gitAvailable || !gitSnapshot.StatusOK {
 		return inputs, nil
 	}

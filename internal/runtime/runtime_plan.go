@@ -1063,6 +1063,11 @@ func validateRuntimeRule(rule *policy.Rule) error {
 	if !rule.CommandMatch.Valid() {
 		return fmt.Errorf("unsupported command_match %q", rule.CommandMatch)
 	}
+	if rule.Challenge != nil {
+		if err := rule.Challenge.Validate(); err != nil {
+			return fmt.Errorf("challenge: %w", err)
+		}
+	}
 	if rule.RecipeContract != "" && rule.Kind != policy.KindRequireScript {
 		return fmt.Errorf("recipe_contract is invalid for kind %s", rule.Kind)
 	}
@@ -1085,6 +1090,7 @@ func validateRuntimeRule(rule *policy.Rule) error {
 		{"exclude_paths", rule.ExcludePaths},
 		{"before_paths", rule.BeforePaths},
 		{"when_paths", rule.WhenPaths},
+		{"test_paths", rule.TestPaths},
 		{"commands", rule.Commands},
 		{"claims", rule.Claims},
 		{"args", rule.Args},
@@ -1099,7 +1105,7 @@ func validateRuntimeRule(rule *policy.Rule) error {
 		return fmt.Errorf("scope_id requires non-empty scope_paths")
 	}
 	patterns := append(append(append(append([]string{}, rule.Paths...), rule.ExcludePaths...), rule.BeforePaths...), rule.WhenPaths...)
-	for _, pattern := range append(patterns, rule.ScopePaths...) {
+	for _, pattern := range append(append(patterns, rule.TestPaths...), rule.ScopePaths...) {
 		if _, err := templates.Variables(pattern); err != nil {
 			return fmt.Errorf("invalid template syntax in path pattern %q: %w", pattern, err)
 		}
@@ -1160,6 +1166,8 @@ func runtimeRuleFieldValues(rule *policy.Rule) []struct {
 		{"commands", len(rule.Commands) > 0},
 		{"claims", len(rule.Claims) > 0},
 		{"command_match", rule.CommandMatch != ""},
+		{"challenge", rule.Challenge != nil},
+		{"test_paths", len(rule.TestPaths) > 0},
 		{"required_files", len(rule.RequiredFiles) > 0},
 		{"evidence", len(rule.Evidence) > 0},
 		{"checks", len(rule.Checks) > 0},

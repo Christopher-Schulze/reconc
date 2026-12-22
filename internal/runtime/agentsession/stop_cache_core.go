@@ -56,6 +56,8 @@ type stopPolicyFingerprintInput struct {
 	// WorktreeProofs binds the command receipts of the repository, so a proof
 	// recorded outside this session invalidates a cached decision.
 	WorktreeProofs string `json:"worktree_proofs,omitempty"`
+	// ChallengeReceipts binds what a rule that requires a challenge reads.
+	ChallengeReceipts string `json:"challenge_receipts,omitempty"`
 	// PolicyInputs binds the repository paths the compiled policy names but
 	// Git does not report, most importantly gitignored require_evidence and
 	// require_fresh_file targets.
@@ -344,6 +346,9 @@ func runStopPolicyCheckLockedAttempt(
 	inputs := executionInputs(state.ReadPaths, scopedWritePaths,
 		filterWriteEpochs(state.WriteEpochs, scopedWritePaths), state.Commands, state.CommandResults, claims)
 	inputs.CommittedWrites = committedWrites(repoRoot, state)
+	if gitSnapshot.StatusOK || gitMetadataPresent(repoRoot) {
+		inputs.Challenges = newChallengeSource(repoRoot, state, claims, gitSnapshot, scanCache)
+	}
 	if len(scopedWritePaths)+len(inputs.CommittedWrites) > 0 {
 		if err := bindCommandResults(repoRoot, &inputs, state.CommandResults, gitSnapshot, scanCache); err != nil {
 			return stopPolicyCheckResult{}, fmt.Errorf("bind command results to content: %w", err)

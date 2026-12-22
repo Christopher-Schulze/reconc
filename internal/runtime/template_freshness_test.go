@@ -102,6 +102,7 @@ func TestPreviousSchemaLockTemplateCompatibility(t *testing.T) {
 			}
 			rewriteLockfileWithDigest(t, repo, func(payload map[string]interface{}) {
 				payload["$schema"] = schema.PolicyLockV6URLV097
+				payload["format_version"] = "6"
 				delete(payload, "template_dependencies")
 				body, err := json.Marshal(map[string]interface{}{"source_precedence": payload["source_precedence"], "sources": payload["sources"]})
 				if err != nil {

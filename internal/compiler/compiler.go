@@ -38,9 +38,9 @@ import (
 )
 
 // LockfileFormatVersion is bumped whenever the lockfile contract changes in a
-// non-additive way. Version 6 adds the enforced Action Ledger policy while
-// preserving the canonical, transport-neutral action plan introduced in v5.
-const LockfileFormatVersion = "6"
+// non-additive way. Version 7 adds the completion requirement of a challenge
+// and additional test paths to require_command_success rules.
+const LockfileFormatVersion = "7"
 
 // MaxLockfileBytes is the one compiler/runtime/diff admission boundary. The
 // compiler must never publish bytes that its consumers refuse to read.
@@ -740,6 +740,12 @@ func ruleToMap(r policy.Rule) map[string]interface{} {
 	}
 	if r.CommandMatch != "" {
 		m["command_match"] = string(r.CommandMatch)
+	}
+	if r.Challenge != nil {
+		m["challenge"] = map[string]interface{}{"mode": string(r.Challenge.Mode), "accept": r.Challenge.Accept}
+	}
+	if len(r.TestPaths) > 0 {
+		m["test_paths"] = r.TestPaths
 	}
 	if len(r.RequiredFiles) > 0 {
 		out := make([]interface{}, len(r.RequiredFiles))

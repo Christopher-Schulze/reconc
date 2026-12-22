@@ -5,9 +5,6 @@ package challengerun
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -76,6 +73,8 @@ type subject struct {
 	change challenge.Change
 	// relevant narrows paths to those the rule covers.
 	relevant func([]string) ([]string, error)
+	// named narrows paths to those the rule calls tests.
+	named func([]string) ([]string, error)
 }
 
 // Run answers whether the tests of one rule depend on the change.
@@ -89,11 +88,18 @@ func Run(ctx context.Context, options Options) (Report, error) {
 		return Report{}, err
 	}
 	if subject.change.CodeFiles == 0 {
-		return Report{Receipt: challenge.Receipt{
-			Schema: challenge.ReceiptSchema, RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source,
+		// The answer is stored as well, or a rule that asks for a challenge
+		// would keep asking after a change was taken back by hand.
+		now := time.Now().UTC()
+		none := challenge.Cell{Outcome: challenge.NotRun}
+		receipt, err := challenge.Store(challenge.Receipt{
+			RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source,
 			State: subject.work.State(), RuleID: subject.rule.ID, RuleDigest: subject.digest, Files: subject.groups,
+			Command: runtime.RunnableCommand(subject.root, subject.rule.Commands[0]), StartedAt: now, CompletedAt: now,
+			Cells:  challenge.Cells{OldOld: none, OldNew: none, NewOld: none, NewNew: none},
 			Result: challenge.NoCodeChange, Canary: challenge.CanaryNotRun, Also: []challenge.Result{},
-		}}, nil
+		})
+		return Report{Receipt: receipt}, err
 	}
 	proof, err := subject.provenRun()
 	if err != nil {
@@ -173,12 +179,12 @@ func resolve(ctx context.Context, options Options) ([]subject, error) {
 	changes := map[string][]changedFile{}
 	subjects := make([]subject, 0, len(rules))
 	for _, rule := range rules {
-		body, err := json.Marshal(rule)
+		digest, err := runtime.CommandRuleDigest(rule)
 		if err != nil {
 			return nil, err
 		}
-		sum := sha256.Sum256(body)
-		subject := subject{root: root, work: work, rule: rule, digest: hex.EncodeToString(sum[:])}
+		subject := subject{root: root, work: work, rule: rule, digest: digest}
+		subject.named = func(paths []string) ([]string, error) { return evaluator.RuleTestPaths(rule, paths) }
 		subject.relevant = func(paths []string) ([]string, error) { return evaluator.CommandRulePaths(rule, paths) }
 		subject.base, err = chooseBase(ctx, baseQuestion{
 			root: root, explicit: options.Base, startHead: startHead, head: work.State().Head,
@@ -234,13 +240,21 @@ func (subject *subject) sort(ctx context.Context, changed []changedFile) error {
 	for _, path := range paths {
 		covered[path] = true
 	}
+	tests, err := subject.named(paths)
+	if err != nil {
+		return err
+	}
 	subject.groups = challenge.FileGroups{Code: []string{}, Tests: []string{}, Mixed: []string{}, Support: []string{}, OutsideRule: len(changed) - len(paths)}
 	for _, file := range changed {
 		if !covered[file.path] {
 			continue
 		}
 		present := subject.present(file.path)
-		switch subject.group(ctx, file) {
+		group := challenge.Tests
+		if !slices.Contains(tests, file.path) {
+			group = subject.group(ctx, file)
+		}
+		switch group {
 		case challenge.Tests:
 			subject.tests = append(subject.tests, file)
 			subject.groups.Tests = append(subject.groups.Tests, file.path)

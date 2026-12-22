@@ -61,6 +61,11 @@ var Migrations = []Migration{
 		ToVersion:   "6",
 		Apply:       migrateLockfileV5ToV6,
 	},
+	{
+		FromVersion: "6",
+		ToVersion:   "7",
+		Apply:       migrateLockfileV6ToV7,
+	},
 }
 
 func migrateLockfileV1ToV2(payload map[string]interface{}) (map[string]interface{}, error) {
@@ -288,6 +293,38 @@ func migrateLockfileV5ToV6(payload map[string]interface{}) (map[string]interface
 	if err != nil {
 		return nil, fmt.Errorf("normalize migrated v6 lockfile: %w", err)
 	}
+	delete(out, "lock_digest")
+	return out, nil
+}
+
+// migrateLockfileV6ToV7 only changes the identity. Format 6 could not state the
+// rule fields that format 7 adds, and their absence keeps its meaning.
+func migrateLockfileV6ToV7(payload map[string]interface{}) (map[string]interface{}, error) {
+	schemaURL, _ := payload["$schema"].(string)
+	if !schema.AcceptsVersion(schema.PolicyLock, "6", schemaURL) {
+		return nil, fmt.Errorf("legacy lockfile schema %q is not recognized", schemaURL)
+	}
+	storedDigest, _ := payload["lock_digest"].(string)
+	computedDigest, err := ComputeLockDigest(payload)
+	if err != nil {
+		return nil, fmt.Errorf("compute legacy v6 lockfile digest: %w", err)
+	}
+	if storedDigest == "" || storedDigest != computedDigest {
+		return nil, fmt.Errorf("legacy v6 lockfile payload digest does not match its contents")
+	}
+	if rules, ok := payload["rules"].([]interface{}); ok {
+		for index, raw := range rules {
+			rule, _ := raw.(map[string]interface{})
+			for _, field := range []string{"challenge", "test_paths"} {
+				if _, present := rule[field]; present {
+					return nil, fmt.Errorf("legacy v6 lockfile rules[%d] must not contain %s", index, field)
+				}
+			}
+		}
+	}
+	out := cloneLockfileMap(payload)
+	out["$schema"] = schema.ResolveVersion(schema.PolicyLock, "7")
+	out["format_version"] = "7"
 	delete(out, "lock_digest")
 	return out, nil
 }

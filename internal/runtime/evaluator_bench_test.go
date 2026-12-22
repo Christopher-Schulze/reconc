@@ -206,7 +206,7 @@ func BenchmarkDecodeLockfileFormats(b *testing.B) {
 	if err := decoder.Decode(&current); err != nil {
 		b.Fatal(err)
 	}
-	for _, version := range []string{"1", "2", "3", "4", "5", "6"} {
+	for _, version := range []string{"1", "2", "3", "4", "5", "6", "7"} {
 		payload := cloneRuntimeLockPayload(b, current)
 		prepareRuntimeLockVersion(b, payload, version)
 		encoded, err := json.Marshal(payload)

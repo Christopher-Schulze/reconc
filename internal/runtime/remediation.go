@@ -291,6 +291,16 @@ func buildActionsForViolation(v Violation, repoRoot string, omissions *FixPlanOm
 	if len(v.RequiredCommands) > 0 && (kind == policy.KindAllOf || kind == policy.KindRequireAssurance) {
 		kind = policy.KindRequireCommandSuccess
 	}
+	if len(v.challengeArgv) > 0 {
+		argv := append([]string{}, v.challengeArgv...)
+		if repoRoot != "" {
+			argv[2] = repoRoot
+		}
+		appendAction(RemediationAction{
+			Code: ActionRunCommand, Kind: ActionKindArgv, Argv: argv, Cwd: repoRoot,
+			Authorization: "operator_approval", RequiredEvidence: []string{"challenge_receipt"},
+		})
+	}
 	switch kind {
 	case policy.KindRequireCommand, policy.KindRequireCommandSuccess:
 		evidence := "command_executed"

@@ -1,6 +1,9 @@
 package challenge
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 // MaxParts bounds the parts of one challenge. Smaller ones beyond it only count
 // as lines that were not checked.
@@ -46,6 +49,19 @@ type Part struct {
 	OldEnd   int       `json:"old_end"`
 	Lines    int       `json:"lines"`
 	State    PartState `json:"state"`
+}
+
+// Location names the part for a reader.
+func (part Part) Location() string {
+	switch {
+	case part.End < part.Start && part.Kind == PartFile:
+		return part.Path + " (removed)"
+	case part.End < part.Start:
+		return fmt.Sprintf("%s:%d (removed lines)", part.Path, max(1, part.Start-1))
+	case part.Start == part.End:
+		return fmt.Sprintf("%s:%d", part.Path, part.Start)
+	}
+	return fmt.Sprintf("%s:%d-%d", part.Path, part.Start, part.End)
 }
 
 // Detail is the answer per changed line.

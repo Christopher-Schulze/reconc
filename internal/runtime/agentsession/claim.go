@@ -120,6 +120,11 @@ func recordClaim(repoRoot, claim, sessionID string, expiresAt time.Time, approva
 		return nil, errors.New(evidenceOverflowMessage(current))
 	}
 
+	finding, err := findingToAccept(root, current, claim)
+	if err != nil {
+		return nil, fmt.Errorf("accept challenge finding: %w", err)
+	}
+
 	updated, err := mutateSessionStateResolved(root, sessionID, func(state SessionState) SessionState {
 		if state.EvidenceOverflow {
 			return state
@@ -139,7 +144,7 @@ func recordClaim(repoRoot, claim, sessionID string, expiresAt time.Time, approva
 	if updated.EvidenceOverflow {
 		return nil, errors.New(evidenceOverflowMessage(updated))
 	}
-	if err := grantRecordedClaim(root, sessionID, claim, expiresAt); err != nil {
+	if err := grantRecordedClaim(root, sessionID, claim, finding, expiresAt); err != nil {
 		return nil, fmt.Errorf("record claim grant: %w", err)
 	}
 	updated, err = loadCompleteSessionEvidence(root, updated)

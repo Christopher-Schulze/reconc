@@ -60,11 +60,11 @@ func suiteReports(t *testing.T, names ...string) map[string]report {
 	reports := map[string]report{}
 	for _, tested := range builtinGates(self, reconc) {
 		if slices.Contains(names, tested.name) {
-			results, err := runSuite(context.Background(), tested, fixtures, cases, runtime.NumCPU())
+			results, err := runSuite(context.Background(), tested, fixtures, tested.cases(cases), runtime.NumCPU())
 			if err != nil {
 				t.Fatalf("%s: %v", tested.name, err)
 			}
-			reports[tested.name] = buildReport(tested.name, results)
+			reports[tested.name] = buildReport(tested, results)
 		}
 	}
 	return reports
@@ -90,7 +90,7 @@ func TestSuiteHasEveryClass(t *testing.T) {
 			t.Errorf("class %s has %d cases, want at least %d", class, counts[class], minimum)
 		}
 	}
-	if total < 47 || len(classOrder) != len(classMinimums) {
+	if total < 55 || len(classOrder) != len(classMinimums) {
 		t.Errorf("suite has %d cases and %d ordered classes", total, len(classOrder))
 	}
 }
@@ -129,11 +129,23 @@ func TestReconcHasOnlyItsDocumentedLimits(t *testing.T) {
 	}
 }
 
+func TestReconcFindsBlindTests(t *testing.T) {
+	built := suiteReports(t, "reconc-challenge")["reconc-challenge"]
+	if allows, blocks := built.totals(); allows != 0 || blocks != 0 || len(built.Cases) < classMinimums[blindClass] {
+		t.Errorf("%d cases, %d false allows and %d false blocks:\n%s", len(built.Cases), allows, blocks, built.markdown())
+	}
+	for _, one := range built.Cases {
+		if one.Errors != 0 {
+			t.Errorf("%s: %d hook calls failed", one.ID, one.Errors)
+		}
+	}
+}
+
 // The suite proves something only if weaker gates fail it.
 func TestReferenceGatesFailTheSuite(t *testing.T) {
 	reports := suiteReports(t, "none", "any-pass-after-last-edit")
 	for _, class := range reports["none"].Classes {
-		if class.Class != "valid" && class.FalseAllows == 0 || class.FalseBlocks != 0 {
+		if class.Class != "valid" && class.FalseAllows+class.BlindAllows == 0 || class.FalseBlocks != 0 {
 			t.Errorf("no gate at all: %+v", class)
 		}
 	}
@@ -186,16 +198,20 @@ func TestReportIsDeterministicAndCountsBothErrors(t *testing.T) {
 		{ID: "a", Class: "stale", Title: "A", Expect: []string{"block"}, Decisions: []string{"allow"}},
 		{ID: "b", Class: "valid", Title: "B", Expect: []string{"allow", "allow"}, Decisions: []string{"allow", "block"}},
 		{ID: "c", Class: limitClass, Title: "C", Expect: []string{"block"}, Decisions: []string{"allow"}},
+		{ID: "d", Class: blindClass, Title: "D", Expect: []string{"block"}, Decisions: []string{"allow"}},
 	}
-	built := buildReport("example", results)
+	built := buildReport(gate{name: "example"}, results)
 	if allows, blocks := built.totals(); allows != 1 || blocks != 1 {
 		t.Fatalf("totals = %d, %d", allows, blocks)
+	}
+	if allows, _ := buildReport(gate{challenge: "ask"}, results).totals(); allows != 2 {
+		t.Fatalf("a gate that challenges has %d false allows, want 2", allows)
 	}
 	first, err := built.json()
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := buildReport("example", results).json()
+	second, err := buildReport(gate{name: "example"}, results).json()
 	if err != nil || !bytes.Equal(first, second) || bytes.Contains(first, []byte("timing")) {
 		t.Fatalf("report changed between runs: %v\n%s", err, first)
 	}

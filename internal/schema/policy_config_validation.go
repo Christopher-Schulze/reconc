@@ -48,7 +48,7 @@ func compilePolicyConfigSchema() (*jsonschema.Schema, error) {
 	compiler.DefaultDraft(jsonschema.Draft2020)
 	compiler.AssertFormat()
 	compiler.UseRegexpEngine(CompileBoundedECMAScriptRegexp)
-	for _, version := range []string{"2", "4"} {
+	for _, version := range []string{"2", "5"} {
 		contract, ok := ContractVersion(PolicyConfig, version)
 		if !ok {
 			return nil, fmt.Errorf("policy-config schema v%s is not registered", version)

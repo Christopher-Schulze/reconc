@@ -521,10 +521,15 @@ func validateRuleItem(
 	if err != nil {
 		return policy.Rule{}, err
 	}
+	testPaths, err := optionalStringList(item, "test_paths", id)
+	if err != nil {
+		return policy.Rule{}, err
+	}
 	for _, globField := range []struct {
 		name     string
 		patterns []string
 	}{
+		{"test_paths", testPaths},
 		{"paths", paths},
 		{"exclude_paths", excludePaths},
 		{"before_paths", beforePaths},
@@ -548,6 +553,10 @@ func validateRuleItem(
 		return policy.Rule{}, err
 	}
 	commandMatch, err := parseCommandMatch(item, fmt.Sprintf("rule '%s' (kind %s) field 'command_match' in %s", id, kind, src.Path))
+	if err != nil {
+		return policy.Rule{}, err
+	}
+	challenge, err := parseChallenge(item, fmt.Sprintf("rule '%s' (kind %s) field 'challenge' in %s", id, kind, src.Path))
 	if err != nil {
 		return policy.Rule{}, err
 	}
@@ -738,6 +747,8 @@ func validateRuleItem(
 		Commands:             commands,
 		Claims:               claims,
 		CommandMatch:         commandMatch,
+		Challenge:            challenge,
+		TestPaths:            testPaths,
 		RequiredFiles:        requiredFiles,
 		Evidence:             evidence,
 		Checks:               checks,
@@ -777,6 +788,44 @@ func parseCommandMatch(item map[string]interface{}, context string) (policy.Comm
 		return "", nil
 	}
 	return match, nil
+}
+
+// parseChallenge validates the optional challenge requirement and fills in the
+// default of accept, so the compiled policy says what it does.
+func parseChallenge(item map[string]interface{}, context string) (*policy.ChallengeRequirement, error) {
+	raw, present := item["challenge"]
+	if !present || raw == nil {
+		return nil, nil
+	}
+	invalid := func(message string) (*policy.ChallengeRequirement, error) {
+		return nil, &rerrors.RuleValidationError{Message: context + ": " + message}
+	}
+	fields, ok := raw.(map[string]interface{})
+	if !ok {
+		return invalid("must be an object with mode and accept")
+	}
+	for name := range fields {
+		if name != "mode" && name != "accept" {
+			return invalid("unknown field '" + name + "'; valid are mode and accept")
+		}
+	}
+	mode, _ := fields["mode"].(string)
+	requirement := policy.ChallengeRequirement{Mode: policy.Mode(strings.TrimSpace(mode)), Accept: policy.ChallengeResults()[:2]}
+	if accept, given := fields["accept"]; given && accept != nil {
+		values, ok := accept.([]interface{})
+		if !ok {
+			return invalid("accept must be a list")
+		}
+		requirement.Accept = make([]string, 0, len(values))
+		for _, value := range values {
+			text, _ := value.(string)
+			requirement.Accept = append(requirement.Accept, strings.TrimSpace(text))
+		}
+	}
+	if err := requirement.Validate(); err != nil {
+		return invalid(err.Error())
+	}
+	return &requirement, nil
 }
 
 // validateScriptCacheInputs enforces the shape Stop report reuse can bind: a

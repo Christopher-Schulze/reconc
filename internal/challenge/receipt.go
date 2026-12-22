@@ -60,6 +60,37 @@ type Receipt struct {
 	Digest      string    `json:"digest"`
 }
 
+// The automatic choices of a base. An explicit base is recorded as written,
+// which is always a revision and never one of these.
+const (
+	SessionStart    = "the start of this session"
+	LastCommit      = "the last commit"
+	UpstreamBranch  = "the upstream branch"
+	ParentCommit    = "the parent commit"
+	EmptyRepository = "the empty repository"
+)
+
+// AnswersSince reports whether the receipt compared with the base a completion
+// asks about: the commit the session started on, or an automatic base where
+// that is unknown or no longer an ancestor. An explicit base could be chosen to
+// get a better answer, so it counts only if it is the start of the session.
+func (receipt Receipt) AnswersSince(startHead, head string) bool {
+	automatic := slices.Contains([]string{SessionStart, LastCommit, UpstreamBranch, ParentCommit, EmptyRepository}, receipt.BaseSource)
+	switch {
+	case startHead == "":
+		return automatic
+	case receipt.Base == startHead:
+		return true
+	}
+	return automatic && receipt.BaseSource != SessionStart && receipt.State.Head == head
+}
+
+// Finding identifies the result for the content the receipt judged. A repeated
+// challenge with the same result has the same finding.
+func (receipt Receipt) Finding() string {
+	return strings.TrimSuffix(receipt.Filename(), ".json") + ":" + string(receipt.Result)
+}
+
 // FileGroups lists the changed paths of a challenge.
 type FileGroups struct {
 	Code    []string `json:"code"`
@@ -134,7 +165,7 @@ func (receipt Receipt) validate() error {
 		return errors.New("challenge receipt base is invalid")
 	case receipt.State.Head == "" || receipt.State.Paths == nil || len(receipt.State.Paths) > workstate.MaxPaths:
 		return errors.New("challenge receipt state is invalid")
-	case !slices.Contains(Results(), receipt.Result) || receipt.Result == NoCodeChange:
+	case !slices.Contains(Results(), receipt.Result):
 		return errors.New("challenge receipt result is invalid")
 	case (receipt.Result == Inconclusive) != (receipt.Reason != "") || receipt.Reason != "" && !slices.Contains(reasons(), receipt.Reason):
 		return errors.New("challenge receipt reason is invalid")

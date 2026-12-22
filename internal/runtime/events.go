@@ -65,6 +65,10 @@ type ExecutionInputs struct {
 	// epochs. The commit gate judged them, so only require_command_success
 	// still asks for a test of their content.
 	CommittedWrites map[string]uint64 `json:"-"`
+
+	// Challenges answers for rules that require a challenge. It is nil on
+	// routes that do not judge the worktree, which then do not ask.
+	Challenges ChallengeSource `json:"-"`
 }
 
 // includingCommitted adds the committed writes to the judged ones.
@@ -114,6 +118,7 @@ func (e ExecutionInputs) MergedWith(other ExecutionInputs) ExecutionInputs {
 		Commands:       appendCopy(e.Commands, other.Commands),
 		Claims:         appendCopy(e.Claims, other.Claims),
 		CommandResults: appendCommandResults(e.CommandResults, other.CommandResults),
+		Challenges:     e.Challenges,
 	}
 }
 

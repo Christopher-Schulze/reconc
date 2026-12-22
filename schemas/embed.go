@@ -7,13 +7,13 @@ import (
 	"fmt"
 )
 
-//go:embed v2/policy-config.schema.json v4/policy-config.schema.json
+//go:embed v2/policy-config.schema.json v5/policy-config.schema.json
 var policyConfigFiles embed.FS
 
 // PolicyConfig returns a detached published policy-config schema document.
 func PolicyConfig(version string) ([]byte, error) {
 	path := "v" + version + "/policy-config.schema.json"
-	if version != "2" && version != "4" {
+	if version != "2" && version != "5" {
 		return nil, fmt.Errorf("embedded policy-config schema v%s is unavailable", version)
 	}
 	return policyConfigFiles.ReadFile(path)

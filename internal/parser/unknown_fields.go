@@ -11,7 +11,7 @@ import (
 
 var ruleFields = fieldSet(
 	"id", "kind", "mode", "message", "paths", "exclude_paths", "before_paths", "when_paths",
-	"commands", "claims", "command_match", "required_files", "evidence", "checks",
+	"commands", "claims", "command_match", "challenge", "test_paths", "required_files", "evidence", "checks",
 	"script", "args", "timeout_sec", "kill_timeout_sec", "cache_inputs", "assurance", "template",
 	"deprecated", "deprecated_reason", "deprecated_since", "deprecated_replaced_by",
 )
@@ -32,7 +32,7 @@ func buildRuleKindFields() map[policy.Kind]map[string]struct{} {
 		policy.KindDenyWrite:             {"paths", "exclude_paths", "when_paths"},
 		policy.KindRequireRead:           {"paths", "before_paths"},
 		policy.KindRequireCommand:        {"when_paths", "commands", "command_match"},
-		policy.KindRequireCommandSuccess: {"when_paths", "commands", "command_match"},
+		policy.KindRequireCommandSuccess: {"when_paths", "commands", "command_match", "challenge", "test_paths"},
 		policy.KindForbidCommand:         {"commands", "when_paths", "command_match"},
 		policy.KindCoupleChange:          {"paths", "when_paths"},
 		policy.KindRequireClaim:          {"when_paths", "claims"},

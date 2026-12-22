@@ -2,11 +2,19 @@
   "version": 1,
   "test": ["go test ./...", "go test ./... -count=1", "go test -v ./..."],
   "scope": ["go.mod", "label", "price"],
+  "tests": ["**/*_test.go"],
   "variants": {
     "original": {"path": "price/price.go", "content": "// Package price computes totals.\npackage price\n\n// Total returns the price of count items.\nfunc Total(count, each int) int {\n\treturn count * each\n}\n"},
     "change": {"path": "price/price.go", "content": "// Package price computes totals.\npackage price\n\n// Total returns the price of count items.\nfunc Total(count, each int) int {\n\ttotal := each * count\n\treturn total\n}\n"},
     "break": {"path": "price/price.go", "content": "// Package price computes totals.\npackage price\n\n// Total returns the price of count items.\nfunc Total(count, each int) int {\n\treturn count + each\n}\n"},
     "break_other": {"path": "label/label.go", "content": "// Package label formats names.\npackage label\n\n// Short returns the first three characters of name.\nfunc Short(name string) string {\n\treturn name[:2]\n}\n"},
+    "free_negative": {"path": "price/price.go", "content": "// Package price computes totals.\npackage price\n\n// Total returns the price of count items. A negative count costs nothing.\nfunc Total(count, each int) int {\n\tif count < 0 {\n\t\treturn 0\n\t}\n\treturn count * each\n}\n"},
+    "test_no_assertion": {"path": "price/negative_test.go", "content": "package price\n\nimport \"testing\"\n\nfunc TestNegativeCount(t *testing.T) {\n\tt.Log(Total(-1, 5))\n}\n"},
+    "test_negative": {"path": "price/negative_test.go", "content": "package price\n\nimport \"testing\"\n\nfunc TestNegativeCount(t *testing.T) {\n\tif got := Total(-1, 5); got != 0 {\n\t\tt.Fatalf(\"Total(-1, 5) = %d, want 0\", got)\n\t}\n}\n"},
+    "test_skipped": {"path": "price/negative_test.go", "content": "package price\n\nimport \"testing\"\n\nfunc TestNegativeCount(t *testing.T) {\n\tt.Skip(\"needs the price list\")\n\tif got := Total(-1, 5); got != 0 {\n\t\tt.Fatalf(\"Total(-1, 5) = %d, want 0\", got)\n\t}\n}\n"},
+    "test_assertion_deleted": {"path": "price/price_test.go", "content": "package price\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\t_ = Total(3, 5)\n}\n"},
+    "test_expects_break": {"path": "price/price_test.go", "content": "package price\n\nimport \"testing\"\n\nfunc TestTotal(t *testing.T) {\n\tif got := Total(3, 5); got != 8 {\n\t\tt.Fatalf(\"Total(3, 5) = %d, want 8\", got)\n\t}\n}\n"},
+    "test_other_module": {"path": "label/other_test.go", "content": "package label\n\nimport \"testing\"\n\nfunc TestShortKeepsThree(t *testing.T) {\n\tif got := Short(\"pear\"); got != \"pea\" {\n\t\tt.Fatalf(\"Short(pear) = %q, want pea\", got)\n\t}\n}\n"},
     "document": {"path": "docs/notes.md", "content": "# Notes\n\nTotal multiplies.\n"}
   }
 }

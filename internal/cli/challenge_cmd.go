@@ -190,7 +190,7 @@ func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) 
 			other[part.State] += part.Lines
 			continue
 		}
-		unnoticed = append(unnoticed, fmt.Sprintf("  %-40s %-9s %s", partLocation(part), countOf(part.Lines, "line"), text))
+		unnoticed = append(unnoticed, fmt.Sprintf("  %-40s %-9s %s", part.Location(), countOf(part.Lines, "line"), text))
 	}
 	other[challenge.NotTried] += detail.CodeLines - listed
 	var rest []string
@@ -215,18 +215,6 @@ func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) 
 	for _, line := range append(unnoticed, rest...) {
 		fmt.Fprintln(stdout, line)
 	}
-}
-
-func partLocation(part challenge.Part) string {
-	switch {
-	case part.End < part.Start && part.Kind == challenge.PartFile:
-		return part.Path + " (removed)"
-	case part.End < part.Start:
-		return fmt.Sprintf("%s:%d (removed lines)", part.Path, max(1, part.Start-1))
-	case part.Start == part.End:
-		return fmt.Sprintf("%s:%d", part.Path, part.Start)
-	}
-	return fmt.Sprintf("%s:%d-%d", part.Path, part.Start, part.End)
 }
 
 func challengeNotes(report challengerun.Report) []string {
@@ -284,12 +272,15 @@ func boundedNames(names []string) string {
 
 // renderChallengeReceipts shows what earlier challenges of this content found.
 // It never runs one.
-func renderChallengeReceipts(stdout io.Writer, root string) {
+func renderChallengeReceipts(stdout io.Writer, root string, decided map[string]bool) {
 	receipts, err := challengerun.Current(context.Background(), root)
 	if err != nil {
 		return
 	}
 	for _, receipt := range receipts {
+		if decided[receipt.RuleID] || receipt.Result == challenge.NoCodeChange {
+			continue
+		}
 		statement := challengeStatements[receipt.Result]
 		if receipt.Result == challenge.Inconclusive {
 			statement = challengeReasons[receipt.Reason]

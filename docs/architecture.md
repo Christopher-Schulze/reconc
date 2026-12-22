@@ -257,6 +257,7 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 | `action-evidence` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/action-evidence.schema.json> | `schemas/v1/action-evidence.schema.json` |
 | `action-ledger` | `v1` | 1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/action-ledger.schema.json> | `schemas/v1/action-ledger.schema.json` |
 | `action-ledger` | `v2` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v2/action-ledger.schema.json> | `schemas/v2/action-ledger.schema.json` |
+| `challenge-receipt` | `v1` | - | `current` | <urn:reconc:schema:challenge-receipt:v1:sha256:c3d45449acaeaa184201ddad21d91d11c4bdd3622d74d54dcb6eb38904f59a07> | `schemas/v1/challenge-receipt.schema.json` |
 | `ci-evidence` | `v1` | 1 | `current` | <urn:reconc:schema:ci-evidence:v1:sha256:fbad8b6936a64d2839151cbe44d6fbadacaf3dadf51bac9d686f09ec911a85b3> | `schemas/v1/ci-evidence.schema.json` |
 | `ci-requirement` | `v1` | 1 | `current` | <urn:reconc:schema:ci-requirement:v1:sha256:9331a35a551a2bc4ab76758c173f57e6fffbb67368d5edb1c7e106c0ae2edfa8> | `schemas/v1/ci-requirement.schema.json` |
 | `ci-statement` | `v1` | 1 | `current` | <urn:reconc:schema:ci-statement:v1:sha256:0bafe23b80bb194315766f0a9612f780a6b31e24c1b9b0a0d58e18e568ded7d9> | `schemas/v1/ci-statement.schema.json` |
@@ -277,7 +278,8 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 | `policy-config` | `v1` | - | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/policy-config.schema.json> | `schemas/v1/policy-config.schema.json` |
 | `policy-config` | `v2` | - | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v2/policy-config.schema.json> | `schemas/v2/policy-config.schema.json` |
 | `policy-config` | `v3` | - | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v3/policy-config.schema.json> | `schemas/v3/policy-config.schema.json` |
-| `policy-config` | `v4` | - | `current` | <urn:reconc:schema:policy-config:v4:sha256:7ee24299b5a1b9d270aa2b5bd75603c25a91711b01a88224a14c664df817d0db> | `schemas/v4/policy-config.schema.json` |
+| `policy-config` | `v4` | - | `legacy` | <urn:reconc:schema:policy-config:v4:sha256:7ee24299b5a1b9d270aa2b5bd75603c25a91711b01a88224a14c664df817d0db> | `schemas/v4/policy-config.schema.json` |
+| `policy-config` | `v5` | - | `current` | <urn:reconc:schema:policy-config:v5:sha256:9130d76f4be08b94a720077b2e2bedf8defe046ef99b50ae475f2c4afdb4d07a> | `schemas/v5/policy-config.schema.json` |
 | `policy-fix-plan` | `v1` | 1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/policy-fix-plan.schema.json> | `schemas/v1/policy-fix-plan.schema.json` |
 | `policy-fix-plan` | `v2` | 2 | `current` | <urn:reconc:schema:policy-fix-plan:v2:sha256:851c5fee27f7392b2129084d59788e0c844233d3b7f73bb7023945672b47c14f> | `schemas/v2/policy-fix-plan.schema.json` |
 | `policy-lock` | `v1` | 1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/policy-lock.schema.json> | `schemas/v1/policy-lock.schema.json` |
@@ -285,7 +287,8 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 | `policy-lock` | `v3` | 3 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v3/policy-lock.schema.json> | `schemas/v3/policy-lock.schema.json` |
 | `policy-lock` | `v4` | 4 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.4/schemas/v4/policy-lock.schema.json> | `schemas/v4/policy-lock.schema.json` |
 | `policy-lock` | `v5` | 5 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v5/policy-lock.schema.json> | `schemas/v5/policy-lock.schema.json` |
-| `policy-lock` | `v6` | 6 | `current` | <urn:reconc:schema:policy-lock:v6:sha256:c2634f6083726b5563de867e4d4ffee325f9336f5dd99bbb6f705223e014cec7> | `schemas/v6/policy-lock.schema.json` |
+| `policy-lock` | `v6` | 6 | `legacy` | <urn:reconc:schema:policy-lock:v6:sha256:c2634f6083726b5563de867e4d4ffee325f9336f5dd99bbb6f705223e014cec7> | `schemas/v6/policy-lock.schema.json` |
+| `policy-lock` | `v7` | 7 | `current` | <urn:reconc:schema:policy-lock:v7:sha256:60d7b5533e6faba095a49b69f8f34ee54d728cae242d0b2feb703f799f339c7f> | `schemas/v7/policy-lock.schema.json` |
 | `policy-report` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/policy-report.schema.json> | `schemas/v1/policy-report.schema.json` |
 | `proof-bundle` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/proof-bundle.schema.json> | `schemas/v1/proof-bundle.schema.json` |
 | `release-manifest` | `v1` | reconc.release/v1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/release-manifest.schema.json> | `schemas/v1/release-manifest.schema.json` |
@@ -300,7 +303,7 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 ## Key invariants
 
 1. **Byte-stable private portable lockfile.** Two compiles of identical sources
-   in different clones or worktrees produce identical bytes. Format 6 uses `.`
+   in different clones or worktrees produce identical bytes. Format 7 uses `.`
    as its repository/discovery root marker and stores only logical source
    paths plus SHA-256 content digests, never raw source bodies or physical
    global-policy paths. Compiler emits canonical JSON (sorted keys, indent-2,
@@ -410,7 +413,7 @@ candidate insertion and digest ordering.
 ## Go-Only Action Plane (Draft)
 
 RECONC-0008 remains Draft. Reconc implements strict action
-authoring, deterministic legacy MCP lowering, one canonical format-6 action
+authoring, deterministic legacy MCP lowering, one canonical format-7 action
 plan, immutable typed matcher programs, a derived MCP compatibility view, and
 `reconc why action`. The transport-neutral pure evaluator now implements strict
 request normalization, exact predicates and precedence, provenance monotonicity,
@@ -567,12 +570,12 @@ LangChain tools and alternate MCP entries remain outside the gateway graph.
   rule applies. Additive and breaking shape changes both receive a new schema
   version; breaking semantic changes also require a superseding RFC.
 
-- **Published schema documents**: `internal/schema` owns all 40 Draft 2020-12
+- **Published schema documents**: `internal/schema` owns all 46 Draft 2020-12
   contracts as independently versioned registry entries. Each entry binds one
   local path, immutable release-tagged `$id`, release asset, SHA-256 digest,
   enterprise mirror path, current or legacy state, and input-only compatibility
-  aliases. Current policy authoring uses v4, custom-runtime manifests and
-  repository sync use v2, and current lockfiles use v6; v1-v5 lock schemas and
+  aliases. Current policy authoring uses v5, custom-runtime manifests and
+  repository sync use v2, and current lockfiles use v7; v1-v6 lock schemas and
   every other superseded artifact version remain
   validated inputs. Release output derives the complete schema inventory from
   the registry, byte-compares it locally, and verifies every canonical URL
@@ -593,7 +596,7 @@ LangChain tools and alternate MCP entries remain outside the gateway graph.
   canonical tools, selectors, effects, phases, conditions, decisions, failure
   policy, cache policy, budgets, approvals, detectors, ledger policy, defaults,
   and provenance. Legacy `mcp` authoring remains compatibility input and lowers
-  into the same plan. Format 6 contains
+  into the same plan. Format 7 contains
   `actions` and forbids a parallel `mcp` runtime representation; legacy v1-v5
   lock schemas remain immutable migration inputs.
 
@@ -736,7 +739,7 @@ and byte-compares the notice before checksums and provenance are accepted.
      budget dimensions do not trigger serialization.
    - `internal/runtime/lockfile.go` performs a 16 MiB bounded read and validates
      schema, version, repository root, migration state, and source freshness.
-     Current format-6 locks prove freshness from the complete lock digest plus
+     Current format-7 locks prove freshness from the complete lock digest plus
      one bounded source-bundle digest pass. Migrated legacy locks additionally
      reparse sources and prove exact embedded rule and canonical-action parity.
      Its strict recursive decoder is the single JSON-token boundary: duplicate

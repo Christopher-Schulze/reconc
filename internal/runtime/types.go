@@ -73,6 +73,8 @@ type Violation struct {
 	RequiredClaims    []string    `json:"required_claims"`
 	SourcePath        string      `json:"source_path,omitempty"`
 	SourceBlockID     string      `json:"source_block_id,omitempty"`
+	// challengeArgv is the challenge that would answer the violation.
+	challengeArgv []string
 }
 
 // IsBlocking reports whether this violation alone would force a
@@ -111,6 +113,7 @@ type CheckReport struct {
 	ViolationCount           int             `json:"violation_count"`
 	BlockingViolationCount   int             `json:"blocking_violation_count"`
 	Violations               []Violation     `json:"violations"`
+	challenges               []ChallengeOutcome
 	cacheableDecision        bool
 	claimRemediation         ClaimRemediationContext
 	stagedCommandRemediation bool

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/boundedexec"
+	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/workstate"
 )
@@ -82,13 +83,13 @@ func chooseBase(ctx context.Context, question baseQuestion) (Base, error) {
 		return Base{Commit: commit, Source: question.explicit}, nil
 	}
 	if question.head == workstate.Unborn {
-		return Base{Commit: workstate.Unborn, Source: "the empty repository"}, nil
+		return Base{Commit: workstate.Unborn, Source: challenge.EmptyRepository}, nil
 	}
 	if start := question.startHead; start == workstate.Unborn {
-		return Base{Commit: start, Source: "the start of this session"}, nil
+		return Base{Commit: start, Source: challenge.SessionStart}, nil
 	} else if start != "" {
 		if _, err := git(ctx, question.root, "merge-base", "--is-ancestor", start, question.head); err == nil {
-			return Base{Commit: start, Source: "the start of this session"}, nil
+			return Base{Commit: start, Source: challenge.SessionStart}, nil
 		}
 	}
 	changed, err := question.changedSinceHead()
@@ -96,21 +97,21 @@ func chooseBase(ctx context.Context, question baseQuestion) (Base, error) {
 		return Base{}, err
 	}
 	if changed {
-		return Base{Commit: question.head, Source: "the last commit"}, nil
+		return Base{Commit: question.head, Source: challenge.LastCommit}, nil
 	}
 	if upstream := resolveCommit(ctx, question.root, "@{upstream}"); upstream != "" {
 		output, err := git(ctx, question.root, "merge-base", upstream, question.head)
 		if common := strings.TrimSpace(output); err == nil && common != "" && common != question.head {
-			return Base{Commit: common, Source: "the upstream branch"}, nil
+			return Base{Commit: common, Source: challenge.UpstreamBranch}, nil
 		}
 	}
 	if parent := resolveCommit(ctx, question.root, question.head+"^1"); parent != "" {
-		return Base{Commit: parent, Source: "the parent commit"}, nil
+		return Base{Commit: parent, Source: challenge.ParentCommit}, nil
 	}
 	if shallow, err := git(ctx, question.root, "rev-parse", "--is-shallow-repository"); err == nil && strings.TrimSpace(shallow) == "true" {
 		return Base{}, errors.New("this shallow clone does not contain the parent commit; fetch it or name one with --base")
 	}
-	return Base{Commit: workstate.Unborn, Source: "the empty repository"}, nil
+	return Base{Commit: workstate.Unborn, Source: challenge.EmptyRepository}, nil
 }
 
 // changedFile is one path that differs between the base and the worktree.

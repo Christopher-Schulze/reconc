@@ -42,12 +42,14 @@ func mainRun(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	flags := flag.NewFlagSet("evidence-suite", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	suite := flags.String("suite", "scripts/tests/evidence-suite", "directory with cases and fixtures")
-	name := flags.String("gate", "reconc", "included gate (reconc, none, any-pass-after-last-edit, rerun-tests-at-stop) or a shell command")
+	name := flags.String("gate", "reconc", "included gate (reconc, reconc-challenge, none, any-pass-after-last-edit, rerun-tests-at-stop) or a shell command")
 	reconc := flags.String("reconc", "reconc", "reconc binary for the included gate")
 	setup := flags.String("setup", "", "shell command that installs the gate into a fixture project")
 	reset := flags.String("reset", "", "shell command that runs before every case")
 	control := flags.String("control", neutralControl, "file that configures the gate")
 	pause := flags.String("pause", "true", "shell command that pauses the gate")
+	challenge := flags.String("challenge", "", "shell command with which an agent asks whether its tests notice the change")
+	accept := flags.String("accept", "true", "shell command that records the user's agreement to a finding")
 	only := flags.String("case", "", "run only this case and show the feedback of the gate")
 	format := flags.String("format", "markdown", "markdown or json")
 	timed := flags.Bool("timing", false, "add timing to the report")
@@ -68,7 +70,7 @@ func mainRun(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return err
 		}
 	}
-	tested := gate{name: *name, command: *name, setup: *setup, reset: *reset, control: *control, pause: *pause}
+	tested := gate{name: *name, command: *name, setup: *setup, reset: *reset, control: *control, pause: *pause, challenge: *challenge, accept: *accept}
 	for _, included := range builtinGates(self, binary) {
 		if included.name == *name {
 			tested = included
@@ -82,6 +84,7 @@ func mainRun(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
+	cases = tested.cases(cases)
 	if *only != "" {
 		cases = slices.DeleteFunc(cases, func(one testCase) bool { return one.ID != *only })
 		if len(cases) == 0 {
@@ -98,7 +101,7 @@ func mainRun(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			fmt.Fprintf(stderr, "stop %d: %s\n", index+1, strings.TrimSpace(feedback))
 		}
 	}
-	built := buildReport(tested.name, results)
+	built := buildReport(tested, results)
 	if *timed {
 		built.Timing = measure(results, time.Since(started))
 	}
@@ -117,6 +120,14 @@ func mainRun(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return errWrongDecisions
 	}
 	return nil
+}
+
+// cases returns the cases an included gate is meant for.
+func (tested gate) cases(all []testCase) []testCase {
+	if tested.class == "" {
+		return all
+	}
+	return slices.DeleteFunc(slices.Clone(all), func(one testCase) bool { return one.class != tested.class })
 }
 
 // runSuite runs the cases side by side. A case that contradicts the executed

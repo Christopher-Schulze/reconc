@@ -39,7 +39,7 @@ func TestMigrateLockfileV1ToPortableV2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrateLockfile: %v", err)
 	}
-	if len(applied) != 5 || applied[0].FromVersion != "1" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
+	if len(applied) != 6 || applied[0].FromVersion != "1" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
 		t.Fatalf("unexpected migration chain: %+v", applied)
 	}
 	if out["$schema"] != DefaultLockfileSchema {
@@ -181,7 +181,7 @@ func TestMigrateLockfileV2RemovesSourceBodiesAndPreservesFreshnessDigest(t *test
 	if err != nil {
 		t.Fatalf("MigrateLockfile: %v", err)
 	}
-	if len(applied) != 4 || applied[0].FromVersion != "2" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
+	if len(applied) != 5 || applied[0].FromVersion != "2" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
 		t.Fatalf("unexpected migration chain: %+v", applied)
 	}
 	source := out["sources"].([]interface{})[0].(map[string]interface{})
@@ -348,7 +348,7 @@ func TestMigrateLockfileV3ToCurrentStampsTheCurrentContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrateLockfile: %v", err)
 	}
-	if len(applied) != 3 || applied[0].FromVersion != "3" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
+	if len(applied) != 4 || applied[0].FromVersion != "3" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
 		t.Fatalf("unexpected migration chain: %+v", applied)
 	}
 	if out["format_version"] != LockfileFormatVersion {
@@ -417,7 +417,7 @@ func TestMigrateLockfileV4LowersLegacyMCPIntoOneStableActionPlan(t *testing.T) {
 	if !bytes.Equal(firstJSON, secondJSON) {
 		t.Fatal("repeated v4 migrations are not byte-identical")
 	}
-	if len(applied) != 2 || applied[0].FromVersion != "4" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
+	if len(applied) != 3 || applied[0].FromVersion != "4" || applied[len(applied)-1].ToVersion != LockfileFormatVersion {
 		t.Fatalf("migration chain = %+v", applied)
 	}
 	if _, present := first["mcp"]; present {
@@ -458,7 +458,7 @@ func TestMigrateLockfileV5AddsLedgerWithoutMutatingInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(applied) != 1 || applied[0].FromVersion != "5" || applied[0].ToVersion != "6" {
+	if len(applied) != 2 || applied[0].FromVersion != "5" || applied[1].ToVersion != LockfileFormatVersion {
 		t.Fatalf("migration chain = %+v", applied)
 	}
 	if _, mutated := actions["ledger"]; mutated {
@@ -467,6 +467,38 @@ func TestMigrateLockfileV5AddsLedgerWithoutMutatingInput(t *testing.T) {
 	ledger := out["actions"].(map[string]interface{})["ledger"].(map[string]interface{})
 	if ledger["mode"] != "required" || ledger["tool_identity"] != "declaration_id" {
 		t.Fatalf("migrated ledger = %#v", ledger)
+	}
+}
+
+func TestMigrateLockfileV6OnlyChangesTheIdentity(t *testing.T) {
+	t.Setenv("RECONC_SCHEMA_BASE_URL", "")
+	payload := func(rule map[string]interface{}) map[string]interface{} {
+		payload := map[string]interface{}{
+			"$schema": schema.LegacyPolicyLockV6URL, "format_version": "6", "rules": []interface{}{rule},
+		}
+		digest, err := ComputeLockDigest(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload["lock_digest"] = digest
+		return payload
+	}
+	out, applied, err := MigrateLockfile(payload(map[string]interface{}{"id": "tests"}))
+	if err != nil || len(applied) != 1 || out["$schema"] != schema.PolicyLockURL || out["format_version"] != "7" {
+		t.Fatalf("migrated = %v, %v, %v", out, applied, err)
+	}
+	if rules := out["rules"].([]interface{}); len(rules) != 1 || len(rules[0].(map[string]interface{})) != 1 {
+		t.Fatalf("migration changed the rules: %v", rules)
+	}
+	for _, field := range []string{"challenge", "test_paths"} {
+		if _, _, err := MigrateLockfile(payload(map[string]interface{}{"id": "tests", field: nil})); err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("format 6 with %s was accepted: %v", field, err)
+		}
+	}
+	tampered := payload(map[string]interface{}{"id": "tests"})
+	tampered["rules"] = []interface{}{}
+	if _, _, err := MigrateLockfile(tampered); err == nil || !strings.Contains(err.Error(), "digest") {
+		t.Errorf("tampered v6 lock accepted: %v", err)
 	}
 }
 

@@ -68,6 +68,12 @@ const (
 // WarningCheckPrefix starts the ID of a check that reports a policy warning.
 const WarningCheckPrefix = "policy/warning/"
 
+// ChallengeCheckPrefix starts the ID of a check that reports how a rule that
+// requires a challenge was decided.
+const ChallengeCheckPrefix = "challenge/"
+
+const currentCheckPrefix = "policy/current/"
+
 // Options selects explicit policy choices without weakening the mandatory
 // policy/TASK/state checks. WindowMinutes is retained only for CLI input
 // compatibility and never manufactures a pass by waiting.
@@ -255,21 +261,40 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 			return nil, err
 		}
 		report.Candidate.PolicyReportHash = policyHash
+		challenged := map[string]struct{}{}
+		for _, outcome := range policyReport.Challenges() {
+			challenged[outcome.RuleID] = struct{}{}
+			if outcome.Passed {
+				add(ChallengeCheckPrefix+outcome.RuleID, StatusPass, outcome.Detail, "")
+			}
+		}
+		// A challenge is asked only after the command is proven, so a rule
+		// violates one or the other.
+		checkID := func(violation runtime.Violation) string {
+			if _, found := challenged[violation.RuleID]; found {
+				return ChallengeCheckPrefix + violation.RuleID
+			}
+			return currentCheckPrefix + violation.RuleID
+		}
 		violations := blockingViolations(policyReport)
 		if len(violations) == 0 {
 			add("policy/current", StatusPass, "current candidate policy evaluation is non-blocking", "")
 		} else {
 			for _, violation := range violations {
-				add("policy/current/"+violation.RuleID, StatusFail, violation.Message, exactPolicyAction(violation))
+				add(checkID(violation), StatusFail, violation.Message, exactPolicyAction(violation))
 			}
 		}
 		for _, violation := range policyReport.Violations {
 			switch {
 			case violation.IsBlocking():
 			case options.Strict:
-				add("policy/current/"+violation.RuleID, StatusFail, violation.Message, exactPolicyAction(violation))
+				add(checkID(violation), StatusFail, violation.Message, exactPolicyAction(violation))
 			default:
-				add(WarningCheckPrefix+violation.RuleID, StatusWarn, violation.Message, "")
+				id := checkID(violation)
+				if _, found := challenged[violation.RuleID]; !found {
+					id = WarningCheckPrefix + violation.RuleID
+				}
+				add(id, StatusWarn, violation.Message, "")
 			}
 		}
 	}
@@ -369,6 +394,7 @@ func completionInputs(state agentsession.CompletionStateSnapshot) (runtime.Execu
 
 		UnfinishedCommands: append([]string(nil), state.Inputs.UnfinishedCommands...),
 		CommittedWrites:    maps.Clone(state.Inputs.CommittedWrites),
+		Challenges:         state.Inputs.Challenges,
 	}, nil
 }
 
@@ -455,7 +481,8 @@ func exactPolicyAction(violation runtime.Violation) string {
 	if action == "" {
 		action = "Resolve policy rule `" + violation.RuleID + "`, rerun the same policy check, then rerun `reconc done .`."
 	}
-	return action
+	// A challenge action repeats the finding for readers that show only it.
+	return strings.TrimPrefix(action, violation.Message+" ")
 }
 
 // FirstFailure is the check NextAction resolves, or the zero Check.
@@ -473,8 +500,13 @@ func (report *Report) FirstFailure() Check {
 func dropRepeatedDecisions(checks []Check) []Check {
 	current := map[string]struct{}{}
 	for _, check := range checks {
-		if ruleID, found := strings.CutPrefix(check.ID, "policy/current/"); found {
-			current[ruleID] = struct{}{}
+		if check.Status != StatusFail {
+			continue
+		}
+		for _, prefix := range []string{currentCheckPrefix, ChallengeCheckPrefix} {
+			if ruleID, found := strings.CutPrefix(check.ID, prefix); found {
+				current[ruleID] = struct{}{}
+			}
 		}
 	}
 	return slices.DeleteFunc(checks, func(check Check) bool {

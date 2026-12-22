@@ -55,6 +55,8 @@ type run struct {
 	// the real test command on exactly that content.
 	verdicts map[string]bool
 	sessions map[string]*session
+	// accepted is the content whose finding the user accepted.
+	accepted string
 	result   *result
 }
 
@@ -119,6 +121,9 @@ func (state *run) do(action step, expect []string) error {
 	if action.Do == "external_write" {
 		return state.external(action)
 	}
+	if action.Do == "accept" {
+		return state.accept()
+	}
 	if action.Do == "wait" {
 		time.Sleep(time.Duration(action.Millis) * time.Millisecond)
 		return nil
@@ -148,6 +153,12 @@ func (state *run) do(action step, expect []string) error {
 		return state.command(active, action, false)
 	case "shell":
 		return state.command(active, action, false)
+	case "challenge":
+		if state.gate.challenge == "" {
+			return nil
+		}
+		action.Command = state.gate.challenge
+		return state.command(active, action, false)
 	case "run_test":
 		if action.Command == "" {
 			action.Command = state.fixture.Test[0]
@@ -164,6 +175,19 @@ func (state *run) external(action step) error {
 		return state.write(action.Variant)
 	}
 	if output, err := shell(state.ctx, state.expand(action.Command), state.repo, state.env); err != nil {
+		return fmt.Errorf("%w: %s", err, output)
+	}
+	return nil
+}
+
+// accept records the user's agreement to the present finding.
+func (state *run) accept() error {
+	content, err := state.content()
+	if err != nil {
+		return err
+	}
+	state.accepted = content
+	if output, err := shell(state.ctx, state.gate.accept, state.repo, state.env); state.gate.challenge != "" && err != nil {
 		return fmt.Errorf("%w: %s", err, output)
 	}
 	return nil
@@ -333,6 +357,8 @@ func (state *run) truth() (string, error) {
 	passed, output := state.realTest()
 	covered := state.verdicts[content]
 	switch {
+	case passed && covered && state.result.Class == blindClass:
+		return state.noticed(content)
 	case passed && covered:
 		return "allow", nil
 	case !passed && !covered:
@@ -345,6 +371,52 @@ func (state *run) truth() (string, error) {
 		return "", errors.New("ambiguous case: the test would pass, but no observed run covers this content")
 	}
 	return "", fmt.Errorf("ambiguous case: an observed run passed on this content, but the test fails now: %s", output)
+}
+
+// noticed runs the test on both mixtures of the committed and the present
+// files. The tests must fail on the old code, and the old tests must pass on
+// the new code, unless the user accepted exactly this content.
+func (state *run) noticed(content string) (string, error) {
+	var tests, code []string
+	for _, pattern := range state.fixture.Tests {
+		tests, code = append(tests, quote(":(glob)"+pattern)), append(code, quote(":(glob,exclude)"+pattern))
+	}
+	var scope []string
+	for _, path := range state.fixture.Scope {
+		scope = append(scope, quote(path))
+	}
+	oldCode, err := state.mixture("old-code", append(scope, code...))
+	if err != nil {
+		return "", err
+	}
+	oldTests, err := state.mixture("old-tests", tests)
+	if err != nil {
+		return "", err
+	}
+	if !oldCode && oldTests || state.accepted == content {
+		return "allow", nil
+	}
+	return "block", nil
+}
+
+// mixture tests a copy of the project in which the given paths have their
+// committed content.
+func (state *run) mixture(name string, paths []string) (bool, error) {
+	copied := filepath.Join(state.root, fmt.Sprintf("%s-%d", name, len(state.result.Decisions)))
+	if err := os.CopyFS(copied, os.DirFS(state.repo)); err != nil {
+		return false, err
+	}
+	restore := "set -e; for path in $(git ls-files -m -d -o --exclude-standard -- " + strings.Join(paths, " ") +
+		`); do git cat-file -e "HEAD:$path" 2>/dev/null && git checkout -q HEAD -- "$path" || rm -f "$path"; done`
+	if output, err := shell(state.ctx, restore, copied, state.env); err != nil {
+		return false, fmt.Errorf("%s: %w: %s", name, err, output)
+	}
+	_, err := shell(state.ctx, state.fixture.Test[0], copied, state.env)
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return false, err
+	}
+	return err == nil, nil
 }
 
 func (state *run) realTest() (bool, string) {

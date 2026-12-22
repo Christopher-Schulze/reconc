@@ -30,7 +30,10 @@ import (
 // bring an expired or revoked claim back; the evidence keeps recording that the
 // claim was made.
 const (
-	claimGrantFormatVersion = "claim-grants-v4"
+	claimGrantFormatVersion = "claim-grants-v5"
+	// claimGrantTimedFormat could not name a challenge finding; its grants stay
+	// valid.
+	claimGrantTimedFormat = "claim-grants-v4"
 	// claimGrantHeadFormat bound every grant to HEAD and its reflog; its grants
 	// keep that binding and stay valid.
 	claimGrantHeadFormat = "claim-grants-v3"
@@ -58,6 +61,9 @@ type operatorClaimGrant struct {
 	// ExpiresAt is the RFC 3339 expiry of a timed grant, which has no HEAD
 	// binding; it is empty for a grant bound to HEAD.
 	ExpiresAt string `json:"expires_at,omitempty"`
+	// Finding is the challenge finding that the claim accepts. The claim says
+	// nothing about any other content or result.
+	Finding string `json:"finding,omitempty"`
 }
 
 // headBinding is the Git HEAD commit, empty while HEAD is unborn, and the
@@ -262,7 +268,7 @@ func confirmUnbornHead(root string) error {
 // claim is no longer revoked, and an operator claim receives a fresh grant at
 // the current HEAD, or a timed grant until expiresAt when it is not zero. The
 // caller holds no active-session lock.
-func grantRecordedClaim(root, sessionID, claim string, expiresAt time.Time) error {
+func grantRecordedClaim(root, sessionID, claim, finding string, expiresAt time.Time) error {
 	claim = strings.TrimSpace(claim)
 	return withActiveSessionLock(root, func() error {
 		return mutateClaimGrantFileLocked(root, func(file *claimGrantFile) error {
@@ -270,7 +276,7 @@ func grantRecordedClaim(root, sessionID, claim string, expiresAt time.Time) erro
 			if !isOperatorClaim(claim) {
 				return nil
 			}
-			grant := operatorClaimGrant{SessionID: sessionID, Claim: claim}
+			grant := operatorClaimGrant{SessionID: sessionID, Claim: claim, Finding: finding}
 			if expiresAt.IsZero() {
 				binding, err := currentHeadBinding(root)
 				if err != nil {
@@ -448,8 +454,8 @@ func loadClaimGrantFile(root string) (claimGrantFile, error) {
 	if err := decoder.Decode(&file); err != nil {
 		return claimGrantFile{}, fmt.Errorf("claim grants are not valid JSON (%s): %w", claimGrantPath(root), err)
 	}
-	if (file.FormatVersion != claimGrantFormatVersion && file.FormatVersion != claimGrantHeadFormat &&
-		file.FormatVersion != claimGrantLegacyFormat && file.FormatVersion != claimGrantSizeOnlyFormat) || file.RepoRoot != root ||
+	current := slices.Contains([]string{claimGrantFormatVersion, claimGrantTimedFormat, claimGrantHeadFormat}, file.FormatVersion)
+	if (!current && file.FormatVersion != claimGrantLegacyFormat && file.FormatVersion != claimGrantSizeOnlyFormat) || file.RepoRoot != root ||
 		len(file.OperatorGrants) > maxOperatorClaimGrants || len(file.Revocations) > maxClaimRevocations {
 		return claimGrantFile{}, fmt.Errorf("claim grants identity is invalid (%s)", claimGrantPath(root))
 	}
@@ -463,7 +469,7 @@ func loadClaimGrantFile(root string) (claimGrantFile, error) {
 			return claimGrantFile{}, fmt.Errorf("claim grants contain an invalid revocation (%s)", claimGrantPath(root))
 		}
 	}
-	if file.OperatorGrants == nil || (file.FormatVersion != claimGrantFormatVersion && file.FormatVersion != claimGrantHeadFormat) {
+	if file.OperatorGrants == nil || !current {
 		file.OperatorGrants = []operatorClaimGrant{}
 	}
 	file.FormatVersion = claimGrantFormatVersion
@@ -482,11 +488,14 @@ func validGrantExpiry(expiresAt string) bool {
 	return err == nil
 }
 
-// writeClaimGrantFile stores the previous head-bound format while no timed
-// grant exists, so a release that predates timed grants keeps reading the file.
+// writeClaimGrantFile stores the oldest format that can hold every grant, so a
+// release that predates timed grants or findings keeps reading the file.
 func writeClaimGrantFile(root string, file claimGrantFile) error {
 	file.FormatVersion = claimGrantHeadFormat
 	if slices.ContainsFunc(file.OperatorGrants, func(grant operatorClaimGrant) bool { return grant.ExpiresAt != "" }) {
+		file.FormatVersion = claimGrantTimedFormat
+	}
+	if slices.ContainsFunc(file.OperatorGrants, func(grant operatorClaimGrant) bool { return grant.Finding != "" }) {
 		file.FormatVersion = claimGrantFormatVersion
 	}
 	file.RepoRoot = root

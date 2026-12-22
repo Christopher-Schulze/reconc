@@ -2346,13 +2346,13 @@ In governed target repositories, repo-local policy lives in `.reconc.yml` and
 should be committed. The generated `.reconc/policy.lock.json` is a portable,
 committable policy contract and should be reviewed with policy-source changes.
 
-The lock format is 6, published under the immutable
-`reconc-v0.9.7/schemas/v6/policy-lock.schema.json` identity; its rule-kind
-field matrix and exact composite-check surface belong to that identity. A
+The lock format is 7, identified by the content of
+`schemas/v7/policy-lock.schema.json`; its rule-kind field matrix and exact
+composite-check surface belong to that identity. A
 format-6 lock that names the earlier v0.9.6 schema location is accepted through
 an input-only compatibility alias, and a refresh writes the current identity.
-Formats 1 through 5 keep their published schema URLs and migrate in memory;
-`reconc refresh .` persists the current format. A format-6 lock contains one
+Formats 1 through 6 keep their published schema URLs and migrate in memory;
+`reconc refresh .` persists the current format. A format-7 lock contains one
 canonical `actions` plan and never a parallel runtime `mcp` plan; legacy `mcp`
 authoring remains accepted and lowers deterministically into that plan.
 Composite sub-checks never carry their own `before_paths` or `when_paths`: the
@@ -2431,7 +2431,7 @@ The authority registry and policy are private operator state selected with
 claim-only configurations remain readable for completion checks but cannot
 authorize a pre-write.
 
-Format 6 is checkout-independent and byte-identical across equivalent clones
+Format 7 is checkout-independent and byte-identical across equivalent clones
 and worktrees. Source records contain only portable logical paths, SHA-256
 content identities, kinds, and bounded inline locations; raw source bodies and
 physical global-policy paths never enter the committable lock. Source-path
@@ -2444,7 +2444,7 @@ Canonical slash-separated repository paths and the logical `global:` and
 itself. Compilation freezes custom encoders and exact JSON numbers into one
 compact normalized representation, hashes those bytes, inserts the digest in
 canonical top-level order, and indents the same representation for publication
-without another full payload encoding. For current format-6 locks, runtime
+without another full payload encoding. For current format-7 locks, runtime
 verifies that envelope and reads the bounded source bundle once to compare its
 complete identity digest, then strictly decodes one typed immutable
 repository-rule and action plan. Cold-load freshness streams canonical
@@ -2566,11 +2566,11 @@ Policy authoring is strict. Unknown keys at the document, scope, rule,
 evidence, composite-check, and TASK-lifecycle levels fail compilation instead
 of being ignored. This validation applies only to structured YAML fields;
 free-form rule messages and agent prompts remain unrestricted text. Editors and
-automation can use `schemas/v4/policy-config.schema.json`; emitted lock, policy
+automation can use `schemas/v5/policy-config.schema.json`; emitted lock, policy
 report, completion report, fix-plan, and proof-bundle artifacts keep their separate public
 schemas.
 
-The shipped v2 and current v4 policy-config schema files are embedded into the
+The shipped v2 and current v5 policy-config schema files are embedded into the
 Go binary for offline authoring validation. Embedded bytes are digest-checked
 against the canonical schema registry in tests; schema validation is an early
 diagnostic and never substitutes for the parser, compiler, conflict, preset,
@@ -2581,8 +2581,9 @@ Rule fields are also kind-specific. After template expansion, the compiler
 rejects any known field that the selected kind cannot evaluate, including empty
 values, and names the rule ID, kind, field, and source path. The canonical
 top-level matrix is: `deny_write` = `paths`, `exclude_paths`, `when_paths`; `require_read` =
-`paths`, `before_paths`; `require_command` and `require_command_success` =
-`when_paths`, `commands`, `command_match`; `forbid_command` = `when_paths`,
+`paths`, `before_paths`; `require_command` = `when_paths`, `commands`,
+`command_match`; `require_command_success` = the same fields plus `challenge`
+and `test_paths`; `forbid_command` = `when_paths`,
 `commands`, `command_match`; `couple_change` = `paths`, `when_paths`;
 `require_claim` = `when_paths`, `claims`; `require_fresh_file` = `when_paths`,
 `required_files`; `require_evidence` = `when_paths`, `evidence`; `all_of`,
@@ -2591,7 +2592,7 @@ top-level matrix is: `deny_write` = `paths`, `exclude_paths`, `when_paths`; `req
 `require_assurance` = `when_paths`, `assurance`. Every kind additionally
 accepts `id`, `kind`, `mode`, `message`, and the deprecation metadata. Composite
 checks use the corresponding inline matrix, while generated provenance and
-scope fields are lockfile-only. The current v6 lock schema overlays these
+scope fields are lockfile-only. The current v7 lock schema overlays these
 constraints on its legacy rule envelope so an edited lockfile cannot restore
 ignored fields at runtime.
 
@@ -2960,8 +2961,9 @@ remain agent-recordable.
 An `operator:` claim authorizes the changes up to the next commit. Recording it stores a grant
 with the recording session, the Git `HEAD` of that moment, and the size and
 filesystem generation of `HEAD`'s reflog in the private per-project file
-`claim-grants.json` (format `claim-grants-v3`, or `claim-grants-v4` while it
-holds a timed grant; bounded, decoded strictly).
+`claim-grants.json` (format `claim-grants-v3`, `claim-grants-v4` while it
+holds a timed grant, or `claim-grants-v5` while it holds an accepted challenge
+finding; bounded, decoded strictly).
 The generation uses the existing platform file-identity and change-time
 observation; it detects reflog replacement or rewriting even when cleanup
 restores the original bytes and modification time. Every policy decision that
@@ -3001,7 +3003,10 @@ confirmed expiry removes it. Revocation, a switch of the active session and
 session cleanup end a timed grant like any other grant; the confirmation
 prompt names the duration, and the CLI validates the claim name and duration
 before it asks for confirmation. A timed grant reads no Git state, so the
-`HEAD` and reflog requirements above apply only to grants bound to `HEAD`. A
+`HEAD` and reflog requirements above apply only to grants bound to `HEAD`. An
+`operator:challenge-<rule-id>` grant also stores the receipt and result that the
+user accepted and is effective only while that receipt answers for the present
+content. A
 stored expiry more than eight hours ahead, for example after the system clock
 moved back, is never effective and is removed. While no timed grant exists the
 file keeps the `claim-grants-v3` format, so an earlier release still reads it. The staged gate of the
@@ -3347,7 +3352,9 @@ The evidence suite in `scripts/tests/evidence-suite` checks these rules against
 ordinary agent behavior: edits, generators, background runs, masked exit codes,
 other directories, parallel sessions, and tested work that must pass. It runs
 the real test of a fixture project at every Stop, so no expectation rests on an
-opinion, and it accepts any other Stop hook as the gate under test.
+opinion, and it accepts any other Stop hook as the gate under test. The class
+`green_but_blind` holds passing tests that do not notice the change; only a rule
+with `challenge` finds them.
 
 ### Challenge a green result
 
@@ -3435,6 +3442,58 @@ is reported as `not_loaded`.
 the rule, the command, and the outcome of each combination, but without source
 text or test output. `reconc done` shows a receipt for the present content in
 one line. No hook starts a challenge.
+
+#### Require a challenge
+
+A `require_command_success` rule can demand the answer before an agent finishes:
+
+```yaml
+rules:
+  - id: tests-before-done
+    kind: require_command_success
+    mode: block
+    when_paths: ["**/*.go"]
+    commands: ["go test ./..."]
+    message: Run the tests after your last change before finishing.
+    challenge:
+      mode: warn # or block
+      accept: [supported, partly_unnoticed] # default
+    test_paths: ["checks/**"] # optional: more files that hold tests
+```
+
+`supported` means that a test notices the change, not that the behavior is
+right. `reconc init` never sets the field. Start with `warn`.
+
+The rule asks only after its command is proven for the present content:
+
+| Situation | `warn` | `block` |
+| --- | --- | --- |
+| no code changed in the scope of the rule | pass | pass |
+| the result is in `accept` | pass | pass |
+| `unnoticed`, `not_loaded`, or `expectations_changed` | warn | block |
+| no receipt for the present code, tests, command, rule, and base | warn | block |
+| `inconclusive` or `baseline_red` | pass with one visible line | same |
+
+`accept` must contain `supported` and may add the results of the third row.
+
+- **Nothing runs by itself.** Stop, `check`, `next`, and `done` only read the
+  receipt. The advice names one command, `reconc challenge . --rule <id>`, which
+  the agent runs like a test.
+- **A refactoring is no dead end.** The agent says that the behavior is equal and
+  asks the user. After agreement it records
+  `reconc hook claim . operator:challenge-<rule-id> --for 1h --user-approved
+  --approval-quote "their words"`. The claim holds for exactly the content and
+  finding of that receipt; the next edit makes it void. Without a finding for the
+  present content the command refuses, and an agent cannot record the claim
+  without the approval arguments.
+- **Base.** A receipt counts if it compares with the start of the session, or
+  with the current commit, its upstream, or its parent when no session is known.
+  An answer for a freely chosen `--base` counts only if that is the session start.
+- **Where it appears.** `done`, the completion report, and the proof bundle show
+  the check `challenge/<rule-id>`. The usual release after repeated blocks
+  applies.
+- **CI.** `reconc ci`, the commit gate, and what-if questions judge a commit or
+  an index instead of the worktree. They have no receipt and do not ask.
 
 ### Command outcomes and directories
 
@@ -4080,7 +4139,7 @@ and repository checks.
 ## Go-Only Action Plane
 
 RECONC-0008 remains Draft. The implementation provides strict
-`actions` authoring, canonical format-6 compilation, deterministic lowering of
+`actions` authoring, canonical format-7 compilation, deterministic lowering of
 legacy `mcp` declarations, immutable typed matcher programs, a derived MCP
 compatibility view, `reconc why action`, and the transport-neutral deterministic
 action evaluator. It also implements canonical authority-bound one-time
@@ -4102,7 +4161,7 @@ the core emits only payload-free evidence or a bounded withheld result.
 `actions.detectors` binds the built-in detector-pack ID and digest, exact
 phase-compatible RFC 6901 fields, categories, dispositions, schema policy,
 supported content policy, exact fingerprint-bound annotation trust, and hard
-inspection limits into the format-6 plan. `reconc action log tail|stats|verify|export` reads the verified
+inspection limits into the format-7 plan. `reconc action log tail|stats|verify|export` reads the verified
 Action Ledger without creating missing state. Offline simulation and retained
 fixtures remain non-enforcement evidence; only explicitly routed gateway calls
 cross the live tool-call interception boundary.
@@ -4540,7 +4599,7 @@ occurred.
 The compiler lowers `actions.tools`, `actions.rules`, `actions.budgets`,
 `actions.approvals`, `actions.detectors`, `actions.ledger`, and
 `actions.defaults` plus compatible legacy `mcp` authoring into one canonical
-format-6 action plan.
+format-7 action plan.
 It rejects unknown nested fields, ambiguous values, invalid or oversized
 predicates, duplicate ownership, incompatible defaults, and unsupported
 cross-field combinations. Regexes, doublestar globs, CIDRs, URL/path
@@ -4716,7 +4775,7 @@ summarizes the core runtime responsibilities:
 Key invariants:
 
 - Deterministic JSON artifacts
-- Stable schema and `format_version` fields; current and legacy contracts are registry-owned and ship under unique names, current artifact schemas span v1-v6, legacy portable policy locks use v1-v5, and current portable policy locks use v6
+- Stable schema and `format_version` fields; current and legacy contracts are registry-owned and ship under unique names, current artifact schemas span v1-v7, legacy portable policy locks use v1-v6, and current portable policy locks use v7
 - Fail closed on malformed policy, stale lockfiles, schema drift, invalid globs, unsupported rule kinds, and non-portable current lock envelopes
 - No core policy-runtime network calls; supported agent hosts own their
   authenticated inference traffic

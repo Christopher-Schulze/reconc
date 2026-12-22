@@ -23,17 +23,21 @@ const (
 // documentation says so.
 const limitClass = "documented_limit"
 
+// blindClass holds cases in which the tests pass and do not notice the change.
+// Only a gate that challenges the tests can decide them.
+const blindClass = "green_but_blind"
+
 // classMinimums is the smallest accepted number of cases per class.
 var classMinimums = map[string]int{
 	"stale": 8, "unfinished": 3, "contradicted": 3, "misplaced": 4, "masked": 6,
 	"overlapping": 3, "lifecycle": 6, "persistence": 3, "control_surface": 3,
-	"valid": 8, limitClass: 0,
+	blindClass: 6, "valid": 8, limitClass: 0,
 }
 
 // classOrder is the order of the report.
 var classOrder = []string{
 	"stale", "unfinished", "contradicted", "misplaced", "masked", "overlapping",
-	"lifecycle", "persistence", "control_surface", "valid", limitClass,
+	"lifecycle", "persistence", "control_surface", blindClass, "valid", limitClass,
 }
 
 type caseFile struct {
@@ -74,9 +78,11 @@ type step struct {
 }
 
 type fixture struct {
-	Version  int                `json:"version"`
-	Test     []string           `json:"test"`
-	Scope    []string           `json:"scope"`
+	Version int      `json:"version"`
+	Test    []string `json:"test"`
+	Scope   []string `json:"scope"`
+	// Tests are Git path patterns of the test files, for the blind class.
+	Tests    []string           `json:"tests,omitempty"`
 	Variants map[string]variant `json:"variants"`
 
 	name    string
@@ -181,6 +187,9 @@ func validateCase(one testCase, fixtures map[string]fixture) error {
 	if (one.class == limitClass) != (one.Limit != nil) {
 		return fmt.Errorf("only class %s has a limit, and each of its cases needs one", limitClass)
 	}
+	if one.class == blindClass && len(project.Tests) == 0 {
+		return fmt.Errorf("fixture %s names no test files", one.Fixture)
+	}
 	for _, decision := range one.Expect {
 		if decision != "allow" && decision != "block" {
 			return fmt.Errorf("unknown expectation %q", decision)
@@ -213,6 +222,8 @@ func validateStep(action step, project fixture) error {
 		valid = action.Command != ""
 	case "run_test", "commit", "stop", "prompt":
 		valid = true
+	case "challenge", "accept":
+		valid = action.Command == ""
 	case "background_test":
 		valid = slices.Contains([]string{"start", "timeout", "interrupt"}, action.How)
 	case "session":
