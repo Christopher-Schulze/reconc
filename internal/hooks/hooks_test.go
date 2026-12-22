@@ -475,8 +475,8 @@ func TestGenerateAntigravityIsValidJSON(t *testing.T) {
 		`"PostToolUse"`,
 		`"PostInvocation"`,
 		`"Stop"`,
-		`"matcher": "view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command"`,
-		`"matcher": "write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task"`,
+		`"matcher": "read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command"`,
+		`"matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task"`,
 		"antigravity-pre-invocation",
 		"antigravity-pre-tool-use",
 		"antigravity-post-tool-use",
@@ -488,10 +488,10 @@ func TestGenerateAntigravityIsValidJSON(t *testing.T) {
 			t.Fatalf("Antigravity hook template missing %q:\n%s", token, a.Content)
 		}
 	}
-	if got := matchersForEvent(t, a.Content, "reconc", "PreToolUse"); strings.Join(got, "|") != "write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task" {
+	if got := matchersForEvent(t, a.Content, "reconc", "PreToolUse"); strings.Join(got, "|") != "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task" {
 		t.Errorf("Antigravity PreToolUse matcher = %v", got)
 	}
-	if got := matchersForEvent(t, a.Content, "reconc", "PostToolUse"); strings.Join(got, "|") != "view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command" {
+	if got := matchersForEvent(t, a.Content, "reconc", "PostToolUse"); strings.Join(got, "|") != "read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command" {
 		t.Errorf("Antigravity PostToolUse matcher = %v", got)
 	}
 }

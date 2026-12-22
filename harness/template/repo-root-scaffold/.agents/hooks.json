@@ -16,7 +16,7 @@
             "type": "command"
           }
         ],
-        "matcher": "view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command"
+        "matcher": "read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command"
       }
     ],
     "PreInvocation": [
@@ -35,7 +35,7 @@
             "type": "command"
           }
         ],
-        "matcher": "write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task"
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task"
       }
     ],
     "Stop": [

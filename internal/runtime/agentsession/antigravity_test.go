@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"reconc.dev/reconc/internal/runtime"
 )
 
 func TestNormalizeAntigravityPayloadPreToolUseWrite(t *testing.T) {
@@ -292,6 +294,9 @@ func TestNormalizeAntigravityPayloadCoversEveryToolMapping(t *testing.T) {
 		wantTool string
 		wantPath string
 	}{
+		{name: "read", tool: "read_file", args: `"Path":"a.go"`, wantTool: "Read", wantPath: "a.go"},
+		{name: "write file", tool: "write_file", args: `"Path":"b.go","Content":"x"`, wantTool: "Write", wantPath: "b.go"},
+		{name: "edit file", tool: "edit_file", args: `"Path":"b.go","Target":"x","Replacement":"y"`, wantTool: "Write", wantPath: "b.go"},
 		{name: "view", tool: "view_file", args: `"AbsolutePath":"a.go"`, wantTool: "Read", wantPath: "a.go"},
 		{name: "write", tool: "write_to_file", args: `"TargetFile":"b.go"`, wantTool: "Write", wantPath: "b.go"},
 		{name: "multi replace", tool: "multi_replace_file_content", args: `"file_path":"c.go"`, wantTool: "Write", wantPath: "c.go"},
@@ -468,5 +473,35 @@ func TestAntigravityManageTaskSendInputIsDenied(t *testing.T) {
 				t.Fatalf("denial does not name send_input: stdout=%s stderr=%s", pre.Stdout, pre.Stderr)
 			}
 		})
+	}
+}
+
+func TestAntigravityReportedExitCodeDecidesTheOutcome(t *testing.T) {
+	repo := setupPolicyRepo(t)
+	for step, test := range []struct {
+		result   string
+		want     string
+		exitCode int
+	}{
+		{result: `Command exited with code 0.\n\nCommand output:\nok`, want: runtime.CommandOutcomeSuccess},
+		{result: `Command exited with code 1.\n\nCommand output:\nCommand exited with code 0.`, want: runtime.CommandOutcomeFailure, exitCode: 1},
+	} {
+		session := fmt.Sprintf("ag-exit-%d", step)
+		call := fmt.Sprintf(`"conversationId":%q,"stepIdx":1,"toolCall":{"id":"t","name":"run_command","args":{"CommandLine":"make test"}}`, session)
+		if pre := RunAntigravityPreToolUse(repo, []byte(`{`+call+`}`)); !strings.Contains(pre.Stdout, `"decision":"allow"`) {
+			t.Fatalf("pre = %+v", pre)
+		}
+		RunAntigravityPostToolUse(repo, []byte(`{`+call+`,"error":"","result":"`+test.result+`"}`))
+		state, err := LoadSessionState(repo, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(state.CommandResults) != 1 {
+			t.Fatalf("results = %+v", state.CommandResults)
+		}
+		got := state.CommandResults[0]
+		if got.Outcome != test.want || got.ExitCode == nil || *got.ExitCode != test.exitCode {
+			t.Fatalf("result %q recorded as %+v", test.result, got)
+		}
 	}
 }

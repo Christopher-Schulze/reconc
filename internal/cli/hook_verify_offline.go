@@ -727,7 +727,7 @@ func hookVerificationPayload(kind, repo string) ([]byte, error) {
 	case hooks.KindDSH:
 		payload = map[string]interface{}{"hook_event_name": "tools/pre-execute", "session_id": "verify-dsh", "cwd": repo, "tool_name": "write", "tool_input": map[string]interface{}{"file_path": "forbidden.txt", "content": "candidate"}, "tool_call_id": "call-1", "root_call_id": "call-1", "agent_id": "verify-agent"}
 	case hooks.KindAntigravity:
-		payload = map[string]interface{}{"conversationId": "verify-antigravity", "stepIdx": 1, "toolCall": map[string]interface{}{"name": "write_to_file", "args": map[string]interface{}{"TargetFile": "forbidden.txt"}}}
+		payload = map[string]interface{}{"conversationId": "verify-antigravity", "stepIdx": 1, "toolCall": map[string]interface{}{"name": "write_file", "args": map[string]interface{}{"Path": "forbidden.txt", "Content": "candidate"}}}
 	case hooks.KindKimiCode:
 		payload = map[string]interface{}{"hook_event_name": "PreToolUse", "session_id": "verify-kimi", "cwd": repo, "tool_name": "Write", "tool_input": map[string]interface{}{"path": "forbidden.txt"}, "tool_call_id": "call-1"}
 	case hooks.KindZCode:

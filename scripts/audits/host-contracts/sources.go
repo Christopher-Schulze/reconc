@@ -338,40 +338,50 @@ func validateSourceURL(raw string) error {
 	}
 	switch u.Host {
 	case "raw.githubusercontent.com", "learn.chatgpt.com", "developers.openai.com",
-		"cursor.com", "docs.devin.ai", "code.claude.com", "antigravity.google",
-		"moonshotai.github.io", "docs.x.ai", "zcode.z.ai", "git-scm.com", "docs.github.com":
+		"docs.devin.ai", "code.claude.com", "antigravity.google",
+		"moonshotai.github.io", "docs.grok.com", "zcode.z.ai", "git-scm.com", "docs.github.com":
 		return nil
 	default:
 		return fmt.Errorf("unrecognized source origin %q", u.Host)
 	}
 }
 
+// fetchSource loads one source and repeats once after a transient failure.
 func fetchSource(ctx context.Context, client *http.Client, source sourceProbe) ([]byte, error) {
+	body, transient, err := fetchSourceOnce(ctx, client, source)
+	if err != nil && transient && ctx.Err() == nil {
+		body, _, err = fetchSourceOnce(ctx, client, source)
+	}
+	return body, err
+}
+
+func fetchSourceOnce(ctx context.Context, client *http.Client, source sourceProbe) ([]byte, bool, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source.URL, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	request.Header.Set("Accept", "text/markdown,text/plain,text/html")
 	request.Header.Set("User-Agent", "Reconc-host-contract-review/1")
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("fetch source: %w", err)
+		return nil, true, fmt.Errorf("fetch source: %w", err)
 	}
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, maxSourceBytes+1))
 	closeErr := response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("source HTTP status %d", response.StatusCode)
+		return nil, response.StatusCode >= 500, fmt.Errorf("source HTTP status %d", response.StatusCode)
 	}
 	if readErr != nil {
-		return nil, fmt.Errorf("read source: %w", readErr)
+		return nil, true, fmt.Errorf("read source: %w", readErr)
 	}
 	if closeErr != nil {
-		return nil, fmt.Errorf("close source: %w", closeErr)
+		return nil, true, fmt.Errorf("close source: %w", closeErr)
 	}
 	if len(body) > maxSourceBytes {
-		return nil, errors.New("source exceeds 2 MiB byte limit")
+		return nil, false, errors.New("source exceeds 2 MiB byte limit")
 	}
-	return normalizeSource(body, source.Normalization)
+	text, err := normalizeSource(body, source.Normalization)
+	return text, false, err
 }
 
 func normalizeSource(body []byte, mode string) ([]byte, error) {
@@ -405,7 +415,7 @@ func normalizeSource(body []byte, mode string) ([]byte, error) {
 	return []byte(text), nil
 }
 
-func compareSource(ctx context.Context, client *http.Client, host string, source sourceProbe) comparison {
+func compareSource(ctx context.Context, client *http.Client, root, host string, source sourceProbe) comparison {
 	row := comparison{Host: host, Surface: source.ID, Kind: "upstream", URL: source.URL,
 		BaselineURL: source.BaselineURL, ExpectedSHA256: source.SHA256}
 	body, err := fetchSource(ctx, client, source)
@@ -414,19 +424,31 @@ func compareSource(ctx context.Context, client *http.Client, host string, source
 		return row
 	}
 	contract, missing := contractSections(body, source.Sections)
+	if missing = append(missing, missingMarkers(contract, source)...); len(missing) > 0 {
+		// An incomplete extract has no digest a baseline could be compared to.
+		row.Status, row.MissingMarkers = "marker_missing", missing
+		return row
+	}
 	completeComparison(&row, contract, nil, func(contract []byte) string {
 		return contractDigest(contract, source.Normalization)
 	})
+	if row.Status == "changed" {
+		row.Changes, err = reviewChanges(ctx, client, root, host, source, contract)
+		if err != nil {
+			row.Changes = []string{"The changed text could not be listed: " + err.Error()}
+		}
+	}
+	return row
+}
+
+func missingMarkers(contract []byte, source sourceProbe) []string {
+	var missing []string
 	for _, marker := range source.RequiredMarkers {
 		if !bytes.Contains(contract, []byte(marker)) {
 			missing = append(missing, marker)
 		}
 	}
-	if len(missing) > 0 {
-		row.MissingMarkers = missing
-		row.Status = "changed"
-	}
-	return row
+	return missing
 }
 
 // contractSections extracts the configured sections in order, separated by

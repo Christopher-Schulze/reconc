@@ -42,19 +42,22 @@ func TestMaintenanceWorkflowIsolation(t *testing.T) {
 	if !ok || len(workflow.Jobs) != 1 || job.Timeout < 1 || job.Timeout > 8 {
 		t.Fatal("maintenance job missing or unbounded")
 	}
-	compared, uploaded, surfaced := false, false, false
+	compared, uploaded, noticed, surfaced := false, false, false, false
 	for _, step := range job.Steps {
 		if step.ID == "compare" {
-			compared = step.ContinueOnError && step.Run == `"$RUNNER_TEMP/host-contracts" --check-upstream > host-contract-report.json`
+			compared = !step.ContinueOnError && strings.Contains(step.Run, `"$RUNNER_TEMP/host-contracts" --check-upstream > host-contract-report.json || status=$?`)
 		}
 		if strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
 			uploaded = strings.Contains(step.If, "always()") && step.With["path"] == "host-contract-report.json"
 		}
-		if strings.Contains(step.If, "steps.compare.outcome == 'failure'") && strings.Contains(step.Run, "exit 1") {
-			surfaced = true
+		if step.If == "steps.compare.outputs.status == '2'" {
+			noticed = strings.Contains(step.Run, "::notice::") && !strings.Contains(step.Run, "exit")
+		}
+		if step.If == "steps.compare.outputs.status != '0' && steps.compare.outputs.status != '2'" {
+			surfaced = strings.Contains(step.Run, "exit 1")
 		}
 	}
-	if !compared || !uploaded || !surfaced {
-		t.Fatal("source drift must retain a report and visibly fail its own maintenance run")
+	if !compared || !uploaded || !noticed || !surfaced {
+		t.Fatal("changed sources must retain a report and a notice; only a broken watch may fail the run")
 	}
 }

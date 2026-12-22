@@ -1,7 +1,7 @@
 {
   "schema": "reconc-host-contract-sources",
   "format_version": 2,
-  "reviewed_at": "2026-11-04",
+  "reviewed_at": "2026-12-22",
   "hosts": [
     {
       "host": "antigravity",
@@ -17,7 +17,7 @@
           "url": "https://antigravity.google/docs/hooks",
           "baseline_url": "https://antigravity.google/docs/hooks",
           "normalization": "html",
-          "sha256": "af99c95b71dea31e3f2ffb6576c132218dc8d13d86cfde0bff04f0b4f9a2eb2f",
+          "sha256": "c5ca157229c0c09b96fabe80a56b8ce466a6c87e0d3c3d99f6c3b6079a0cc954",
           "required_markers": [
             "PreToolUse",
             "PostToolUse",
@@ -46,7 +46,7 @@
           "url": "https://code.claude.com/docs/en/hooks.md",
           "baseline_url": "https://code.claude.com/docs/en/hooks.md",
           "normalization": "markdown",
-          "sha256": "95fc11f52d65371b70095535ad698c983fdec5f50a1f772e8535a7d30c688bb0",
+          "sha256": "f9b9eea5dab95e8fb7701224714fa6343c459d827e1a365af6a6f463a414c5f6",
           "required_markers": [
             "PreToolUse",
             "SessionStart",
@@ -106,21 +106,29 @@
         {
           "id": "hook-registry",
           "url": "https://raw.githubusercontent.com/openai/codex/HEAD/codex-rs/hooks/src/registry.rs",
-          "baseline_url": "https://raw.githubusercontent.com/openai/codex/75a4146411d22e4c487ba86f026201594cdbaa85/codex-rs/hooks/src/registry.rs",
+          "baseline_url": "https://raw.githubusercontent.com/openai/codex/260a94b3609ae191c34b30b38e1132f6b4a22937/codex-rs/hooks/src/registry.rs",
           "normalization": "source",
-          "sha256": "2dbf3a263a6fba2bbeb6438d6e0386075d314b9cac8d78e0b0b5141a62feb4fd",
+          "sha256": "1d5272487b4a8a8c8ccb682dd977afc75da078661cbe6109e46b39db57299d53",
           "required_markers": [
             "PreToolUseRequest",
             "run_pre_tool_use"
           ],
           "sections": [
             {
-              "start": "use crate::engine::ClaudeHooksEngine;",
-              "end": "pub struct HooksConfig {"
+              "start": "pub async fn run_pre_tool_use(",
+              "end": "\n    }"
             },
             {
-              "start": "impl Hooks {",
-              "end": "pub fn list_hooks(config: HooksConfig) -> HookListOutcome {"
+              "start": "pub async fn run_permission_request(",
+              "end": "\n    }"
+            },
+            {
+              "start": "pub async fn run_post_tool_use(",
+              "end": "\n    }"
+            },
+            {
+              "start": "pub async fn run_stop(",
+              "end": "\n    }"
             }
           ]
         },
@@ -129,7 +137,7 @@
           "url": "https://learn.chatgpt.com/docs/hooks.md",
           "baseline_url": "https://learn.chatgpt.com/docs/hooks.md",
           "normalization": "markdown",
-          "sha256": "127f224450df2ffb2fd3feff8cd35d36b8325fa14be95ae131ff58569762fc22",
+          "sha256": "156cbe7c3fad676058879b3259392f01714b2f0f419fb66d8ec9a009f569c513",
           "required_markers": [
             "PreToolUse",
             "SessionStart",
@@ -158,7 +166,7 @@
         {
           "id": "payload-types",
           "url": "https://raw.githubusercontent.com/openai/codex/HEAD/codex-rs/hooks/src/types.rs",
-          "baseline_url": "https://raw.githubusercontent.com/openai/codex/7c073196a1673a0b248b2e5edfb7548d2c2290ac/codex-rs/hooks/src/types.rs",
+          "baseline_url": "https://raw.githubusercontent.com/openai/codex/260a94b3609ae191c34b30b38e1132f6b4a22937/codex-rs/hooks/src/types.rs",
           "normalization": "source",
           "sha256": "41b039489c4b1e33b58b1905d012e59447d9c3bd60432cc9a79ad6f14de8549c",
           "required_markers": [
@@ -192,10 +200,10 @@
       "sources": [
         {
           "id": "hooks-docs",
-          "url": "https://cursor.com/docs/hooks",
-          "baseline_url": "https://cursor.com/docs/hooks",
+          "url": "https://docs.grok.com/build/agents-window/hooks",
+          "baseline_url": "https://docs.grok.com/build/agents-window/hooks",
           "normalization": "markdown",
-          "sha256": "150e12c3512367f305c537e6a6ac6ed5a41fdddccf34054c6974a7c88695636e",
+          "sha256": "cc650149578d290997f4f4fd4e06b1eae01a89063c18d0100bd4bc6ee71c3433",
           "required_markers": [
             "preToolUse",
             "sessionStart",
@@ -204,11 +212,11 @@
           "sections": [
             {
               "start": "## Configuration",
-              "end": "## Team Distribution"
+              "end": "## Team distribution"
             },
             {
               "start": "## Reference",
-              "end": "## Environment Variables"
+              "end": "## Environment variables"
             }
           ]
         }
@@ -228,7 +236,7 @@
           "url": "https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks.md",
           "baseline_url": "https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks.md",
           "normalization": "markdown",
-          "sha256": "8a5ca5112fff8a3576abc9d80726dd2a9be830ec9eefb53fca7c0910fe027f0b",
+          "sha256": "73949efdbe4ab50cbb46d10c586f33f4ec1b18280f7adbaf8b75d5fd55665754",
           "required_markers": [
             "PreToolUse",
             "SessionStart"
@@ -245,7 +253,7 @@
           "url": "https://docs.devin.ai/cli/extensibility/hooks/overview.md",
           "baseline_url": "https://docs.devin.ai/cli/extensibility/hooks/overview.md",
           "normalization": "markdown",
-          "sha256": "f53cf29f2c421450e22b8a70ca772c35663d19aa788ddaa43462eff4ad8a9bb6",
+          "sha256": "a3658f80acb4a071dfd2cc4853f8a9ad67f55a7fbdda320d15a11422c498965c",
           "required_markers": [
             ".devin/hooks.v1.json",
             "PreToolUse"
@@ -271,7 +279,7 @@
         {
           "id": "agent-events",
           "url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/packages/core/agent/src/runtime-types.ts",
-          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/6bfe05c6f5b9985a50e1d50f649ee5ce5c91bf94/packages/core/agent/src/runtime-types.ts",
+          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/agent/src/runtime-types.ts",
           "normalization": "source",
           "sha256": "1c14fc9a5a0e3fab1f6c5211eb08fcd0a6f1363c013e153f36d052e36497d057",
           "required_markers": [
@@ -287,7 +295,7 @@
         {
           "id": "message-sources",
           "url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/packages/llm/llm/src/message.ts",
-          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/687f282e8625c6b8d11ff58211a90524be2e4317/packages/llm/llm/src/message.ts",
+          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/llm/llm/src/message.ts",
           "normalization": "source",
           "sha256": "245bfe95187b4e4c8a62b0283fff4b31a36013632ad1459c3486c094eaa8eed7",
           "required_markers": [
@@ -309,30 +317,26 @@
         {
           "id": "session-types",
           "url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/packages/core/session/src/types.ts",
-          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/30650824c9ad59dbd96ed1cec72771f221d6eafd/packages/core/session/src/types.ts",
+          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/session/src/types.ts",
           "normalization": "source",
-          "sha256": "342f0186f63557897795dfbdeccfb0d8e08bcda6791f998dc1f2fb4c759a05ca",
+          "sha256": "74750973644f560c9031c43bf8ae918991449e465b4a46d3fe670513444316a6",
           "required_markers": [
             "export interface SessionHeader",
-            "readonly meta: SessionHeader"
+            "readonly cwd?: string"
           ],
           "sections": [
             {
               "start": "export interface SessionHeader {",
-              "end": "export interface CreateSessionOptions {"
-            },
-            {
-              "start": "export interface RestoredSessionOptions {",
-              "end": "export type PrepareSessionOptions ="
+              "end": "\n}"
             }
           ]
         },
         {
           "id": "system-prompt",
           "url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/docs/subsystems/system-prompt.md",
-          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9d0c97b9d27fe60a51d09fd432fc9f564b8238c1/docs/subsystems/system-prompt.md",
+          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/docs/subsystems/system-prompt.md",
           "normalization": "markdown",
-          "sha256": "86b93b3e78fec33edd7ae30f55605aff8702f22c419fdd0224b31e731e782f7d",
+          "sha256": "8a1df36be0ca49f38eefc41680d73dc665ba41f8bd59ec4449340c6016d843de",
           "required_markers": [
             "interface PromptContext",
             "context(context: PromptContext)"
@@ -346,9 +350,9 @@
         {
           "id": "tool-runtime",
           "url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/packages/core/tools/src/events.ts",
-          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/e727a3b16141ff342cf75deb18b6f436655d8ce8/packages/core/tools/src/events.ts",
+          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/tools/src/events.ts",
           "normalization": "source",
-          "sha256": "3d5aa3cf30243ac011a20c0ececfde84aa85e3331234e2996d07b7fe0d1f33f9",
+          "sha256": "5dc5a1e3d02d2da7e8bb8691f59a35716b4f561ee3a81391d9cef252463c0511",
           "required_markers": [
             "'tools/pre-execute'",
             "'tools/result'"
@@ -363,9 +367,9 @@
         {
           "id": "working-directory",
           "url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/packages/session/working-directory/src/index.ts",
-          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/ff731c72dee9e7a23a1b9bb67cee6ce520ce5405/packages/session/working-directory/src/index.ts",
+          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/session/working-directory/src/index.ts",
           "normalization": "source",
-          "sha256": "86c8c3677a68d910215996c766448c293f68885bf9c86514b094feafaaaf783b",
+          "sha256": "fc3f24c96c369a43d2c04e213c82318d9857a4e64de32bd107235ebf9c837a34",
           "required_markers": [
             "WorkingDirectoryService",
             "super(ctx, 'workingDirectory')"
@@ -425,7 +429,7 @@
           "url": "https://docs.github.com/en/copilot/reference/hooks-reference",
           "baseline_url": "https://docs.github.com/en/copilot/reference/hooks-reference",
           "normalization": "markdown",
-          "sha256": "02d5f629bc7ae30886dbe23d0c0515bcd6d16de65e1c3e124b7bc488d4a9da47",
+          "sha256": "83aa86c39cef9d85a5819499e44927540dffc73ce293132c386a1422de64fa48",
           "required_markers": [
             "preToolUse",
             "sessionStart",
@@ -459,10 +463,10 @@
       "sources": [
         {
           "id": "hooks-docs",
-          "url": "https://docs.x.ai/build/features/hooks",
-          "baseline_url": "https://docs.x.ai/build/features/hooks",
+          "url": "https://docs.grok.com/build/features/hooks",
+          "baseline_url": "https://docs.grok.com/build/features/hooks",
           "normalization": "markdown",
-          "sha256": "e194ae555ae067ef8eab1c511a8c1c558f1c430096ad8ca9506a5855d27f9da3",
+          "sha256": "286504691a2b35d2c587f5b53754b110008686eb7662eaed96849779d0687f8d",
           "required_markers": [
             "PreToolUse",
             "SessionStart"
@@ -520,7 +524,7 @@
           "url": "https://moonshotai.github.io/kimi-code/en/customization/hooks",
           "baseline_url": "https://moonshotai.github.io/kimi-code/en/customization/hooks",
           "normalization": "html",
-          "sha256": "87ef269fb2181cf00ee02b8a8600ade2036df125349a5a92b14e4b8cc4f794d9",
+          "sha256": "8ee1c5756d785d787bf49ba0b906cb981d3f76125805a78db3ed405fbf71e621",
           "required_markers": [
             "PreToolUse",
             "SessionStart"
@@ -550,9 +554,9 @@
         {
           "id": "extension-runner",
           "url": "https://raw.githubusercontent.com/can1357/oh-my-pi/HEAD/packages/coding-agent/src/extensibility/extensions/runner.ts",
-          "baseline_url": "https://raw.githubusercontent.com/can1357/oh-my-pi/61bc6d217efcfd6b4dd05717c20ecb3ad9fd3303/packages/coding-agent/src/extensibility/extensions/runner.ts",
+          "baseline_url": "https://raw.githubusercontent.com/can1357/oh-my-pi/268d05b4211a7224ef895cab37d9cbbf3c3278c6/packages/coding-agent/src/extensibility/extensions/runner.ts",
           "normalization": "source",
-          "sha256": "321bbfe0666b63bcabfe222d4ce4c8a3019b64715b26e2a9a91bb19a86d7bfed",
+          "sha256": "b430aadc55dcdb63434b34ce7f70a09c9c0931bea8afd64c9e45dd0e48d5e7fe",
           "required_markers": [
             "emitToolCall",
             "session_stop"
@@ -571,24 +575,60 @@
         {
           "id": "extension-types",
           "url": "https://raw.githubusercontent.com/can1357/oh-my-pi/HEAD/packages/coding-agent/src/extensibility/extensions/types.ts",
-          "baseline_url": "https://raw.githubusercontent.com/can1357/oh-my-pi/8c4fb5ef45d03c4266be469e19e0db69ce10d76a/packages/coding-agent/src/extensibility/extensions/types.ts",
+          "baseline_url": "https://raw.githubusercontent.com/can1357/oh-my-pi/268d05b4211a7224ef895cab37d9cbbf3c3278c6/packages/coding-agent/src/extensibility/extensions/types.ts",
           "normalization": "source",
-          "sha256": "452658c57b16a8f7b5146adba963476d01a39281baa14c1ca56506c7aa542681",
+          "sha256": "189ee50870b49807463ada71e51ca222ba9c1eff5dbda1a23d9b93104597448c",
           "required_markers": [
             "ToolCallEvent",
             "SessionStopEvent"
           ],
           "sections": [
             {
-              "start": "export type { ComposerShapeDefinition } from \"@oh-my-pi/pi-tui/overlays/composer-shape-registry\";",
-              "end": "export type { OverlayHandle, OverlayOptions } from \"@oh-my-pi/pi-tui\";"
+              "start": "export interface ToolExecutionEndEvent {",
+              "end": "\n}"
+            },
+            {
+              "start": "export interface UserBashEvent {",
+              "end": "\n}"
+            },
+            {
+              "start": "export interface UserPythonEvent {",
+              "end": "\n}"
+            },
+            {
+              "start": "export interface InputEvent {",
+              "end": "\n}"
+            },
+            {
+              "start": "export interface ToolApprovalRequestedEvent {",
+              "end": "\n}"
+            },
+            {
+              "start": "export interface UserBashEventResult {",
+              "end": "\n}"
+            },
+            {
+              "start": "interface ToolCallEventBase extends ToolEventIdentity {",
+              "end": "/** Fired before a tool executes"
+            },
+            {
+              "start": "on(event: \"session_stop\"",
+              "end": "): void;"
+            },
+            {
+              "start": "on(event: \"tool_call\"",
+              "end": "): void;"
+            },
+            {
+              "start": "on(event: \"session_shutdown\"",
+              "end": "): void;"
             }
           ]
         },
         {
           "id": "shared-events",
           "url": "https://raw.githubusercontent.com/can1357/oh-my-pi/HEAD/packages/coding-agent/src/extensibility/shared-events.ts",
-          "baseline_url": "https://raw.githubusercontent.com/can1357/oh-my-pi/61bc6d217efcfd6b4dd05717c20ecb3ad9fd3303/packages/coding-agent/src/extensibility/shared-events.ts",
+          "baseline_url": "https://raw.githubusercontent.com/can1357/oh-my-pi/268d05b4211a7224ef895cab37d9cbbf3c3278c6/packages/coding-agent/src/extensibility/shared-events.ts",
           "normalization": "source",
           "sha256": "6f42ad93e12993406ccfb2b9bca700ee791210c2ad9744adfc478630dbfcf2be",
           "required_markers": [
@@ -634,9 +674,9 @@
         {
           "id": "plugin-module",
           "url": "https://raw.githubusercontent.com/anomalyco/opencode/HEAD/packages/core/src/plugin/module.ts",
-          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/5a750e64a2d6da24d6f0ad2846791502a0e52cfa/packages/core/src/plugin/module.ts",
+          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/41cf27661ac641f93ed791face65a9663defc9b3/packages/core/src/plugin/module.ts",
           "normalization": "source",
-          "sha256": "6350b4d52d34baf0cdad0f76d7571f1f10a994aef79714198253286e143511d2",
+          "sha256": "c3c7ebca0b11e9e09bd1c70d1288df76252d4428518b653ba5d1a179c652c3eb",
           "required_markers": [
             "id: Schema.String",
             "setup: Schema.declare",
@@ -655,7 +695,7 @@
         {
           "id": "plugin-permission",
           "url": "https://raw.githubusercontent.com/anomalyco/opencode/HEAD/packages/plugin/src/promise/permission.ts",
-          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/c7ddff776c59426e7dd63fe5a0d2a348864592ba/packages/plugin/src/promise/permission.ts",
+          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/41cf27661ac641f93ed791face65a9663defc9b3/packages/plugin/src/promise/permission.ts",
           "normalization": "source",
           "sha256": "c15f2c2d0d6c25729e21e64056b1855381e35be2af8e202b8ec6e7984e233c2d",
           "required_markers": [
@@ -672,7 +712,7 @@
         {
           "id": "plugin-session",
           "url": "https://raw.githubusercontent.com/anomalyco/opencode/HEAD/packages/plugin/src/promise/session.ts",
-          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/c7ddff776c59426e7dd63fe5a0d2a348864592ba/packages/plugin/src/promise/session.ts",
+          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/41cf27661ac641f93ed791face65a9663defc9b3/packages/plugin/src/promise/session.ts",
           "normalization": "source",
           "sha256": "9cc5dbaf50fbb15e212be99f2cc6de66a08012dca8bc33dfd0a2244ee042ce9c",
           "required_markers": [
@@ -689,9 +729,9 @@
         {
           "id": "plugin-tool",
           "url": "https://raw.githubusercontent.com/anomalyco/opencode/HEAD/packages/plugin/src/promise/tool.ts",
-          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/c7ddff776c59426e7dd63fe5a0d2a348864592ba/packages/plugin/src/promise/tool.ts",
+          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/41cf27661ac641f93ed791face65a9663defc9b3/packages/plugin/src/promise/tool.ts",
           "normalization": "source",
-          "sha256": "152f0a1b2838595be3e15307b1ecb15782beb5ab4899391963370ca0e8c1b0b9",
+          "sha256": "f93fd0de46502ceb34bf9d38218bc81c3b061baf66372be8b322ace3e20640a7",
           "required_markers": [
             "readonly \"execute.before\"",
             "readonly \"execute.after\""
@@ -706,7 +746,7 @@
         {
           "id": "plugin-types",
           "url": "https://raw.githubusercontent.com/anomalyco/opencode/v1/packages/plugin/src/index.ts",
-          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/a1f604bbe0285c1e43f00a2568c8aa19f0fb02ff/packages/plugin/src/index.ts",
+          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/c618499abc63a8f3006ab640c698e45b1e77ccf8/packages/plugin/src/index.ts",
           "normalization": "source",
           "sha256": "9f1d834f3a41d6f044433948a7008192b3e40c49316643e2f610e6b2f21e971c",
           "required_markers": [
@@ -723,9 +763,9 @@
         {
           "id": "session-events",
           "url": "https://raw.githubusercontent.com/anomalyco/opencode/HEAD/packages/schema/src/session-event.ts",
-          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/acdcdb8dd9f6dcb6f80f268325d9cae2684a67fd/packages/schema/src/session-event.ts",
+          "baseline_url": "https://raw.githubusercontent.com/anomalyco/opencode/41cf27661ac641f93ed791face65a9663defc9b3/packages/schema/src/session-event.ts",
           "normalization": "source",
-          "sha256": "205c27664f7cf22bbab16d7e014da05e01699843a3755f43a831e7957d7ffaa2",
+          "sha256": "1b36d62c62bed370c2510f61368654ab65d7ba200097a768c5b50b1a64ddc5d3",
           "required_markers": [
             "\"session.execution.succeeded\"",
             "\"session.execution.failed\"",
@@ -844,14 +884,15 @@
           "url": "https://zcode.z.ai/en/docs/hooks",
           "baseline_url": "https://zcode.z.ai/en/docs/hooks",
           "normalization": "html",
-          "sha256": "0fbcf7e2c9d62a37e4550e0811ea18e1d345cdbfca1aef9497e824237825a788",
+          "sha256": "c6602acacf2adb93826197ad1eb5ca3231d055e788861579495494f9ed8b253e",
           "required_markers": [
             "PreToolUse",
             "SessionStart"
           ],
           "sections": [
             {
-              "start": "Execution Order And Events"
+              "start": "At each trigger point, ZCode writes the event details",
+              "end": "Next Steps Plugin"
             }
           ]
         }

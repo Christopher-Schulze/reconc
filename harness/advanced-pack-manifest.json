@@ -382,8 +382,8 @@
     {
       "path": "tools/reconc/harness/template/audits/workflow-audit.go",
       "mode": 420,
-      "size": 85167,
-      "sha256": "adedcf21f42bbdf2be668374de06f49dd6125595366e940bceed6583ad826ace",
+      "size": 85219,
+      "sha256": "3534766935b7d987cc7af97261ffc4f8ed77822d7bee8bbb36afc67e384907ab",
       "ownership": "pack-file"
     },
     {
@@ -480,8 +480,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.agents/hooks.json",
       "mode": 420,
-      "size": 2634,
-      "sha256": "ca282f5d979e0d6c7837fd8c915b5803a08a27f7d57330a5fcce1c6e84d732aa",
+      "size": 2686,
+      "sha256": "b318ecfea71817392bde615cc477a978363926c1ec75481369fbaeb2d7e8d93c",
       "ownership": "pack-file"
     },
     {
@@ -543,8 +543,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.dsh/reconc.mjs",
       "mode": 420,
-      "size": 25807,
-      "sha256": "32ad872f94b1fce36d9439f1a748d6ff30c8bcdbdaaaaa7cd39c2038cf48b9a3",
+      "size": 26689,
+      "sha256": "d957d5ee8f7cd9928946b3e919317f5013b3b01be9cfd635137f39c8e6986f34",
       "ownership": "pack-file"
     },
     {
@@ -870,6 +870,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 922620,
-  "digest": "bb2115d247f5c3306fab7130ba35289f082d60a126edebce18afca36c54c8c85"
+  "total_bytes": 923606,
+  "digest": "15fd36ba3c08242fa392c9b018c3ad542977b89a5a08ce67bfa06db8c4fccb4c"
 }

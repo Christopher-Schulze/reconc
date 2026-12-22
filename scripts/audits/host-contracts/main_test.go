@@ -66,6 +66,7 @@ func TestCatalogRejectsInvalidCoverageAndProvenance(t *testing.T) {
 		{"missing fixture", func(c *sourceCatalog) { c.Hosts[0].Fixtures = nil }},
 		{"unexpected fixture", func(c *sourceCatalog) { c.Hosts[0].Fixtures[0].Path = "../outside" }},
 		{"invalid digest", func(c *sourceCatalog) { c.Hosts[0].Fixtures[0].SHA256 = "abc" }},
+		{"digest of nothing", func(c *sourceCatalog) { c.Hosts[0].Sources[0].SHA256 = digest(nil) }},
 		{"missing sources", func(c *sourceCatalog) { c.Hosts[0].Sources = nil }},
 		{"unofficial URL", func(c *sourceCatalog) { c.Hosts[0].Sources[0].URL = "https://example.com/hooks" }},
 		{"missing markers", func(c *sourceCatalog) { c.Hosts[0].Sources[0].RequiredMarkers = nil }},
@@ -184,7 +185,7 @@ func TestSourceHTTPBoundary(t *testing.T) {
 	}{
 		{"unchanged", body, 200, "unchanged", false},
 		{"changed", body + "new signature", 200, "changed", false},
-		{"missing marker", strings.ReplaceAll(body, "PreToolUse", "OtherEvent"), 200, "changed", true},
+		{"missing marker", strings.ReplaceAll(body, "PreToolUse", "OtherEvent"), 200, "marker_missing", true},
 		{"upstream failure", body, 503, "unavailable", false},
 		{"oversize", strings.Repeat("x", maxSourceBytes+1), 200, "unavailable", false},
 		{"malformed", "<html>" + body + "</html>", 200, "unavailable", false},
@@ -205,7 +206,7 @@ func TestSourceHTTPBoundary(t *testing.T) {
 			if test.missing {
 				probe.SHA256 = digest([]byte(strings.TrimSpace(test.body)))
 			}
-			result := compareSource(context.Background(), sourceClient(), "test-host", probe)
+			result := compareSource(context.Background(), sourceClient(), t.TempDir(), "test-host", probe)
 			if result.Status != test.want || (len(result.MissingMarkers) > 0) != test.missing {
 				t.Fatalf("comparison: %+v", result)
 			}
@@ -222,7 +223,7 @@ func TestSourceTimeoutAndRedirect(t *testing.T) {
 		defer server.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		defer cancel()
-		result := compareSource(ctx, sourceClient(), "test-host", sourceProbe{URL: server.URL, Normalization: "source"})
+		result := compareSource(ctx, sourceClient(), t.TempDir(), "test-host", sourceProbe{URL: server.URL, Normalization: "source"})
 		if result.Status != "unavailable" || !strings.Contains(result.Error, "deadline") {
 			t.Fatalf("timeout lost: %+v", result)
 		}
@@ -232,7 +233,7 @@ func TestSourceTimeoutAndRedirect(t *testing.T) {
 			http.Redirect(w, r, "http://localhost/forbidden", http.StatusFound)
 		}))
 		defer server.Close()
-		result := compareSource(context.Background(), sourceClient(), "test-host", sourceProbe{URL: server.URL, Normalization: "source"})
+		result := compareSource(context.Background(), sourceClient(), t.TempDir(), "test-host", sourceProbe{URL: server.URL, Normalization: "source"})
 		if result.Status != "unavailable" || !strings.Contains(result.Error, "HTTPS") {
 			t.Fatalf("unsafe redirect admitted: %+v", result)
 		}
@@ -240,8 +241,8 @@ func TestSourceTimeoutAndRedirect(t *testing.T) {
 }
 
 func TestSourceURLRestrictions(t *testing.T) {
-	credentialURL := url.URL{Scheme: "https", Host: "cursor.com", Path: "/docs/hooks", User: url.UserPassword("user", "pass")}
-	for _, raw := range []string{"http://cursor.com/docs/hooks", credentialURL.String(), "https://cursor.com:443/docs/hooks", "https://cursor.com/docs/hooks?token=x", "https://cursor.com/docs/hooks#anchor", "https://cursor.com.example.org/hooks", "://invalid"} {
+	credentialURL := url.URL{Scheme: "https", Host: "docs.grok.com", Path: "/docs/hooks", User: url.UserPassword("user", "pass")}
+	for _, raw := range []string{"http://docs.grok.com/docs/hooks", credentialURL.String(), "https://docs.grok.com:443/docs/hooks", "https://docs.grok.com/docs/hooks?token=x", "https://docs.grok.com/docs/hooks#anchor", "https://docs.grok.com.example.org/hooks", "://invalid"} {
 		t.Run(raw, func(t *testing.T) {
 			if validateSourceURL(raw) == nil {
 				t.Fatal("invalid source URL accepted")
@@ -285,7 +286,7 @@ func TestReportDistinguishesIncompleteAndChanged(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Schema != "reconc-host-contract-report" || decoded.FormatVersion != 1 {
+	if decoded.Schema != "reconc-host-contract-report" || decoded.FormatVersion != 2 {
 		t.Fatalf("invalid report identity: %+v", decoded)
 	}
 }
@@ -316,8 +317,8 @@ func TestSectionDigestIgnoresUnrelatedEdits(t *testing.T) {
 		{"unrelated edit", page("Hooks automate repetitive work in many teams.", `"allow" or "deny"`, "Careers. Terms. Status."), "unchanged", nil},
 		{"contract edit", page("Hooks let you automate work.", `"allow", "deny" or "defer"`, "About us. Privacy."), "changed", nil},
 		// A lost boundary drops its section, and with it the markers inside.
-		{"lost section end", strings.ReplaceAll(original, "## Footer", "## Legal"), "changed", []string{"## Footer", "PreToolUse", "SessionStart"}},
-		{"marker left the section", strings.Replace(original, "SessionStart", "Start", 1), "changed", []string{"SessionStart"}},
+		{"lost section end", strings.ReplaceAll(original, "## Footer", "## Legal"), "marker_missing", []string{"## Footer", "PreToolUse", "SessionStart"}},
+		{"marker left the section", strings.Replace(original, "SessionStart", "Start", 1), "marker_missing", []string{"SessionStart"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -328,7 +329,7 @@ func TestSectionDigestIgnoresUnrelatedEdits(t *testing.T) {
 			defer server.Close()
 			probe := sourceProbe{ID: "hooks", URL: server.URL, Normalization: "markdown", SHA256: expected,
 				RequiredMarkers: []string{"PreToolUse", "SessionStart"}, Sections: sections}
-			result := compareSource(context.Background(), sourceClient(), "test-host", probe)
+			result := compareSource(context.Background(), sourceClient(), t.TempDir(), "test-host", probe)
 			if result.Status != test.want || strings.Join(result.MissingMarkers, ",") != strings.Join(test.missing, ",") {
 				t.Fatalf("comparison: %+v", result)
 			}
@@ -391,7 +392,7 @@ func TestDocumentationContractDigestIgnoresOnlyMeaninglessPresentation(t *testin
 			defer server.Close()
 			probe := sourceProbe{ID: "hooks", URL: server.URL, Normalization: "markdown", SHA256: expected,
 				RequiredMarkers: []string{"decision"}, Sections: sections}
-			if result := compareSource(context.Background(), sourceClient(), "test-host", probe); result.Status != test.want {
+			if result := compareSource(context.Background(), sourceClient(), t.TempDir(), "test-host", probe); result.Status != test.want {
 				t.Fatalf("comparison: %+v, want %s", result, test.want)
 			}
 		})

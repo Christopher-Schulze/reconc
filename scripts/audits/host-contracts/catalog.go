@@ -152,7 +152,7 @@ func validateHostSources(root string, host hostSources) error {
 }
 
 func validateProbe(source sourceProbe) error {
-	if !digestPattern.MatchString(source.SHA256) {
+	if !digestPattern.MatchString(source.SHA256) || source.SHA256 == emptyDigest {
 		return errors.New("invalid source digest")
 	}
 	if err := validateSourceURL(source.URL); err != nil {

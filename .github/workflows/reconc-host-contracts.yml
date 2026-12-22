@@ -34,8 +34,10 @@ jobs:
 
       - name: Compare sources without executing hosts
         id: compare
-        continue-on-error: true
-        run: '"$RUNNER_TEMP/host-contracts" --check-upstream > host-contract-report.json'
+        run: |
+          status=0
+          "$RUNNER_TEMP/host-contracts" --check-upstream > host-contract-report.json || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
       - name: Upload digest report
         if: always() && steps.compare.outcome != 'skipped'
@@ -51,15 +53,24 @@ jobs:
         run: |
           jq -r '
             "## Host contract source comparison",
-            "Complete: \(.complete); review required: \(.review_required); sources checked: \(.sources_checked)",
+            "Sources checked: \(.sources_checked). This maintenance result is separate from product CI and releases.",
             "",
-            "| Host | Surface | Status |",
-            "| --- | --- | --- |",
-            (.results[] | "| \(.host) | \(.surface) | \(.status) |")
+            "| Host | Surface | Status | Reason |",
+            "| --- | --- | --- | --- |",
+            (.results[] | "| \(.host) | \(.surface) | \(.status) | " + (
+              if .status == "unavailable" then "The source could not be loaded; see the report"
+              elif .status == "marker_missing" then "A section or name the adapter relies on is gone"
+              elif .status == "changed" then "The contract text differs from the reviewed text"
+              else "" end) + " |"),
+            (.results[] | select(.changes) | "", "### \(.host)/\(.surface)", "", (.changes[] | "    " + gsub("[\\r\\n]"; " ")))
           ' host-contract-report.json >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Require maintainer review when sources drift or cannot be checked
-        if: always() && steps.compare.outcome == 'failure'
+      - name: Report changed sources as a review notice
+        if: steps.compare.outputs.status == '2'
+        run: echo '::notice::Official host contracts changed. The job summary lists what to review.'
+
+      - name: Fail when the watch itself could not complete
+        if: steps.compare.outputs.status != '0' && steps.compare.outputs.status != '2'
         run: |
-          echo 'Review host-contract-report.json. This maintenance result is separate from product CI and release eligibility.' >&2
+          echo 'At least one source could not be loaded. Repair the watch; host-contract-report.json names the cause.' >&2
           exit 1

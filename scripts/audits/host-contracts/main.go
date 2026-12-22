@@ -25,7 +25,10 @@ type comparison struct {
 	ExpectedSHA256 string   `json:"expected_sha256"`
 	ActualSHA256   string   `json:"actual_sha256,omitempty"`
 	MissingMarkers []string `json:"missing_markers,omitempty"`
-	Error          string   `json:"error,omitempty"`
+	// Changes lists what the reviewer has to read: new passages, and for
+	// source code also the removed ones.
+	Changes []string `json:"changes,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 type report struct {
@@ -52,11 +55,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	root := flags.String("root", ".", "Reconc source root")
 	upstream := flags.Bool("check-upstream", false, "fetch official sources without executing them")
 	show := flags.String("show-contract", "", "fetch HOST/SOURCE and print the contract text its digest covers")
+	accept := flags.String("accept-contract", "", "pin the current text of one reviewed HOST/SOURCE")
+	revision := flags.String("revision", "", "full reviewed commit of a GitHub source for --accept-contract")
 	if err := flags.Parse(args); err != nil {
 		return 1
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: host-contracts [--root PATH] [--check-upstream | --show-contract HOST/SOURCE]")
+		fmt.Fprintln(stderr, "usage: host-contracts [--root PATH] [--check-upstream | --show-contract HOST/SOURCE | --accept-contract HOST/SOURCE [--revision COMMIT]]")
 		return 1
 	}
 	catalog, err := loadCatalog(*root)
@@ -66,6 +71,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if *show != "" {
 		return showContract(ctx, catalog, *show, stdout, stderr)
+	}
+	if *accept != "" {
+		return acceptContract(ctx, *root, catalog, *accept, *revision, stdout, stderr)
+	}
+	if err := validateBaselines(*root, catalog); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
 	result := compareCatalog(ctx, *root, catalog, *upstream)
 	encoder := json.NewEncoder(stdout)
@@ -84,7 +96,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func compareCatalog(ctx context.Context, root string, catalog sourceCatalog, upstream bool) report {
-	result := report{Schema: "reconc-host-contract-report", FormatVersion: 1, Mode: "offline", Complete: true, Results: []comparison{}}
+	result := report{Schema: "reconc-host-contract-report", FormatVersion: 2, Mode: "offline", Complete: true, Results: []comparison{}}
 	if upstream {
 		result.Mode = "upstream"
 	}
@@ -100,7 +112,7 @@ func compareCatalog(ctx context.Context, root string, catalog sourceCatalog, ups
 			continue
 		}
 		for _, source := range host.Sources {
-			row := compareSource(ctx, client, host.Host, source)
+			row := compareSource(ctx, client, root, host.Host, source)
 			result.SourcesChecked++
 			result.add(row)
 		}
@@ -111,32 +123,28 @@ func compareCatalog(ctx context.Context, root string, catalog sourceCatalog, ups
 // showContract prints one source's extracted contract text and its digest,
 // the evidence a reviewer reads before re-pinning that source.
 func showContract(ctx context.Context, catalog sourceCatalog, name string, stdout, stderr io.Writer) int {
-	for _, host := range catalog.Hosts {
-		for _, source := range host.Sources {
-			if host.Host+"/"+source.ID != name {
-				continue
-			}
-			body, err := fetchSource(ctx, sourceClient(), source)
-			if err != nil {
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-			contract, missing := contractSections(body, source.Sections)
-			if len(missing) > 0 {
-				fmt.Fprintf(stderr, "missing contract markers: %q\n", missing)
-				return 2
-			}
-			fmt.Fprintf(stdout, "%s\nsha256 %s\n", contract, contractDigest(contract, source.Normalization))
-			return 0
-		}
+	_, source, found := findSource(catalog, name)
+	if !found {
+		fmt.Fprintf(stderr, "unknown source %q\n", name)
+		return 1
 	}
-	fmt.Fprintf(stderr, "unknown source %q\n", name)
-	return 1
+	body, err := fetchSource(ctx, sourceClient(), source)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	contract, missing := contractSections(body, source.Sections)
+	if len(missing) > 0 {
+		fmt.Fprintf(stderr, "missing contract markers: %q\n", missing)
+		return 2
+	}
+	fmt.Fprintf(stdout, "%s\nsha256 %s\n", contract, contractDigest(contract, source.Normalization))
+	return 0
 }
 
 func (r *report) add(row comparison) {
 	r.Complete = r.Complete && row.Status != "unavailable"
-	r.ReviewRequired = r.ReviewRequired || row.Status == "changed"
+	r.ReviewRequired = r.ReviewRequired || row.Status == "changed" || row.Status == "marker_missing"
 	r.Results = append(r.Results, row)
 }
 

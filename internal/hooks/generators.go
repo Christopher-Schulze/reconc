@@ -397,6 +397,8 @@ func generateAntigravity() (*Artifact, error) {
 		}
 	}
 	preToolMatcher := strings.Join([]string{
+		"write_file",
+		"edit_file",
 		"write_to_file",
 		"replace_file_content",
 		"multi_replace_file_content",
@@ -404,6 +406,9 @@ func generateAntigravity() (*Artifact, error) {
 		"manage_task",
 	}, "|")
 	postToolMatcher := strings.Join([]string{
+		"read_file",
+		"write_file",
+		"edit_file",
 		"view_file",
 		"write_to_file",
 		"replace_file_content",

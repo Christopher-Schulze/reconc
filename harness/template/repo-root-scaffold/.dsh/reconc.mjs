@@ -478,6 +478,15 @@ export function apply(ctx) {
     }
   }
 
+  // A session can select an execution host. Its tool calls then run on another
+  // machine: they cannot touch this repository, and their results prove nothing
+  // about it. Hosts without the selection have no such method.
+  const remoteHost = agent => {
+    const service = ctx.get('workingDirectory')
+    return typeof service?.host === 'function' && service.host(agent.session) !== undefined
+  }
+  const remoteCalls = new WeakSet()
+
   const pre = ctx.on('tools/pre-execute', async (exec, next) => {
     // ToolRuntime also serves host callers outside an agent session.
     if (exec.agent === undefined) return next()
@@ -485,6 +494,14 @@ export function apply(ctx) {
     if (identity && isRepoDirectory(identity.cwd) === false) return next()
     if (disposing) return { kind: 'deny', reason: 'Reconc extension is disposing' }
     if (identity) {
+      let remote
+      try { remote = remoteHost(identity.agent) }
+      catch (error) { return { kind: 'deny', reason: text(error?.message, 'DeepSeek Harness could not report where this call runs') } }
+      if (remote) {
+        remoteCalls.add(exec)
+        report('host', 'tool calls run on another machine; Reconc neither checks them nor counts them as evidence for this repository')
+        return next()
+      }
       const directory = workingDirectory(identity.agent)
       if (directory === undefined) {
         return { kind: 'deny', reason: 'DeepSeek Harness did not report this session\'s working directory, so Reconc cannot place its relative paths or new processes; use a DeepSeek Harness release with the workingDirectory service.' }
@@ -519,7 +536,7 @@ export function apply(ctx) {
 
   const result = ctx.on('tools/result', (exec, outcome) => {
     const identity = executionIdentity(exec)
-    if (!identity || !isRepoDirectory(identity.cwd) || disposing) return
+    if (!identity || !isRepoDirectory(identity.cwd) || disposing || remoteCalls.has(exec)) return
     if (observations.size >= maxPendingCalls) {
       if (!observationOverloadReported) {
         process.stderr.write('reconc dsh observation: pending result limit reached\n')

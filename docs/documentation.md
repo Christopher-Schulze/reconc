@@ -2130,7 +2130,11 @@ source one or more sections, each from a start marker to the next end marker
 (or to the end of the source); the digest covers only the normalized text of
 those sections, in order, so an edit elsewhere on a page or in a source file
 stays green. Code sources bound their sections at the declarations that carry
-the contract markers. Every required marker must lie inside a section. This
+the contract markers. Every required marker must lie inside a section. For
+every documentation page `scripts/audits/host-contracts/baselines/` holds one
+short digest per reviewed sentence or table cell, bound to the pinned contract
+digest, so a later comparison can name the new text without republishing the
+vendor's page. This
 source-review baseline is separate from the host-version qualification
 recorded in adapter fixtures.
 
@@ -2139,26 +2143,30 @@ coverage, catalog provenance, and exact local fixture digests without network
 access. `go run ./scripts/audits/host-contracts --check-upstream` additionally
 fetches the listed official sources, and `--show-contract HOST/SOURCE` fetches
 one source and prints the contract text its digest covers, with that digest,
-as the evidence a reviewer reads before re-pinning it. It never installs or
-executes a host,
-model, upstream program, or dependency lifecycle. Both commands accept
-`--root PATH`. Normal tests exercise local fixtures and real loopback HTTP
+as the evidence a reviewer reads before re-pinning it. `--accept-contract
+HOST/SOURCE` pins the current text of one reviewed source, including its
+baseline; a GitHub source also needs `--revision COMMIT`. The tool never
+installs or executes a host, model, upstream program, or dependency lifecycle.
+Every form accepts `--root PATH`. Normal tests exercise local fixtures and real loopback HTTP
 boundaries only; Reconc product commands do not call this maintenance tool.
 
-The JSON report uses `schema=reconc-host-contract-report`, `format_version=1`,
-and stable host/surface ordering. Each row is `unchanged`, `changed`, or
-`unavailable`, with expected/actual SHA-256 digests and source URLs where
-applicable. A missing section boundary or a required marker outside the
-sections also means `changed`, even if a saved digest matches, and the row
-names each missing marker. `complete=false` distinguishes retrieval/read
-failures; `review_required=true` records observed drift independently.
-Reports retain no fetched source bodies. The compiled checker exits 0 for
+The JSON report uses `schema=reconc-host-contract-report`, `format_version=2`,
+and stable host/surface ordering. Each row is `unchanged`, `changed`,
+`marker_missing`, or `unavailable`, with expected/actual SHA-256 digests and
+source URLs where applicable. A missing section boundary or a required marker
+outside the sections means `marker_missing`: the row names each marker and has
+no actual digest, and the digest of empty input is never a valid baseline. A
+`changed` row lists up to 60 lines under `changes`: new text, and for source
+code also the removed lines from the reviewed revision. `complete=false`
+distinguishes retrieval/read failures; `review_required=true` records observed
+drift independently. Reports retain no complete source bodies. The compiled checker exits 0 for
 unchanged complete evidence, 2 for complete evidence requiring review, and 1
 for incomplete evidence or command errors. `go run` maps a nonzero program
 exit to its own failure status; use JSON fields to distinguish outcomes or
 build the checker when exact exit codes are needed.
 
-Requests are sequential, allowlisted HTTPS GETs with a 15-second deadline,
+Requests are sequential, allowlisted HTTPS GETs with a 15-second deadline, one
+repetition after a connection failure or a server error,
 at most two followed redirects, a 2 MiB decoded body limit, and a three-minute
 overall comparison deadline. Normalization never changes code. Source files
 stay exact apart from CRLF line endings. Markdown normalization collapses
@@ -2186,16 +2194,18 @@ Unmonitored implementation changes cannot be inferred from these probes.
 
 The separate **Host contract source watch** GitHub workflow runs daily at
 03:17 UTC and supports manual dispatch. It uploads a digest/status report and
-an Actions summary. Drift or unavailable sources fail that maintenance run;
-they never disable integrations or alter product CI/release requirements.
+an Actions summary that gives the reason for each state and the changed text.
+Changed sources leave the run green with a notice. Only a source that could not
+be loaded, or a failure of the checker itself, fails the run. Neither disables
+integrations or alters product CI/release requirements.
 The workflow does not create issues, send messages, modify baselines, or
 execute agent hosts.
 
 When review is required, inspect the reported official source against its
 reviewed baseline, check the affected adapter and saved fixture, and update
 code/tests/docs only where the contract actually changed. Update the relevant
-catalog digests, immutable baseline URLs and review date only after that
-review; never copy a changed digest merely to turn the monitor green. Re-run
+catalog entries with `--accept-contract`, and the review date, only after that
+review; never accept a change merely to silence the notice. Re-run
 the offline checker, affected adapter tests, and explicit source comparison.
 An unreachable source remains `unavailable` until restored or replaced with a
 reviewed official source. New registered hosts or changed fixture inventories
@@ -5164,7 +5174,10 @@ session's current directory from DSH's `workingDirectory` service, because the
 from the project directory in the session header; the header directory stays
 the project and session identity. When that service is missing or fails, the
 call is denied, because Reconc cannot place its relative paths or new
-processes. Relative native file paths are resolved
+processes. A session can also select an execution host. Its tool calls then run
+on another machine: Reconc lets them pass without a policy decision, says so
+once, and never records them as evidence, while Stop still judges the local
+repository. Relative native file paths are resolved
 against that current directory: inside the repository they become
 policy-root-relative, outside it they stay absolute. Bash running outside the
 repository root is never treated as stateless root Bash. Both native
@@ -5826,6 +5839,10 @@ IDE use is unverified. The App and IDE can switch a
 hook off under Settings > Customizations > Hooks, a setting Reconc cannot read,
 so `reconc hook status` cannot report it. `SessionStart` stays unbound because
 `PreInvocation` already starts the Reconc session before every model call.
+The file tools are matched by their current names (`read_file`, `write_file`,
+`edit_file`) and by the earlier ones (`view_file`, `write_to_file`,
+`replace_file_content`, `multi_replace_file_content`). A command whose result
+text starts with `Command exited with code N.` succeeded only with code 0.
 A `run_command` call's `Cwd` is its working directory, so literal shell write
 targets in its `CommandLine` are judged relative to it before the command runs.
 `manage_task` with `send_input` types into a running `run_command` process

@@ -1170,8 +1170,8 @@ func auditAgentHooks(root string) []string {
 			"antigravity-post-tool-use",
 			"antigravity-post-invocation",
 			"antigravity-stop",
-			"write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task",
-			"view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command",
+			"write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|manage_task",
+			"read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content|list_dir|find_by_name|grep_search|run_command",
 		}
 	}
 	if cfg.AgentHooks.RequireKiloPlugin {

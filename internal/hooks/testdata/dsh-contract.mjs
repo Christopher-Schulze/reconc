@@ -13,13 +13,14 @@ let guard, cleanup
 const contexts = []
 let sessionDirectory
 let workingDirectoryService = true
+let executionHost
 const ctx = {
   registry: { values: () => runtimes.values() },
   on(name, listener) { listeners.set(name, listener); return () => listeners.delete(name) },
   tools: { guard(listener) { guard = listener; return () => { guard = undefined } } },
   systemPrompt: { context(entry) { contexts.push(entry); return () => {} } },
   // The host service reports the header directory until the session moves.
-  get(name) { return name === 'workingDirectory' && workingDirectoryService ? { get: () => sessionDirectory ?? repo } : undefined },
+  get(name) { return name === 'workingDirectory' && workingDirectoryService ? { get: () => sessionDirectory ?? repo, host: () => executionHost } : undefined },
   provide() { return () => {} },
   effect(factory) { cleanup = factory() },
 }
@@ -137,6 +138,19 @@ if (mode === 'diagnostics-timer') {
       const forwarded = records().filter(row => row.event === 'dsh-pre-tool-use').map(row => row.workingDirectory)
       assert.equal(forwarded.at(-1), repo + '/docs', 'the session working directory must reach the policy')
       assert.equal(forwarded[0], repo, 'an unmoved session works in its header directory')
+      const local = records().length
+      executionHost = { id: 'build-box', cwd: '/srv/project' }
+      await allowed(call('bash', { response: 'denied', command: 'make test' }))
+      executionHost = undefined
+      await allowed(call('read'))
+      const observed = await bounded((async () => {
+        for (;;) {
+          const seen = records().slice(local).filter(row => row.event.startsWith('dsh-post') || row.event === 'dsh-pre-tool-use')
+          if (seen.some(row => row.event.startsWith('dsh-post'))) return seen
+          await sleep(10)
+        }
+      })())
+      assert.equal(observed.length, 2, 'a call on another machine reached the policy or became evidence')
       workingDirectoryService = false
       const unplaced = await listeners.get('tools/pre-execute')(call('read', { path: 'spec.md' }), () => ({ kind: 'allow' }))
       workingDirectoryService = true

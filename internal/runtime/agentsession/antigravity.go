@@ -351,6 +351,12 @@ func NormalizeAntigravityPayload(event string, payloadBytes []byte) ([]byte, err
 			out["tool_name"] = mappedName
 		}
 		out["tool_input"] = input
+		if code, reported := antigravityExitCode(raw); reported && mappedName == "Bash" {
+			out["tool_response"] = map[string]interface{}{"exit_code": code}
+			if code != 0 && antigravityString(raw, "error") == "" {
+				out["error"] = fmt.Sprintf("Command exited with code %d.", code)
+			}
+		}
 	}
 	body, err := json.Marshal(out)
 	if err != nil {
@@ -397,11 +403,11 @@ func AdaptAntigravityResult(event string, result Result) Result {
 func normalizeAntigravityTool(name string, args map[string]interface{}) (string, map[string]interface{}) {
 	input := cloneObject(args)
 	switch strings.TrimSpace(name) {
-	case "view_file":
-		copyAntigravityPath(input, args, "AbsolutePath")
+	case "read_file", "view_file":
+		copyAntigravityPath(input, args, "Path", "AbsolutePath")
 		return "Read", input
-	case "write_to_file", "replace_file_content", "multi_replace_file_content":
-		copyAntigravityPath(input, args, "TargetFile")
+	case "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content":
+		copyAntigravityPath(input, args, "Path", "TargetFile")
 		return "Write", input
 	case "list_dir":
 		copyAntigravityPath(input, args, "DirectoryPath")
@@ -437,8 +443,21 @@ func antigravitySendsProcessInput(payload *HookPayload) bool {
 	return strings.TrimSpace(action) == "send_input"
 }
 
-func copyAntigravityPath(input, args map[string]interface{}, key string) {
-	if path := antigravityString(args, key, "file_path", "path"); path != "" {
+// antigravityExitCode reads the exit code a finished run_command reports in
+// the first line of its result text. A command that failed that way carries
+// no error field.
+func antigravityExitCode(raw map[string]interface{}) (int, bool) {
+	line, _, _ := strings.Cut(antigravityString(raw, "result"), "\n")
+	code, found := strings.CutPrefix(strings.TrimSpace(line), "Command exited with code ")
+	if !found {
+		return 0, false
+	}
+	value, err := strconv.Atoi(strings.TrimSuffix(code, "."))
+	return value, err == nil
+}
+
+func copyAntigravityPath(input, args map[string]interface{}, keys ...string) {
+	if path := antigravityString(args, append(keys, "file_path", "path")...); path != "" {
 		input["file_path"] = path
 	}
 }
