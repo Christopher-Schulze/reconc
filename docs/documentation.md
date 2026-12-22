@@ -2267,6 +2267,7 @@ Daily:
 - `next` - show the next remediation
 - `done` - task-finish gate
 - `challenge` - ask whether the passing tests notice the change
+- `scan` - count finished agent tasks without a passing test, from local logs
 - `proof` - deterministic portable completion proof
 - `impact` - offline current-versus-candidate policy replay
 
@@ -2326,7 +2327,7 @@ Meta:
 - `manpage`
 - `version`
 
-`reconc --help` shows only `init`, `status`, `next`, `done`, `exec`, and
+`reconc --help` shows only `init`, `status`, `next`, `done`, `exec`, `scan`, and
 `doctor`; `reconc help --all` shows every command. Help pages are generated from
 the same command catalog as shell completion and the man page.
 
@@ -3494,6 +3495,39 @@ The rule asks only after its command is proven for the present content:
   applies.
 - **CI.** `reconc ci`, the commit gate, and what-if questions judge a commit or
   an index instead of the worktree. They have no receipt and do not ask.
+
+### Scan past sessions
+
+`reconc scan` shows how often an agent called work finished without a passing
+test for the final code. It reads the local logs of Claude Code
+(`~/.claude/projects` or `CLAUDE_CONFIG_DIR`) and Codex (`~/.codex/sessions` or
+`CODEX_HOME`), needs no policy or setup, writes nothing, and uses no network.
+
+```bash
+reconc scan
+reconc scan --days 7 --host claude --project .
+```
+
+- **Task.** One request up to the next one. Background notifications, hook
+  feedback, and the summary of a compacted session continue it. Forked and
+  resumed sessions count each task once; subagent logs are not counted.
+- **Counted.** The task changed source code for certain and the final message
+  calls the work complete. The claim is read from the opening paragraphs by
+  English and German rules. Partly done work, open questions, and unclear
+  messages are left out, and their number is shown.
+- **Evidence.** A test passed on the final code; passed only before the last
+  change; no test was run; the last test failed; the test run has no logged end;
+  or the log does not say. Only the second, third, and fourth are in the first
+  line of the answer; the second line names how many tasks the log leaves open.
+- **When the log does not say.** A script that may run tests, output sent to a
+  file, a subagent, or a command whose effects are not recorded. These tasks are
+  never counted against the agent.
+- **Privacy.** Text, JSON, and Markdown contain counts and dates only. Prompts,
+  paths, project names, commands, and session identifiers do not appear.
+  `--examples N` prints file and line of the newest cases for local reading and
+  is refused together with `--json` and `--markdown`.
+
+The numbers describe evidence. A task without a passing test can still be correct.
 
 ### Tests of dependent packages
 
@@ -4803,6 +4837,7 @@ summarizes the core runtime responsibilities:
 - `internal/commandproof`: staged and worktree content-bound command-success receipts
 - `internal/challenge`: change-matrix types, procedure, result rules, file roles, and content-bound challenge receipts without process or copy handling
 - `internal/challengerun`: base choice, private copy, version placement, build checks, and bounded test runs of one challenge
+- `internal/sessionscan`: read-only classification of finished tasks in Claude Code and Codex logs by their claim and test evidence
 - `internal/cievidence`: offline authenticated CI snapshots bound to independently required checks and an exact Git candidate
 - `internal/completiongate`: final policy, candidate, command-proof, and TASK completion contract
 - `internal/proofbundle`: deterministic portable JSON and Markdown completion evidence

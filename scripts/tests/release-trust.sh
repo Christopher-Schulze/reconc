@@ -149,7 +149,7 @@ require_text "$root/Makefile" '$(GO) run ./scripts/build/reference-docs --root .
 require_text "$root/Makefile" "TEST_PARALLELISM ?= 2"
 require_text "$root/Makefile" "test-fast: check-test-parallelism"
 # shellcheck disable=SC2016 # Match the Make expression literally.
-require_text "$root/Makefile" '$(GO) test -vet=off -p=$(TEST_PARALLELISM) $(PKG)'
+require_text "$root/Makefile" '$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG)'
 require_text "$root/Makefile" "make coverage           -- measure root and template coverage"
 require_text "$root/scripts/tests/coverage.sh" "root module coverage: %s%%"
 # shellcheck disable=SC2016 # Match the shell expression literally.

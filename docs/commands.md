@@ -26,6 +26,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc next` | `reconc next [repo] [--all] [evidence flags] [--json]` | show the next open step, or all of them | text, json, file |
 | `reconc done` | `reconc done [repo] [--strict] [--require-clean-git] [--json]` | evidence-complete task-finish gate | text, json |
 | `reconc challenge` | `reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--detail] [--refresh] [--json]` | ask whether the passing tests notice the change | text, json |
+| `reconc scan` | `reconc scan [--days N] [--host claude,codex] [--project PATH] [--json \| --markdown \| --examples N]` | count finished agent tasks without a passing test, from local logs | text, json, markdown |
 | `reconc proof` | `reconc proof [repo] [--format json\|markdown] [--output PATH] \| reconc proof verify FILE [--repo REPO] [--json]` | export or strictly verify a portable completion proof bundle | text, json, markdown, file |
 | `reconc proof verify` | `reconc proof verify FILE [--repo REPO] [--json]` | strictly verify a received proof offline; unsigned self-digest proves integrity, not identity; Exit 0 valid, 2 blocking or mismatch, 1 invalid | text, json |
 | `reconc bootstrap` | `reconc bootstrap <subcommand>` | inspect, plan, apply, verify, or remove repository onboarding | text, json, file |

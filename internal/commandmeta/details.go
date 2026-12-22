@@ -16,6 +16,7 @@ func Everyday() []EverydayCommand {
 		{Name: "next", Answers: "what is missing? shows the exact command"},
 		{Name: "done", Answers: "may this be called finished?"},
 		{Name: "exec", Answers: "run a command and record its real result"},
+		{Name: "scan", Answers: "how often did an agent finish without a test?"},
 		{Name: "doctor", Answers: "inspect the installation and how to repair it"},
 	}
 }
@@ -68,6 +69,14 @@ answered from its receipt; --refresh runs again. The project's tests run with
 their normal rights and effects.
 Exit codes: 0 = no finding, 1 = error, 2 = the tests do not notice the change,
 never load it, or pass only because they were edited.`,
+	"scan": `Reads the local logs of Claude Code and Codex, read-only and without a network
+or a model. It needs no setup and no policy. A task is one request up to the
+next one. It counts if the agent changed source code and called the work done;
+the table shows whether a test passed on the final code. "The log does not say"
+is never counted against the agent. The output has counts only: no prompt, path,
+project, command or session. --examples names the newest log places without a
+passing test and works only in the terminal output. --days defaults to 30.
+Exit codes: 0 = scanned, also without any log, 1 = error.`,
 	"can": `A binary yes or no for one proposed write.
 Exit codes: 0 = yes, 2 = no, 1 = error.`,
 	"check": `Judges everything that differs from HEAD with the recorded evidence. Evidence

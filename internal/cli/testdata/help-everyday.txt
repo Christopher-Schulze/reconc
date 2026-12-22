@@ -7,6 +7,7 @@ Usage: reconc <command> [repo] [options]
   next     what is missing? shows the exact command
   done     may this be called finished?
   exec     run a command and record its real result
+  scan     how often did an agent finish without a test?
   doctor   inspect the installation and how to repair it
 
 The repository defaults to the current one, also from a subdirectory.

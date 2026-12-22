@@ -121,6 +121,7 @@ internal/
   bootstrap/      init, repository sync/remove/recovery, portable receipts, journals, and binary resolution
   challenge/      change-matrix rules, procedure, and content-bound challenge receipts
   challengerun/   private copy, base choice, and test runs of one challenge
+  sessionscan/    read-only evidence classes of finished tasks in local agent logs
   cievidence/     pure signed CI snapshot verification against independent requirements and exact candidates
   cireport/       bounded provider-neutral SARIF 2.1.0, JUnit XML, and GitHub report rendering
   cli/            command dispatch plus responsibility-owned command modules
@@ -966,6 +967,7 @@ literal braces require escaping on both sides.
         ├──► mcpgateway ──► action, actionapproval, actioninspect, actionledger, actionstate, MCP Go SDK
         ├──► contextsize
         ├──► challengerun ──► challenge, commandproof, retention, runtime, runtime/agentsession
+        ├──► sessionscan
         ├──► commandproof
         ├──► completiongate ──► commandproof, policyproof, runtime, tasklifecycle
         ├──► proofbundle ──► completiongate, commandproof, policyproof, schema
