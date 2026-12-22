@@ -1,0 +1,62 @@
+name: Reconc
+description: Check a change against the repository policy and show what proof is missing.
+author: Christopher Schulze
+branding:
+  icon: check-square
+  color: yellow
+
+inputs:
+  version:
+    description: Reconc release, for example 1.2.3. Default is the release of the used ref, else the latest one.
+    default: ""
+  base:
+    description: Commit or ref to compare with. Default comes from the event.
+    default: ""
+  head:
+    description: Commit or ref to judge. Default is the checked-out commit.
+    default: ""
+  run-tests:
+    description: Run each command that the policy requires once and use its result.
+    default: "false"
+  strict:
+    description: Fail also on warnings and on rules that could not be checked here.
+    default: "false"
+  summary:
+    description: Write the job summary.
+    default: "true"
+  attest:
+    description: Write an in-toto statement for a following attestation step.
+    default: "false"
+
+outputs:
+  decision:
+    description: pass, warn, unchecked, or block.
+    value: ${{ steps.reconc.outputs.decision }}
+  violations:
+    description: Number of violated rules, warnings included.
+    value: ${{ steps.reconc.outputs.violations }}
+  report-path:
+    description: Path of the JSON report.
+    value: ${{ steps.reconc.outputs.report-path }}
+  statement-path:
+    description: Path of the in-toto statement, empty without attest.
+    value: ${{ steps.reconc.outputs.statement-path }}
+
+runs:
+  using: composite
+  steps:
+    - id: reconc
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action/run.sh"
+      env:
+        RECONC_ACTION_REF: ${{ github.action_ref }}
+        RECONC_INPUT_VERSION: ${{ inputs.version }}
+        RECONC_INPUT_BASE: ${{ inputs.base }}
+        RECONC_INPUT_HEAD: ${{ inputs.head }}
+        RECONC_INPUT_RUN_TESTS: ${{ inputs.run-tests }}
+        RECONC_INPUT_STRICT: ${{ inputs.strict }}
+        RECONC_INPUT_SUMMARY: ${{ inputs.summary }}
+        RECONC_INPUT_ATTEST: ${{ inputs.attest }}
+        RECONC_EVENT_BEFORE: ${{ github.event.before }}
+        RECONC_EVENT_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        RECONC_EVENT_QUEUE_BASE: ${{ github.event.merge_group.base_sha }}

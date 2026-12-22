@@ -3496,6 +3496,53 @@ The rule asks only after its command is proven for the present content:
 - **CI.** `reconc ci`, the commit gate, and what-if questions judge a commit or
   an index instead of the worktree. They have no receipt and do not ask.
 
+### GitHub Action
+
+The action runs `reconc ci` on the commits of a push or pull request:
+
+```yaml
+name: Reconc
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Christopher-Schulze/reconc@main
+```
+
+The compiled policy `.reconc/policy.lock.json` has to be in the commit.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `version` | release of the used tag, else the latest | Reconc release |
+| `base`, `head` | from the event | compared commits |
+| `run-tests` | `false` | run each required command once and use its result |
+| `strict` | `false` | fail also on warnings and unchecked rules |
+| `summary` | `true` | write the job summary |
+| `attest` | `false` | write an in-toto statement; combine it with `run-tests` |
+
+Outputs: `decision`, `violations`, `report-path`, `statement-path`.
+
+- **What CI can know.** An agent session leaves nothing in CI. A rule that needs a
+  read, a command, or a claim from the session is reported as "not checked here",
+  never as passed, and the decision is `unchecked`. With `run-tests: true` the
+  required commands run in the job, and their result decides.
+- **Decision.** `block` fails the job. `warn` and `unchecked` fail it only with
+  `strict: true`.
+- **Commits.** The action works with the default shallow checkout and fetches one
+  missing commit if needed. For a pull request it judges the changes of the pull
+  request alone, for a push all pushed commits, for a new branch its last commit.
+- **Download.** One release binary and its `SHA256SUMS`. A wrong checksum fails;
+  nothing else is tried. A copy in the tool cache is used only while its checksum
+  is right.
+- **Rights.** `contents: read` is enough. No comment is written and no token is
+  used. A required command comes from the policy in the checked-out commit and
+  runs like any other test of a pull request.
+- **Platforms.** Linux and macOS runners. Windows runners are not supported.
+
 ### Sign a proof with in-toto tools
 
 `reconc proof . --format in-toto` prints an in-toto Statement v1 with the test
@@ -6786,6 +6833,9 @@ GitHub workflows:
 
 - `.github/workflows/reconc-ci.yml`
 - `.github/workflows/reconc-macos.yml` (shared macOS checks)
+- `.github/workflows/reconc-action.yml` (the GitHub Action: all cases of
+  `scripts/tests/github-action.sh` with the current source, then the published
+  release on a small repository; a manual run adds macOS and the run time)
 - `.github/workflows/codeql.yml`
 - `.github/workflows/reconc-release.yml`
 

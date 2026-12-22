@@ -1,0 +1,109 @@
+name: GitHub Action
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - action.yml
+      - scripts/action/**
+      - internal/cireport/**
+      - internal/cli/ci_*.go
+      - scripts/tests/github-action.sh
+      - .github/workflows/reconc-action.yml
+  pull_request:
+    paths:
+      - action.yml
+      - scripts/action/**
+      - internal/cireport/**
+      - internal/cli/ci_*.go
+      - scripts/tests/github-action.sh
+      - .github/workflows/reconc-action.yml
+  workflow_dispatch:
+
+concurrency:
+  group: action-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The current source, served as a local release, on every kind of event.
+  source:
+    name: Current source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Run all cases
+        run: ./scripts/tests/github-action.sh
+
+  # The action as a workflow uses it, with the latest published release.
+  release:
+    name: Published release (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS runs only on request, as in the main CI.
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Check out the action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: action
+
+      - name: Create a repository with a policy
+        run: ./action/scripts/tests/github-action-fixture.sh .
+
+      # The base is given because the event belongs to another repository.
+      - name: Check a change without running its tests
+        id: unchecked
+        uses: ./action
+        with:
+          base: HEAD^
+
+      - name: Check it again and run the tests
+        id: tested
+        uses: ./action
+        with:
+          base: HEAD^
+          run-tests: true
+
+      - name: Forbid an edit
+        run: |
+          mkdir vendor
+          touch vendor/lib.txt
+          git add vendor
+          git commit -qm vendor
+
+      - name: Check the forbidden edit
+        id: blocked
+        continue-on-error: true
+        uses: ./action
+        with:
+          base: HEAD^
+
+      - name: Compare the decisions
+        env:
+          DECISIONS: ${{ steps.unchecked.outputs.decision }} ${{ steps.tested.outputs.decision }} ${{ steps.blocked.outputs.decision }} ${{ steps.blocked.outcome }}
+        run: |
+          printf '%s\n' "$DECISIONS"
+          test "$DECISIONS" = "unchecked pass block failure"
+
+      - name: Measure ten cold and ten warm runs
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: ./action/scripts/tests/github-action-time.sh
