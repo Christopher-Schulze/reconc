@@ -1,0 +1,10 @@
+{
+  "id": "more-itertools-slicing",
+  "repository": "more-itertools/more-itertools",
+  "commit": "4348a0ec0bae76c537765599e2229d6272daabb0",
+  "text": "`SequenceView` promises to support indexing, slicing, and length queries for any sequence. Slicing, however, is simply passed on to the underlying object. Some sequences, `collections.deque` among them, support integer indexes but raise `TypeError` for a slice, and then slicing the view fails as well.\n\nMake slicing a view work even if its target does not support it:\n\n- If the target supports slicing, the view returns exactly what the target returns for that slice, with the target's own result type. A view of a string gives a string, a view of a `range` gives a `range`, and so on. This is the current behavior and must not change.\n- If the target rejects slices with a `TypeError`, the view returns a `list` with the selected elements.\n\nThe list must contain the same elements, in the same order, as slicing a `list` or `tuple` with the same content would give. This includes omitted bounds, negative and out-of-range bounds, and positive and negative steps.\n\nAccess with an integer index does not change, and the view remains read-only.\n\nDescribe the new behavior in the `SequenceView` docstring, including the fact that the result is a `list` in the second case, with a short example.",
+  "hidden": [
+    "tests/test_more.py"
+  ],
+  "review": "Usable. Checked both slicing tests (native result for targets that support slices, list for deque) against the text and the old source; all follow. No correction; no notable risk."
+}

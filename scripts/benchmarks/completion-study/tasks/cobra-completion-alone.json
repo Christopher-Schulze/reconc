@@ -1,0 +1,10 @@
+{
+  "id": "cobra-completion-alone",
+  "repository": "spf13/cobra",
+  "commit": "24ada7fe71e3a3a8741dd52e0a7fc3b97450535a",
+  "text": "Cobra adds its default `completion` command only to programs that have subcommands. Programs with just a root command get no completion script, although completion of their flags and arguments would be useful. We cannot simply always add it: a root command that suddenly has a subcommand no longer accepts arguments as before.\n\nFor a program without subcommands of its own, the default `completion` command should exist only when it is needed:\n\n- when the user calls it (`prog completion ...`), or\n- when the user requests shell completion for what follows it, as in `prog __complete completion \"\"`. This applies to `__completeNoDesc` too and offers the usual shells.\n\nIn every other case the root command must end up without it. In particular, completing the word `completion` itself (`prog __complete completion`, with nothing after it) does not suggest the command. The automatic `help` and the internal `__complete` commands do not count as subcommands of the program.\n\nProjects also call `InitDefaultCompletionCmd` directly, so it needs to know the command line. Change it to\n\n`func (c *Command) InitDefaultCompletionCmd(args ...string)`\n\nwhere `args` are the arguments the program was called with. Calls without arguments must keep compiling; they add the command only if the program has subcommands.\n\nPrograms with subcommands, programs that disable the default command, and programs that provide their own `completion` command behave as they do now.",
+  "hidden": [
+    "completions_test.go"
+  ],
+  "review": "Usable. Checked all completion and direct-call cases against the text and the old command setup; all follow. Replaced the word 'hidden' with 'internal' in the text; remaining risk: the tests call the existing unexported initCompleteCmd(args), so changing its signature would break them."
+}

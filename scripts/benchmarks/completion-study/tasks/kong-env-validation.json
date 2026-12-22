@@ -1,0 +1,10 @@
+{
+  "id": "kong-env-validation",
+  "repository": "alecthomas/kong",
+  "commit": "c2c022974f3c19825f1b1d6f19931dd55e46e999",
+  "text": "Two commands of one application may bind the same environment variable with different constraints:\n\n```go\nvar cli struct {\n\tStart struct {\n\t\tMode string `required:\"\" env:\"APP_MODE\" enum:\"fast,slow\"`\n\t} `cmd:\"\"`\n\tStop struct {\n\t\tMode string `required:\"\" env:\"APP_MODE\" enum:\"now,later\"`\n\t} `cmd:\"\"`\n}\n```\n\nWith `APP_MODE=fast`, running `start` fails at the moment, because the value is also checked against the enum of `stop`, which was not selected. The same happens if the field of the other command has a custom decoder (`Decode`) that rejects the value: the parse fails although that command is not used.\n\nA value from the environment should only be able to cause an error where it is relevant. This means the selected command and everything on the path to it, including the flags of the application and of parent commands. For commands that are not selected, neither the enum check nor a failure to decode the value may make `Parse` fail. If such a value cannot be decoded, leave the field of the unselected command at its zero value.\n\nFor the selected command nothing changes. The variable is applied and satisfies `required`, a flag on the command line works as before, and a value that is invalid there is still reported with the same errors as today. It must also be possible to call `Parse` repeatedly on the same parser with a different command or a changed environment.",
+  "hidden": [
+    "resolver_test.go"
+  ],
+  "review": "Usable. Checked both shared-variable scenarios, including repeated parsing on one parser with a changed environment; all assertions follow from the text, no correction. The zero-value rule for undecodable values is not asserted."
+}

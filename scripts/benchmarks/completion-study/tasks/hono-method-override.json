@@ -1,0 +1,10 @@
+{
+  "id": "hono-method-override",
+  "repository": "honojs/hono",
+  "commit": "64a1d5a9e53bf244ab13caff7b7d64dcbfb803de",
+  "text": "The method override middleware (`hono/method-override`) fails when a request that has a body is overridden to `GET` or `HEAD`. The Fetch API does not allow a body on these methods, so building the overridden request throws and the client gets an error instead of the response of the `GET` route.\n\nExpected: overriding to `GET` or `HEAD` works with every way of giving the method, that is the `form` option (multipart and urlencoded), the `header` option and the `query` option. The method name is matched without regard to case. The overridden request has no body, and because of that it also carries neither a `Content-Type` nor a `Content-Length` header. All other headers are passed on as they are today.\n\nThere is a related problem with urlencoded forms and any other target method, such as `DELETE`. The middleware removes the method field from the form before it passes the request on, but the `Content-Length` header of the original body is kept and no longer matches. The overridden request must not carry the original `Content-Length` in this case. The handler should see no such header, while the remaining form fields still arrive in the body as before.",
+  "hidden": [
+    "src/middleware/method-override/index.test.ts"
+  ],
+  "review": "Usable. Checked GET, HEAD and lowercase overrides for header, query and both form types, and the removed Content-Length for DELETE, against the text and the existing tests; all follow. No correction; no notable risk."
+}

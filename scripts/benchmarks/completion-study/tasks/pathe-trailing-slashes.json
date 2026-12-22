@@ -1,0 +1,10 @@
+{
+  "id": "pathe-trailing-slashes",
+  "repository": "unjs/pathe",
+  "commit": "14928279dca5ff27287086256c361378fc12e429",
+  "text": "`dirname`, `extname` and `parse` give other results than the POSIX functions of `node:path` when a path has repeated or trailing slashes, or no directory at all. Please align them with Node. Backslashes are still normalized to `/` first, and the current handling of Windows drive letters stays.\n\n`dirname`\n- All trailing slashes are ignored, not only one.\n- Only the last segment and the one separator directly before it are removed. If there are several separators in a row at that place, the others stay in the result, as in Node. Repeated slashes further left are not collapsed either.\n\n`extname`\n- The extension is taken from the last path segment only, and trailing slashes do not count as a segment. A dot in an earlier segment or a separator never influences the result.\n- The rules for a bare file name apply to that last segment in the same way: a dotfile without a further dot, `.` and `..` have no extension. `extname(p)` and `parse(p).ext` always agree.\n\n`parse`\n- `dir` is an empty string, not `\".\"`, when the path has no directory part. Trailing slashes after a single segment do not make a directory part. This also holds when the single segment is `.` or `..`.\n- A path that names its directory explicitly, like `./file`, keeps `dir: \".\"`.\n\nThis is a breaking change for `parse().dir`, which is accepted.",
+  "hidden": [
+    "test/index.spec.ts"
+  ],
+  "review": "Usable. Checked all new dirname, extname and parse cases against the text and the existing tests that stay, including drive letters; all follow. No correction; for a path like //a the one-separator rule and Node differ, but no test covers it."
+}

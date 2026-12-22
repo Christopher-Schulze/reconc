@@ -1,0 +1,10 @@
+{
+  "id": "chi-accept-encoding",
+  "repository": "go-chi/chi",
+  "commit": "7a71d40988a63728d8a700c0667325ed29fd3933",
+  "text": "The Compress middleware (`middleware/compress.go`) looks for encoder names as substrings of the `Accept-Encoding` header and ignores quality values. A client that sends `gzip;q=0` still gets gzip, and `bgzip` counts as `gzip`. Only the first header line is read.\n\nSelection should work like this:\n\n- All `Accept-Encoding` lines count, each a comma-separated list. Names are compared as whole HTTP tokens, ignoring ASCII case. An encoder whose name is not a valid token never matches.\n- A member may carry one parameter, the weight `q` (either case), with a value as RFC 9110 defines it. Spaces and tabs are allowed around the name, the parameter and also the `=`. A member with anything else after the name is invalid and is ignored completely, so it neither accepts nor refuses.\n- A valid zero weight refuses the coding, regardless of other members for the same name and their order.\n- `x-gzip` and `x-compress` in the header are aliases for the encoders `gzip` and `compress`. If a valid member with the canonical name exists, it alone decides. The reverse does not hold: `gzip` does not select an encoder registered as `x-gzip`.\n- `*` has no effect; it neither selects nor refuses anything. Without an accepted encoder the response stays uncompressed.\n- Among accepted codings, the existing encoder precedence decides, not the size of the weights.\n\nKeep the internal function `matchAcceptEncoding(accepted []string, encoding string) bool`. `accepted` now holds the raw header lines, and `encoding` is the lowercase encoder name.",
+  "hidden": [
+    "middleware/compress_test.go"
+  ],
+  "review": "Usable. Checked every new matcher, qvalue and handler case against the text, RFC 9110 and the existing encoder precedence; all follow and the text is unchanged. Remaining risk: many edge cases, so one overlooked rule fails the task."
+}

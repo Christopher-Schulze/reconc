@@ -1,0 +1,10 @@
+{
+  "id": "jinja-indirect-format",
+  "repository": "pallets/jinja",
+  "commit": "91a972f5808973cd441f4dc06873b2f8378f30c7",
+  "text": "`SandboxedEnvironment` protects `str.format` and `str.format_map`, because a format string can reach attributes that the sandbox forbids. The protection only takes effect when the template itself calls the method. A template can also get hold of the bound method without calling it, store it or hand it on, and have Python code outside the template call it, such as a filter that calls something it was given. The format string is then evaluated by plain Python without any restrictions, which is a sandbox escape.\n\nClose this gap. Any reference to `format` or `format_map` of a string that sandboxed template code obtains, by attribute or by subscript syntax, must be safe no matter who calls it later or how it was passed around. Its replacement fields have to follow the same rules as a direct call in the template: an unsafe attribute gives the sandbox's undefined value, so going further from it raises `SecurityError`.\n\nDirect calls keep working as they do now. That includes the result for permitted fields, the escaping of arguments when the format string is `Markup`, and the type of the returned string. `format` and `format_map` methods of objects that are not strings are not affected. The same goes for environments that are not sandboxed.\n\nAdd a changelog entry, as this is a security fix.",
+  "hidden": [
+    "tests/test_security.py"
+  ],
+  "review": "Usable. The text said that any unsafe attribute access raises `SecurityError`, but existing tests expect a single unsafe attribute to render as empty; corrected to the actual rule, which also gives the error the new test expects. Only `format` in a namespace called by a filter is tested, not `format_map`, subscript access or `Markup`."
+}

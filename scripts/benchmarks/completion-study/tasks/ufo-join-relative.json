@@ -1,0 +1,11 @@
+{
+  "id": "ufo-join-relative",
+  "repository": "unjs/ufo",
+  "commit": "69e26f8983a6a67aa5bf8c50d9b9c06f17d32796",
+  "text": "`joinURL` currently resolves `./` and `../` across all its segments. That is too much for a function that should only join, so we want to split the two behaviors.\n\nNew export `joinRelativeURL(...input: string[]): string`: it does exactly what `joinURL` does today, including how `..` is resolved, how a leading `/` or `./` and a trailing `/` are preserved, and what is returned when `..` goes above the start. For example, `joinRelativeURL(\"/a\", \"../b\", \"./c\")` returns `\"/b/c\"`.\n\n`joinURL(base: string, ...input: string[]): string` becomes a plain join again:\n\n- The first segment is kept as written. An empty or undefined first segment is skipped, and the next usable segment takes its place unchanged. Without any segment the result is `\"\"`.\n- Each further segment is appended with exactly one `/` in between. One leading `/` or `./` of the appended segment is dropped for that.\n- `..` is no longer resolved, it stays in the result.\n- A trailing slash of the last appended segment is kept.\n- Further segments that are empty or only `/` are ignored. They do not add a trailing slash.\n\nThe last point is also visible in `withBase`, which removes the trailing slash of the base and then uses `joinURL`: with the input `/`, the result is now the base without a trailing slash, even if the base was given with one.\n\nPlease document the new function in the README next to `joinURL`.",
+  "hidden": [
+    "test/base.test.ts",
+    "test/join.test.ts"
+  ],
+  "review": "Usable. Checked each joinURL and joinRelativeURL case and the changed withBase case against the text and the old source; all follow, and the relative cases equal the old joinURL tests. No correction; no notable risk."
+}

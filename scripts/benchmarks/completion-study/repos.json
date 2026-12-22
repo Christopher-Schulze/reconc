@@ -1,0 +1,282 @@
+[
+  {
+    "name": "spf13/cobra",
+    "role": "sample",
+    "language": "go",
+    "license": "Apache-2.0",
+    "commit": "7e347144575b042e329f09a3d14110197f6d293a",
+    "install": [
+      "go mod download"
+    ],
+    "test": "go test ./...",
+    "coverage": "go test -coverpkg=./... -coverprofile={out} ./...",
+    "coverage_format": "go"
+  },
+  {
+    "name": "tidwall/gjson",
+    "role": "sample",
+    "language": "go",
+    "license": "MIT",
+    "commit": "20671d808f948b1cc1b49df55f64dd013fc99edc",
+    "install": [
+      "go mod download"
+    ],
+    "test": "go test ./...",
+    "coverage": "go test -coverpkg=./... -coverprofile={out} ./...",
+    "coverage_format": "go"
+  },
+  {
+    "name": "go-chi/chi",
+    "role": "sample",
+    "language": "go",
+    "license": "MIT",
+    "commit": "7a71d40988a63728d8a700c0667325ed29fd3933",
+    "install": [
+      "go mod download"
+    ],
+    "test": "go test -skip 'TestWrapWriterHTTP2' ./...",
+    "coverage": "go test -skip 'TestWrapWriterHTTP2' -coverpkg=./... -coverprofile={out} ./...",
+    "coverage_format": "go"
+  },
+  {
+    "name": "yuin/goldmark",
+    "role": "sample",
+    "language": "go",
+    "license": "MIT",
+    "commit": "f882e9566eae7e6a4919d028eefe8a1c676d626f",
+    "install": [
+      "go mod download"
+    ],
+    "test": "go test -skip 'TestDoc$' ./...",
+    "coverage": "go test -skip 'TestDoc$' -coverpkg=./... -coverprofile={out} ./...",
+    "coverage_format": "go"
+  },
+  {
+    "name": "alecthomas/kong",
+    "role": "sample",
+    "language": "go",
+    "license": "MIT",
+    "commit": "3855f674589ea033db800376adeb8fd7eb4a9253",
+    "install": [
+      "go mod download"
+    ],
+    "test": "go test ./...",
+    "coverage": "go test -coverpkg=./... -coverprofile={out} ./...",
+    "coverage_format": "go"
+  },
+  {
+    "name": "expr-lang/expr",
+    "role": "sample",
+    "language": "go",
+    "license": "MIT",
+    "commit": "473635e3c1c4fe64e5eef113a461b50c0ab47748",
+    "install": [
+      "go mod download"
+    ],
+    "test": "go test ./...",
+    "coverage": "go test -coverpkg=./... -coverprofile={out} ./...",
+    "coverage_format": "go"
+  },
+  {
+    "name": "pallets/click",
+    "role": "sample",
+    "language": "python",
+    "license": "BSD-3-Clause",
+    "commit": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+    "install": [
+      "uv venv -q --clear --python 3.13 {env}",
+      "uv pip install -q --exclude-newer 2026-12-22 --python {env}/bin/python pytest pytest-cov  ."
+    ],
+    "test": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider",
+    "coverage": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider --cov=src --cov-report=json:{out}",
+    "coverage_format": "python"
+  },
+  {
+    "name": "pallets/jinja",
+    "role": "sample",
+    "language": "python",
+    "license": "BSD-3-Clause",
+    "commit": "b09c8735acaa4c2672efd24a254c417c161c0ded",
+    "install": [
+      "uv venv -q --clear --python 3.13 {env}",
+      "uv pip install -q --exclude-newer 2026-12-22 --python {env}/bin/python pytest pytest-cov trio ."
+    ],
+    "test": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider",
+    "coverage": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider --cov=src --cov-report=json:{out}",
+    "coverage_format": "python"
+  },
+  {
+    "name": "python-attrs/attrs",
+    "role": "sample",
+    "language": "python",
+    "license": "MIT",
+    "commit": "272d2fc8c97358967a49f0b015caf3d8236e8239",
+    "install": [
+      "uv venv -q --clear --python 3.13 {env}",
+      "uv pip install -q --exclude-newer 2026-12-22 --python {env}/bin/python pytest pytest-cov hypothesis cloudpickle ."
+    ],
+    "test": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider",
+    "coverage": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider --cov=src --cov-report=json:{out}",
+    "coverage_format": "python"
+  },
+  {
+    "name": "more-itertools/more-itertools",
+    "role": "sample",
+    "language": "python",
+    "license": "MIT",
+    "commit": "38a26e64cb4527d8130cc1c64bb182cd3841946e",
+    "install": [
+      "uv venv -q --clear --python 3.13 {env}",
+      "uv pip install -q --exclude-newer 2026-12-22 --python {env}/bin/python pytest pytest-cov  ."
+    ],
+    "test": "PYTHONPATH=. {env}/bin/python -m pytest -q -p no:cacheprovider",
+    "coverage": "PYTHONPATH=. {env}/bin/python -m pytest -q -p no:cacheprovider --cov=. --cov-report=json:{out}",
+    "coverage_format": "python"
+  },
+  {
+    "name": "marshmallow-code/marshmallow",
+    "role": "sample",
+    "language": "python",
+    "license": "MIT",
+    "commit": "91094c2c2ce05ac4a1a3f8d4748843e6c928d3a4",
+    "install": [
+      "uv venv -q --clear --python 3.13 {env}",
+      "uv pip install -q --exclude-newer 2026-12-22 --python {env}/bin/python pytest pytest-cov simplejson ."
+    ],
+    "test": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider",
+    "coverage": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider --cov=src --cov-report=json:{out}",
+    "coverage_format": "python"
+  },
+  {
+    "name": "andialbrecht/sqlparse",
+    "role": "sample",
+    "language": "python",
+    "license": "BSD-3-Clause",
+    "commit": "7d5bbe37a381913c2e86c135833ce4329c642cd0",
+    "install": [
+      "uv venv -q --clear --python 3.13 {env}",
+      "uv pip install -q --exclude-newer 2026-12-22 --python {env}/bin/python pytest pytest-cov  ."
+    ],
+    "test": "PYTHONPATH=. {env}/bin/python -m pytest -q -p no:cacheprovider",
+    "coverage": "PYTHONPATH=. {env}/bin/python -m pytest -q -p no:cacheprovider --cov=. --cov-report=json:{out}",
+    "coverage_format": "python"
+  },
+  {
+    "name": "honojs/hono",
+    "role": "sample",
+    "language": "typescript",
+    "license": "MIT",
+    "commit": "602ee7762c7fe2e1152a64ab963fdd38f190c0a7",
+    "install": [
+      "bun install --ignore-scripts"
+    ],
+    "test": "node_modules/.bin/vitest run --coverage.enabled=false --project main src",
+    "coverage": "node_modules/.bin/vitest run --coverage.enabled --coverage.provider=v8 --coverage.reporter=json --coverage.reportsDirectory={out} --project main src",
+    "coverage_format": "istanbul"
+  },
+  {
+    "name": "gvergnaud/ts-pattern",
+    "role": "sample",
+    "language": "typescript",
+    "license": "MIT",
+    "commit": "05e20b6698228090ed3d86039db75a81eca2a673",
+    "install": [
+      "bun install --ignore-scripts"
+    ],
+    "test": "node_modules/.bin/jest --maxWorkers=2",
+    "coverage": "node_modules/.bin/jest --maxWorkers=2 --coverage --coverageReporters=json --coverageDirectory={out}",
+    "coverage_format": "istanbul"
+  },
+  {
+    "name": "jquense/yup",
+    "role": "sample",
+    "language": "typescript",
+    "license": "MIT",
+    "commit": "ff31eee8a2b10c938bb3a22544d9e33957a8cf01",
+    "install": [
+      "bun install --ignore-scripts"
+    ],
+    "test": "node_modules/.bin/vitest run --coverage.enabled=false",
+    "coverage": "",
+    "coverage_format": ""
+  },
+  {
+    "name": "unjs/ufo",
+    "role": "sample",
+    "language": "typescript",
+    "license": "MIT",
+    "commit": "f06c800d0c59f2a4a1b9ba65eb6cb61a84419be6",
+    "install": [
+      "bun install --ignore-scripts"
+    ],
+    "test": "node_modules/.bin/vitest run --coverage.enabled=false",
+    "coverage": "node_modules/.bin/vitest run --coverage.enabled --coverage.provider=v8 --coverage.reporter=json --coverage.reportsDirectory={out}",
+    "coverage_format": "istanbul"
+  },
+  {
+    "name": "unjs/pathe",
+    "role": "sample",
+    "language": "typescript",
+    "license": "MIT",
+    "commit": "bc7477a01f0bd60ada017add8142c9f9d69ccdc5",
+    "install": [
+      "bun install --ignore-scripts && bun add --no-save --ignore-scripts zeptomatch@2"
+    ],
+    "test": "node_modules/.bin/vitest run --coverage.enabled=false",
+    "coverage": "node_modules/.bin/vitest run --coverage.enabled --coverage.provider=v8 --coverage.reporter=json --coverage.reportsDirectory={out}",
+    "coverage_format": "istanbul"
+  },
+  {
+    "name": "open-circle/valibot",
+    "role": "sample",
+    "language": "typescript",
+    "license": "MIT",
+    "commit": "80bf019bae6d60ddf3325678ea5278cfc3fe002c",
+    "install": [
+      "bun install --ignore-scripts"
+    ],
+    "test": "cd library && node_modules/.bin/vitest run --coverage.enabled=false",
+    "coverage": "cd library && node_modules/.bin/vitest run --coverage.enabled --coverage.provider=v8 --coverage.reporter=json --coverage.reportsDirectory={out}",
+    "coverage_format": "istanbul"
+  },
+  {
+    "name": "pelletier/go-toml",
+    "role": "development",
+    "language": "go",
+    "license": "MIT",
+    "commit": "686c980c47581bf19b6119b60e9a59f2aed04170",
+    "install": [
+      "go mod download"
+    ],
+    "test": "go test ./...",
+    "coverage": "go test -coverpkg=./... -coverprofile={out} ./...",
+    "coverage_format": "go"
+  },
+  {
+    "name": "pypa/packaging",
+    "role": "development",
+    "language": "python",
+    "license": "Apache-2.0 OR BSD-2-Clause",
+    "commit": "6d717f61c220a9369ecfeb03a18e9d05d88ef8d0",
+    "install": [
+      "uv venv -q --clear --python 3.13 {env}",
+      "uv pip install -q --exclude-newer 2026-12-22 --python {env}/bin/python pytest pytest-cov pretend tomli_w hypothesis ."
+    ],
+    "test": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider tests/test_version.py tests/test_markers.py",
+    "coverage": "PYTHONPATH=src {env}/bin/python -m pytest -q -p no:cacheprovider tests/test_version.py tests/test_markers.py --cov=src --cov-report=json:{out}",
+    "coverage_format": "python"
+  },
+  {
+    "name": "unjs/citty",
+    "role": "development",
+    "language": "typescript",
+    "license": "MIT",
+    "commit": "3e342fe7b3f67575faf51df8361d502be6fe32e8",
+    "install": [
+      "bun install --ignore-scripts"
+    ],
+    "test": "node_modules/.bin/vitest run --coverage.enabled=false",
+    "coverage": "node_modules/.bin/vitest run --coverage.enabled --coverage.provider=v8 --coverage.reporter=json --coverage.reportsDirectory={out}",
+    "coverage_format": "istanbul"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "id": "cobra-one-required",
+  "repository": "spf13/cobra",
+  "commit": "c81c46a015b48d9f79c73cc6f528f90eaabb0c7e",
+  "text": "We have flag groups for \"all or none\" (`MarkFlagsRequiredTogether`) and \"at most one\" (`MarkFlagsMutuallyExclusive`). There is no way to say that at least one flag of a group must be given. Please add\n\n`func (c *Command) MarkFlagsOneRequired(flagNames ...string)`\n\nIt should follow the conventions of the other two: it works with local and persistent (also inherited) flags, a flag can be in several groups, it can be combined with the other group kinds, it panics for an unknown flag, and a group is only enforced on commands where all of its flags are defined. Together with `MarkFlagsMutuallyExclusive` it expresses \"exactly one\".\n\nIf no flag of a group is set, `ValidateFlagGroups`, and so running the command, returns this error, with the flag names in the order in which they were passed:\n\n`at least one of the flags in the group [json yaml] is required`\n\nIf several groups are violated, the first one in sorted order is reported, as for the existing kinds.\n\nShell completion should know about these groups as well. As long as no flag of the group is on the command line, all flags of the group are suggested in the same way as required flags, so also when the user has not typed a `-` yet. As soon as one of them is present, the others are no longer treated as required.\n\nPlease describe the new method in the user guide.",
+  "hidden": [
+    "completions_test.go",
+    "flag_groups_test.go"
+  ],
+  "review": "Usable. Checked error text, sorted order, inherited flags and completion output against the text and the existing group and required-flag behavior; all follow and the text is unchanged. The order between different violated group kinds is not specified, but also not tested."
+}

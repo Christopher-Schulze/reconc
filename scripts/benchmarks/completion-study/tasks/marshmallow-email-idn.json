@@ -1,0 +1,10 @@
+{
+  "id": "marshmallow-email-idn",
+  "repository": "marshmallow-code/marshmallow",
+  "commit": "f07eadc87dfac25ed505d5cd9d186920f2682733",
+  "text": "`marshmallow.validate.Email` does not apply its domain rules properly to internationalized domain names. If a domain contains non-ASCII characters, the validator converts it to its ASCII (`xn--`) form and checks that form instead. The conversion hides mistakes in the original, so addresses are accepted whose domain labels start or end with a hyphen, although the same mistake is rejected in an ASCII domain.\n\nValidate internationalized domains as they are written, with the rules that already apply to ASCII domains:\n\n- Letters outside ASCII are allowed wherever ASCII letters are allowed, in every label including the top-level domain. Use the same range of characters that `validate.URL` accepts in host names.\n- The labels in front of the top-level domain may contain hyphens in the middle, but not as their first or last character.\n- A domain without a dot is still invalid, with the existing exception for `localhost`.\n\nAddresses with valid internationalized domains, including ones with subdomains or a non-Latin top-level domain, must be accepted, and the validator returns the value exactly as it was passed in. Invalid addresses raise `ValidationError` with the usual message.\n\nThe rules for the part before the `@`, for ASCII domains, and for IP address literals do not change. Add a changelog entry.",
+  "hidden": [
+    "tests/test_validate.py"
+  ],
+  "review": "Usable. Checked all valid and invalid addresses against the described label rules and the character range of `validate.URL`, and the existing email tests; all follow, no correction. No notable risk."
+}

@@ -1,0 +1,12 @@
+{
+  "id": "expr-field-names",
+  "repository": "expr-lang/expr",
+  "commit": "603dc1b0f6956f1d180868167edbe80222a4c5c2",
+  "text": "Struct fields are not named consistently. The type checker follows the rules below, but lookups at run time (untyped programs, the `in` operator, `get()`, `$env[...]`) sometimes find other fields. For example, a field renamed with an `expr` tag can still be found by its Go name.\n\nThese rules should apply everywhere, for structs and pointers to structs:\n\n- A field is named by its `expr` tag, otherwise by its Go name. A renamed field is not reachable by its Go name.\n- Unexported fields and fields tagged `expr:\"-\"` have no name.\n- Fields of embedded structs are promoted. This is also true if the embedded struct is unexported, renamed or tagged `expr:\"-\"`; the tag only affects the name of the embedded struct itself.\n- A struct's own fields come first, then its embedded structs, depth first in declaration order. The first field with a name wins, even if Go would call it ambiguous or prefer a shallower one.\n\nRecursive embedding must work.\n\nReading an unknown name at run time fails with the existing `cannot fetch NAME from TYPE` error.\n\nA field behind a nil embedded pointer exists but cannot be read. `in` (`runtime.In`) returns true for it, and `get()` returns nil. `runtime.StructField` reports false, and `runtime.Fetch` panics with the same `cannot fetch NAME from TYPE` message, where TYPE is the outer struct. No access may end in an error from the `reflect` package.\n\nPlease document the rules in `docs/environment.md`.",
+  "hidden": [
+    "test/fields/fields_test.go",
+    "test/issues/990/issue_test.go",
+    "vm/runtime/runtime_test.go"
+  ],
+  "review": "Usable. Checked the naming table, the typed/untyped comparison and the nil-pointer cases against the text and the old checker rules; all follow and the text is unchanged. Remaining risk: lookups through embedded interfaces are not mentioned and must simply keep working."
+}

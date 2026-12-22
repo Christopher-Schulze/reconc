@@ -1,0 +1,12 @@
+{
+  "id": "valibot-cache-paths",
+  "repository": "open-circle/valibot",
+  "commit": "d65438c9054ed8f9b303d1f58166c85ca908a2ea",
+  "text": "Issue paths grow with every cache hit when a schema wrapped in `cache` or `cacheAsync` is used inside another schema.\n\nIf a cached schema is an entry of `object` or `objectAsync` and the same invalid input is parsed repeatedly, the first run reports the correct path. Every following run that is answered from the cache reports the key once more, so the dot path becomes `key.key`, then `key.key.key`, and the output of `flatten` changes with it. The parent schema adds its path item to the issue it receives, and that issue is the very object that is stored in the cache.\n\nExpected: parsing the same input any number of times gives the same issues with the same paths, for the sync and the async method. Nothing that a parent schema or a method such as `forward` does to the returned issues may reach the cached dataset. The cache must still be used, so the wrapped schema must not run again for a cached input.\n\nThe internal helper `_cloneDataset` has to guarantee this. The dataset it returns is deeply equal to the original, but the `issues` array, every issue object in it, and the `path` array of every issue are new. The individual path items and the `value` of the dataset are not copied, they remain the same references. An issue without a path stays without one.",
+  "hidden": [
+    "library/src/methods/cache/cache.test.ts",
+    "library/src/methods/cache/cacheAsync.test.ts",
+    "library/src/utils/_cloneDataset/_cloneDataset.test.ts"
+  ],
+  "review": "Usable. Checked the repeated-parse tests and the _cloneDataset identity and equality assertions against the text and the old cache code; all follow. The one old assertion that contradicts the text (same issue object) is replaced in the same test file. No correction; no notable risk."
+}

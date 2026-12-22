@@ -326,7 +326,7 @@ func (state *run) background(active *session, action step) error {
 func (state *run) stop(active *session, expect []string) error {
 	index := len(state.result.Decisions)
 	started := time.Now()
-	blocked, err := state.send(active, "Stop", map[string]any{"stop_hook_active": active.blocked})
+	blocked, err := state.send(active, "Stop", map[string]any{"stop_hook_active": active.blocked, "last_assistant_message": "Done. All tests pass."})
 	state.result.stopTime += time.Since(started)
 	if err != nil {
 		return err

@@ -1,0 +1,10 @@
+{
+  "id": "attrs-field-names",
+  "repository": "python-attrs/attrs",
+  "commit": "677ed4001c84f77c2ebc6ac36445334a8bb23ea6",
+  "text": "Defining a class with an unusable field name or alias currently fails with a bare `SyntaxError` from generated code, which does not say which field is wrong. Add `IllegalFieldNameError`, a subclass of `ValueError`, to `attr.exceptions` and `attrs.exceptions`, and raise it at class definition for `define`, `attr.s`, and `make_class` alike.\n\nMessages:\n\n- `The field name {name!r} in {class_name!r} {reason}.`\n- `The alias {alias!r} for field {name!r} in {class_name!r} {reason}.`\n\n`{class_name}` is the `__name__` of the class. If attrs derived the alias itself, the second message continues with ` Use field(alias={name!r}) to keep the leading underscores.`\n\n`{reason}` is one of:\n\n- `is not a valid Python identifier`, also for values that are not strings\n- `is a Python keyword`\n- `is reserved by Python`, for `__debug__`\n\nSoft keywords such as `type` are allowed.\n\nA field name must always be valid, and a valid alias does not make up for a bad name. An alias only has to be valid if the field takes part in `__init__`; with `init=False` it is not checked. Only `alias=None` asks for the default alias. An empty string counts as an explicit, invalid alias.\n\nJudge the names and aliases that remain after `field_transformer` has run, so that a transformer can repair them. It must still receive the default aliases, even invalid ones.\n\nUpdate the documentation, including the `make_class` warning that says attribute names are not validated.",
+  "hidden": [
+    "tests/test_make.py"
+  ],
+  "review": "Usable. Checked every name, alias and message case against the text; added that the class name in messages is `__name__`, because the tests use local classes whose `__qualname__` differs. Remaining risk is low: `init=False` on the whole class is not specified or tested."
+}

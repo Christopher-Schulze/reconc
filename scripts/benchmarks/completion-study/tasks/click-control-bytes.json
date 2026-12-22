@@ -1,0 +1,10 @@
+{
+  "id": "click-control-bytes",
+  "repository": "pallets/click",
+  "commit": "f8c5a8efc17d01a9fb10bba961def4c3215ce369",
+  "text": "`CliRunner(echo_stdin=True)` is meant to show a session the way a terminal would. If the input contains the byte that a user sends to end stdin, the runner copies it raw into the output, where it is invisible, and the command receives it as data. A real terminal does neither.\n\nWith `echo_stdin=True`, handle these two bytes specially on every platform:\n\n- `\\x04` is echoed as `^D` followed by a newline.\n- `\\x1a` is echoed as `^Z` followed by a newline.\n\nThis holds wherever the byte occurs in the input, not only at the end. The byte is replaced in the echo and removed from what the command reads. All other bytes are echoed and passed on unchanged, and reading does not stop at the control byte: data after it still reaches the command.\n\nThe rule applies to every way of reading stdin that echoes today, in text and in binary mode: reading everything, reading single lines, `readlines()`, and iteration. If nothing is left of a line once these bytes are removed, `readlines()` and iteration must not return it as an empty line. Its echo still appears.\n\nWithout `echo_stdin`, nothing changes.\n\nDescribe the behavior in the `CliRunner` docstring and in the testing documentation.",
+  "hidden": [
+    "tests/test_testing.py"
+  ],
+  "review": "Usable. Checked the echo and read values for binary reading, text and binary iteration, and `readlines()`; all follow from the text, no correction. Single-line reads and data after a chunk of only control bytes are specified but not tested."
+}

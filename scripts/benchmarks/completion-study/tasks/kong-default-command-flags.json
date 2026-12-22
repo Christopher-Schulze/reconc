@@ -1,0 +1,10 @@
+{
+  "id": "kong-default-command-flags",
+  "repository": "alecthomas/kong",
+  "commit": "af6c65142cbcd8c86b11713721d6581bb9df4e07",
+  "text": "A command tagged `default:\"withargs\"` can be used without its name, so its flags are accepted directly after the parent command. This goes wrong if the user then names a different command. Assume `group` has the subcommands `list` (`default:\"withargs\"`) and `clear`, and both define `--server-url`:\n\n```\napp group --server-url=http://example.com clear\n```\n\nThe value is parsed into the flag of `list`, then `clear` is selected and runs with its default URL. The value of the user is lost without any message.\n\nParsing should fail in this case. If a flag of the default command was given before a sibling of that command is selected, `Parse` returns this error, with the names of the flag, the default command and the selected sibling:\n\n`flag --server-url applies to the default command \"list\", not \"clear\"`\n\nDo not pass the value on to a flag with the same name in the selected command, because the two may differ in type or meaning. The check applies to every sibling that can be selected, including a branching positional argument.\n\nEverything else stays as it is: flags for the default command work when its name is omitted, and before or after its name when it is given. Flags after the name of a sibling belong to the sibling. Flags of the parent command or of the application are allowed before any subcommand.",
+  "hidden": [
+    "kong_test.go"
+  ],
+  "review": "Usable. Checked all six test cases against the text and the existing default-command tests; the error text and every flag position follow, no correction. The branching-argument rule is stated but not tested."
+}

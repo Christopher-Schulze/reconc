@@ -1,0 +1,10 @@
+{
+  "id": "more-itertools-numeric-range",
+  "repository": "more-itertools/more-itertools",
+  "commit": "dc2664b4a7c66209485c9f5e359137bf4b365eb3",
+  "text": "`numeric_range` contradicts itself when its arguments are inexact, as floats usually are. Iterating yields `start + n * step` for as long as the value lies before `stop`, but the other operations calculate with division and get different answers. An item that the range has just produced can be reported as not contained in it, `index()` can raise `ValueError` for it, and `len()` can be one more or one less than the number of items that iteration yields.\n\nThe items produced by iteration are the truth, and everything else has to agree with them, for growing and for shrinking ranges:\n\n- `len(r)` equals the number of items that iteration yields, so the last valid index gives the last item.\n- For each item, `item in r` is true, `r.count(item)` is 1, and `r.index(item)` is the position at which `r[...]` returns it.\n- A value that iteration does not yield is not a member, and `index()` raises `ValueError` for it. This is meant strictly: a float that is merely very close to an item, for example the literal one would have expected in its place, is not a member.\n\nDo not change which items iteration yields, and add no tolerance. Results for exact types such as `int`, `Fraction`, `Decimal`, and `datetime` stay as they are. Length and membership should still be computed without walking through the whole range.",
+  "hidden": [
+    "tests/test_more.py"
+  ],
+  "review": "Usable. Checked every new assertion on membership, index, count and len against the text, and the existing numeric_range tests for conflicts; all follow, including the strict exclusion of near values. No correction; no notable risk."
+}

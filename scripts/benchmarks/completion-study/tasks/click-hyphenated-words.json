@@ -1,0 +1,11 @@
+{
+  "id": "click-hyphenated-words",
+  "repository": "pallets/click",
+  "commit": "7996a89c5a4ce1c451e2e1c9c5a00eb0c844d4ce",
+  "text": "Help pages sometimes break a line inside an option name, for example after a hyphen in the middle of it. The reader then sees what looks like two options, and cannot copy or search for the name. Words longer than the line are cut between two letters, with the same effect.\n\nLine breaks should only be placed at whitespace between words. Change `click.formatting.wrap_text` so that it never breaks after a hyphen inside a word and never cuts a long word. A word that is wider than the available width stays whole on a line of its own, even though that line is then too long. This must hold for everything that wraps through it: `HelpFormatter.write_usage`, `write_text`, and `write_dl`.\n\nWhat stays the same:\n\n- Widths count visible characters only. ANSI escape sequences take up no width, and all of them are kept, in order.\n- `write_usage` decides as before whether the arguments go next to the program name or below it.\n- A width below 1 raises `ValueError` with a message starting with `invalid width 0` (or the respective value).\n\nWrapping must also always return. If the indent alone is wider than the width, each word goes on its own line directly after the indent, and whitespace at the start of the text is dropped in that case.\n\nMention in the documentation that lines can exceed the maximum width for this reason.",
+  "hidden": [
+    "tests/test_compat.py",
+    "tests/test_formatting.py"
+  ],
+  "review": "Usable. Checked the expected line layouts by counting widths, plus the escape-sequence, invalid-width and wide-indent cases; all follow from the text or the unchanged usage layout, no correction. The tests drop those of the private helper `_truncate_visible`, so keeping or removing it are both fine."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "gjson-nan-inf",
+  "repository": "tidwall/gjson",
+  "commit": "9135d2f011c04ea6b099b2d9c237da4699d969ef",
+  "text": "GJSON accepts some number spellings that are not JSON: `nan` and `inf` in any case, and numbers with a leading `+`. We want to drop this quirk from the parser. It should no longer treat such unquoted text as numbers, whether it is read with `Parse`, with a `Get` path, in a query, or by iterating with `ForEach`.\n\nThe new rules for the start of a value are:\n\n- A number starts with `-` or a digit, nothing else.\n- Everything that starts with a lowercase `n` is handled as the literal `null`, so `Parse` returns a result of type `Null` for `nan`.\n- `+`, `i`, `I` and `N` do not start a value. If the input of `Parse` begins with one of them, the result is the empty `Result`, as for any other unexpected character.\n\nAs before, the parser does not validate its input. Text that starts with `-` therefore continues to be reported as type `Number`, even if something like `-INF` follows. This is accepted.\n\nQuoted values do not change: `Float()` on a JSON string such as `\"NaN\"` or `\"+Inf\"` still returns the corresponding special float. The literals of the path syntax that start with `!` are not part of this change either.\n\nCurrent tests that expect the unquoted spellings to be numbers are outdated and should be adapted or removed.",
+  "hidden": [
+    "gjson_test.go"
+  ],
+  "review": "Usable. Checked the new Parse assertions, the quoted special floats and the reduced static-value test; all follow from the text or existing behavior and the text is unchanged. Remaining risk: the tests cover only Parse directly, so an incomplete change to Get, queries or ForEach could pass."
+}

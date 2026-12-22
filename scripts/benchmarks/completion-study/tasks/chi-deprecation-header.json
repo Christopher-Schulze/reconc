@@ -1,0 +1,11 @@
+{
+  "id": "chi-deprecation-header",
+  "repository": "go-chi/chi",
+  "commit": "fff8bb28cbeb658c3c916aff02a780b89532841e",
+  "text": "`middleware.Sunset` also sets a `Deprecation` header, using the sunset date in HTTP-date format. That is wrong in two ways: the deprecation date and the removal date are different things, and RFC 9745 defines `Deprecation` as a Structured Field Date, so compliant clients cannot parse our value.\n\nPlease split the two.\n\nAdd a middleware with the signature\n\n`func Deprecation(deprecatedAt time.Time, links ...string) func(http.Handler) http.Handler`\n\nIt sets the `Deprecation` response header to `@` followed by the Unix time in seconds, for example `@1735689600`. It does not set `Sunset`.\n\n`Sunset(sunsetAt, links...)` keeps its signature but sets only the `Sunset` header, as RFC 8594 describes, and no longer touches `Deprecation`. The date must be a correct GMT date even if the caller passes a time in another zone.\n\nIn both middlewares every link is added unchanged as its own `Link` header value, in the given order. Without links no `Link` header is set. When both middlewares are used on a route, both headers and the links of both must be in the response.\n\nA zero time is nearly always a configuration mistake. Today `Sunset` silently does nothing in that case. Both functions should instead panic as soon as they are called with a zero time, not when a request arrives.\n\nUpdate the docs of the middlewares and the README table accordingly.",
+  "hidden": [
+    "middleware/deprecation_test.go",
+    "middleware/sunset_test.go"
+  ],
+  "review": "Usable. Checked header values, link order, the combined use of both middlewares and the panic on a zero time; all follow from the text, which is unchanged. No notable risk."
+}

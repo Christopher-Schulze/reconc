@@ -1,0 +1,10 @@
+{
+  "id": "gjson-large-numbers",
+  "repository": "tidwall/gjson",
+  "commit": "eaae8c63338d6d71ea606b788243ca1c5b39a068",
+  "text": "`Result.Int()` and `Result.Uint()` return wrong values for integers that do not fit into 64 bits. The digits are accumulated without an overflow check, so the result wraps around: a value one above the largest `uint64` becomes 0, and one above the largest `int64` becomes negative.\n\nOut-of-range values should be clamped to the nearest value of the result type:\n\n- `Int()` returns `math.MaxInt64` for anything larger and `math.MinInt64` for anything smaller.\n- `Uint()` returns `math.MaxUint64` for anything larger.\n\nValues that fit must stay exact over the whole range, including those that a `float64` cannot represent. A number that is too large for `Int()` but fits into a `uint64` must still be returned exactly by `Uint()`.\n\nThe same must hold for JSON strings that contain a number. `Int()` and `Uint()` currently return 0 for a string with a decimal fraction, while a JSON number with a fraction is converted. Strings should be handled like numbers here: if the text is not a plain integer but a valid floating-point number, convert that value, dropping the fraction and clamping as above. Strings that are not numeric still give 0.\n\nSome assertions in the current test suite describe the wrap-around as expected behavior. They are outdated with this change and should be adapted.",
+  "hidden": [
+    "gjson_test.go"
+  ],
+  "review": "Usable. Checked all boundary values for numbers and strings; all follow from the clamping rule and the text is unchanged. Remaining risk: the test also asserts that Go's own out-of-range float conversions saturate, which depends on the platform (expected on arm64, not guaranteed on amd64), so the reference must be confirmed on the study machine."
+}

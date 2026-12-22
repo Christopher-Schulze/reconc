@@ -1,0 +1,10 @@
+{
+  "id": "marshmallow-field-hooks",
+  "repository": "marshmallow-code/marshmallow",
+  "commit": "256f0aabbc18232219e33854999372cfe1643f52",
+  "text": "Small transformations of a single field, such as stripping whitespace, currently need a decorated method on the schema. Let fields do this themselves.\n\nAdd two keyword arguments to `marshmallow.fields.Field`, available on all field classes: `pre_load` and `post_load`, both `None` by default. As with `validate`, each takes one callable or an iterable of callables. Every callable receives the value and returns the new value. Several callables run in the given order, each on the result of the previous one.\n\nOrder during loading:\n\n1. `pre_load` callables, on the raw input value\n2. the check for `None` and `allow_none`\n3. deserialization\n4. the field's validators\n5. `post_load` callables, on the deserialized value\n\n`pre_load` therefore also sees `None` and may replace it. If the value is `None` after that step and `None` is allowed, the result is `None` and `post_load` does not run. Neither kind runs if the value is missing from the input, so a `load_default` is used as it is. Dumping is not affected.\n\nA `ValidationError` raised in one of the callables is reported under the field's key, like an error from a validator.\n\nIf an argument is neither callable nor an iterable of callables (a string is not accepted), the constructor raises `ValueError` with the message `The 'pre_load' parameter must be a callable or an iterable of callables.`, or the same with `'post_load'`.\n\nDocument both parameters.",
+  "hidden": [
+    "tests/test_fields.py"
+  ],
+  "review": "Usable. Checked order, chaining, `None` handling, error keys and messages; all follow from the text, no correction. The reference rejects a disallowed `None` before `pre_load`, while the text runs `pre_load` first; no test covers the difference, so following the text passes."
+}

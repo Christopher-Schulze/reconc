@@ -1,0 +1,10 @@
+{
+  "id": "hono-async-provider",
+  "repository": "honojs/hono",
+  "commit": "24f5adac3a4713e8898839f68b0ac88e3d450f3e",
+  "text": "Async components in `hono/jsx` can read the wrong context value when more than one Provider of the same context is active in a single server-side render.\n\nIf an async component awaits something and calls `useContext()` afterwards, the result depends on which other Providers of that context happen to be pending or finished at that moment. A component below one Provider can see the value of a sibling Provider, and a component directly below an outer Provider can see the value of a Provider nested elsewhere in the outer one, or the other way round.\n\nExpected: `useContext()` always returns the value of the closest enclosing `<Context.Provider>` in the JSX tree, no matter whether it is called before or after an `await`, and no matter in which order the async components of the render settle. With no enclosing Provider it returns the default value of the context. Values of other contexts provided further up must stay visible inside a Provider.\n\nThis is about runtimes where `AsyncLocalStorage` is available. The documented behavior without it (reading context after `await` gives the default value) stays as it is, and so do synchronous rendering, the isolation between concurrent requests, error handling, and the public API of `createContext` and `useContext`.",
+  "hidden": [
+    "src/jsx/index.test.tsx"
+  ],
+  "review": "Usable. Checked the sibling and nested Provider tests against the text and the old context store; both follow from the closest-Provider rule. No correction; the remaining risk is only that existing Suspense and fallback behavior must survive the change, which the text says."
+}

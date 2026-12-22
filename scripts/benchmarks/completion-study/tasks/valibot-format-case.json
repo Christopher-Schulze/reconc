@@ -1,0 +1,10 @@
+{
+  "id": "valibot-format-case",
+  "repository": "open-circle/valibot",
+  "commit": "40fae9405d79ca477fdaade624600a567940dcbf",
+  "text": "The actions `toCamelCase`, `toKebabCase`, `toPascalCase` and `toSnakeCase` do not find word boundaries at letters outside the Basic Multilingual Plane, for example in the Deseret or Adlam scripts. Such letters have upper and lower case, but they take two UTF-16 code units, and the shared internal helper `_formatCase` currently treats them as characters without case.\n\nExpected: a supplementary-plane letter counts as one character and follows the same rules as any other letter.\n\n- An uppercase letter after a lowercase letter or after a character without case starts a new word.\n- A lowercase letter after a run of at least two uppercase letters ends the acronym, and the last uppercase letter belongs to the new word. This must also work when only some of the letters involved are supplementary, and a split must never cut a character in half.\n- Lowercasing and capitalizing the words works for these letters as it does today.\n\nSupplementary characters without case, such as emoji, remain part of the word they appear in, like other symbols. They do not start a new word themselves, but an uppercase letter after them does. An unpaired surrogate in the input is treated the same way and is kept unchanged in the output.\n\nThe signature of `_formatCase` and the results for all other input stay the same.",
+  "hidden": [
+    "library/src/utils/_formatCase/_formatCase.test.ts"
+  ],
+  "review": "Usable. Checked the supplementary letter, emoji and lone surrogate cases against the text and the old boundary rules; all follow. No correction; no notable risk."
+}

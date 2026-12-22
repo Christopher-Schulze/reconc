@@ -1,0 +1,10 @@
+{
+  "id": "hono-body-target",
+  "repository": "honojs/hono",
+  "commit": "9283c1559bad01fb71e68516029b264e0bcc6c8b",
+  "text": "`defineHandler()` from the factory helper can validate `json` and `form`, but an endpoint that should accept the same data either as JSON or as an HTML form cannot be described with one schema. Please add a request target named `body` to its options.\n\n- `body` accepts what the other targets accept: a Standard Schema or a validation function.\n- The `Content-Type` of the request decides how the body is read. `multipart/form-data` and `application/x-www-form-urlencoded` are read like the `form` target, everything else like the `json` target.\n- The validated value is passed to the handler as `body` in the second argument, typed as the output of the schema.\n- At runtime the value is also stored for `c.req.valid()`, under the target that was actually read: `c.req.valid('json')` for a JSON request, `c.req.valid('form')` for a form request. The other one stays `undefined`. `body` does not become a key of `c.req.valid()`, and the types do not promise `json` or `form` there.\n- When a schema fails, the response is the usual 400 validation failure, and the `slot` of the entry is `body`, whichever format was sent.\n- For the RPC client (`hc`), the input of such a route is typed as `json` with the input type of the schema. No `form` or `body` key appears in the client input.\n\nThe existing targets keep their behavior and types.",
+  "hidden": [
+    "src/helper/factory/define-handler.test.ts"
+  ],
+  "review": "Usable. Checked the handler value, storage under the target read, slot name and client input type against the text and the old source; all follow. No correction; the type assertions only count if the tests are also type-checked, and the text covers them."
+}

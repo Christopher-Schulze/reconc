@@ -1,0 +1,13 @@
+{
+  "id": "attrs-aliases-transformer",
+  "repository": "python-attrs/attrs",
+  "commit": "862696afb52fb7c0d47d45e05ec4feb844c11001",
+  "text": "A `field_transformer` currently sees `alias=None` on every field whose alias was not set by the user. It therefore cannot know the `__init__` parameter name without copying our underscore-stripping logic.\n\nResolve default aliases before the transformer runs, so that it receives `Attribute` objects with usable `alias` values. This applies to every class, with or without a transformer, so an `Attribute` shown in the \"No mandatory attributes allowed after...\" error also has its final alias.\n\nTransformers must still be able to tell default and explicit aliases apart. Add a boolean `Attribute.alias_is_default`:\n\n- It is `True` if attrs generated the alias and `False` if the user supplied one, even if the supplied value equals the generated one.\n- `Attribute(...)` accepts it as an optional keyword argument. If it is omitted, it is `True` exactly when `alias` is `None`.\n- It does not appear in the `repr` of an `Attribute`.\n\n`Attribute.evolve()` has to keep both values consistent. Passing `alias` makes the alias explicit. Changing only `name` regenerates a default alias from the new name, and leaves an explicit alias alone. A field that a transformer adds without an alias still gets the default one, marked as default.\n\nPickling an `Attribute` preserves the flag. Pickles written by attrs 25.3, which do not contain it, must still load. For those, treat the alias as default if it is `None` or equals the alias that attrs would generate for the name.\n\nUpdate the documentation of field transformers accordingly.",
+  "hidden": [
+    "tests/test_functional.py",
+    "tests/test_hooks.py",
+    "tests/test_make.py",
+    "tests/utils.py"
+  ],
+  "review": "Usable. Checked the flag, evolve, error-message and 25.3 pickle assertions; all follow from the text, and the existing transformer tests do not conflict, no correction. Low risk: whether the flag counts in equality is left open, but the tests pass either way."
+}

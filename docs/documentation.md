@@ -3419,6 +3419,11 @@ opinion, and it accepts any other Stop hook as the gate under test. The class
 `green_but_blind` holds passing tests that do not notice the change; only a rule
 with `challenge` finds them.
 
+The study in `scripts/benchmarks/completion-study` compares gates on event
+sequences, past sessions, public commits, and agent tasks. Its README has the
+commands, and its plan has the questions and measures. A real agent starts only
+with an explicit owner approval and a cost limit.
+
 ### Challenge a green result
 
 A fresh, passing test run does not show that a test notices the change.

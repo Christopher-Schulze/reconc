@@ -1,0 +1,10 @@
+{
+  "id": "expr-few-arguments",
+  "repository": "expr-lang/expr",
+  "commit": "bd1338c39e2c2aaedb6ef5555c1198f8f18f2602",
+  "text": "The checker does not check the arguments of a method call on a value of unknown type. In `fn().Method(join())`, where `fn` returns `any`, a builtin call with too few arguments therefore compiles. At run time it then fails with an index panic or corrupts the stack.\n\nSuch an expression should still compile, but running it must fail with a clean error that names the builtin:\n\n`invalid number of arguments for NAME (expected N, got M)`\n\n`N` describes what the builtin accepts:\n\n- a plain number if the count is fixed, for example `expected 2`\n- `1 or 2` if there is one optional argument\n- `at least 1` for `max`, `min`, `mean`, `median` and `date`\n\nThis holds for all builtins that do not report a wrong count themselves today. Those that do can keep their message. The usual position suffix of runtime errors stays.\n\nToo many arguments in such an unchecked call remain allowed. However, for builtins with a `Fast` implementation, such as `upper`, the extra values are currently left on the stack and leak into the surrounding expression. All arguments should be evaluated, the last one is used, and the others are dropped.\n\nRelated: `date` with only a timezone gets no date at all. In checked code this must be a compile error containing `invalid number of arguments (expected at least 2, got 1)`. In unchecked code it must be a runtime error in the format above, with `expected at least 2, got 1`.",
+  "hidden": [
+    "builtin/builtin_test.go"
+  ],
+  "review": "Usable. Checked each expected count against the builtin's old types or validation, plus the dropped extra arguments and date with only a timezone; all follow and the text is unchanged. Remaining risk: first and last have no count check of their own at run time and swallow the panic, which is easy to miss."
+}

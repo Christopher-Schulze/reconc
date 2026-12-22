@@ -1,0 +1,10 @@
+{
+  "id": "sqlparse-cli-truncate",
+  "repository": "andialbrecht/sqlparse",
+  "commit": "20caed831605ec341ed670302f6b0f17685f156d",
+  "text": "The `sqlformat` command can destroy files. With `--in-place`, or with `-o`/`--outfile` pointing to an existing file, the destination is opened for writing before the SQL has been formatted. If formatting then fails, for example because a statement exceeds the grouping limits and `SQLParseError` is raised, the file is left empty and the user's SQL is gone. On top of that, the user gets a traceback instead of a normal error message.\n\nExpected behavior:\n\n- If formatting fails, the destination keeps its previous content, for both `--in-place` and `--outfile`. It may only be touched once the formatted result is available.\n- A `SQLParseError` during formatting is reported like the other errors of the command: one message on stderr, no traceback, and exit code 1 (`sqlparse.cli.main` returns 1). The message is `[ERROR] Failed to format {filename}: {error}`, where `{filename}` is the input file.\n- The same message is used if the result would have gone to stdout.\n- If several files are given with `--in-place`, a failure in one of them does not stop the others from being processed, as is already the case for files that cannot be read.\n\nSuccessful runs and the existing messages for files that cannot be read or opened stay as they are. Add a changelog entry.",
+  "hidden": [
+    "tests/test_cli.py"
+  ],
+  "review": "Usable. Checked exit code, message prefix and unchanged destination for --in-place and --outfile, that the test input exceeds the existing token limit, and the existing CLI tests; all follow. No correction; no notable risk."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "goldmark-definition-attributes",
+  "repository": "yuin/goldmark",
+  "commit": "596632752b6746a0c1e83a41b22db4d96ef41b5e",
+  "text": "Custom attributes such as `{#id .class}` currently work only for headings. We would like to have them for the terms of definition lists too, for example to link to a glossary entry:\n\n```\nTerm {#term .glossary}\n: Description\n```\n\nshould render the term as `<dt id=\"term\" class=\"glossary\">Term</dt>`.\n\nThere are two ways to turn this on, and either one is enough:\n\n- the existing parser option `parser.WithAttribute()`\n- a new option `extension.WithAttribute()`, passed to the definition list parser: `extension.NewDefinitionListParser(extension.WithAttribute())`. It enables attributes for terms even if the parser option is not set.\n\nFor this, `NewDefinitionListParser` takes a variadic list of the new exported interface type `DefinitionListParserOption`. Calls without options must continue to work. If neither option is set, the output stays as it is today and the braces are ordinary text.\n\nThe syntax inside the braces is the same as for headings. If several terms share a description, every term line has its own attributes. An attribute block counts only if it is valid and is the last thing on the line of the term. The block and the whitespace before it are then removed from the term. In all other cases, including an opening brace that is escaped with a backslash, the text is kept as normal inline content.\n\nPlease update the section about attributes in the README.",
+  "hidden": [
+    "extension/definition_list_test.go"
+  ],
+  "review": "Usable. Checked both ways to enable the option, several terms per description, and invalid, escaped and non-trailing blocks; all follow from the text and the existing heading syntax and renderer. The text is unchanged and there is no notable risk."
+}
