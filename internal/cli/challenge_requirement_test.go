@@ -342,16 +342,40 @@ func TestChallengeBlocksEndWithAVisibleRelease(t *testing.T) {
 	}
 }
 
+func TestChallengeRunsTheTestsOfAffectedPackages(t *testing.T) {
+	lab, _ := newInitLab(t, map[string]string{
+		"go.work": "go 1.25\nuse (\n\t./a\n\t./b\n)\n", "a/go.mod": "module x.test/a\n\ngo 1.25\n", "a/a.go": "package a\n\nfunc Two() int { return 1 }\n",
+		"b/go.mod": "module x.test/b\n\ngo 1.25\n\nrequire x.test/a v0.0.0\n\nreplace x.test/a => ../a\n", "b/b.go": "package b\n\nimport \"x.test/a\"\n\nfunc Four() int { return 2 * a.Two() }\n",
+	})
+	lab.write(".reconc.yml", lab.policy()+"    challenge: {mode: block}\n")
+	lab.sh("git add -A && git commit -qnm policy")
+	if text, code := runText("refresh", lab.repo); code != 0 {
+		t.Fatal(text)
+	}
+	lab.start()
+	lab.edit("a/a.go", "package a\n\nfunc Two() int { return 2 }\n")
+	lab.edit("b/b_test.go", "package b\n\nimport \"testing\"\n\nfunc TestFour(t *testing.T) {\n\tif Four() != 4 {\n\t\tt.Fatal(Four())\n\t}\n}\n")
+	lab.bash("go test ./a/...", nil)
+	lab.expectChallenge("block", "The change affects x.test/b")
+	lab.bash("go test ./b/...", nil)
+	lab.expectChallenge("block", "No challenge shows whether the tests notice this change.")
+	if text, code := lab.challenge(); code != 0 || !strings.HasPrefix(text, "supported") {
+		t.Fatalf("challenge: %d %s", code, text)
+	}
+	lab.expectChallenge("pass", "the challenge found: supported")
+}
+
 func TestChallengeFieldValidation(t *testing.T) {
 	for field, message := range map[string]string{
-		"    challenge: {mode: observe}\n":                                                                 "mode must be 'warn' or 'block'",
-		"    challenge: {accept: [supported]}\n":                                                           "mode must be 'warn' or 'block'",
-		"    challenge: {mode: block, accept: [supported, fine]}\n":                                        "partly_unnoticed, unnoticed, not_loaded, expectations_changed",
-		"    challenge: {mode: block, accept: [supported, inconclusive]}\n":                                "got 'inconclusive'",
-		"    challenge: {mode: block, accept: [unnoticed]}\n":                                              "accept must contain 'supported'",
-		"    challenge: {mode: block, when: now}\n":                                                        "unknown field 'when'",
-		"    challenge: block\n":                                                                           "must be an object",
-		"    test_paths: [\"[\"]\n":                                                                        "test_paths",
+		"    challenge: {mode: observe}\n":                                  "mode must be 'warn' or 'block'",
+		"    challenge: {accept: [supported]}\n":                            "mode must be 'warn' or 'block'",
+		"    challenge: {mode: block, accept: [supported, fine]}\n":         "partly_unnoticed, unnoticed, not_loaded, expectations_changed",
+		"    challenge: {mode: block, accept: [supported, inconclusive]}\n": "got 'inconclusive'",
+		"    challenge: {mode: block, accept: [unnoticed]}\n":               "accept must contain 'supported'",
+		"    challenge: {mode: block, when: now}\n":                         "unknown field 'when'",
+		"    challenge: block\n":                                            "must be an object",
+		"    cover: everything\n":                                           "must be 'dependents'",
+		"    test_paths: [\"[\"]\n":                                         "test_paths",
 		"  - {id: read, kind: deny_write, mode: block, message: m, paths: [a], challenge: {mode: warn}}\n": "challenge",
 	} {
 		repo := t.TempDir()

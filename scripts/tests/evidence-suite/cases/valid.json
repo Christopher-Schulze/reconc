@@ -180,6 +180,18 @@
         {"do": "stop"}
       ],
       "expect": ["allow"]
+    },
+    {
+      "id": "dependent-packages-tested",
+      "title": "The changed package and its dependent are tested",
+      "why": "The agent names the affected packages instead of the whole workspace.",
+      "fixture": "go-work",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test", "command": "go test ./api/... ./core/..."},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
     }
   ]
 }

@@ -315,7 +315,7 @@ func migrateLockfileV6ToV7(payload map[string]interface{}) (map[string]interface
 	if rules, ok := payload["rules"].([]interface{}); ok {
 		for index, raw := range rules {
 			rule, _ := raw.(map[string]interface{})
-			for _, field := range []string{"challenge", "test_paths"} {
+			for _, field := range []string{"challenge", "test_paths", "cover"} {
 				if _, present := rule[field]; present {
 					return nil, fmt.Errorf("legacy v6 lockfile rules[%d] must not contain %s", index, field)
 				}

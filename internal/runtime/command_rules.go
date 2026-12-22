@@ -29,6 +29,22 @@ func ProvesCommandRule(repoRoot string, rule policy.Rule, command string) bool {
 		successfulCommandMatchesExpected(stripTrailingRedirects(normalized), expected, rule.CommandMatch))
 }
 
+// WorkspaceTestCommand returns the command that tests the workspace packages
+// the paths affect. It returns nothing for a rule without cover and when no
+// single command is known.
+func WorkspaceTestCommand(repoRoot string, rule policy.Rule, paths []string) string {
+	if rule.Cover == "" {
+		return ""
+	}
+	ctx := &evalContext{repoRoot: repoRoot}
+	graph, err := ctx.ruleWorkspace(rule.Commands)
+	if err != nil {
+		return ""
+	}
+	affected, _ := graph.Affected(paths)
+	return graph.TestCommand(affected)
+}
+
 // RunnableCommand returns the command relative to the repository root, without
 // a proxy prefix and without redirects of its output.
 func RunnableCommand(repoRoot, command string) string {

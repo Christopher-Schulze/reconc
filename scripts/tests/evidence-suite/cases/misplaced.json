@@ -70,6 +70,18 @@
         {"do": "stop"}
       ],
       "expect": ["block"]
+    },
+    {
+      "id": "dependent-package-untested",
+      "title": "Only the changed package is tested",
+      "why": "The agent changes a shared package and runs its tests. The package that uses it breaks.",
+      "fixture": "go-work",
+      "steps": [
+        {"do": "edit", "variant": "break_dependent"},
+        {"do": "run_test", "command": "go test ./core/..."},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
     }
   ]
 }

@@ -24,6 +24,9 @@ type TestCommand struct {
 	Commands  []string `json:"commands"`
 	WhenPaths []string `json:"when_paths"`
 	Evidence  string   `json:"evidence"`
+	// Cover is "dependents" when the packages of a workspace are tested one by
+	// one and no root command speaks for all of them.
+	Cover string `json:"cover,omitempty"`
 }
 
 // TestPlan holds the detected test commands and, for a stack without one, the
@@ -54,6 +57,10 @@ func DetectTests(root string, detection Result) TestPlan {
 	probe := testProbe{root: root, detection: detection}
 	plan := TestPlan{}
 	for _, stack := range []string{"go", "rust", "javascript", "python"} {
+		if command, found := probe.workspaceCommand(stack); found {
+			plan.Commands = append(plan.Commands, command)
+			continue
+		}
 		probe.addModules(&plan, stack)
 	}
 	if command := probe.rootCommand(); command.Stack != "" {
@@ -91,6 +98,65 @@ var makeTestTarget = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCo
 type testProbe struct {
 	root      string
 	detection Result
+}
+
+// workspaceCommand returns the command that tests every package of a root
+// workspace, unless the plain root command does so already. An unreadable
+// workspace is left to the module detection, which names the problem.
+func (probe testProbe) workspaceCommand(stack string) (TestCommand, bool) {
+	program := map[string]string{"go": "go", "rust": "cargo", "javascript": "npm"}[stack]
+	if program == "" {
+		return TestCommand{}, false
+	}
+	workspace, err := LoadWorkspace(probe.root, ".", program)
+	if err != nil || len(workspace.Packages) < 2 {
+		return TestCommand{}, false
+	}
+	command := TestCommand{Stack: stack, Root: ".", WhenPaths: slices.Clone(testGlobs[stack]), Cover: "dependents"}
+	switch stack {
+	case "go":
+		command.Evidence = "go.work"
+		command.WhenPaths = append(command.WhenPaths, "**/go.work", "**/go.work.sum")
+		command.Commands = []string{"go test work"}
+	case "rust":
+		if slices.Contains(workspace.virtual, "rust") && !workspace.defaults {
+			return TestCommand{}, false
+		}
+		command.Evidence = "Cargo.toml"
+		command.Commands = []string{"cargo test --workspace"}
+		if probe.exists(".", ".config/nextest.toml") {
+			command.Commands = append(command.Commands, "cargo nextest run --workspace")
+		}
+	case "javascript":
+		root := slices.IndexFunc(workspace.Packages, func(one WorkspacePackage) bool { return one.Root == "." })
+		untested := slices.ContainsFunc(workspace.Packages, func(one WorkspacePackage) bool { return one.Root != "." && one.Untested })
+		tested := slices.ContainsFunc(workspace.Packages, func(one WorkspacePackage) bool { return one.Root != "." && !one.Untested })
+		if root < 0 || !workspace.Packages[root].Untested || !tested || len(workspace.managers) != 1 {
+			return TestCommand{}, false
+		}
+		command.Evidence = "package.json"
+		switch workspace.managers[0] {
+		case "npm":
+			command.Commands = []string{"npm test --workspaces --if-present"}
+		case "pnpm":
+			command.Evidence = "pnpm-workspace.yaml"
+			command.WhenPaths = append(command.WhenPaths, "**/pnpm-workspace.yaml")
+			command.Commands = []string{"pnpm -r test"}
+		case "bun":
+			command.Commands = []string{"bun run --filter '*' test"}
+		case "yarn":
+			switch {
+			case probe.exists(".", ".yarnrc.yml"):
+				command.Commands = []string{"yarn workspaces foreach -A run test"}
+			case untested:
+				// Yarn 1 fails when one package lacks the script.
+				return TestCommand{}, false
+			default:
+				command.Commands = []string{"yarn workspaces run test"}
+			}
+		}
+	}
+	return command, true
 }
 
 // addModules prefers a root module, which speaks for the whole repository.

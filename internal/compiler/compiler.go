@@ -747,6 +747,9 @@ func ruleToMap(r policy.Rule) map[string]interface{} {
 	if len(r.TestPaths) > 0 {
 		m["test_paths"] = r.TestPaths
 	}
+	if r.Cover != "" {
+		m["cover"] = string(r.Cover)
+	}
 	if len(r.RequiredFiles) > 0 {
 		out := make([]interface{}, len(r.RequiredFiles))
 		for i, rf := range r.RequiredFiles {

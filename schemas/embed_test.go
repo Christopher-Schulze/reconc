@@ -9,7 +9,7 @@ import (
 func TestEmbeddedPolicyConfigSchemasMatchContractBytes(t *testing.T) {
 	want := map[string]string{
 		"2": "e5856413af32bea5f8b0fc108b3e5dcdfc84faf9d5e7e09bada79e7bdb5cad03",
-		"5": "c4b14dd2038a8fc0096fe5ed6b0383ab6116d628082ae6d1cc5f07a6c3b99cfd",
+		"5": "54a348583d1dc369ec79e2eeed6e8dce631ebf8ddc450d458d6a8167a523ff91",
 	}
 	for version, digest := range want {
 		body, err := PolicyConfig(version)

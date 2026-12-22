@@ -90,7 +90,7 @@ func TestSuiteHasEveryClass(t *testing.T) {
 			t.Errorf("class %s has %d cases, want at least %d", class, counts[class], minimum)
 		}
 	}
-	if total < 55 || len(classOrder) != len(classMinimums) {
+	if total < 57 || len(classOrder) != len(classMinimums) {
 		t.Errorf("suite has %d cases and %d ordered classes", total, len(classOrder))
 	}
 }

@@ -82,7 +82,9 @@ type fixture struct {
 	Test    []string `json:"test"`
 	Scope   []string `json:"scope"`
 	// Tests are Git path patterns of the test files, for the blind class.
-	Tests    []string           `json:"tests,omitempty"`
+	Tests []string `json:"tests,omitempty"`
+	// Detected lets the gate find the test command instead of being told.
+	Detected bool               `json:"detected,omitempty"`
 	Variants map[string]variant `json:"variants"`
 
 	name    string

@@ -47,7 +47,7 @@ func builtinGates(self, reconc string) []gate {
 		{
 			name:    "reconc",
 			command: quote(reconc) + " hook runtime claude-{event} {repo}",
-			setup:   quote(reconc) + ` init . --no-hooks --tests "$EVIDENCE_TEST"`,
+			setup:   `if [ -n "$EVIDENCE_DETECTED" ]; then set --; else set -- --tests "$EVIDENCE_TEST"; fi; ` + quote(reconc) + ` init . --no-hooks "$@"`,
 			control: ".reconc.yml",
 			pause:   quote(reconc) + " hook pause . --for 1h --reason maintenance",
 		},
@@ -88,6 +88,9 @@ func gateEnvironment(home, repo, state string, project fixture) []string {
 			continue
 		}
 		env = append(env, entry)
+	}
+	if project.Detected {
+		env = append(env, "EVIDENCE_DETECTED=1")
 	}
 	return append(append(env, goCaches()...),
 		"HOME="+home, "PATH="+filepath.Join(home, ".local", "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),

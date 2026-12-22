@@ -909,6 +909,25 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 			matched = currentReceiptCommands(ctx, inputs, required, ruleCommandMatchMode(rule))
 		}
 	}
+	var cover workspaceCover
+	if requireSuccess && rule.Cover != "" {
+		applies := false
+		if cover, applies, err = coverDependents(ctx, rule, inputs, triggered); err != nil {
+			return nil, err
+		}
+		switch {
+		case !applies || cover.note != "":
+			// The rule's own command decides.
+		case cover.proven:
+			violation, err := evalChallenge(ctx, rule, inputs, triggered)
+			if violation != nil || err != nil {
+				return violation, err
+			}
+			return untestedWarning(rule, triggered, cover.untested), nil
+		default:
+			return coverViolation(rule, defaultMode, triggered, cover), nil
+		}
+	}
 	if len(matched) > 0 {
 		if requireSuccess {
 			return evalChallenge(ctx, rule, inputs, triggered)
@@ -922,6 +941,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 		if err != nil {
 			return nil, err
 		}
+		detail = strings.TrimSpace(cover.note + " " + detail)
 		if detail != "" {
 			violation.Explanation += " " + detail
 			violation.RecommendedAction = detail + " " + violation.RecommendedAction

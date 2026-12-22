@@ -2,7 +2,7 @@
 
 - Status: Frozen
 - Contract: `.reconc/policy.lock.json`
-- Schema: `urn:reconc:schema:policy-lock:v7:sha256:60d7b5533e6faba095a49b69f8f34ee54d728cae242d0b2feb703f799f339c7f` (content identity, independent of product releases)
+- Schema: `urn:reconc:schema:policy-lock:v7:sha256:95a6c433806cb547c0227cfcbbe90ab76cc89f20fba7fc000cefd6c492b8724e` (content identity, independent of product releases)
 - Format version: `7`
 
 ## Purpose

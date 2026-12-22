@@ -1661,7 +1661,7 @@ or as a last resort the `test` target of a `Makefile`) and writes the rule
 `tests-before-done`: `require_command_success`, `mode: block`, triggered by
 sources, tests, and dependency manifests, never by documentation. Several
 stacks get one rule each; modules without a root module get rules scoped to
-their directory. Missing or ambiguous evidence installs no rule and names the
+their directory, unless a [workspace](#tests-of-dependent-packages) joins them. Missing or ambiguous evidence installs no rule and names the
 reason. Init never runs the tests and never changes an existing policy. Once
 its owner edits the generated policy, later inits leave the file out of their
 plan.
@@ -2582,8 +2582,8 @@ rejects any known field that the selected kind cannot evaluate, including empty
 values, and names the rule ID, kind, field, and source path. The canonical
 top-level matrix is: `deny_write` = `paths`, `exclude_paths`, `when_paths`; `require_read` =
 `paths`, `before_paths`; `require_command` = `when_paths`, `commands`,
-`command_match`; `require_command_success` = the same fields plus `challenge`
-and `test_paths`; `forbid_command` = `when_paths`,
+`command_match`; `require_command_success` = the same fields plus `challenge`,
+`test_paths`, and `cover`; `forbid_command` = `when_paths`,
 `commands`, `command_match`; `couple_change` = `paths`, `when_paths`;
 `require_claim` = `when_paths`, `claims`; `require_fresh_file` = `when_paths`,
 `required_files`; `require_evidence` = `when_paths`, `evidence`; `all_of`,
@@ -3494,6 +3494,50 @@ The rule asks only after its command is proven for the present content:
   applies.
 - **CI.** `reconc ci`, the commit gate, and what-if questions judge a commit or
   an index instead of the worktree. They have no receipt and do not ask.
+
+### Tests of dependent packages
+
+In a workspace, a change in one package can break another one whose tests nobody
+ran. `cover: dependents` on a `require_command_success` rule closes this gap:
+
+```yaml
+rules:
+  - id: tests-before-done
+    kind: require_command_success
+    mode: block
+    when_paths: ["**/*.go", "**/go.mod", "**/go.work"]
+    commands: ["go test work"]
+    cover: dependents
+    message: Run the tests after your last change before finishing.
+```
+
+The rule is met when every affected package has a passing run on its present
+content: the changed packages and all that depend on them, directly or not. The
+runs may be separate. A later change makes only the runs of the packages it
+affects stale. The advice names the missing packages and one command for them.
+
+- **Graph.** Read from manifests alone, without a package manager: npm, Yarn, Bun,
+  and pnpm workspaces; Cargo workspaces including path dependencies; `go.work`
+  modules with requirements and local replacements. The workspace root is the
+  directory in which the rule's command runs.
+- **Shared files.** A change of the root manifest or workspace file affects every
+  package. A lockfile does so only when no package manifest changed with it.
+- **Known commands.** The root `test` script; `npm` with `-w` or `--workspaces`;
+  `pnpm` with `-r` or `--filter` by name, pattern, or directory; `yarn workspace`,
+  `workspaces run`, and `workspaces foreach`; `bun --filter`; `cargo test` and
+  `cargo nextest run` with `--workspace` or `-p`; `go test` with `work` or whole
+  modules; and the plain test command inside a package directory. Commands joined
+  by `&&` count together.
+- **Everything else proves nothing and blocks nothing by itself:** other scripts,
+  Turbo, Nx, filters by commit or dependency, and arguments that select single
+  tests. The commands of the rule always count, so the root test command is the
+  way out. It is also the only way for a changed file that no package owns and
+  while a manifest is unreadable.
+- **Untested packages.** An affected package without a test script is named once
+  as a warning.
+
+`reconc init` sets the field when it finds a workspace and no root command that
+already tests all of it. Reconc never runs the tests itself.
 
 ### Command outcomes and directories
 

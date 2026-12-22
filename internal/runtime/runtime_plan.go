@@ -1063,6 +1063,9 @@ func validateRuntimeRule(rule *policy.Rule) error {
 	if !rule.CommandMatch.Valid() {
 		return fmt.Errorf("unsupported command_match %q", rule.CommandMatch)
 	}
+	if !rule.Cover.Valid() {
+		return fmt.Errorf("unsupported cover %q", rule.Cover)
+	}
 	if rule.Challenge != nil {
 		if err := rule.Challenge.Validate(); err != nil {
 			return fmt.Errorf("challenge: %w", err)
@@ -1168,6 +1171,7 @@ func runtimeRuleFieldValues(rule *policy.Rule) []struct {
 		{"command_match", rule.CommandMatch != ""},
 		{"challenge", rule.Challenge != nil},
 		{"test_paths", len(rule.TestPaths) > 0},
+		{"cover", rule.Cover != ""},
 		{"required_files", len(rule.RequiredFiles) > 0},
 		{"evidence", len(rule.Evidence) > 0},
 		{"checks", len(rule.Checks) > 0},

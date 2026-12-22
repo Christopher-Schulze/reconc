@@ -165,6 +165,16 @@ func (c RecipeContract) Valid() bool {
 	}
 }
 
+// Cover names the workspace packages whose tests a change needs.
+type Cover string
+
+// CoverDependents asks for the changed packages and every package that depends
+// on them.
+const CoverDependents Cover = "dependents"
+
+// Valid reports whether the value is known. The empty value asks for nothing.
+func (cover Cover) Valid() bool { return cover == "" || cover == CoverDependents }
+
 // ChallengeRequirement decides what the result of a challenge does to the
 // completion of a rule.
 type ChallengeRequirement struct {
@@ -229,6 +239,9 @@ type Rule struct {
 	Challenge *ChallengeRequirement `json:"challenge,omitempty" yaml:"challenge,omitempty"`
 	// TestPaths names further test files that the common names do not cover.
 	TestPaths []string `json:"test_paths,omitempty" yaml:"test_paths,omitempty"`
+	// Cover asks for the tests of further workspace packages. It is valid only
+	// for require_command_success.
+	Cover Cover `json:"cover,omitempty" yaml:"cover,omitempty"`
 
 	// Phase 4A (W22) fields: filesystem-evidence checks.
 	RequiredFiles []RequiredFile  `json:"required_files,omitempty" yaml:"required_files,omitempty"`

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:policy-config:v5:sha256:9130d76f4be08b94a720077b2e2bedf8defe046ef99b50ae475f2c4afdb4d07a",
+  "$id": "urn:reconc:schema:policy-config:v5:sha256:357908e187404420ce25744dea1485b3cf8dff1401ecac7ffc3a2fe11871bb6c",
   "title": "Reconc policy authoring config v5",
   "type": "object",
   "additionalProperties": false,
@@ -57,6 +57,7 @@
           }
         },
         "test_paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "cover": { "const": "dependents" },
         "required_files": { "type": "array", "items": { "$ref": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v2/policy-config.schema.json#/$defs/requiredFile" } },
         "evidence": { "type": "array", "items": { "$ref": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v2/policy-config.schema.json#/$defs/evidence" } },
         "checks": { "type": "array", "items": { "$ref": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v2/policy-config.schema.json#/$defs/check" } },
@@ -78,7 +79,7 @@
           "then": { "required": ["kind"], "properties": { "kind": { "const": "deny_write" } } }
         },
         {
-          "if": { "anyOf": [ { "required": ["challenge"] }, { "required": ["test_paths"] } ] },
+          "if": { "anyOf": [ { "required": ["challenge"] }, { "required": ["test_paths"] }, { "required": ["cover"] } ] },
           "then": { "required": ["kind"], "properties": { "kind": { "const": "require_command_success" } } }
         }
       ]

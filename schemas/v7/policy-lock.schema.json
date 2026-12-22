@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:policy-lock:v7:sha256:60d7b5533e6faba095a49b69f8f34ee54d728cae242d0b2feb703f799f339c7f",
+  "$id": "urn:reconc:schema:policy-lock:v7:sha256:95a6c433806cb547c0227cfcbbe90ab76cc89f20fba7fc000cefd6c492b8724e",
   "title": "Reconc compiled policy lock v7",
   "type": "object",
   "additionalProperties": false,
@@ -21,7 +21,7 @@
     "actions"
   ],
   "properties": {
-    "$schema": { "const": "urn:reconc:schema:policy-lock:v7:sha256:60d7b5533e6faba095a49b69f8f34ee54d728cae242d0b2feb703f799f339c7f" },
+    "$schema": { "const": "urn:reconc:schema:policy-lock:v7:sha256:95a6c433806cb547c0227cfcbbe90ab76cc89f20fba7fc000cefd6c492b8724e" },
     "compiler_version": { "type": "string", "minLength": 1 },
     "format_version": { "const": "7" },
     "repo_root": { "const": "." },
@@ -94,6 +94,7 @@
           }
         },
         "test_paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "cover": { "const": "dependents" },
         "required_files": { "type": "array", "items": { "$ref": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.1/schemas/v1/policy-lock.schema.json#/$defs/requiredFile" } },
         "evidence": { "type": "array", "items": { "$ref": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.1/schemas/v1/policy-lock.schema.json#/$defs/evidence" } },
         "checks": { "type": "array", "items": { "$ref": "#/$defs/policyCheck" } },
@@ -226,7 +227,7 @@
       "allOf": [
         {
           "if": { "not": { "properties": { "kind": { "const": "require_command_success" } }, "required": ["kind"] } },
-          "then": { "not": { "anyOf": [ { "required": ["challenge"] }, { "required": ["test_paths"] } ] } }
+          "then": { "not": { "anyOf": [ { "required": ["challenge"] }, { "required": ["test_paths"] }, { "required": ["cover"] } ] } }
         },
         {
           "if": { "properties": { "kind": { "const": "deny_write" } }, "required": ["kind"] },

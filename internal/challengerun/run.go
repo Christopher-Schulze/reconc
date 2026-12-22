@@ -102,10 +102,14 @@ func Run(ctx context.Context, options Options) (Report, error) {
 		return Report{Receipt: receipt}, err
 	}
 	proof, err := subject.provenRun()
-	if err != nil {
-		return Report{}, err
-	}
 	command := runtime.RunnableCommand(subject.root, proof.Command)
+	if err != nil {
+		// Several runs together can prove a rule that covers dependents. The
+		// first run in the copy shows whether their tests are green.
+		if command = runtime.WorkspaceTestCommand(subject.root, subject.rule, slices.Concat(subject.groups.Code, subject.groups.Mixed, subject.groups.Tests)); command == "" {
+			return Report{}, err
+		}
+	}
 	if !options.Refresh {
 		receipt, found, err := subject.receipt(command, time.Now())
 		if err != nil {
@@ -386,8 +390,11 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 		if len(subject.change.EditedTests) > 0 {
 			runs = 4
 		}
-		options.Announce(fmt.Sprintf("running `%s` about %d times in a private copy (last run %s, budget %s)",
-			command, runs, recorded.Round(100*time.Millisecond), budget))
+		last := ""
+		if recorded > 0 {
+			last = "last run " + recorded.Round(100*time.Millisecond).String() + ", "
+		}
+		options.Announce(fmt.Sprintf("running `%s` about %d times in a private copy (%sbudget %s)", command, runs, last, budget))
 	}
 	statement, err := subject.inCopy(limited, options, &report)
 	if ctx.Err() != nil {

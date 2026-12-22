@@ -556,6 +556,10 @@ func validateRuleItem(
 	if err != nil {
 		return policy.Rule{}, err
 	}
+	cover, err := parseCover(item, fmt.Sprintf("rule '%s' (kind %s) field 'cover' in %s", id, kind, src.Path))
+	if err != nil {
+		return policy.Rule{}, err
+	}
 	challenge, err := parseChallenge(item, fmt.Sprintf("rule '%s' (kind %s) field 'challenge' in %s", id, kind, src.Path))
 	if err != nil {
 		return policy.Rule{}, err
@@ -749,6 +753,7 @@ func validateRuleItem(
 		CommandMatch:         commandMatch,
 		Challenge:            challenge,
 		TestPaths:            testPaths,
+		Cover:                cover,
 		RequiredFiles:        requiredFiles,
 		Evidence:             evidence,
 		Checks:               checks,
@@ -788,6 +793,18 @@ func parseCommandMatch(item map[string]interface{}, context string) (policy.Comm
 		return "", nil
 	}
 	return match, nil
+}
+
+func parseCover(item map[string]interface{}, context string) (policy.Cover, error) {
+	raw, present := item["cover"]
+	if !present || raw == nil {
+		return "", nil
+	}
+	value, isString := raw.(string)
+	if cover := policy.Cover(value); isString && value != "" && cover.Valid() {
+		return cover, nil
+	}
+	return "", &rerrors.RuleValidationError{Message: fmt.Sprintf("%s must be 'dependents', got: %v", context, raw)}
 }
 
 // parseChallenge validates the optional challenge requirement and fills in the

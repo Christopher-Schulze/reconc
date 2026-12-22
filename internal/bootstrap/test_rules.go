@@ -26,6 +26,7 @@ type TestRule struct {
 	ID        string   `json:"id"`
 	WhenPaths []string `json:"when_paths"`
 	Commands  []string `json:"commands"`
+	Cover     string   `json:"cover,omitempty"`
 }
 
 // TestRules turns detected test commands into rules with stable names.
@@ -39,7 +40,7 @@ func TestRules(commands []stackdetect.TestCommand) []TestRule {
 				id += "-" + ruleSlug(command.Root)
 			}
 		}
-		rules = append(rules, TestRule{ID: id, WhenPaths: command.WhenPaths, Commands: command.Commands})
+		rules = append(rules, TestRule{ID: id, WhenPaths: command.WhenPaths, Commands: command.Commands, Cover: command.Cover})
 	}
 	return rules
 }
@@ -59,6 +60,9 @@ func renderTestRules(rules []TestRule) string {
 		fmt.Fprintf(&builder, "  - id: %s\n    kind: require_command_success\n    mode: block\n", rule.ID)
 		fmt.Fprintf(&builder, "    when_paths: [%s]\n    commands: [%s]\n    message: %s\n",
 			quotedList(rule.WhenPaths), quotedList(rule.Commands), TestRuleMessage)
+		if rule.Cover != "" {
+			fmt.Fprintf(&builder, "    cover: %s\n", rule.Cover)
+		}
 	}
 	return builder.String()
 }
@@ -77,7 +81,7 @@ func validateTestRules(selection Selection, profile Profile) error {
 	}
 	for _, rule := range selection.TestRules {
 		if rule.ID != TestRuleID && !strings.HasPrefix(rule.ID, TestRuleID+"-") ||
-			len(rule.WhenPaths) == 0 || len(rule.Commands) == 0 {
+			len(rule.WhenPaths) == 0 || len(rule.Commands) == 0 || rule.Cover != "" && rule.Cover != "dependents" {
 			return fmt.Errorf("bootstrap plan contains an invalid test rule %q", rule.ID)
 		}
 		for _, command := range rule.Commands {
@@ -165,5 +169,5 @@ func existingTestRules(policy string, explicit bool, profile Profile, packs []st
 }
 
 func sameTestRule(left, right TestRule) bool {
-	return left.ID == right.ID && slices.Equal(left.WhenPaths, right.WhenPaths) && slices.Equal(left.Commands, right.Commands)
+	return left.ID == right.ID && slices.Equal(left.WhenPaths, right.WhenPaths) && slices.Equal(left.Commands, right.Commands) && left.Cover == right.Cover
 }

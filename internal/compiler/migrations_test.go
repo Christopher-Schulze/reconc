@@ -490,7 +490,7 @@ func TestMigrateLockfileV6OnlyChangesTheIdentity(t *testing.T) {
 	if rules := out["rules"].([]interface{}); len(rules) != 1 || len(rules[0].(map[string]interface{})) != 1 {
 		t.Fatalf("migration changed the rules: %v", rules)
 	}
-	for _, field := range []string{"challenge", "test_paths"} {
+	for _, field := range []string{"challenge", "test_paths", "cover"} {
 		if _, _, err := MigrateLockfile(payload(map[string]interface{}{"id": "tests", field: nil})); err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("format 6 with %s was accepted: %v", field, err)
 		}

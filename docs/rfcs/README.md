@@ -34,7 +34,7 @@ bug in whichever side is stale and fix them together.
 Every JSON contract has:
 
 - `$schema`: hard compatibility boundary, for example
-  `urn:reconc:schema:policy-lock:v7:sha256:60d7b5533e6faba095a49b69f8f34ee54d728cae242d0b2feb703f799f339c7f`.
+  `urn:reconc:schema:policy-lock:v7:sha256:95a6c433806cb547c0227cfcbbe90ab76cc89f20fba7fc000cefd6c492b8724e`.
 - `format_version`: exact representation marker owned by that schema version.
 
 Every published schema URL is immutable. Any schema-byte or represented-shape

@@ -291,6 +291,9 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stdout, "%-9s %s\n", key+":", strings.Join(items, ", "))
 		}
 	}
+	if cover := strOrEmpty(target["cover"]); cover != "" {
+		fmt.Fprintf(stdout, "cover:    %s\n", cover)
+	}
 	if required, ok := target["challenge"].(map[string]interface{}); ok {
 		accepted := []string{}
 		if list, ok := required["accept"].([]interface{}); ok {

@@ -60,6 +60,8 @@ type Suggestion struct {
 	WhenPaths []string `json:"when_paths,omitempty"`
 	// Commands is used for require_command_success rules.
 	Commands []string `json:"commands,omitempty"`
+	// Cover asks for the tests of dependent workspace packages.
+	Cover string `json:"cover,omitempty"`
 	// requiresTests marks the rule of a detected test command.
 	requiresTests bool
 	// Claims is used for require_claim rules.
@@ -334,6 +336,9 @@ func writeRule(b *strings.Builder, s Suggestion) {
 			fmt.Fprintf(b, "    %s: [%s]\n", field.name, joinQuoted(field.values))
 		}
 	}
+	if s.Cover != "" {
+		fmt.Fprintf(b, "    cover: %s\n", s.Cover)
+	}
 }
 
 // Enforce turns the test suggestions into the blocking rule that `reconc init`
@@ -365,7 +370,7 @@ func testSuggestion(command stackdetect.TestCommand) Suggestion {
 	}
 	return Suggestion{
 		ID: id, Kind: "require_command_success", Mode: "warn", requiresTests: true,
-		Message: "Run " + command.Commands[0] + " before declaring done.", WhenPaths: command.WhenPaths, Commands: command.Commands,
+		Message: "Run " + command.Commands[0] + " before declaring done.", WhenPaths: command.WhenPaths, Commands: command.Commands, Cover: command.Cover,
 		Evidence: []string{command.Evidence}, Reason: command.Evidence + " names the test command",
 	}
 }

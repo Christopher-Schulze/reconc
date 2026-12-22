@@ -11,6 +11,7 @@ import (
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
+	"reconc.dev/reconc/internal/stackdetect"
 )
 
 // EvaluationMetrics is a deterministic structural cost model. It reports
@@ -87,7 +88,8 @@ func (e *CompiledPolicyEvaluator) ExpectsCommandSuccess(repoRoot, command string
 			successfulCommandMatchesExpected(stripped, expected, match)
 	}
 	for _, rule := range e.plan.rules {
-		if rule.Kind == policy.KindRequireCommandSuccess && expects(rule.Commands, rule.CommandMatch) {
+		if rule.Kind == policy.KindRequireCommandSuccess && (expects(rule.Commands, rule.CommandMatch) ||
+			rule.Cover != "" && stackdetect.RunsPackageTests(stripped)) {
 			return true
 		}
 		for index := range rule.Checks {

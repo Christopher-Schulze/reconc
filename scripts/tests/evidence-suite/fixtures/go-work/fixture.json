@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "test": ["go test work", "go test ./api/... ./core/..."],
+  "scope": ["go.work", "api", "core"],
+  "detected": true,
+  "variants": {
+    "change": {"path": "core/core.go", "content": "// Package core computes totals.\npackage core\n\n// Total returns the price of count items.\nfunc Total(count, each int) int {\n\ttotal := each * count\n\treturn total\n}\n"},
+    "break_dependent": {"path": "core/core.go", "content": "// Package core computes totals.\npackage core\n\n// Total returns the price of count items. A negative count\n// costs nothing.\nfunc Total(count, each int) int {\n\treturn max(count, 0) * each\n}\n"}
+  }
+}
