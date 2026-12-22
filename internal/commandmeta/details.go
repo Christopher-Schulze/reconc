@@ -11,6 +11,7 @@ type EverydayCommand struct {
 // Everyday lists the commands of daily use in the order a new user meets them.
 func Everyday() []EverydayCommand {
 	return []EverydayCommand{
+		{Name: "demo", Answers: "what does Reconc do? shows it in seconds"},
 		{Name: "init", Answers: "set up this repository"},
 		{Name: "status", Answers: "is everything all right?"},
 		{Name: "next", Answers: "what is missing? shows the exact command"},
@@ -98,6 +99,9 @@ candidate; publish only that candidate and only on exit 0.
   fish:  reconc completion fish > ~/.config/fish/completions/reconc.fish`,
 	"context": `Checks the session entry files and the active TASK. The default budget is 20000
 approximate tokens (bytes / 4 per file). Exit 1 when it is exceeded.`,
+	"demo": `The agent is scripted; its edits, its tests and every decision of Reconc are
+real. Everything happens in a private temporary directory that is removed at the
+end. No model, network, account or setup is used. --pace adds time to read.`,
 	"diff": "Reports rule, source, envelope and provenance changes.",
 	"doctor": `Without a flag it shows which policy files Reconc found. --deep checks the
 lockfile, hooks, audit log, references, claims and conflicts. --global checks

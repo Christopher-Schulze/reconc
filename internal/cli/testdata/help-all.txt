@@ -16,6 +16,7 @@ Daily:
   next             show the next open step, or all of them
   done             evidence-complete task-finish gate
   challenge        ask whether the passing tests notice the change
+  demo             play a short agent session with real decisions
   scan             count finished agent tasks without a passing test, from local logs
   proof            export or strictly verify a portable completion proof bundle
 

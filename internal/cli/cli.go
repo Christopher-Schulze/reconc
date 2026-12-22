@@ -93,6 +93,8 @@ func dispatch(argv []string, version string, stdout, stderr io.Writer) error {
 		return runImpact(argv[1:], version, stdout)
 	case "policy":
 		return runPolicy(argv[1:], version, os.Stdin, inputIsTerminal(os.Stdin), stdout)
+	case "demo":
+		return runDemo(argv[1:], stdout)
 	case "scan":
 		return runScan(argv[1:], stdout, stderr)
 	case "challenge":

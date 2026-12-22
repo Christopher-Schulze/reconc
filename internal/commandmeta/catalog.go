@@ -108,6 +108,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 		command("done", CategoryDaily, "reconc done [repo] [--strict] [--require-clean-git] [--json]", "evidence-complete task-finish gate", flags(f("--strict", ""), f("--require-clean-git", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		command("challenge", CategoryDaily, "reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--detail] [--refresh] [--json]", "ask whether the passing tests notice the change",
 			flags(f("--base", "REF"), f("--rule", "ID"), f("--budget", "DURATION"), f("--build", "COMMAND"), f("--detail", ""), f("--refresh", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
+		command("demo", CategoryDaily, "reconc demo [--pace]", "play a short agent session with real decisions", flags(f("--pace", "")), nil, modes(OutputText)),
 		command("scan", CategoryDaily, "reconc scan [--days N] [--host claude,codex] [--project PATH] [--json | --markdown | --examples N]", "count finished agent tasks without a passing test, from local logs",
 			flags(f("--days", "N"), f("--host", "HOSTS"), f("--project", "PATH"), f("--json", ""), f("--markdown", ""), f("--examples", "N")), nil, modes(OutputText, OutputJSON, OutputMarkdown)),
 		command("proof", CategoryDaily, "reconc proof [repo] [--format json|markdown|in-toto] [--output PATH] | reconc proof verify FILE [--repo REPO] [--json]", "export or strictly verify a portable completion proof bundle", flags(f("--format", "FORMAT", "json", "markdown", "in-toto"), f("--output", "PATH")), []Subcommand{

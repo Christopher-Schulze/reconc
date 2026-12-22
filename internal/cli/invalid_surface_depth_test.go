@@ -40,7 +40,7 @@ func TestEveryCommandGroupRejectsUnknownSubcommands(t *testing.T) {
 }
 
 func TestRemovedCommandsAreNotCallable(t *testing.T) {
-	for _, command := range []string{"demo", "verify", "watch", "changelog", "delta", "spec", "coverage"} {
+	for _, command := range []string{"verify", "watch", "changelog", "delta", "spec", "coverage"} {
 		t.Run(command, func(t *testing.T) {
 			var stdout bytes.Buffer
 			var stderr bytes.Buffer

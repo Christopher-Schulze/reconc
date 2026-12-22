@@ -2267,6 +2267,7 @@ Daily:
 - `next` - show the next remediation
 - `done` - task-finish gate
 - `challenge` - ask whether the passing tests notice the change
+- `demo` - play a short agent session with real decisions
 - `scan` - count finished agent tasks without a passing test, from local logs
 - `proof` - deterministic portable completion proof
 - `impact` - offline current-versus-candidate policy replay
@@ -2327,7 +2328,7 @@ Meta:
 - `manpage`
 - `version`
 
-`reconc --help` shows only `init`, `status`, `next`, `done`, `exec`, `scan`, and
+`reconc --help` shows only `demo`, `init`, `status`, `next`, `done`, `exec`, `scan`, and
 `doctor`; `reconc help --all` shows every command. Help pages are generated from
 the same command catalog as shell completion and the man page.
 
@@ -3495,6 +3496,23 @@ The rule asks only after its command is proven for the present content:
   applies.
 - **CI.** `reconc ci`, the commit gate, and what-if questions judge a commit or
   an index instead of the worktree. They have no receipt and do not ask.
+
+### Demo
+
+`reconc demo` plays one short agent session: an edit, a passing test, one more
+edit, the claim "Done. All tests pass.", the block, and the way to a real
+`done`. The agent is scripted. Its edits and test runs are real, and every
+decision comes from the same hook and completion commands that an installed
+agent uses.
+
+The demo works in a private temporary directory with its own state and removes
+it at the end, also after an interrupt. It needs no model, network, account, or
+setup, and `git` only for the more exact message. `--pace` adds time to read.
+Colors follow the terminal and `NO_COLOR`.
+
+`scripts/build/record-demo.sh` records `assets/demo/reconc-demo.gif` from a real
+run and names the tools it needs. Building and testing Reconc does not need
+them.
 
 ### GitHub Action
 

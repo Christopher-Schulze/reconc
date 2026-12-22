@@ -2,6 +2,7 @@ reconc test -- Repository Control Compiler
 
 Usage: reconc <command> [repo] [options]
 
+  demo     what does Reconc do? shows it in seconds
   init     set up this repository
   status   is everything all right?
   next     what is missing? shows the exact command
