@@ -88,6 +88,8 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 	if err != nil {
 		return CompletionStateSnapshot{}, err
 	}
+	scoped := newSessionScope(root, sessionID).apply(state, gitSnapshot, scanCache)
+	inputs.CommittedWrites = committedWrites(root, scoped)
 	policyScan := scanCache.get(root, inputs.WritePaths)
 	completionPolicyInputs := stopPolicyInputIdentities(root, policyScan.Paths)
 	worktreeTrusted := completionDirtyFilesTrusted(dirtyFiles) && completionPolicyInputsTrusted(completionPolicyInputs)
@@ -145,6 +147,7 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 		SessionReportHash:         reportHash,
 		ExpectedSessionReportHash: savedReportHash,
 		GitIndexHash:              gitIndexHash,
+		CommittedWrites:           inputs.CommittedWrites,
 	}
 	completionBody, err := json.Marshal(completionInput)
 	if err != nil {

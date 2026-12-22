@@ -52,6 +52,10 @@ func evaluateRuleUnbounded(ctx *evalContext, rule *policy.Rule, defaultMode poli
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile contains unsupported rule kind: " + string(rule.Kind)}
 	}
 
+	if rule.Kind == policy.KindRequireCommandSuccess {
+		inputs = inputs.includingCommitted()
+	}
+
 	// W17 monorepo scope filter. If the rule was declared inside a
 	// `scopes:` block, it carries the scope's path patterns. The rule
 	// only fires when at least one input read or write path matches
@@ -159,10 +163,15 @@ func evalRequireAssurance(ctx *evalContext, rule *policy.Rule, defaultMode polic
 	}
 	v := buildViolation(rule, defaultMode, triggered, reportedSuccessful.values(), nil, requiredPaths.values(), nil, nil)
 	v.Explanation = "Native assurance failed: " + details.text()
-	v.RecommendedAction = truncateViolationText(findings[0].Remediation, MaxViolationTextBytes)
+	action := findings[0].Remediation
+	if len(findings[0].Commands) > 0 {
+		v.RequiredCommands = findings[0].Commands
+		action = missingCommandsAction(findings[0].Commands, findings[0].AnyCommand)
+	}
+	v.RecommendedAction = truncateViolationText(action, MaxViolationTextBytes)
 	if len(findings) > 1 {
 		suffix := fmt.Sprintf(" Then resolve the remaining %d assurance finding(s).", len(findings)-1)
-		v.RecommendedAction = truncateViolationText(findings[0].Remediation, MaxViolationTextBytes-len(suffix)) + suffix
+		v.RecommendedAction = truncateViolationText(action, MaxViolationTextBytes-len(suffix)) + suffix
 	}
 	return v, nil
 }

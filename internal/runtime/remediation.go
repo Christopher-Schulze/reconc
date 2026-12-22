@@ -309,17 +309,21 @@ func buildActionsForViolation(v Violation, repoRoot string, omissions *FixPlanOm
 		}
 		actions = append(actions, action)
 	}
-	switch v.Kind {
+	kind := v.Kind
+	if len(v.RequiredCommands) > 0 && (kind == policy.KindAllOf || kind == policy.KindRequireAssurance) {
+		kind = policy.KindRequireCommandSuccess
+	}
+	switch kind {
 	case policy.KindRequireCommand, policy.KindRequireCommandSuccess:
 		evidence := "command_executed"
-		if v.Kind == policy.KindRequireCommandSuccess {
+		if kind == policy.KindRequireCommandSuccess {
 			evidence = "command_success"
 		}
 		commands := boundedFixPlanStrings(v.RequiredCommands, MaxFixPlanActions, &omissions.ActionItems)
 		for _, command := range commands {
 			appendAction(RemediationAction{
 				Code: ActionRunCommand, Kind: ActionKindArgv,
-				Argv: commandRemediationArgv(command, repoRoot, staged && v.Kind == policy.KindRequireCommandSuccess),
+				Argv: commandRemediationArgv(command, repoRoot, staged && kind == policy.KindRequireCommandSuccess),
 				Cwd:  repoRoot, Authorization: "operator_approval",
 				RequiredEvidence: []string{evidence},
 			})

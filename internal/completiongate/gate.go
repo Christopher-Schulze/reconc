@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/policyproof"
@@ -372,6 +374,7 @@ func completionInputs(state agentsession.CompletionStateSnapshot) (runtime.Execu
 		CommandResults: append([]runtime.CommandResult{}, state.Inputs.CommandResults...),
 
 		UnfinishedCommands: append([]string(nil), state.Inputs.UnfinishedCommands...),
+		CommittedWrites:    maps.Clone(state.Inputs.CommittedWrites),
 	}, nil
 }
 
@@ -461,7 +464,34 @@ func exactPolicyAction(violation runtime.Violation) string {
 	return action
 }
 
+// FirstFailure is the check NextAction resolves, or the zero Check.
+func (report *Report) FirstFailure() Check {
+	for _, check := range report.Checks {
+		if check.Status == StatusFail {
+			return check
+		}
+	}
+	return Check{}
+}
+
+// dropRepeatedDecisions removes a recorded blocking decision that the current
+// evaluation repeats, so one problem is listed once.
+func dropRepeatedDecisions(checks []Check) []Check {
+	current := map[string]struct{}{}
+	for _, check := range checks {
+		if ruleID, found := strings.CutPrefix(check.ID, "policy/current/"); found {
+			current[ruleID] = struct{}{}
+		}
+	}
+	return slices.DeleteFunc(checks, func(check Check) bool {
+		ruleID, recorded := strings.CutPrefix(check.ID, "policy/unresolved/")
+		_, repeated := current[ruleID]
+		return recorded && repeated
+	})
+}
+
 func finalize(report *Report) error {
+	report.Checks = dropRepeatedDecisions(report.Checks)
 	report.OK = true
 	report.NextAction = ""
 	for _, check := range report.Checks {

@@ -105,7 +105,7 @@ func TestCoreWorkflowSupportsDecisionWalkthroughs(t *testing.T) {
 			t.Errorf("core workflow omits %q", token)
 		}
 	}
-	ordered := []string{"reconc session-briefing . --json", "reconc check . --write", "reconc next .", "reconc done ."}
+	ordered := []string{"reconc session-briefing . --json", "reconc check .", "reconc next .", "reconc done ."}
 	last := -1
 	for _, token := range ordered {
 		index := strings.Index(core, token)

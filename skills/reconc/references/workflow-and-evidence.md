@@ -22,14 +22,12 @@ reconc next . --write path/changed.go --json
 This is an iterative decision, not a complete violation list. Include only
 evidence that actually occurred; interpret an action by its `kind`, executing
 `argv` directly or `shell` as a literal script in `cwd`, subject to its
-`authorization` and `required_evidence` fields. At the end of a task, use
-`check` over the real touched surface to expose every violation:
+`authorization` and `required_evidence` fields. Evidence flags ask a what-if
+question that is never recorded. At the end of a task, use `check` without flags
+to expose every violation of the real changes with the recorded evidence:
 
 ```bash
-reconc check . \
-  --write path/changed.go \
-  --read docs/documentation.md \
-  --command-success 'go test ./...'
+reconc check .
 ```
 
 If blocked or unclear:
@@ -150,8 +148,8 @@ reconc session-briefing . --json # versioned session/reentry handshake
 reconc status .              # one-line health
 reconc task status .         # bounded current TASK context
 reconc task validate .       # typed control-plane validation
-reconc check . ...           # evaluate current evidence
-reconc next .                # next remediation
+reconc check .               # all violations of the real changes
+reconc next .                # the one next step toward done
 reconc done .                # final task gate
 reconc proof . --format markdown # portable reviewer evidence
 reconc doctor --global       # global installation and ownership truth

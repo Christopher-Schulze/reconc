@@ -1692,14 +1692,25 @@ func TestRunPostTaskCheckPassesOnCleanRepo(t *testing.T) {
 	}
 }
 
+// commitGeneratedFile leaves a clean candidate whose last commit changed a
+// protected file, which only a range check can see.
+func commitGeneratedFile(t *testing.T, repo string) {
+	t.Helper()
+	commitCLIRepo(t, repo)
+	writeCLIFile(t, repo, "gen/x.go", "package gen\n")
+	gitCommand(t, repo, "add", "-A")
+	gitCommand(t, repo, "commit", "-m", "generated")
+}
+
 func TestRunPostTaskCheckFailsOnUnresolvedBlock(t *testing.T) {
 	t.Setenv("RECONC_AUDIT", "1")
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t,
 		"rules:\n  - id: r1\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: m\n")
+	commitGeneratedFile(t, repo)
 	// Trigger a block so the current candidate has an unresolved receipt.
 	var stdout, stderr bytes.Buffer
-	_ = Run([]string{"check", repo, "--write", "gen/x.go"}, "0.1.0-test", &stdout, &stderr)
+	_ = Run([]string{"ci", repo, "--base", "HEAD~1"}, "0.1.0-test", &stdout, &stderr)
 	stdout.Reset()
 	err := Run([]string{"post-task-check", repo}, "0.1.0-test", &stdout, &stderr)
 	if err == nil {
@@ -1790,8 +1801,9 @@ func TestRunDoneBlocksOnUnresolvedBlock(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t,
 		"rules:\n  - id: r1\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: m\n")
+	commitGeneratedFile(t, repo)
 	var stdout, stderr bytes.Buffer
-	_ = Run([]string{"check", repo, "--write", "gen/x.go"}, "0.5.0-test", &stdout, &stderr)
+	_ = Run([]string{"ci", repo, "--base", "HEAD~1"}, "0.5.0-test", &stdout, &stderr)
 	stdout.Reset()
 	err := Run([]string{"done", repo}, "0.5.0-test", &stdout, &stderr)
 	if err == nil || ExitCode(err) != 2 {
@@ -1807,8 +1819,9 @@ func TestRunDoneRequiresCurrentCorrectedPassWithoutAudit(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t,
 		"rules:\n  - id: r1\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: m\n")
+	commitGeneratedFile(t, repo)
 	var stdout, stderr bytes.Buffer
-	err := Run([]string{"check", repo, "--write", "gen/x.go"}, "0.5.0-test", &stdout, &stderr)
+	err := Run([]string{"ci", repo, "--base", "HEAD~1"}, "0.5.0-test", &stdout, &stderr)
 	if err == nil || ExitCode(err) != 2 {
 		t.Fatalf("blocking check did not exit 2: err=%v stdout=%s", err, stdout.String())
 	}
@@ -1848,8 +1861,9 @@ func TestRunDoneBlockedJSONHasOneGlobalNextAction(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeAssertRepo(t,
 		"rules:\n  - id: r1\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: m\n")
+	commitGeneratedFile(t, repo)
 	var stdout, stderr bytes.Buffer
-	_ = Run([]string{"check", repo, "--write", "gen/x.go"}, "0.5.0-test", &stdout, &stderr)
+	_ = Run([]string{"ci", repo, "--base", "HEAD~1"}, "0.5.0-test", &stdout, &stderr)
 	stdout.Reset()
 	stderr.Reset()
 	err := Run([]string{"done", repo, "--json"}, "0.5.0-test", &stdout, &stderr)

@@ -133,11 +133,16 @@ func TestRunNextAlias(t *testing.T) {
 func TestRunNextReplaysCurrentPersistedBlockingDecision(t *testing.T) {
 	repo := makeCheckRepo(t,
 		"rules:\n  - id: deny-gen\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: generated output is locked\n")
+	commitCLIRepo(t, repo)
+	writeCLIFile(t, repo, "gen/output.go", "package gen\n")
+	gitCommand(t, repo, "add", "-A")
+	gitCommand(t, repo, "commit", "-m", "generated")
 
+	// Only the range names the committed file, so only the CI decision blocks.
 	var stdout, stderr bytes.Buffer
-	checkErr := Run([]string{"check", repo, "--write", "gen/output.go"}, "0.5.0-test", &stdout, &stderr)
-	if checkErr == nil || ExitCode(checkErr) != 2 {
-		t.Fatalf("expected blocking check, got err=%v code=%d", checkErr, ExitCode(checkErr))
+	ciErr := Run([]string{"ci", repo, "--base", "HEAD~1"}, "0.5.0-test", &stdout, &stderr)
+	if ciErr == nil || ExitCode(ciErr) != 2 {
+		t.Fatalf("expected blocking ci, got err=%v code=%d: %s", ciErr, ExitCode(ciErr), stdout.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
@@ -150,13 +155,14 @@ func TestRunNextReplaysCurrentPersistedBlockingDecision(t *testing.T) {
 	}
 }
 
-func TestRunNextRejectsStaleProofWithExactReplayCommand(t *testing.T) {
+func TestRunNextJudgesTheCurrentCandidateAfterAStaleDecision(t *testing.T) {
 	repo := makeCheckRepo(t,
 		"rules:\n  - id: deny-gen\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: generated output is locked\n")
-	initGitRepo(t, repo)
+	commitCLIRepo(t, repo)
+	writeCLIFile(t, repo, "gen/output.go", "package gen\n")
 
 	var stdout, stderr bytes.Buffer
-	checkErr := Run([]string{"check", repo, "--write", "gen/output.go", "--command-success", "go test ./..."}, "0.5.0-test", &stdout, &stderr)
+	checkErr := Run([]string{"check", repo}, "0.5.0-test", &stdout, &stderr)
 	if checkErr == nil || ExitCode(checkErr) != 2 {
 		t.Fatalf("expected blocking check, got err=%v code=%d", checkErr, ExitCode(checkErr))
 	}
@@ -166,13 +172,15 @@ func TestRunNextRejectsStaleProofWithExactReplayCommand(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	nextErr := Run([]string{"next", repo}, "0.5.0-test", &stdout, &stderr)
-	if nextErr == nil || ExitCode(nextErr) != 1 {
-		t.Fatalf("expected stale proof error, got err=%v code=%d", nextErr, ExitCode(nextErr))
+	if nextErr == nil || ExitCode(nextErr) != 2 || !strings.Contains(stdout.String(), "deny-gen") {
+		t.Fatalf("next must judge the changed candidate, got err=%v code=%d: %s", nextErr, ExitCode(nextErr), stdout.String())
 	}
-	for _, want := range []string{"stored blocking decision is stale", "--write gen/output.go", "--command-success 'go test ./...'", "reconc next"} {
-		if !strings.Contains(nextErr.Error(), want) {
-			t.Fatalf("stale proof error missing %q: %q", want, nextErr.Error())
-		}
+	if err := os.RemoveAll(filepath.Join(repo, "gen")); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	if err := Run([]string{"next", repo}, "0.5.0-test", &stdout, &stderr); err != nil {
+		t.Fatalf("a resolved block still replays: %v\n%s", err, stdout.String())
 	}
 }
 
@@ -1113,4 +1121,12 @@ func gitRun(t *testing.T, repo string, args ...string) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
 	}
+}
+
+// commitCLIRepo makes the compiled fixture the committed baseline.
+func commitCLIRepo(t *testing.T, repo string) {
+	t.Helper()
+	initGitRepo(t, repo)
+	gitCommand(t, repo, "add", "-A")
+	gitCommand(t, repo, "commit", "-m", "fixture")
 }

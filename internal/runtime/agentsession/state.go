@@ -202,6 +202,9 @@ type SessionState struct {
 	// approval evidence, and authorizes nothing.
 	ClaimApprovalQuotes map[string]string `json:"claim_approval_quotes,omitempty"`
 	commandTexts        map[string]string
+	// committedPaths are recorded writes a commit contains that no passing Stop
+	// has judged. The session scope derives them for one evaluation.
+	committedPaths []string
 }
 
 type sessionStateSizeError struct {
@@ -1062,7 +1065,7 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 		if err != nil {
 			return fmt.Errorf("verify evidence chain before cleanup: %w", err)
 		}
-		unverified := len(unverifiedWrites(root, complete)) > 0
+		unverified := len(unverifiedWrites(root, complete, completionPolicyGitSnapshotFor(root))) > 0
 		taint, err := loadEvidenceTaint(root)
 		if err != nil {
 			return err
@@ -1089,6 +1092,9 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 				if err := os.Remove(statePath); err != nil && !os.IsNotExist(err) {
 					return fmt.Errorf("remove session state: %w", err)
 				}
+			}
+			if err := removeSessionBaseline(root, sessionID); err != nil {
+				return err
 			}
 			if err := dropSessionClaimGrantsLocked(root, sessionID); err != nil {
 				return fmt.Errorf("remove session claim grants: %w", err)

@@ -19,7 +19,7 @@ The compact repository loop is:
 
 ```bash
 reconc session-briefing . --json
-reconc check . --write path/to/changed-file
+reconc check .
 reconc next .
 reconc done .
 ```
@@ -27,8 +27,9 @@ reconc done .
 On a block, read `violations[].recommended_action` before retrying. Exit `0`
 is pass or warn, `1` is a runtime/input error, and `2` is a block.
 For iterative pre-write decisions, `reconc next . --write <path> --json`
-evaluates evidence and returns the first typed remediation in one call. Use
-`reconc check` for all violations and final changed-surface review.
+answers a what-if question with the first typed remediation; nothing is
+recorded. Use `reconc check .` without flags for all violations of the real
+changes.
 Use `reconc agent-intro --list-sections` followed by
 `reconc agent-intro --section <section-id>` for verified detail. Use
 `reconc hook status . --json` before claiming host enforcement.
@@ -180,7 +181,7 @@ reconc can write <path> .
 reconc can write <path> . --why      # adds one-line reason on block
 ```
 
-Full context:
+Full context as a what-if question, which is never recorded:
 ```bash
 reconc check . --write <path> --json
 reconc check . --write <path> --terse    # ~50-token decision
@@ -230,7 +231,7 @@ repository. Creating an unignored proof inside it changes the candidate after
 the snapshot. Verify a saved JSON bundle with `reconc proof verify FILE --repo
 REPO --json`; integrity alone does not prove a match to the current candidate.
 
-Or explicit multi-path check:
+Or a what-if question over several paths:
 ```bash
 reconc check . --write src/a.go --write src/b.go --command "go test ./..." --json
 ```

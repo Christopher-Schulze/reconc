@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"reconc.dev/reconc/internal/completiongate"
 	"reconc.dev/reconc/internal/policyproof"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -32,7 +33,8 @@ func runCheck(args []string, reconcVersion string, stdout, stderr io.Writer) (re
 	if err != nil {
 		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("capture candidate: %w", err))
 	}
-	if !candidate.SessionReportTrusted && candidate.SessionID != "" && !hasExplicitEvidence(options.inputs) {
+	hypothetical := hasExplicitEvidence(options.inputs)
+	if !candidate.SessionReportTrusted && candidate.SessionID != "" && !hypothetical {
 		if err := agentsession.RewriteSessionReport(candidate.RepoRoot, candidate.SessionID); err != nil {
 			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("rewrite session report: %w", err))
 		}
@@ -41,20 +43,29 @@ func runCheck(args []string, reconcVersion string, stdout, stderr io.Writer) (re
 		}
 	}
 	start := time.Now()
-	report, err := runtime.CheckRepoPolicy(candidate.RepoRoot, options.inputs)
+	var report *runtime.CheckReport
+	if hypothetical {
+		options.inputs.Claims = append(options.inputs.Claims, options.automaticClaims...)
+		report, err = evaluateHypothetical(candidate.RepoRoot, options.inputs)
+	} else {
+		candidate.Inputs.Claims = append(candidate.Inputs.Claims, options.automaticClaims...)
+		report, err = evaluateCandidate(candidate)
+	}
 	if err != nil {
 		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, err)
 	}
-	return finishCheckDecision(reconcVersion, options, format, stdout, candidate, report, start)
+	return finishCheckDecision(reconcVersion, options, format, stdout, candidate, report, start, !hypothetical && len(options.automaticClaims) == 0)
 }
 
 func hasExplicitEvidence(inputs runtime.ExecutionInputs) bool {
 	return len(inputs.ReadPaths)+len(inputs.WritePaths)+len(inputs.Commands)+len(inputs.CommandResults)+len(inputs.Claims) > 0
 }
 
-func finishCheckDecision(reconcVersion string, options checkOptions, format policyReportFormat, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, report *runtime.CheckReport, start time.Time) error {
-	if err := persistPolicyDecision("check", candidate, report); err != nil {
-		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("persist decision proof: %w", err))
+func finishCheckDecision(reconcVersion string, options checkOptions, format policyReportFormat, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, report *runtime.CheckReport, start time.Time, record bool) error {
+	if record {
+		if err := persistPolicyDecision("check", candidate, report); err != nil {
+			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("persist decision proof: %w", err))
+		}
 	}
 	if err := maybeAudit("check", report, reconcVersion, start); err != nil {
 		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("append audit evidence: %w", err))
@@ -183,6 +194,7 @@ func runAssert(args []string, reconcVersion string, stdout, stderr io.Writer) er
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc assert: " + err.Error()}
 	}
+	report.Summary = whatIfSummary + report.Summary
 	if err := maybeAudit("assert", report, reconcVersion, startAssert); err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc assert: append audit evidence: " + err.Error()}
 	}
@@ -245,7 +257,7 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 			fmt.Fprintln(stdout, "                  [--command CMD] [--command-success CMD]")
 			fmt.Fprintln(stdout, "                  [--command-failure CMD] [--claim NAME] [--json] [--output PATH]")
 			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Same evidence as `reconc check` but emits a structured remediation plan")
+			fmt.Fprintln(stdout, "Same scope as `reconc check` but emits a structured remediation plan")
 			fmt.Fprintln(stdout, "with per-violation steps + suggested commands/claims/files. Exit codes")
 			fmt.Fprintln(stdout, "match check (0 = pass/warn, 2 = block).")
 			return nil
@@ -305,7 +317,7 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 	}
 
 	startFix := time.Now()
-	report, err := runtime.CheckRepoPolicy(repo, inputs)
+	report, err := evaluateEvidence(repo, inputs)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: prefix + err.Error()}
 	}
@@ -314,6 +326,9 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 	}
 	attachClaimRemediation(report, repo)
 	plan := runtime.BuildFixPlan(report)
+	if hasExplicitEvidence(inputs) {
+		plan.Summary = whatIfSummary + plan.Summary
+	}
 	out, closeOutput, err := teeToFile(stdout, outputPath)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: prefix + "open output file: " + err.Error()}
@@ -338,10 +353,11 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 		} else if jsonOut {
 			enc := json.NewEncoder(out)
 			enc.SetIndent("", "  ")
-			if err := enc.Encode(next); err != nil {
+			if err := enc.Encode(whatIfRemediation{Remediation: next, WhatIf: true}); err != nil {
 				return &CLIError{ExitCode: 1, Message: prefix + "json encode: " + err.Error()}
 			}
 		} else {
+			fmt.Fprintln(out, strings.TrimSpace(whatIfSummary))
 			writeNextRemediationText(out, next)
 		}
 		if report.Decision == runtime.DecisionBlock {
@@ -366,6 +382,12 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 	return nil
 }
 
+// whatIfRemediation is the answer of `reconc next` to a what-if question.
+type whatIfRemediation struct {
+	*runtime.Remediation
+	WhatIf bool `json:"what_if"`
+}
+
 func runNext(args []string, reconcVersion string, stdout, stderr io.Writer) error {
 	for _, a := range args {
 		if a == "-h" || a == "--help" {
@@ -373,14 +395,14 @@ func runNext(args []string, reconcVersion string, stdout, stderr io.Writer) erro
 			fmt.Fprintln(stdout, "                   [--command CMD] [--command-success CMD]")
 			fmt.Fprintln(stdout, "                   [--command-failure CMD] [--claim NAME] [--json] [--output PATH]")
 			fmt.Fprintln(stdout, "")
-			fmt.Fprintln(stdout, "Replay the latest current blocking decision, or evaluate explicit evidence and print one remediation.")
+			fmt.Fprintln(stdout, "Print the one next step that brings `reconc done` closer, or answer a what-if question for the given flags.")
 			return nil
 		}
 	}
 	if hasExplicitNextEvidence(args) {
 		return runFixCommand("next", args, true, reconcVersion, stdout, stderr)
 	}
-	return runPersistedNext(args, stdout)
+	return runCandidateNext(args, stdout)
 }
 
 func hasExplicitNextEvidence(args []string) bool {
@@ -393,7 +415,7 @@ func hasExplicitNextEvidence(args []string) bool {
 	return false
 }
 
-func runPersistedNext(args []string, stdout io.Writer) (resultErr error) {
+func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 	repo := "."
 	repoSet := false
 	jsonOut := false
@@ -433,9 +455,21 @@ func runPersistedNext(args []string, stdout io.Writer) (resultErr error) {
 
 	record, found, err := policyproof.LoadLatest(candidate.RepoRoot)
 	if err != nil {
-		return &CLIError{ExitCode: 1, Message: "reconc next: load latest blocking decision: " + err.Error()}
+		return &CLIError{ExitCode: 1, Message: "reconc next: load latest policy decision: " + err.Error()}
 	}
-	if !found {
+	// A blocking CI decision for exactly this candidate judged a range or an
+	// index that the candidate evaluation below does not see.
+	if found && strings.HasPrefix(record.Event, "ci") && candidate.Fingerprint == record.CandidateFingerprint && record.Report.Decision == runtime.DecisionBlock {
+		if record.Event == stagedCIDecisionEvent {
+			runtime.AttachStagedCommandRemediation(record.Report)
+		}
+		return writeNextStep(out, closeOutput, record.Report, candidate.RepoRoot, jsonOut)
+	}
+	completion, err := completiongate.Evaluate(candidate.RepoRoot, completiongate.Options{})
+	if err != nil {
+		return &CLIError{ExitCode: 1, Message: "reconc next: " + err.Error()}
+	}
+	if completion.OK {
 		if jsonOut {
 			encoder := json.NewEncoder(out)
 			encoder.SetIndent("", "  ")
@@ -444,37 +478,30 @@ func runPersistedNext(args []string, stdout io.Writer) (resultErr error) {
 		fmt.Fprintln(out, "No remediation needed.")
 		return nil
 	}
-
-	if candidate.Fingerprint != record.CandidateFingerprint {
-		replayCommand := renderPolicyReplayCommand(record.Report)
-		if record.Event == stagedCIDecisionEvent {
-			replayCommand = renderDirectCommand([]string{"reconc", "ci", candidate.RepoRoot, "--staged"})
-		}
-		nextAction := replayCommand + " && " + renderDirectCommand([]string{"reconc", "next", candidate.RepoRoot})
-		if jsonOut {
-			payload := map[string]string{
-				"state":          "stale",
-				"replay_command": replayCommand,
-				"next_action":    nextAction,
-			}
-			encoder := json.NewEncoder(out)
-			encoder.SetIndent("", "  ")
-			if err := encoder.Encode(payload); err != nil {
-				return &CLIError{ExitCode: 1, Message: "reconc next: json encode: " + err.Error()}
-			}
-			return commitOutput(closeOutput, &CLIError{ExitCode: 1, Message: ""})
-		}
-		return commitOutput(closeOutput, &CLIError{ExitCode: 1, Message: "reconc next: stored blocking decision is stale because repository, policy, or active-session evidence changed; rerun `" + replayCommand + "`, then `" + renderDirectCommand([]string{"reconc", "next", candidate.RepoRoot}) + "`"})
+	failed := completion.FirstFailure()
+	if completion.PolicyReport != nil && completion.PolicyReport.Decision == runtime.DecisionBlock && strings.HasPrefix(failed.ID, "policy/current/") {
+		return writeNextStep(out, closeOutput, completion.PolicyReport, candidate.RepoRoot, jsonOut)
 	}
-
-	attachClaimRemediation(record.Report, candidate.RepoRoot)
-	if record.Event == stagedCIDecisionEvent {
-		runtime.AttachStagedCommandRemediation(record.Report)
+	if jsonOut {
+		encoder := json.NewEncoder(out)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(map[string]string{
+			"state": "blocked", "check": failed.ID, "detail": failed.Detail, "next_action": completion.NextAction,
+		}); err != nil {
+			return &CLIError{ExitCode: 1, Message: "reconc next: json encode: " + err.Error()}
+		}
+	} else {
+		style := newTextStyler(out)
+		fmt.Fprintf(out, "next: [blocking] %s\nwhy: %s\ndo: %s\n", style.ruleID(failed.ID), failed.Detail, completion.NextAction)
 	}
-	plan := runtime.BuildFixPlan(record.Report)
-	next := nextRemediation(plan)
+	return commitOutput(closeOutput, &CLIError{ExitCode: 2, Message: ""})
+}
+
+func writeNextStep(out io.Writer, closeOutput func(bool) error, report *runtime.CheckReport, repo string, jsonOut bool) error {
+	attachClaimRemediation(report, repo)
+	next := nextRemediation(runtime.BuildFixPlan(report))
 	if next == nil {
-		return &CLIError{ExitCode: 1, Message: "reconc next: stored blocking decision contains no remediation"}
+		return &CLIError{ExitCode: 1, Message: "reconc next: blocking decision contains no remediation"}
 	}
 	if jsonOut {
 		encoder := json.NewEncoder(out)
@@ -486,50 +513,6 @@ func runPersistedNext(args []string, stdout io.Writer) (resultErr error) {
 		writeNextRemediationText(out, next)
 	}
 	return commitOutput(closeOutput, &CLIError{ExitCode: 2, Message: ""})
-}
-
-func renderPolicyReplayCommand(report *runtime.CheckReport) string {
-	args := []string{"reconc", "check", report.RepoRoot}
-	for _, path := range report.Inputs.ReadPaths {
-		args = append(args, "--read", path)
-	}
-	for _, path := range report.Inputs.WritePaths {
-		args = append(args, "--write", path)
-	}
-	usedResults := make([]bool, len(report.Inputs.CommandResults))
-	for _, command := range report.Inputs.Commands {
-		flag := "--command"
-		for index, result := range report.Inputs.CommandResults {
-			if usedResults[index] || result.Command != command {
-				continue
-			}
-			usedResults[index] = true
-			switch result.Outcome {
-			case runtime.CommandOutcomeSuccess:
-				flag = "--command-success"
-			case runtime.CommandOutcomeFailure:
-				flag = "--command-failure"
-			}
-			break
-		}
-		args = append(args, flag, command)
-	}
-	for index, result := range report.Inputs.CommandResults {
-		if usedResults[index] {
-			continue
-		}
-		flag := "--command"
-		if result.Outcome == runtime.CommandOutcomeSuccess {
-			flag = "--command-success"
-		} else if result.Outcome == runtime.CommandOutcomeFailure {
-			flag = "--command-failure"
-		}
-		args = append(args, flag, result.Command)
-	}
-	for _, claim := range report.Inputs.Claims {
-		args = append(args, "--claim", claim)
-	}
-	return renderDirectCommand(args)
 }
 
 // runCan implements `reconc can write <path> [repo] [--json|--why]` (W41).
@@ -605,6 +588,7 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 	if jsonOut {
 		payload := map[string]interface{}{
 			"yes":      yes,
+			"what_if":  true,
 			"decision": report.Decision,
 			"action":   action,
 			"path":     path,

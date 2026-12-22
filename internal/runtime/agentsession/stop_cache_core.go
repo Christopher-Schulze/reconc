@@ -157,6 +157,7 @@ type completionStateFingerprintInput struct {
 	SessionReportHash         string                     `json:"session_report_hash"`
 	ExpectedSessionReportHash string                     `json:"expected_session_report_hash"`
 	GitIndexHash              string                     `json:"git_index_hash,omitempty"`
+	CommittedWrites           map[string]uint64          `json:"committed_writes,omitempty"`
 }
 
 type completionFreshnessState struct {
@@ -232,9 +233,18 @@ func runStopPolicyCheckLockedAttempt(
 		return stopPolicyCheckResult{}, err
 	}
 	state = currentState
+	git := observeStopPolicyGit(repoRoot)
+	scope := newSessionScope(repoRoot, state.SessionID)
+	if scope.known {
+		// The writes this Stop judges depend on Git.
+		observed := make(chan stopPolicyGitSnapshot, 1)
+		snapshot := <-git
+		state = scope.apply(state, snapshot, scanCache)
+		observed <- snapshot
+		git = observed
+	}
 	beforeSnapshot := captureStopPolicyBoundaryWithGit(
-		stopCaptureBeforeEvaluation, repoRoot, state, initialEvidenceRevision, taskSnapshot,
-		observeStopPolicyGit(repoRoot), scanCache,
+		stopCaptureBeforeEvaluation, repoRoot, state, initialEvidenceRevision, taskSnapshot, git, scanCache,
 	)
 	gitSnapshot := beforeSnapshot.Git
 	if report, ok := cache.readStableReportWithSnapshot(repoRoot, state, taskSnapshot, gitSnapshot, scanCache, &beforeSnapshot); ok {
@@ -250,6 +260,7 @@ func runStopPolicyCheckLockedAttempt(
 		}
 		// Only reads ran since gitSnapshot was observed.
 		currentGit := gitSnapshot
+		current = scope.apply(current, currentGit, scanCache)
 		currentSnapshot := captureStopPolicyBoundarySnapshot(
 			stopCaptureBeforeCachePublication, repoRoot, current, "", currentTask, currentGit, scanCache,
 		)
@@ -299,6 +310,7 @@ func runStopPolicyCheckLockedAttempt(
 			}
 			// Only reads ran since gitSnapshot was observed.
 			currentGit := gitSnapshot
+			current = scope.apply(current, currentGit, scanCache)
 			currentSnapshot := captureStopPolicyBoundarySnapshot(
 				stopCaptureBeforeCachePublication, repoRoot, current, "", currentTask, currentGit, scanCache,
 			)
@@ -343,7 +355,8 @@ func runStopPolicyCheckLockedAttempt(
 	}
 	inputs := executionInputs(state.ReadPaths, scopedWritePaths,
 		filterWriteEpochs(state.WriteEpochs, scopedWritePaths), state.Commands, state.CommandResults, claims)
-	if len(scopedWritePaths) > 0 {
+	inputs.CommittedWrites = committedWrites(repoRoot, state)
+	if len(scopedWritePaths)+len(inputs.CommittedWrites) > 0 {
 		if err := bindCommandResults(repoRoot, &inputs, state.CommandResults, gitSnapshot, scanCache); err != nil {
 			return stopPolicyCheckResult{}, fmt.Errorf("bind command results to content: %w", err)
 		}
@@ -445,6 +458,11 @@ func runStopPolicyCheckLockedAttempt(
 		return runStopPolicyCheckLockedAttempt(
 			repoRoot, current, evaluator, cache, currentTask, loadedEvidence, stabilityRun+1,
 		)
+	}
+	if len(blocking) == 0 {
+		if err := scope.verified(); err != nil {
+			return stopPolicyCheckResult{}, err
+		}
 	}
 	if cacheMetadataPublished {
 		completeEvaluatedState.StopPolicyFingerprint = updated.StopPolicyFingerprint
@@ -592,6 +610,19 @@ func filterWriteEpochs(epochs map[string]uint64, paths []string) map[string]uint
 		}
 	}
 	return out
+}
+
+// committedWrites maps the recorded writes a commit already contains to their
+// epochs. Only a test of that content still has to answer for them.
+func committedWrites(root string, state SessionState) map[string]uint64 {
+	if len(state.committedPaths) == 0 {
+		return nil
+	}
+	writes := make(map[string]uint64, len(state.committedPaths))
+	for index, path := range repositoryRelativePaths(root, state.committedPaths) {
+		writes[path] = max(writes[path], state.WriteEpochs[state.committedPaths[index]])
+	}
+	return writes
 }
 
 // stopScopeWritePathsToUncommitted intersects this session's recorded writes

@@ -1,6 +1,10 @@
 package runtime
 
-import "reconc.dev/reconc/internal/policy"
+import (
+	"strings"
+
+	"reconc.dev/reconc/internal/policy"
+)
 
 // AttachStagedCommandRemediation keeps guidance and executable actions bound
 // to the staged candidate. It changes no policy decision or evidence inputs.
@@ -33,6 +37,16 @@ func commandRemediationArgv(command, repoRoot string, staged bool) []string {
 		args = append(args, "--staged")
 	}
 	return append(args, "--shell", "--", command)
+}
+
+// missingCommandsAction advises commands of a rule that combines several
+// requirements.
+func missingCommandsAction(commands []string, anySuffices bool) string {
+	action := commandRecommendedAction(commands, ".", false, true)
+	if anySuffices || len(commands) == 1 {
+		return action
+	}
+	return strings.Replace(action, "with one of:", "with each of:", 1)
 }
 
 func commandRecommendedAction(commands []string, repoRoot string, staged, success bool) string {

@@ -1105,8 +1105,8 @@ Then use the canonical daily loop:
 
 ```bash
 reconc session-briefing . --json
-reconc check . --write path/to/file
-reconc check . --write path/to/file --format sarif --output reconc.sarif
+reconc check .
+reconc check . --format sarif --output reconc.sarif
 reconc next .
 reconc done .
 ```
@@ -1128,8 +1128,8 @@ repeated across the compact sections. Static reference material stays on demand
 through `reconc agent-intro --section <section-id>` instead of inflating every agent
 prompt.
 For an iterative pre-write decision, `reconc next . --write <path> --json`
-evaluates the supplied evidence and returns one typed remediation without a
-separate `check` call. It does not replace `reconc check` when the agent needs
+answers a what-if question about the supplied evidence with one typed
+remediation and records nothing. It does not replace `reconc check` when the agent needs
 all violations or the final changed-surface review. Execute typed `argv`
 directly or `shell` as a literal script in `cwd`, subject to the action's
 `authorization` and `required_evidence` fields; never parse display text as a
@@ -1314,11 +1314,11 @@ The manifest binds acknowledged content but carries no reviewer-authentication
 claim. Protected review or signed-commit policy must supply reviewer identity
 and separation of duties.
 
-`reconc next [PATH]` loads the latest persisted blocking decision for the
-explicit or normally discovered repository. Stale decision state fails with
-an exact replay remediation. When no blocking decision exists, it succeeds
+`reconc next [PATH]` evaluates the same completion state as `reconc done` for the
+explicit or normally discovered repository and prints its first step. A blocking
+`reconc ci` decision for exactly this candidate is replayed first. It succeeds
 with the explicit clear state `No remediation needed.` or
-`{"state":"clear","remediation":null}`.
+`{"state":"clear","remediation":null}` exactly when `reconc done` passes.
 
 `status`, `doctor`, `sources`, `repo sync plan`, `repo sync verify`, `check`,
 `ci`, `assert`, `can`, `why`, `audit tail|stats|export|verify`,
@@ -2023,9 +2023,10 @@ fresh retry, while persistent drift aborts after two coherent attempts with an
 exact retry-limit diagnostic. Programmatic callers can distinguish that terminal
 condition with `errors.As` to `completiongate.RetryExhaustedError`; its unwrap
 chain retains the final `RetryableStateDriftError` cause.
-A blocking explicit `check` or `ci` decision for the
-same candidate remains unresolved until a later explicit non-blocking decision
-clears its tamper-evident receipt. Time and retention never clear it. With no
+A blocking `check` or `ci` decision for the
+same candidate remains unresolved until a later non-blocking decision clears its
+tamper-evident receipt. A decision the current evaluation repeats is listed
+once, and a what-if question with evidence flags records no decision. Time and retention never clear it. With no
 typed TASK lifecycle, the TASK check is a minimal pass; configured lifecycle
 state must be terminal and satisfy every required section, evidence field, and
 optional committed-control-plane rule. `--require-clean-git` adds a clean-tree
@@ -2210,7 +2211,9 @@ reconc check . --write internal/example.go --command-success 'go test ./...'
 
 The first command explicitly compiles policy into the local lockfile. The
 second command shows that a protected source write needs test evidence. The
-third command supplies current evidence. A recorded success stays valid while
+third command supplies current evidence. Both are what-if questions: only the
+given flags count and nothing is recorded. `reconc check .` without flags judges
+the real changes with the recorded evidence. A recorded success stays valid while
 the content under the rule's paths is unchanged and is stale after any matching
 change. Changes outside the rule's paths do not invalidate it.
 Explicit `--command-success` evidence applies to the complete evaluation snapshot.
@@ -2991,6 +2994,8 @@ the same pass and under its session lease. Unreferenced objects and
 directories remain subject to the class and total budgets.
 Worktree receipts and pending start observations share the `worktree-proofs`
 class: at most 64 files, 4 MiB, and 24 hours, oldest first.
+Session baselines form the `session-baselines` class: at most 32 files, 8 MiB,
+and 14 days. The active session keeps its baseline.
 Valid, unexpired command receipts for the exact current HEAD and Git index are
 protected in both the command-proof class and total-state passes. Retention
 uses the evidence loader's receipt validation, including digest and filename,
@@ -3177,8 +3182,7 @@ silently reading zero. In `ci --staged`, `require_command_success` violations
 name the exact index-bound remediation (`reconc exec <repo> --staged --shell
 -- '<command>'`) because the staged gate accepts only index-bound proofs,
 never session command history. Persisted staged decisions retain this evidence
-scope in their executable Next action and in the command used to replay a stale
-decision. The staged gate also requires readable Git status
+scope in their executable Next action. The staged gate also requires readable Git status
 and a worktree matching the index, with no unstaged or untracked changes, so live
 content checks evaluate the same
 contents as the staged candidate. Its write paths are that candidate's dirty
@@ -3272,6 +3276,44 @@ directory is the one the host reports before the run. When the host reports
 none, the command counts as run at the root. `forbid_command`,
 `require_command`, and approvals see the text the agent ran.
 
+### One verdict for check, Stop, next, and done
+
+All everyday answers use the same evaluation. They differ only in the changed
+paths they judge.
+
+| Scope | Changed paths | Used by |
+| --- | --- | --- |
+| Candidate | Everything that differs from HEAD, plus the session's committed paths described below | `check`, `fix`, `explain`, and `next` without evidence flags, `done`, `proof` |
+| Session | What this session changed | The Stop hook |
+| What-if | Only the given flags | `check`, `fix`, `explain`, and `next` with evidence flags, `can`, `assert` |
+
+- If `done` passes, an immediate Stop passes. If Stop blocks, `done` blocks with
+  the same rule.
+- If `check` passes, `done` can fail only on TASK, proof, session, and Git
+  checks.
+- `next` is clear exactly when `done` passes. An advised command that succeeds
+  changes the verdict. Where only a person can decide, as for a protected file,
+  the advice says so.
+
+**What belongs to a session.** SessionStart stores the content the session
+starts from, with one Git status call. A path belongs to the session when a
+write tool reported it, or when it differs from HEAD and from that content,
+whichever program changed it. Changes that existed before the session and stayed
+the same never block its Stop; `done` still reports them. A path that another
+session of the worktree recorded as its own write, and this one did not, stays
+with the other session. A Stop that passes moves the stored content forward, so
+judged work is not asked about again.
+
+**Commits.** A commit does not replace a test. A write the session recorded and
+then committed without a passing Stop still triggers `require_command_success`.
+A test of the committed content satisfies it. Other rule kinds do not look at
+committed paths; the commit gate and range CI cover them. Commits pulled or
+merged from elsewhere are not session changes unless a recorded write touches
+the same path.
+
+Without a stored starting point, for example outside Git, a session answers for
+its recorded writes. Attribution reads at most 32 other sessions.
+
 ### Evidence across resume, clear, and fork
 
 The `source` of SessionStart decides what happens to recorded evidence. A host
@@ -3287,8 +3329,8 @@ without naming the session before it, and it may report a SessionEnd first.
 - **Continuing** keeps reads, writes, epochs, command results, and claims. Only
   pending tool calls and the loop guards of the ended host process go, so a
   violation blocks again after a resume.
-- **Unverified writes** are recorded writes since the last Stop that passed
-  whose path still differs from HEAD. Outside Git, every such write counts.
+- **Unverified writes** are the writes of the session since the last Stop that
+  passed whose path still differs from HEAD, whichever program made them. Outside Git, every such write counts.
   Verified work is never inherited, so a new conversation is not asked again
   for the reads, commands, or claims of finished work.
 - **The session before** is the one of the same host in the same worktree that

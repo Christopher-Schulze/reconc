@@ -684,8 +684,9 @@ and byte-compares the notice before checksums and provenance are accepted.
 ## Request flow example: `reconc check --write src/x.go`
 
 1. `cli.Run(argv, version, stdout, stderr)` dispatches to `runCheck`.
-2. `runCheck` builds `runtime.ExecutionInputs` from flags, captures
-   `start := time.Now()`.
+2. `runCheck` builds `runtime.ExecutionInputs` from flags, which makes the
+   request a what-if question; without evidence flags it takes the inputs of
+   the current completion candidate.
 3. `runtime.CheckRepoPolicy(repo, inputs)`:
    - `ingest.NewSourceLoadContext(repo)` walks up for `.reconc/`,
      `.reconc.yml`, `AGENTS.md`, etc.

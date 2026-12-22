@@ -22,10 +22,10 @@ When `reconc` blocks:
 
 1. For the proposed write, run `reconc next . --write <path> --json` to get the
    first typed remediation in one call. For an existing block, read the
-   violation and run `reconc next .` to replay it.
+   violation and run `reconc next .` for the next step.
 2. Honor the action's `kind`, working directory, authorization, and required evidence.
 3. Fix the real missing evidence or source issue.
-4. Re-run `reconc check . ...`.
+4. Re-run `reconc check .`.
 5. Finish with `reconc done .`.
 
 When evidence is tainted, read-only diagnostics such as

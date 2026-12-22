@@ -62,6 +62,10 @@ type Finding struct {
 	ModuleRoot     string
 	Manifest       string
 	EffectiveScope []string
+	// Commands are the shell commands whose success resolves the finding, each
+	// written to run from the repository root. AnyCommand means one suffices.
+	Commands   []string
+	AnyCommand bool
 }
 
 // Evaluate runs configured gates in declaration order. It returns operational

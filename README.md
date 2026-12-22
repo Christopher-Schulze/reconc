@@ -211,8 +211,8 @@ Evidence is causal, bounded, and reload-safe:
   matching source, by any tool or process, ends it; a commit does not.
 - `reconc exec . --staged -- COMMAND` runs the real command and publishes proof
   only when HEAD, index, and worktree remain unchanged for the whole run.
-- Explicit blocking decisions remain unresolved for the same candidate until a
-  later explicit non-blocking evaluation clears them. Time alone never turns a
+- Blocking `check` and `ci` decisions remain unresolved for the same candidate
+  until a later non-blocking evaluation of it clears them. Time alone never turns a
   block into a pass.
 - Large sessions seal evidence into SHA-256-linked segments rather than
   silently truncating the history. Missing, corrupt, or exhausted evidence
@@ -400,15 +400,16 @@ Use the same bare command from any repository:
 
 ```bash
 reconc session-briefing . --json
-reconc check . --write path/to/file
+reconc check .
 reconc next .
 reconc done .
 ```
 
 `session-briefing` is the bounded machine handshake for session entry and
-reentry. `check` evaluates current evidence. `next` returns the highest-priority
-remediation from the latest still-current block. `done` is the final
-evidence-complete gate. Detailed static help stays on demand through
+reentry. `check` judges everything that differs from HEAD with the
+recorded evidence. `next` returns the one step that brings `done` closer. `done`
+is the final evidence-complete gate. With evidence flags such as `--write`,
+`check` and `next` answer a what-if question that is never recorded. Detailed static help stays on demand through
 `reconc agent-intro --section <section-id>`, `reconc help <command>`, and
 `reconc <command> --help`.
 

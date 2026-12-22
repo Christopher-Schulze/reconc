@@ -123,7 +123,7 @@ func runExplain(args []string, stdout, stderr io.Writer) (resultErr error) {
 		}
 		report = &loaded
 	} else {
-		r, err := runtime.CheckRepoPolicy(repo, inputs)
+		r, err := evaluateEvidence(repo, inputs)
 		if err != nil {
 			return &CLIError{ExitCode: 1, Message: "reconc explain: " + err.Error()}
 		}

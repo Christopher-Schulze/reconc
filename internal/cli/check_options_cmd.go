@@ -16,6 +16,8 @@ type checkOptions struct {
 	terse      bool
 	outputPath string
 	inputs     runtime.ExecutionInputs
+	// automaticClaims come from the CI environment, not from an evidence flag.
+	automaticClaims []string
 }
 
 func parseCheckOptions(args []string, output io.Writer) (checkOptions, bool, error) {
@@ -41,7 +43,7 @@ func (options *checkOptions) consume(args []string, index *int, output io.Writer
 		options.terse = true
 	case "--auto-claim":
 		if detectCIEnvironment() {
-			options.inputs.Claims = append(options.inputs.Claims, "ci-green")
+			options.automaticClaims = append(options.automaticClaims, "ci-green")
 		}
 	case "--format", "--output":
 		return false, options.consumeOutputFlag(argument, args, index)
@@ -114,7 +116,7 @@ func writeCheckHelp(output io.Writer) {
 	fmt.Fprintln(output, "                    [--claim NAME] [--auto-claim] [--json | --terse]")
 	fmt.Fprintln(output, "                    [--format text|json|terse|sarif|junit] [--output PATH]")
 	fmt.Fprintln(output, "")
-	fmt.Fprintln(output, "Evaluate runtime evidence against the compiled policy lockfile.")
+	fmt.Fprintln(output, "Judge everything that differs from HEAD with the recorded evidence. Evidence\nflags ask a what-if question instead: only they count, and nothing is recorded.")
 	fmt.Fprintln(output, "  --json / --terse  compatibility aliases for full or minimal JSON")
 	fmt.Fprintln(output, "  --format sarif     deterministic SARIF 2.1.0 for code scanning")
 	fmt.Fprintln(output, "  --format junit     deterministic JUnit XML for test-report consumers")

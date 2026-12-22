@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -80,6 +82,31 @@ type ExecutionInputs struct {
 	// UnfinishedCommands ran, but the host could not report how they ended.
 	// They only explain a missing result and are never serialized.
 	UnfinishedCommands []string `json:"-"`
+	// CommittedWrites maps session writes a commit already contains to their
+	// epochs. The commit gate judged them, so only require_command_success
+	// still asks for a test of their content.
+	CommittedWrites map[string]uint64 `json:"-"`
+}
+
+// includingCommitted adds the committed writes to the judged ones.
+func (inputs ExecutionInputs) includingCommitted() ExecutionInputs {
+	if len(inputs.CommittedWrites) == 0 {
+		return inputs
+	}
+	epochs := maps.Clone(inputs.WriteEpochs)
+	if epochs == nil {
+		epochs = map[string]uint64{}
+	}
+	paths := slices.Clone(inputs.WritePaths)
+	for path, epoch := range inputs.CommittedWrites {
+		epochs[path] = max(epochs[path], epoch)
+		if !slices.Contains(paths, path) {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	inputs.WritePaths, inputs.WriteEpochs = paths, epochs
+	return inputs
 }
 
 // Empty returns a zero-value ExecutionInputs with non-nil empty slices.

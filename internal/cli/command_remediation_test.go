@@ -187,13 +187,15 @@ func TestCommandRemediationKeepsStagedNextCandidateBinding(t *testing.T) {
 	}
 	writeCommandRemediationSource(t, repo, "changed again")
 	stdout.Reset()
-	if err := Run([]string{"next", repo, "--json"}, "test", &stdout, &stderr); ExitCode(err) != 1 {
-		t.Fatalf("stale decision accepted: %v %s", err, &stdout)
+	if err := Run([]string{"next", repo, "--json"}, "test", &stdout, &stderr); ExitCode(err) != 2 {
+		t.Fatalf("next ignored the changed candidate: %v %s", err, &stdout)
 	}
-	var stale struct {
-		ReplayCommand string `json:"replay_command"`
+	remediation = runtime.Remediation{}
+	if err := json.Unmarshal(stdout.Bytes(), &remediation); err != nil {
+		t.Fatal(err)
 	}
-	if err := json.Unmarshal(stdout.Bytes(), &stale); err != nil || !strings.Contains(stale.ReplayCommand, "ci") || !strings.Contains(stale.ReplayCommand, "--staged") || strings.Contains(stale.ReplayCommand, "--command-success") {
-		t.Fatalf("stale replay lost staged contract: %v %s", err, &stdout)
+	want = []string{"reconc", "exec", repo, "--shell", "--", "go version"}
+	if len(remediation.Actions) != 1 || !reflect.DeepEqual(remediation.Actions[0].Argv, want) {
+		t.Fatalf("next must prove the worktree it judged: %+v", remediation)
 	}
 }

@@ -113,8 +113,13 @@ func evaluateCommands(root string, gate policy.AssuranceGate, inputs Inputs, sco
 	if gate.CommandPolicy == "any" {
 		message = "none of the configured commands has current successful evidence: " + strings.Join(gate.Commands, ", ")
 	}
+	if scope != nil && scope.rootRel != "." {
+		for index, command := range missing {
+			missing[index] = "cd " + shellQuotePackagePath(scope.rootRel) + " && " + command
+		}
+	}
 	return []Finding{{
-		GateID: gate.ID, Message: message,
+		GateID: gate.ID, Message: message, Commands: missing, AnyCommand: gate.CommandPolicy == "any",
 		Remediation: "Run the configured command successfully in the current session, then rerun the policy check.",
 	}}, nil
 }

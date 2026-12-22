@@ -25,7 +25,7 @@ For authorized repository changes, use this loop:
 
 ```bash
 reconc session-briefing . --json
-reconc check . --write path/to/changed-file
+reconc check .
 reconc next .
 reconc done .
 ```
@@ -37,8 +37,8 @@ On a block, stop the write, read `violations[].recommended_action`, and run
 Exit `0` is pass or warn, `1` is a runtime/input error, and `2` is a block.
 
 For an iterative pre-write decision, `reconc next . --write <path> --json`
-evaluates the evidence and returns the first typed remediation in one call.
-Use `reconc check` for the full violation set and final changed-surface review.
+answers a what-if question with the first typed remediation; nothing is recorded.
+Use `reconc check .` without flags for every violation of the real changes.
 
 ## Trigger and contract
 

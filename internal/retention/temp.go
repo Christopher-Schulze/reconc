@@ -42,11 +42,12 @@ func enforceStateTotal(
 	maxAges := map[string]time.Duration{
 		"sessions": options.Policy.Sessions.MaxAge, "reports": options.Policy.Reports.MaxAge,
 		"locks": options.Policy.Locks.MaxAge, "command-proofs": options.Policy.CommandProofs.MaxAge,
-		"worktree-proofs":  options.Policy.WorktreeProofs.MaxAge,
-		"policy-decisions": options.Policy.PolicyDecisions.MaxAge, "pre-decisions": options.Policy.PreDecisions.MaxAge,
+		"worktree-proofs":   options.Policy.WorktreeProofs.MaxAge,
+		"session-baselines": options.Policy.SessionBaselines.MaxAge,
+		"policy-decisions":  options.Policy.PolicyDecisions.MaxAge, "pre-decisions": options.Policy.PreDecisions.MaxAge,
 		"evidence-taint-resolutions": options.Policy.TaintResolutions.MaxAge,
 	}
-	for _, dir := range []string{"sessions", "reports", "locks", "command-proofs", "worktree-proofs", "policy-decisions", "pre-decisions", "evidence-taint-resolutions"} {
+	for _, dir := range []string{"sessions", "reports", "locks", "command-proofs", "worktree-proofs", "session-baselines", "policy-decisions", "pre-decisions", "evidence-taint-resolutions"} {
 		path := filepath.Join(project, dir)
 		entries, err := boundedio.ReadDirNoSymlink(path, maxRetentionDirectoryEntries)
 		if err != nil {
@@ -73,6 +74,7 @@ func enforceStateTotal(
 			active = active || hasActive && dir == "locks" && (entry.Name() == activeID+".lock" || entry.Name() == activeID+".stop-policy.lock")
 			active = active || dir == "locks" && entry.Name() == EvidenceTaintLockName
 			active = active || dir == "policy-decisions" && entry.Name() == "latest.json"
+			active = active || hasActive && dir == "session-baselines" && entry.Name() == activeID+".json"
 			active = active || hasActive && dir == "pre-decisions" && entry.Name() == activeID+".json"
 			active = active || dir == "evidence-taint-resolutions" && (taintProtection.all || taintProtection.names[entry.Name()])
 			item := candidate{

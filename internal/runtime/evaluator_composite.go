@@ -38,6 +38,7 @@ func evalAllOf(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inp
 	}
 	failures := newViolationTextCollector(maxViolationAggregateBytes, "; ", "failures")
 	memo := compositeCheckMemo{}
+	missing := map[int]struct{}{}
 	for _, mc := range contexts {
 		for i, c := range checks {
 			if ctx.preWrite && c.Kind != policy.KindDenyWrite {
@@ -54,13 +55,26 @@ func evalAllOf(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inp
 			}
 			if !ok {
 				failures.add(fmt.Sprintf("[%s][check #%d %s] %s", mc.path, i+1, c.Kind, reason))
+				missing[i] = struct{}{}
 			}
 		}
 	}
 	if failures.count() == 0 {
 		return nil, nil
 	}
-	return buildCompositeViolation(rule, defaultMode, contexts, "all_of", failures), nil
+	violation := buildCompositeViolation(rule, defaultMode, contexts, "all_of", failures)
+	for i, c := range checks {
+		// The first missing command is a step the caller can run now.
+		if _, failed := missing[i]; failed && c.Kind == policy.KindRequireCommandSuccess && len(c.Commands) > 0 {
+			violation.RequiredCommands = c.Commands
+			violation.RecommendedAction = missingCommandsAction(c.Commands, true)
+			if len(missing) > 1 {
+				violation.RecommendedAction += " Then satisfy the remaining listed sub-checks."
+			}
+			break
+		}
+	}
+	return boundViolationText(violation), nil
 }
 
 func evalAnyOf(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inputs ExecutionInputs) (*Violation, error) {

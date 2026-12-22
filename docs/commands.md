@@ -135,7 +135,7 @@ taught by the README and agent skill:
 
 ```bash
 reconc session-briefing . --json
-reconc check . --write path/to/file
+reconc check .
 reconc next .
 reconc done .
 ```
@@ -837,9 +837,9 @@ an arbitrary LangChain configuration.
 Evidence-complete task-finish gate. It binds current policy, the exact
 HEAD/index/worktree candidate when Git is available, active-session evidence,
 saved report integrity, current staged command proofs, and typed TASK completion
-into a versioned, digested report. An unresolved explicit block for the same
-candidate remains blocking until a later explicit non-blocking `check` or `ci`
-decision clears it. Text mode prints every failed check and exactly one next
+into a versioned, digested report. An unresolved `check` or `ci` block for the same
+candidate remains blocking until a later non-blocking decision of either
+command clears it. Text mode prints every failed check and exactly one next
 action; JSON emits the full completion report. Exit 0 = done, 2 = blocked,
 1 = runtime/input error. `--require-clean-git` adds a clean-tree check.
 Elapsed time never proves completion. If the before/after candidate snapshots
@@ -920,6 +920,11 @@ or unreadable sources fail closed.
 
 ### `reconc check [repo] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--auto-claim] [--json] [--terse] [--format text|json|terse|sarif|junit] [--output PATH]`
 The core policy evaluator. Exit 0 = pass/warn, 2 = block, 1 = error.
+Without evidence flags it judges everything that differs from HEAD with the
+recorded evidence, exactly as `reconc done` does, and records the decision. A
+pass covers policy only; its summary names the TASK and proof checks that
+`reconc done` adds. With evidence flags it answers a what-if question: only the
+given evidence counts, the summary says `What-if`, and nothing is recorded.
 `--terse` emits ~50-token JSON optimised for hook-loop calls.
 `--auto-claim` detects CI environment and auto-asserts `ci-green`; this is a
 self-reported acknowledgment, not authenticated CI success.
@@ -1165,11 +1170,13 @@ consume the normal 30-second Git command timeout.
 
 ### `reconc assert <rule-id> [repo] [--var K=V] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--json]`
 Evaluate exactly one rule, ignoring the rest of the lockfile. Useful
-for single-rule workflows and template-variable rule tests.
+for single-rule workflows and template-variable rule tests. The answer is a
+what-if for the given flags and is never recorded.
 
 ### `reconc can write <path> [repo] [--why] [--json]`
 Ultra-terse yes/no for one proposed repository write. Prints `yes` or
-`no: <rule> <action>`. Exit 0 = yes, 2 = no, 1 = error.
+`no: <rule> <action>`. JSON carries `"what_if": true`. Exit 0 = yes, 2 = no,
+1 = error.
 
 ### `reconc diff <lockfile-a> <lockfile-b> [--json]`
 Strict structural comparison of two validated compiled lockfiles. Duplicate
@@ -1186,25 +1193,26 @@ explicitly order-insensitive rule fields are canonicalized as sets.
 ## Explain & remediate
 
 ### `reconc explain [repo] [--read PATH] [--write PATH] [--command CMD] [--claim NAME] [--format text|markdown] [--json] [--output PATH]` / `reconc explain --report-file PATH [output flags]`
-Render the check report in human-readable form. Source can be fresh
-inputs or a saved `CheckReport` JSON.
+Render the check report in human-readable form. The scope is that of
+`reconc check`; a saved `CheckReport` JSON can replace the evaluation.
 
 ### `reconc fix [repo] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--json] [--output PATH]`
-Structured remediation plan per violation, with per-kind steps,
+Structured remediation plan per violation in the scope of `reconc check`, with
+per-kind steps,
 suggested commands / claims, and files-to-inspect. Claim actions are
 `reconc check --claim` for standalone evaluation and
 `reconc hook claim <repo> <name> --session <id>` when an agent session is active.
 
 ### `reconc next [repo] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--json] [--output PATH]`
-With explicit evidence flags, runs a focused evaluation and emits only its
-highest-priority remediation.
-With only a repository path, loads the latest persisted blocking decision and
-replays its top remediation when the repository/policy/session candidate is
-still current. If it is stale, Reconc reconstructs the exact original
-`reconc check` command including success/failure evidence flags instead of
-claiming that no remediation is needed. When no persisted block exists, the
-command succeeds with `No remediation needed.` or JSON
+Without evidence flags, prints the one step that brings `reconc done` closer.
+A policy violation yields its typed remediation. Any other failed completion
+check yields `{"state":"blocked","check","detail","next_action"}`. A blocking
+`reconc ci` decision for exactly this candidate comes first, because it judged a
+range or an index that the current evaluation does not see. The command is clear
+exactly when `reconc done` passes: `No remediation needed.` or JSON
 `{"state":"clear","remediation":null}`.
+With evidence flags, answers a what-if question with its highest-priority
+remediation, marked `"what_if": true` in JSON.
 
 ### `reconc why <rule-id|action|mcp> [repo] [--json] [--terse]`
 Prints one full rule from the lockfile (kind, mode, message, paths,
