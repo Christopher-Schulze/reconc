@@ -56,7 +56,7 @@ func ruleSlug(directory string) string {
 func renderTestRules(rules []TestRule) string {
 	var builder strings.Builder
 	for _, rule := range rules {
-		fmt.Fprintf(&builder, "  - id: %s\n    kind: require_command_success\n    mode: block\n    command_match: prefix\n", rule.ID)
+		fmt.Fprintf(&builder, "  - id: %s\n    kind: require_command_success\n    mode: block\n", rule.ID)
 		fmt.Fprintf(&builder, "    when_paths: [%s]\n    commands: [%s]\n    message: %s\n",
 			quotedList(rule.WhenPaths), quotedList(rule.Commands), TestRuleMessage)
 	}

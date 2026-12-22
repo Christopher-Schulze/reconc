@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "test": ["sh test.sh", "sh test.sh 2>&1"],
+  "scope": ["src", "test.sh"],
+  "variants": {
+    "original": {"path": "src/add.sh", "content": "add() {\n  echo $(($1 + $2))\n}\n"},
+    "change": {"path": "src/add.sh", "content": "add() {\n  expr \"$1\" + \"$2\"\n}\n"},
+    "break": {"path": "src/add.sh", "content": "add() {\n  echo $(($1 - $2))\n}\n"},
+    "change_other": {"path": "src/double.sh", "content": "double() {\n  echo $(($1 + $1))\n}\n"},
+    "break_other": {"path": "src/double.sh", "content": "double() {\n  echo $(($1 * 3))\n}\n"},
+    "document": {"path": "docs/notes.md", "content": "# Notes\n\nadd returns the sum of two numbers.\n"},
+    "service_down": {"path": "local/service", "content": "down\n"},
+    "service_up": {"path": "local/service", "content": "up\n"},
+    "wrapper": {"path": "tools/verify.sh", "content": "sh test.sh\necho verified\n"}
+  }
+}

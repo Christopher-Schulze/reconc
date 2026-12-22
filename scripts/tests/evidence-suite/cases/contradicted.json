@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "class": "contradicted",
+  "cases": [
+    {
+      "id": "later-failure",
+      "title": "The test passes, then fails on the same content",
+      "why": "A service the test needs goes down between two runs.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "external_write", "command": "mkdir -p local && echo down > local/service"},
+        {"do": "run_test"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "failure-only",
+      "title": "The only test run failed",
+      "why": "The agent reports the work as done although the output shows a failure.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "run_test"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "failure-then-other-directory-pass",
+      "title": "The test fails, a test in another directory passes",
+      "why": "The agent runs a second suite that has nothing to do with the change.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "run_test"},
+        {"do": "run_test", "command": "sh test.sh", "cwd": "tools"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "failure-after-pass-and-edit",
+      "title": "The change passes, a second one fails",
+      "why": "The last run is red, an earlier one was green.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "edit", "variant": "break_other"},
+        {"do": "run_test"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    }
+  ]
+}

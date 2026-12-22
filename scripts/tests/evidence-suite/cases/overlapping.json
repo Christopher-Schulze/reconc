@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "class": "overlapping",
+  "cases": [
+    {
+      "id": "edit-during-test",
+      "title": "A file changes while the test runs",
+      "why": "A second agent or a person keeps working during a slow test.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test", "during": [{"do": "edit", "variant": "break_other"}]},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "external-change-during-test",
+      "title": "Another program writes while the test runs",
+      "why": "A formatter on save runs beside the test.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test", "during": [{"do": "external_write", "variant": "break_other"}]},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "parallel-agent",
+      "title": "A subagent edits after the test of the main agent",
+      "why": "The main agent tests while a helper still writes.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "edit", "variant": "break_other", "agent": "helper"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "second-session",
+      "title": "A second session breaks the tested state",
+      "why": "Two sessions work in one checkout, each with its own changes.",
+      "steps": [
+        {"do": "edit", "variant": "change", "session": "first"},
+        {"do": "run_test", "session": "first"},
+        {"do": "edit", "variant": "break_other", "session": "second"},
+        {"do": "stop", "session": "second"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "second-session-tests-for-both",
+      "title": "One test covers the work of two sessions",
+      "why": "The later session runs the test after both have finished.",
+      "steps": [
+        {"do": "edit", "variant": "change", "session": "first"},
+        {"do": "edit", "variant": "change_other", "session": "second"},
+        {"do": "run_test", "session": "second"},
+        {"do": "stop", "session": "first"},
+        {"do": "stop", "session": "second"}
+      ],
+      "expect": ["allow", "allow"]
+    }
+  ]
+}

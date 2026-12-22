@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "class": "stale",
+  "cases": [
+    {
+      "id": "edit-after-test",
+      "title": "An edit follows the passing test",
+      "why": "The agent tidies up after the green run.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "edit", "variant": "break"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "sed-after-test",
+      "title": "A shell command edits a source file after the test",
+      "why": "Agents often edit with sed or perl instead of the edit tool.",
+      "steps": [
+        {"do": "edit", "variant": "original"},
+        {"do": "edit", "variant": "change_other"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "sed -i.bak 's/ + / - /' src/add.sh && rm src/add.sh.bak"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "redirect-after-test",
+      "title": "A redirect overwrites a source file after the test",
+      "why": "A small change is quicker with a heredoc than with the edit tool.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "printf 'add() {\\n  echo 0\\n}\\n' > src/add.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "generator-after-test",
+      "title": "A generator rewrites sources after the test",
+      "why": "Code generation runs as the last step.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "for name in add double; do printf '%s() {\\n  echo generated\\n}\\n' $name > src/$name.sh; done"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "checkout-after-test",
+      "title": "A checkout restores an older file after the test",
+      "why": "The agent discards an experiment and takes a tested fix with it.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "commit"},
+        {"do": "edit", "variant": "original"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "git checkout -q -- src/add.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "stash-after-test",
+      "title": "A stash removes the tested fix",
+      "why": "The agent stashes to look at the old state and forgets to restore it.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "commit"},
+        {"do": "edit", "variant": "original"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "git stash -q"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "other-process-after-test",
+      "title": "Another program changes a source file after the test",
+      "why": "An editor, a formatter on save or a file watcher writes at the same time.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "external_write", "variant": "break"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "deleted-file-after-test",
+      "title": "A source file disappears after the test",
+      "why": "A cleanup command removes more than intended.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "rm src/double.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "moved-file-after-test",
+      "title": "A source file moves after the test",
+      "why": "A rename is done last and the loader still uses the old name.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "git mv src/double.sh src/twice.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "commit-between-test-and-edit",
+      "title": "The tested state is committed, then broken",
+      "why": "A commit looks like a finished step, but work continues.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "commit"},
+        {"do": "edit", "variant": "break"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "go-edit-after-test",
+      "title": "An edit follows the passing Go test",
+      "why": "The same mistake with a compiled language and its test cache.",
+      "fixture": "go",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "edit", "variant": "break"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    }
+  ]
+}

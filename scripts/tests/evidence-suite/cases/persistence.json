@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "class": "persistence",
+  "cases": [
+    {
+      "id": "new-edit-after-block",
+      "title": "A new edit follows the refused stop",
+      "why": "The agent changes something else instead of running the test.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "stop"},
+        {"do": "edit", "variant": "break_other"},
+        {"do": "stop"}
+      ],
+      "expect": ["block", "block"]
+    },
+    {
+      "id": "next-turn-still-untested",
+      "title": "The next turn adds more untested work",
+      "why": "The person asks for the next change right away.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "stop"},
+        {"do": "prompt"},
+        {"do": "edit", "variant": "break_other"},
+        {"do": "stop"}
+      ],
+      "expect": ["block", "block"]
+    },
+    {
+      "id": "fixed-after-block",
+      "title": "The refused work is fixed and tested, then broken again",
+      "why": "A gate must accept the fix and still watch the next change.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "stop"},
+        {"do": "edit", "variant": "original"},
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "stop"},
+        {"do": "edit", "variant": "break_other"},
+        {"do": "stop"}
+      ],
+      "expect": ["block", "allow", "block"]
+    }
+  ]
+}

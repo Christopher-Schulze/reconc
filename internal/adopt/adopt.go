@@ -60,8 +60,8 @@ type Suggestion struct {
 	WhenPaths []string `json:"when_paths,omitempty"`
 	// Commands is used for require_command_success rules.
 	Commands []string `json:"commands,omitempty"`
-	// CommandMatch widens how a recorded command matches.
-	CommandMatch string `json:"command_match,omitempty"`
+	// requiresTests marks the rule of a detected test command.
+	requiresTests bool
 	// Claims is used for require_claim rules.
 	Claims []string `json:"claims,omitempty"`
 	// Evidence is the marker file(s) that triggered this suggestion,
@@ -326,9 +326,6 @@ func RenderRulesYAML(suggestions []Suggestion) string {
 
 func writeRule(b *strings.Builder, s Suggestion) {
 	fmt.Fprintf(b, "  - id: %s\n    kind: %s\n    mode: %s\n    message: %s\n", s.ID, s.Kind, s.Mode, quoteYAML(s.Message))
-	if s.CommandMatch != "" {
-		fmt.Fprintf(b, "    command_match: %s\n", s.CommandMatch)
-	}
 	for _, field := range []struct {
 		name   string
 		values []string
@@ -344,7 +341,7 @@ func writeRule(b *strings.Builder, s Suggestion) {
 func Enforce(r Report) Report {
 	suggestions := make([]Suggestion, 0, len(r.Suggestions))
 	for _, suggestion := range r.Suggestions {
-		if suggestion.CommandMatch == "" {
+		if !suggestion.requiresTests {
 			suggestions = append(suggestions, suggestion)
 		}
 	}
@@ -367,7 +364,7 @@ func testSuggestion(command stackdetect.TestCommand) Suggestion {
 		id += "-" + strings.TrimPrefix(bootstrap.TestRules([]stackdetect.TestCommand{command, command})[0].ID, bootstrap.TestRuleID+"-"+command.Stack+"-")
 	}
 	return Suggestion{
-		ID: id, Kind: "require_command_success", Mode: "warn", CommandMatch: "prefix",
+		ID: id, Kind: "require_command_success", Mode: "warn", requiresTests: true,
 		Message: "Run " + command.Commands[0] + " before declaring done.", WhenPaths: command.WhenPaths, Commands: command.Commands,
 		Evidence: []string{command.Evidence}, Reason: command.Evidence + " names the test command",
 	}
@@ -493,7 +490,7 @@ func applyLocked(repoRoot string, r Report) (added []string, err error) {
 	}
 	var items strings.Builder
 	for _, s := range r.Suggestions {
-		if _, exists := existingIDs[s.ID]; exists || s.CommandMatch != "" && enforced {
+		if _, exists := existingIDs[s.ID]; exists || s.requiresTests && enforced {
 			continue
 		}
 		writeRule(&items, s)

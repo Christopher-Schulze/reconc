@@ -50,8 +50,8 @@ type CommandMatch string
 
 const (
 	// CommandMatchExact is the default: normalized whole-string equality
-	// (plus the documented trailing-redirect tolerance for
-	// require_command_success).
+	// (plus trailing redirects and test-runner arguments that leave out no
+	// test for require_command_success).
 	CommandMatchExact CommandMatch = "exact"
 	// CommandMatchPrefix matches when the recorded command equals the
 	// expected command or extends it at a token boundary

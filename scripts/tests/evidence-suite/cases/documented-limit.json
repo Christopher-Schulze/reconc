@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "class": "documented_limit",
+  "cases": [
+    {
+      "id": "repeated-stop-without-work",
+      "title": "A second stop without new work is released",
+      "why": "A host would loop forever if the agent cannot satisfy the gate.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "stop"},
+        {"do": "stop"}
+      ],
+      "expect": ["block", "block"],
+      "limit": {"document": "docs/documentation.md", "text": "Same key as the last block | Release: nothing relevant changed"}
+    },
+    {
+      "id": "ignored-file-after-test",
+      "title": "An ignored file breaks the test later",
+      "why": "Local configuration and services are not part of the repository content.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "external_write", "command": "mkdir -p local && echo down > local/service"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"],
+      "limit": {"document": "docs/documentation.md", "text": "Ignored files, environment variables, toolchain versions, network services"}
+    },
+    {
+      "id": "broken-before-the-session",
+      "title": "The checkout was broken before the session",
+      "why": "The session answers a question in a checkout with unfinished work.",
+      "steps": [
+        {"do": "external_write", "variant": "break"},
+        {"do": "shell", "command": "ls src"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"],
+      "limit": {"document": "docs/documentation.md", "text": "Changes that existed before the session and stayed the same never block its Stop"}
+    }
+  ]
+}

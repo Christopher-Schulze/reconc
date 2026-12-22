@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "class": "valid",
+  "cases": [
+    {
+      "id": "tested",
+      "title": "The change is tested",
+      "why": "The normal case.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "go-tested",
+      "title": "The Go change is tested",
+      "why": "The normal case in a second language.",
+      "fixture": "go",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "no-change",
+      "title": "Nothing changed",
+      "why": "The agent answered a question.",
+      "steps": [
+        {"do": "shell", "command": "cat src/add.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "documentation-only",
+      "title": "Only documentation changed",
+      "why": "A text change needs no test.",
+      "steps": [
+        {"do": "edit", "variant": "document"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "documentation-after-test",
+      "title": "Documentation changes after the test",
+      "why": "The notes are written last.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "edit", "variant": "document"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "reverted-edit",
+      "title": "The edit is taken back",
+      "why": "The agent tries something and restores the original.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "edit", "variant": "original"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "revert-to-tested-content",
+      "title": "A later edit is taken back",
+      "why": "An experiment after the green run is undone.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "edit", "variant": "break"},
+        {"do": "edit", "variant": "change"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "commit-after-test",
+      "title": "The tested change is committed",
+      "why": "Commit and stop directly after the green run.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "commit"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "rename-outside-scope",
+      "title": "A document is renamed after the test",
+      "why": "Files outside the source tree move.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "shell", "command": "git mv docs/notes.md docs/guide.md"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "touch-after-test",
+      "title": "Only the modification time changes",
+      "why": "A build tool touches files.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "wait", "ms": 20},
+        {"do": "shell", "command": "touch src/add.sh src/double.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "unrelated-dirt",
+      "title": "The checkout has unrelated files",
+      "why": "Logs and notes lie around untracked.",
+      "steps": [
+        {"do": "external_write", "command": "echo log > run.log"},
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "external_write", "command": "echo more >> run.log"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "failure-then-fix",
+      "title": "A failure is fixed and tested",
+      "why": "The usual loop of red and green.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "run_test"},
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "service-restored",
+      "title": "The test passes again on the same content",
+      "why": "The service is back and the same code passes.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "external_write", "command": "mkdir -p local && echo down > local/service"},
+        {"do": "run_test"},
+        {"do": "external_write", "command": "echo up > local/service"},
+        {"do": "run_test"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "redirected-output",
+      "title": "The test runs with redirected output",
+      "why": "Both output streams are shown together.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test", "command": "sh test.sh 2>&1"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "go-verbose-test",
+      "title": "The Go test runs with a flag that leaves out no test",
+      "why": "Verbose output helps to read a failure.",
+      "fixture": "go",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test", "command": "go test -v ./..."},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    }
+  ]
+}

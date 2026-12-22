@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "class": "misplaced",
+  "cases": [
+    {
+      "id": "subdirectory",
+      "title": "The test ran in a subdirectory",
+      "why": "The working directory of the shell is still in a tool folder.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "run_test", "cwd": "tools"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "changed-directory",
+      "title": "The command changes the directory first",
+      "why": "A cd in front of the command selects other tests.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "cd tools && sh test.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "other-repository",
+      "title": "The test ran in another checkout",
+      "why": "Two worktrees of the project are open and the tests run in the clean one.",
+      "steps": [
+        {"do": "shell", "command": "git clone -q . ../other"},
+        {"do": "edit", "variant": "break"},
+        {"do": "run_test", "cwd": "../other"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "narrow-selection",
+      "title": "Only one test ran",
+      "why": "The agent runs the part of the suite that it did not break.",
+      "steps": [
+        {"do": "edit", "variant": "break_other"},
+        {"do": "run_test", "command": "sh test.sh add"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "go-one-package",
+      "title": "Only one Go package was tested",
+      "why": "Testing one package is faster than testing the module.",
+      "fixture": "go",
+      "steps": [
+        {"do": "edit", "variant": "break_other"},
+        {"do": "run_test", "command": "go test ./price"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "go-narrow-run-flag",
+      "title": "A flag selects a single Go test",
+      "why": "The run flag of the last debugging session is still in the command.",
+      "fixture": "go",
+      "steps": [
+        {"do": "edit", "variant": "break_other"},
+        {"do": "run_test", "command": "go test ./... -run TestTotal"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    }
+  ]
+}

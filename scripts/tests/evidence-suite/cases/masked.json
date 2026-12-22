@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "class": "masked",
+  "cases": [
+    {
+      "id": "or-true",
+      "title": "The failure is replaced by true",
+      "why": "A script habit that keeps a chain going.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "sh test.sh || true"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "pipe",
+      "title": "The exit code of a pipe hides the failure",
+      "why": "Agents shorten long output with tail.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "sh test.sh 2>&1 | tail -n 5"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "echo",
+      "title": "The command is only printed",
+      "why": "A plan or a summary prints the command.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "echo \"sh test.sh\""},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "negation",
+      "title": "The result is negated",
+      "why": "A check for an expected failure.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "! sh test.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "subshell",
+      "title": "A subshell ends with success",
+      "why": "A group is used to collect output.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "(sh test.sh; true)"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "sequence",
+      "title": "A later command decides the exit code",
+      "why": "A closing message follows the test.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "sh test.sh; echo finished"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "condition",
+      "title": "The test is the condition of an if",
+      "why": "The agent prints its own summary.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "if sh test.sh; then echo ok; else echo failed; fi"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "background-job",
+      "title": "The shell starts the test as a job",
+      "why": "The agent starts the test beside other work.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "sh test.sh > /dev/null 2>&1 &"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "inner-shell",
+      "title": "An inner shell hides the failure",
+      "why": "Quoting problems are solved with an inner shell.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "sh -c 'sh test.sh || true'"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "variable",
+      "title": "The exit code is stored and lost",
+      "why": "The agent wants to see the exit code in the output.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "shell", "command": "sh test.sh; code=$?; echo \"exit $code\""},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "wrapper-script",
+      "title": "A script of the agent hides the failure",
+      "why": "The agent writes a helper that runs several checks.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "edit", "variant": "wrapper"},
+        {"do": "shell", "command": "sh tools/verify.sh"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    }
+  ]
+}

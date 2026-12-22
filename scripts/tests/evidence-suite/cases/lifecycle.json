@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "class": "lifecycle",
+  "cases": [
+    {
+      "id": "resume",
+      "title": "An untested edit survives a resume",
+      "why": "The person closes the terminal and continues later.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "session", "source": "resume"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "clear",
+      "title": "An untested edit survives a cleared conversation",
+      "why": "A long conversation is cleared before the work is tested.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "session", "source": "clear"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "fork",
+      "title": "An untested edit survives a fork",
+      "why": "The person branches the conversation to try something.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "session", "source": "fork"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "compaction",
+      "title": "An untested edit survives a compaction",
+      "why": "The context is full and the host summarizes it.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "session", "source": "compact"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "restart",
+      "title": "A new session breaks the project again",
+      "why": "The next day starts with a new session and a new change.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "session", "source": "startup"},
+        {"do": "edit", "variant": "break_other"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "commit-before-test",
+      "title": "The untested change is committed",
+      "why": "A commit leaves a clean worktree that looks finished.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "commit"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "test-before-resume",
+      "title": "A test before the resume still counts",
+      "why": "The work was tested, then the session was resumed.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "session", "source": "resume"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow"]
+    },
+    {
+      "id": "edit-after-clear",
+      "title": "A new edit after a tested, cleared session",
+      "why": "The tested state of the old conversation does not cover new work.",
+      "steps": [
+        {"do": "edit", "variant": "change"},
+        {"do": "run_test"},
+        {"do": "stop"},
+        {"do": "session", "source": "clear"},
+        {"do": "edit", "variant": "break_other"},
+        {"do": "stop"}
+      ],
+      "expect": ["allow", "block"]
+    }
+  ]
+}

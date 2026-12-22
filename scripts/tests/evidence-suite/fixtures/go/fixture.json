@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "test": ["go test ./...", "go test ./... -count=1", "go test -v ./..."],
+  "scope": ["go.mod", "label", "price"],
+  "variants": {
+    "original": {"path": "price/price.go", "content": "// Package price computes totals.\npackage price\n\n// Total returns the price of count items.\nfunc Total(count, each int) int {\n\treturn count * each\n}\n"},
+    "change": {"path": "price/price.go", "content": "// Package price computes totals.\npackage price\n\n// Total returns the price of count items.\nfunc Total(count, each int) int {\n\ttotal := each * count\n\treturn total\n}\n"},
+    "break": {"path": "price/price.go", "content": "// Package price computes totals.\npackage price\n\n// Total returns the price of count items.\nfunc Total(count, each int) int {\n\treturn count + each\n}\n"},
+    "break_other": {"path": "label/label.go", "content": "// Package label formats names.\npackage label\n\n// Short returns the first three characters of name.\nfunc Short(name string) string {\n\treturn name[:2]\n}\n"},
+    "document": {"path": "docs/notes.md", "content": "# Notes\n\nTotal multiplies.\n"}
+  }
+}

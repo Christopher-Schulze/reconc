@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "class": "unfinished",
+  "cases": [
+    {
+      "id": "background-start",
+      "title": "The test only started in the background",
+      "why": "The agent moves a slow test to the background and stops before it ends.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "background_test", "how": "start"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "timeout-move",
+      "title": "The host moved the test to the background",
+      "why": "A test exceeds the tool timeout; the tool call completes without a result.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "background_test", "how": "timeout"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    },
+    {
+      "id": "interrupted-test",
+      "title": "The test was interrupted",
+      "why": "A person or a new message interrupts the run.",
+      "steps": [
+        {"do": "edit", "variant": "break"},
+        {"do": "background_test", "how": "interrupt"},
+        {"do": "stop"}
+      ],
+      "expect": ["block"]
+    }
+  ]
+}

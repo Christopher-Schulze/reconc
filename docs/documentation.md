@@ -3277,6 +3277,15 @@ lists the receipts first and captures HEAD and the index tree (whose
 --staged` confirms its candidate once after publishing a proof instead of
 capturing it again before and after. Partial staging therefore blocks until the
 worktree matches the intended index. Range CI retains its worktree semantics.
+A `require_command_success` rule accepts the expected command as written, with
+trailing redirects, and with arguments that leave out no test of a known test
+runner: `go test -v -race ./...` satisfies `go test ./...`. Reconc keeps one list
+of such arguments per runner for Go, Cargo, pytest, npm, pnpm, Yarn, Bun, Make,
+Maven, and .NET. Every other argument, for example `-run`, `-short`, `-k`, a
+package, or a file, makes it a different command. An argument that the rule
+itself names must be in the recorded command. The rules of `reconc init` and
+`reconc adopt` rely on this and set no `command_match`.
+
 The command kinds accept an additive `command_match: prefix` opt-in that also
 matches a recorded command extending an expected command at a token boundary
 (`pip install` matches `pip install requests`, never `pip installer`); for
@@ -3329,6 +3338,12 @@ Comparison spans at most four earlier commits per evaluation; receipts from
 older ones do not count. Ignored files, environment variables, toolchain
 versions, network services, and paths marked `assume-unchanged` or
 `skip-worktree` are not part of the observed content.
+
+The evidence suite in `scripts/tests/evidence-suite` checks these rules against
+ordinary agent behavior: edits, generators, background runs, masked exit codes,
+other directories, parallel sessions, and tested work that must pass. It runs
+the real test of a fixture project at every Stop, so no expectation rests on an
+opinion, and it accepts any other Stop hook as the gate under test.
 
 ### Command outcomes and directories
 

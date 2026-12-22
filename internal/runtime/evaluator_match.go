@@ -339,7 +339,8 @@ func boundedPathList(paths []string) string {
 
 func successfulCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {
 	for _, candidate := range expected {
-		if command == candidate || match == policy.CommandMatchPrefix && shellcommand.ExtendsSuccessArguments(command, candidate) {
+		if command == candidate || shellcommand.RunsSameTests(command, candidate) ||
+			match == policy.CommandMatchPrefix && shellcommand.ExtendsSuccessArguments(command, candidate) {
 			return true
 		}
 	}
