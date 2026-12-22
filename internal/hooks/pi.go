@@ -371,6 +371,15 @@ const continuationState = (sessionID: string): ContinuationState | undefined => 
   return state
 }
 
+// showReleaseNotice tells the person that the run ended with unmet
+// requirements. Hosts without a user interface get the line on stderr.
+const showReleaseNotice = (ctx: ExtensionContext, result: RunResult): void => {
+  if (!result.stderr.startsWith("Reconc: finished without proof.")) return
+  const notice = result.stderr.split("\n", 1)[0]
+  if (ctx.hasUI) ctx.ui.notify(notice, "warning")
+  else console.error(notice)
+}
+
 const markActivity = (sessionID: string): void => {
   const state = continuationState(sessionID)
   if (state) state.activityGeneration += 1
@@ -436,6 +445,7 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
     }
     if (!continuation.reason) {
       state.lastDelivery = "none"
+      showReleaseNotice(ctx, result)
       return undefined
     }
     if (!Number.isSafeInteger(budget.maxContinuations) || (budget.maxContinuations ?? 0) <= 0 ||
@@ -518,6 +528,7 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
       state.pendingInjectedInputs -= 1
     } else {
       markActivity(ctx.sessionManager.getSessionId())
+      if (state) state.continuationCount = 0
     }
     await observe("pi-user-prompt-submit", sessionPayload(ctx, "input", {
       prompt: event.text,

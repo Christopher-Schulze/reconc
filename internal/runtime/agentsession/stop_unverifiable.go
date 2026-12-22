@@ -17,8 +17,7 @@ var errStopInputsUnstable = stderrors.New("stop inputs changed")
 var errStopTerminalStateMoved = stderrors.New("terminal repository state changed during Stop evaluation")
 
 const (
-	// unverifiableStopMarker identifies a held unverifiable Stop in the repeated
-	// block state, for hosts that never set stop_hook_active.
+	// unverifiableStopMarker is the block key of every unverifiable Stop.
 	unverifiableStopMarker = "unverifiable-stop"
 
 	policySourceRepairHint = "Policy cannot be enforced while its source is invalid, and agents cannot change it in that state. Ask the operator to fix the file or restore it from Git, then run `reconc refresh .`."
@@ -72,26 +71,17 @@ func unverifiableStopResult(root string, payload *HookPayload, runtimeName, mess
 	if _, err := ensureSessionStateResolved(root, payload.SessionID); err != nil {
 		return held
 	}
-	release := payload.StopHookActive
-	if _, err := mutateSessionStateResolved(root, payload.SessionID, func(current SessionState) SessionState {
-		release = release || current.LastStopBlockViolationHash == unverifiableStopMarker
-		current.LastStopBlockViolationHash = unverifiableStopMarker
-		if release {
-			current.UncertifiedTermination = true
-		}
-		return current
-	}); err != nil {
+	release, err := settleStop(root, payload.SessionID, unverifiableStopMarker)
+	if err != nil || !release {
 		return held
 	}
-	if !release {
-		return held
-	}
-	released := message + " Stop released as uncertified."
+	notice := ReleaseNoticePrefix + " Reconc could not evaluate the policy."
+	released := joinStderr(notice, message+" Stop released as uncertified.")
 	run, err := loadRepositoryRunStateResolved(root)
 	if err == nil && repositoryRunEnabled(run) {
 		err = logRunStopDecision(root, unverifiableStopReleaseBranch, payload, runtimeName, run, run, false, 0)
 	}
-	return Result{ExitCode: 0, Stderr: joinStderr(released, bestEffortStopDecisionDiagnostic(err))}
+	return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(released, bestEffortStopDecisionDiagnostic(err))}
 }
 
 func stopInputsMoving(err error) bool {

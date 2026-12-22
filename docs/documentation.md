@@ -2803,6 +2803,35 @@ every pre-tool check stays blocked, including edits of that file and
 `reconc refresh`; the message tells the agent to ask the operator to fix or
 restore the file and then run `reconc refresh .`.
 
+**When Stop holds and when it lets go.** A Stop with unmet requirements gets a
+block key: the violations, the content of the paths that triggered them, and the
+last result of each required command.
+
+| Situation at Stop | Decision |
+| --- | --- |
+| Every requirement is met | Pass; the count starts again |
+| New block key | Block with advice |
+| Same key as the last block | Release: nothing relevant changed |
+| New key after three blocks since the last user prompt | Release |
+| User interrupt | Release |
+| Host with its own strict continuation (Oh My Pi) | Block; the host's cap ends the loop |
+
+So every turn that adds untested work is held again, and no turn is held more
+than three times. `stop_hook_active` alone releases nothing. Reconc's own
+feedback, delivered by a host as the next prompt, does not count as a user
+prompt. A host that reports no prompts starts the count again after a release.
+
+A release is never silent. The person sees one line, for example
+`Reconc: finished without proof. Missing: go test ./... for 2 changed files.`
+Claude Code and Codex show it through `systemMessage`, Pi as a notification,
+and OpenCode and Kilo Code on their plugin console. Every other host and custom
+runtime gets it on standard error. The session is marked
+`uncertified_termination`, `reconc status` names it, and `reconc done` and
+`reconc proof` keep reporting the violation.
+
+OpenCode, Kilo Code, and Pi also stop after ten injected continuations per user
+prompt.
+
 Stop feedback re-enters the agent's context on every held Stop, so it stays
 small whatever the violations say: at most three rules with one bounded line
 each, the count of the omitted rest, and the path of the session report that
@@ -6001,7 +6030,8 @@ For a blocking terminal Stop, the per-session repeat marker is written before a
 repeat feedback ID is exposed. If that state mutation fails or its durability
 cannot be confirmed, the host still receives a valid fail-closed block response,
 but no feedback ID or repeated-release claim is made; a bounded warning names the
-session-state failure and repeated-stop release stays unavailable.
+session-state failure. Then only a host that reports `stop_hook_active` is
+released, because it already continued once.
 Repeated identical policy feedback shrinks to stable `RB-*` feedback IDs,
 rule IDs, and the saved report path. PreToolUse evaluates only pre-execution
 write/shell rules,

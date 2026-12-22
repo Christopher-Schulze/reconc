@@ -101,7 +101,7 @@ func resumeSession(root, sessionID, runtimeName string) error {
 		}
 		state.PendingToolCalls = nil
 		state.CursorPendingWriteKey, state.CursorPendingWriteSource = "", ""
-		state.LastStopBlockViolationHash = ""
+		clearStopBlocks(&state)
 		state.RepositoryRunNudges, state.RepositoryRunAwaiting = 0, false
 		state.GrokSteerAttempts, state.GrokSteerMaterialEvents, state.GrokSteerContinuationKey = 0, 0, ""
 		if err := saveSessionStateLocked(state); err != nil {

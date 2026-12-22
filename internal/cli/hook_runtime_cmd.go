@@ -369,7 +369,7 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 	switch route.PlatformKind {
 	case hooks.KindClaudeCode:
 		if route.Event == hooks.EventStop {
-			result = agentsession.AdaptClaudeStopResult(result)
+			result = agentsession.AdaptClaudeStopResult(agentsession.AdaptStopNotice(result))
 		}
 		if route.Event == hooks.EventPostCompaction {
 			hookEventName := "PostCompact"
@@ -380,6 +380,9 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 			timing.mark("claude_compaction_adapt")
 		}
 	case hooks.KindCodex:
+		if route.Event == hooks.EventStop {
+			result = agentsession.AdaptStopNotice(result)
+		}
 		if route.Event == hooks.EventPostCompaction {
 			if event == "codex-compaction-recovery" {
 				result = agentsession.AdaptPostCompactionResult(result, "SessionStart")
@@ -480,6 +483,9 @@ func coverClaudeSessionCheckouts(
 				result.Stderr += "; "
 			}
 			result.Stderr += other.Stderr
+			if result.Notice == "" {
+				result.Notice = other.Notice
+			}
 		}
 	}
 	return result
@@ -683,7 +689,9 @@ func hookHandlerForRoute(event string, route hooks.RuntimeRoute) (agentsession.H
 	switch route.Event {
 	case hooks.EventSessionStart:
 		return agentsession.HookHandlerSessionStart, true
-	case hooks.EventUserPromptSubmit, hooks.EventPermissionDenied, hooks.EventPermissionResult,
+	case hooks.EventUserPromptSubmit:
+		return agentsession.HookHandlerUserPrompt, true
+	case hooks.EventPermissionDenied, hooks.EventPermissionResult,
 		hooks.EventStopFailure, hooks.EventInterrupt, hooks.EventToolObservation,
 		hooks.EventNotification, hooks.EventContinuation, hooks.EventSubagentStart,
 		hooks.EventConfigChange:

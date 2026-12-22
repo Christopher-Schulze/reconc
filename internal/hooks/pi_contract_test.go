@@ -50,7 +50,11 @@ case "$event" in
       *'"command":"rm generated.txt"'*) printf '%s\n' 'policy denied shell' >&2; exit 2 ;;
     esac
     ;;
-  pi-stop|pi-before-settle) printf '%s\n' '{"decision":"block","reason":"finish the Reconc run"}' ;;
+  pi-stop|pi-before-settle)
+    case "$payload" in
+      *'"session_id":"pi-release"'*) printf '%s\n' 'Reconc: finished without proof. Missing: go test.' >&2; exit 0 ;;
+    esac
+    printf '%s\n' '{"decision":"block","reason":"finish the Reconc run"}' ;;
   pi-post-compaction) printf '%s\n' 'observation unavailable' >&2; exit 2 ;;
 esac
 `
@@ -153,6 +157,13 @@ const abortedSettle = await handlers.get("agent_before_settle")({ type: "agent_b
 if (abortedSettle !== undefined) throw new Error("aborted Pi native settle continued: " + JSON.stringify(abortedSettle))
 await handlers.get("agent_settled")({ type: "agent_settled", aborted: true }, nativeCtx)
 if (sent.length !== 1) throw new Error("aborted Pi native settle injected input: " + JSON.stringify(sent))
+const notices = []
+const releaseCtx = { ...ctx, hasUI: true, ui: { notify: (message, level) => notices.push([level, message]) },
+  sessionManager: { getSessionId: () => "pi-release", getSessionFile: () => repo + "/release.jsonl" } }
+await handlers.get("agent_settled")({ type: "agent_settled" }, releaseCtx)
+if (JSON.stringify(notices) !== JSON.stringify([["warning", "Reconc: finished without proof. Missing: go test."]])) {
+  throw new Error("Pi release notice drift: " + JSON.stringify(notices))
+}
 const aborted = new AbortController()
 aborted.abort()
 ctx.signal = aborted.signal
@@ -182,7 +193,7 @@ if (diagnostics.length !== 1 || !diagnostics[0].includes("pi-post-compaction")) 
 		"pi-post-tool-use-failure":   1,
 		"pi-pre-compaction":          1,
 		"pi-post-compaction":         1,
-		"pi-stop":                    1,
+		"pi-stop":                    2,
 		"pi-before-settle":           1,
 		"pi-continuation-requested":  2,
 		"pi-continuation-suppressed": 1,

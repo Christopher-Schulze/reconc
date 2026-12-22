@@ -826,7 +826,8 @@ a more severe stale-receipt or invalid-ownership result and remediation.
 ### `reconc status [repo] [--json] [--output PATH]`
 One-line, read-only policy health summary. Missing, stale, malformed,
 schema-drifted, migration-drifted, and non-portable current lockfiles surface as issues
-with explicit `reconc refresh .` remediation. Useful as a session-start ping.
+with explicit `reconc refresh .` remediation. A session that Stop released
+without proof is an issue too. Useful as a session-start ping.
 Text also names the external-MCP inspection limit. JSON exposes
 `mcp_gateway_scope: "explicit_routes_only"`,
 `mcp_external_configuration: "not_inspected"`, and
@@ -1770,8 +1771,8 @@ and log only actual switch transitions. The agent executes these
 commands itself; it must not ask the user to operate Reconc.
 When a blocking Stop cannot persist its per-session repeat marker, the response
 remains fail-closed with `decision: "block"`, omits the repeat feedback ID, and
-emits a bounded durability warning. Repeated-stop release is unavailable until
-session-state storage recovers.
+emits a bounded durability warning. Until session-state storage recovers, only a
+Stop that reports `stop_hook_active` is released.
 
 ### `reconc run reset [repo] [--json]`
 Recovery-only replacement of `state.bin` with an identity-bound clean disabled

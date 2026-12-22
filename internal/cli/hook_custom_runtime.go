@@ -223,6 +223,9 @@ func runHookBridge(args []string, input io.Reader, stdout, stderr io.Writer) err
 	if response.Reason != "" && response.Decision != customruntime.DecisionBlock && response.Decision != customruntime.DecisionContinue {
 		fmt.Fprintln(stderr, response.Reason)
 	}
+	if result.Notice != "" {
+		fmt.Fprintln(stderr, result.Notice)
+	}
 	return writeCustomRuntimeDecision(manifest, route, response, stdout)
 }
 
@@ -267,7 +270,9 @@ func customRuntimeHandler(event customruntime.Event) (agentsession.HookHandler, 
 		return agentsession.HookHandlerPostCompaction, true
 	case customruntime.EventWorkspaceOpen:
 		return agentsession.HookHandlerWorkspaceOpen, true
-	case customruntime.EventUserPromptSubmit, customruntime.EventPermissionResult,
+	case customruntime.EventUserPromptSubmit:
+		return agentsession.HookHandlerUserPrompt, true
+	case customruntime.EventPermissionResult,
 		customruntime.EventInterrupt, customruntime.EventNotification,
 		customruntime.EventSubagentStart, customruntime.EventSubagentStop,
 		customruntime.EventPreCompaction:

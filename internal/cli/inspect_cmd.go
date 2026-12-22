@@ -15,6 +15,7 @@ import (
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/parser"
 	"reconc.dev/reconc/internal/runtime"
+	"reconc.dev/reconc/internal/runtime/agentsession"
 	"reconc.dev/reconc/internal/tui"
 	"reconc.dev/reconc/internal/usercli"
 )
@@ -233,6 +234,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 				lockfileFresh = true
 				healthy = true
 			}
+		}
+		if _, session, err := agentsession.InspectActiveSessionState(discovery.RepoRoot); err == nil && session.UncertifiedTermination {
+			issues = append(issues, "the last Stop released work without proof; run `reconc done .`")
 		}
 	}
 

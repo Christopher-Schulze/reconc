@@ -34,7 +34,10 @@ type Result struct {
 	// Err records an internal failure that prevented a trustworthy hook
 	// response or identity from being produced. The CLI treats it as
 	// fail-closed even when the route is configured fail-open.
-	Err           error
+	Err error
+	// Notice is a line for the person at the end of a session. Stderr repeats
+	// it for hosts without a message field.
+	Notice        string
 	decisionClass preDecisionResultClass
 }
 
@@ -1376,9 +1379,9 @@ func encodedJSONStringBytes(value string) int {
 func renderStopReason(violations []runtime.Violation, reportPath, feedbackID string, repeated bool, repositoryRunStatus string, lineLimit int) string {
 	var b strings.Builder
 	if repeated {
-		b.WriteString("reconc: same blocking workflow report still prevents this session from stopping.")
+		b.WriteString(stopFeedbackRepeatedOpening)
 	} else {
-		b.WriteString("reconc: blocking workflow requirements still remain before this session can stop.")
+		b.WriteString(stopFeedbackOpening)
 	}
 	if reportPath != "" {
 		b.WriteString("\nReport: ")

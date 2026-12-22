@@ -241,6 +241,9 @@ func TestCleanStopClearsAnEarlierUncertifiedRelease(t *testing.T) {
 	if err := os.WriteFile(policyPath, []byte("Claim route: AGENTS.md: broken\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if held := RunStop(repo, stopPayload(t, "recovers", nil)); held.ExitCode != 2 {
+		t.Fatalf("the first unverifiable Stop must hold: %+v", held)
+	}
 	if released := RunStop(repo, stopPayload(t, "recovers", map[string]interface{}{"stop_hook_active": true})); released.ExitCode != 0 {
 		t.Fatalf("the unverifiable Stop must release: %+v", released)
 	}

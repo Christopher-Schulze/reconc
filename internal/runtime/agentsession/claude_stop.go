@@ -12,6 +12,15 @@ func AdaptClaudeStopResult(result Result) Result {
 	return resultWithHookJSON(result, ClaudeStopBlock(result.Stderr))
 }
 
+// AdaptStopNotice shows a release notice through systemMessage, the message
+// field Claude Code and Codex display to the person without continuing.
+func AdaptStopNotice(result Result) Result {
+	if result.Notice == "" || result.ExitCode != 0 || result.Stdout != "" {
+		return result
+	}
+	return resultWithHookJSON(result, map[string]string{"systemMessage": result.Notice})
+}
+
 // ClaudeStopBlock is the Stop decision that keeps a Claude Code session
 // working with reason as its instruction.
 func ClaudeStopBlock(reason string) map[string]string {

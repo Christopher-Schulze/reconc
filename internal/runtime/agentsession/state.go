@@ -165,10 +165,16 @@ type SessionState struct {
 	// StopPolicyExpiresAt is the Unix second after which the cached report no
 	// longer describes its inputs because a require_fresh_file age elapses.
 	// Zero means the policy has no wall-clock dependence.
-	StopPolicyExpiresAt        int64                      `json:"stop_policy_expires_at,omitempty"`
-	LastStopBlockViolationHash string                     `json:"last_stop_block_violation_hash,omitempty"`
-	PendingToolCalls           map[string]PendingToolCall `json:"pending_tool_calls,omitempty"`
-	RetiredToolCallKeys        map[string]int64           `json:"retired_tool_call_keys,omitempty"`
+	StopPolicyExpiresAt        int64  `json:"stop_policy_expires_at,omitempty"`
+	LastStopBlockViolationHash string `json:"last_stop_block_violation_hash,omitempty"`
+	// StopBlockKey identifies the last held Stop; StopBlocks counts the held
+	// Stops since the last user prompt or clean Stop.
+	StopBlockKey string `json:"stop_block_key,omitempty"`
+	StopBlocks   int    `json:"stop_blocks,omitempty"`
+	// UserPromptSeen reports whether the host sends user prompts.
+	UserPromptSeen      bool                       `json:"user_prompt_seen,omitempty"`
+	PendingToolCalls    map[string]PendingToolCall `json:"pending_tool_calls,omitempty"`
+	RetiredToolCallKeys map[string]int64           `json:"retired_tool_call_keys,omitempty"`
 	// AntigravityStepHighWater is the highest verified monotonic stepIdx
 	// retired for this conversation. A pointer preserves step zero while
 	// keeping legacy states without a sequence marker distinguishable.

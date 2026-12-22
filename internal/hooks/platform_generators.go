@@ -749,6 +749,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
       }
       if (!continuation.reason) {
         state.lastDelivery = "none"
+        if (result.stderr.startsWith("Reconc: finished without proof.")) console.error(result.stderr.split("\n", 1)[0])
         return
       }
       if (!Number.isSafeInteger(budget.maxContinuations) || budget.maxContinuations <= 0 ||
@@ -795,7 +796,10 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
       const sessionID = await ensureSession(input?.sessionID)
       const state = continuationState(sessionID)
       const injected = state?.injectedMessageIDs?.delete(input?.messageID) === true
-      if (!injected) markActivity(sessionID)
+      if (!injected) {
+        markActivity(sessionID)
+        if (state) state.continuationCount = 0
+      }
       await run("__PREFIX__-user-prompt-submit", {
         session_id: sessionID,
         reconc_runtime: "__PREFIX__",

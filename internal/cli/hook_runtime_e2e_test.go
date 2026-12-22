@@ -813,16 +813,19 @@ func TestHookRuntimeStopLoopGuard(t *testing.T) {
 		`{"session_id":"s9","tool_name":"Write","tool_input":{"file_path":"src/a.go"}}`,
 		"hook", "runtime", "claude-post-tool-use", repo)
 
-	// With stop_hook_active=true, Stop must not emit block JSON
+	// An unchanged violation is held once, then released with a visible line
 	// (prevents Claude from ping-ponging the same violation forever).
-	stdout, _, code := runWithStdin(t,
-		`{"session_id":"s9","stop_hook_active":true}`,
-		"hook", "runtime", "claude-stop", repo)
-	if code != 0 {
-		t.Errorf("Stop with stop_hook_active must exit 0, got %d", code)
+	stop := func(active bool) (string, int) {
+		stdout, _, code := runWithStdin(t, fmt.Sprintf(`{"session_id":"s9","stop_hook_active":%t}`, active),
+			"hook", "runtime", "claude-stop", repo)
+		return stdout, code
 	}
-	if stdout != "" {
-		t.Errorf("Stop with stop_hook_active must suppress block JSON, got: %s", stdout)
+	if stdout, code := stop(false); code != 0 || !strings.Contains(stdout, `"decision":"block"`) {
+		t.Errorf("the first Stop must block, got %d: %s", code, stdout)
+	}
+	stdout, code := stop(true)
+	if code != 0 || strings.Contains(stdout, `"decision"`) || !strings.Contains(stdout, `"systemMessage":"Reconc: finished without proof.`) {
+		t.Errorf("the repeated Stop must release visibly, got %d: %s", code, stdout)
 	}
 }
 

@@ -204,26 +204,19 @@ func runStopResolvedWithEvaluatorCacheAndClose(
 	violations := blockingViolations(report)
 	if len(violations) != 0 {
 		currentRun, _ := loadRepositoryRunStateResolved(root)
-		// Avoid endless loops when the agent is already continuing because
-		// of this hook.
-		if payload.StopHookActive && !payload.StrictContinuation {
-			logErr := logRunStopDecision(root, "policy_block_stop_hook_active", payload, runtimeName, currentRun, currentRun, true, len(violations))
-			return Result{ExitCode: 0, Stderr: bestEffortStopDecisionDiagnostic(logErr)}
-		}
-		// A user stop/interrupt must always win. Runtimes like Cursor never set
-		// StopHookActive, so without this escape an unresolved blocking violation
-		// (e.g. an untracked file) traps the session in an unbreakable stop loop.
-		// If this exact block already fired on the previous stop, let the stop
-		// through: the agent has seen the report once and either cannot or was
-		// told not to resolve it. This is the Cursor-equivalent of the
-		// StopHookActive escape above.
-		vh, hashErr := hashBlockingViolations(violations)
-		if hashErr != nil {
-			return resultWithEncodingError(Result{ExitCode: 2}, hashErr)
-		}
-		if !payload.StrictContinuation && vh != "" && state.LastStopBlockViolationHash == vh {
-			logErr := logRunStopDecision(root, "policy_block_released_on_repeat", payload, runtimeName, currentRun, currentRun, true, len(violations))
-			return Result{ExitCode: 0, Stderr: bestEffortStopDecisionDiagnostic(logErr)}
+		if !payload.StrictContinuation {
+			key, keyErr := stopBlockKey(root, state, violations)
+			if keyErr != nil {
+				return resultWithEncodingError(Result{ExitCode: 2}, keyErr)
+			}
+			release, settleErr := settleStop(root, state.SessionID, key)
+			// Without durable state only the host knows that it already continued.
+			if release || settleErr != nil && payload.StopHookActive {
+				logErr := logRunStopDecision(root, "policy_block_released", payload, runtimeName, currentRun, currentRun, true, len(violations))
+				notice := releaseNotice(violations)
+				return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice,
+					joinStderr(stopBlockStateDiagnostic(settleErr), bestEffortStopDecisionDiagnostic(logErr)))}
+			}
 		}
 		logErr := logRunStopDecision(root, "policy_block", payload, runtimeName, currentRun, currentRun, true, len(violations))
 		blockOutput, stateErr := stopBlockJSONOutput(root, state.SessionID, report, violations)
@@ -307,11 +300,11 @@ func finalizeCleanStop(root string, state SessionState, evaluated stopPolicyChec
 		return Result{}, false, fmt.Errorf("%w: %s",
 			errStopTerminalStateMoved, terminalStateChangeDetail(evaluated, currentTask, currentCacheGit))
 	}
-	// Only a Stop that blocked records the repeated-block hash; a session that
-	// never blocked has nothing to clear.
-	if state.LastStopBlockViolationHash != "" || state.UncertifiedTermination {
+	// Only a Stop that blocked records block state; a session that never blocked
+	// has nothing to clear.
+	if state.LastStopBlockViolationHash != "" || state.StopBlockKey != "" || state.StopBlocks != 0 || state.UncertifiedTermination {
 		if _, err := mutateSessionStateResolved(root, state.SessionID, func(state SessionState) SessionState {
-			state.LastStopBlockViolationHash = ""
+			clearStopBlocks(&state)
 			state.UncertifiedTermination = false
 			return state
 		}); err != nil {

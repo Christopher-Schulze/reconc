@@ -438,6 +438,7 @@ if (event.endsWith("-stop")) {
   if (mode === "reason") console.log('{"reason":"continue safely"}')
   else if (mode === "invalid") console.log("not-json")
   else if (mode === "nonzero") process.exit(1)
+  else if (mode === "release") console.error("Reconc: finished without proof. Missing: go test.\nsecond line")
   else if (mode === "truncated") console.log('{"reason":"' + "x".repeat(20000) + '"}')
   else if (mode === "timeout") await Bun.sleep(30000)
   else console.log("{}")
@@ -580,6 +581,25 @@ for (let index = 0; index < 11; index += 1) {
   await idle(target)
 }
 if (calls.length !== 10) throw new Error("continuation limit accepted " + calls.length + " requests")
+const injected = calls.at(-1).messageID
+await target.hooks["chat.message"]({ sessionID: target.session, messageID: injected }, { parts: [] })
+await activity(target)
+await idle(target)
+if (calls.length !== 10) throw new Error("an injected message reset the continuation limit")
+await target.hooks["chat.message"]({ sessionID: target.session, messageID: "msg_user" }, { parts: [{ type: "text", text: "go on" }] })
+await idle(target)
+if (calls.length !== 11) throw new Error("a user prompt did not reset the continuation limit")
+
+await mode("release")
+const shown = []
+const originalError = console.error
+console.error = (message) => shown.push(String(message))
+await activity(target)
+await idle(target)
+console.error = originalError
+if (calls.length !== 11 || shown.length !== 1 || shown[0] !== "Reconc: finished without proof. Missing: go test.") {
+  throw new Error("release notice drift: " + JSON.stringify(shown))
+}
 
 await mode("empty")
 target = await load("ses_capacity_0", async () => accepted())
@@ -594,7 +614,7 @@ if (syncCalls !== 0) throw new Error("synchronous prompt fallback was called")
 			runBunContractDriver(t, []string{"RECONC_TEST_LOG=" + logPath, "RECONC_IDLE_MODE=" + modePath},
 				bun, driverPath, pluginPath, kind, repo, modePath)
 			records := readBunHookRecords(t, logPath)
-			assertBunHookCount(t, records, kind+"-continuation-accepted", 16)
+			assertBunHookCount(t, records, kind+"-continuation-accepted", 17)
 			failedPayloads := bunHookPayloads(records, kind+"-continuation-failed")
 			if got := len(failedPayloads); got != 7 {
 				t.Fatalf("%s failed continuation diagnostics = %d, want 7", kind, got)

@@ -11,6 +11,7 @@ type HookHandler string
 const (
 	HookHandlerSessionStart          HookHandler = "session-start"
 	HookHandlerPassive               HookHandler = "passive"
+	HookHandlerUserPrompt            HookHandler = "user-prompt"
 	HookHandlerWorkspaceOpen         HookHandler = "workspace-open"
 	HookHandlerPreToolUse            HookHandler = "pre-tool-use"
 	HookHandlerDevinPreToolUse       HookHandler = "devin-pre-tool-use"
@@ -86,6 +87,8 @@ func dispatchHookRequest(
 	switch handler {
 	case HookHandlerSessionStart:
 		return runSessionStartResolved(root.path, payload, normalizeRuntimeName(runtimeEvent))
+	case HookHandlerUserPrompt:
+		return runUserPromptResolved(root.path, payload)
 	case HookHandlerPassive:
 		return runPassiveEventResolved(root.path, payload)
 	case HookHandlerWorkspaceOpen:

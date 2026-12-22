@@ -898,19 +898,22 @@ func TestRunStopHappyPath(t *testing.T) {
 	}
 }
 
-func TestRunStopSkipsWhenStopHookActive(t *testing.T) {
+func TestRunStopReleasesAnUnchangedViolation(t *testing.T) {
 	// Avoid infinite loops: if Claude already invoked stop once for
 	// these violations, we don't keep re-issuing the block.
 	repo := setupPolicyRepo(t)
 	_ = RunSessionStart(repo, []byte(`{"session_id":"s1"}`))
 	_ = RunPostToolUse(repo, []byte(`{"session_id":"s1","tool_name":"Write","tool_input":{"file_path":"src/a.go"}}`))
 
-	result := RunStop(repo, []byte(`{"session_id":"s1","stop_hook_active":true}`))
-	if result.ExitCode != 0 {
-		t.Errorf("stop_hook_active should yield exit 0, got %d", result.ExitCode)
+	if first := RunStop(repo, []byte(`{"session_id":"s1","stop_hook_active":true}`)); !strings.Contains(first.Stdout, `"decision":"block"`) {
+		t.Errorf("stop_hook_active alone must not release a new violation: %+v", first)
 	}
-	if result.Stdout != "" {
-		t.Errorf("stop_hook_active should suppress block JSON, got: %s", result.Stdout)
+	result := RunStop(repo, []byte(`{"session_id":"s1","stop_hook_active":true}`))
+	if result.ExitCode != 0 || result.Stdout != "" || !strings.HasPrefix(result.Notice, ReleaseNoticePrefix) {
+		t.Errorf("an unchanged violation must be released with a notice: %+v", result)
+	}
+	if !uncertified(t, repo, "s1") {
+		t.Error("the release must be recorded as uncertified")
 	}
 }
 
