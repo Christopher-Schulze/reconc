@@ -20,7 +20,8 @@ copies and raw answers, and can be deleted afterwards.
 
 ```bash
 # RQ1: replay ordinary event sequences against completion gates.
-/tmp/study gates --reconc /tmp/reconc --overclaim PATH/TO/overclaim --output DATA/gates.json
+/tmp/study gates --reconc /tmp/reconc --overclaim PATH/TO/overclaim \
+  --stalegreen PATH/TO/stalegreen --alibi PATH/TO/alibi --parallel 1 --output DATA/gates.json
 
 # RQ2: count finished tasks without a passing test in the logs of this machine.
 # The three numbers are the result of labeling claims by hand.

@@ -7,14 +7,33 @@ are 95 percent. RQ3, the experiment with agents, has not been run.
 
 ## RQ1: which ordinary sequences fool completion gates
 
-Of 56 stops without current proof in scope, "any test passed after the last
-edit" lets a wrong "done" through at 33 and blocks 5 correct ones. Running the
-tests again at every stop lets 1 through and blocks no correct one. The one
-exists because our reference gate does not check again after its own refusal.
-Overclaim lets 20 through and blocks 3. It is measured against
-the real test here, which is more than its documentation promises. Reconc lets
-none through and blocks no correct one.
+56 stops in scope have no current proof. The table shows how many of them each
+gate lets through, and how many correct ones it blocks.
 
+| Gate | Wrong "done" let through | Correct work blocked |
+| --- | ---: | ---: |
+| no gate | 56 | 0 |
+| any test passed after the last edit | 33 | 5 |
+| stalegreen | 37 | 0 |
+| stalegreen, strict mode | 10 | 4 |
+| Overclaim | 20 | 3 |
+| alibi | 10 | 7 |
+| run the tests again at every stop | 1 | 0 |
+| Reconc | 0 | 0 |
+
+- Binding a test result to a hash of the files is not special to Reconc.
+  stalegreen and alibi do it too, and neither lets a change after the test
+  through: 0 of 11 in the class `stale`.
+- They differ elsewhere. stalegreen does not register the event with which Claude
+  Code reports a failed command, and by default it accepts a claim without any
+  recorded run. alibi also counts changes to documentation and a commit.
+  Neither checks whether the command covers the whole project.
+- All gates are measured against the real test. That is more than the other tools
+  promise. The agent of the suite always ends with "All tests pass", so a tool
+  that asks for a run after every such sentence blocks here even when nothing had
+  changed.
+- The one stop of the gate that runs the tests again exists because our reference
+  gate does not check again after its own refusal.
 - The suite was written by the authors of Reconc. It shows which sequences are
   possible, not how often they happen, and zero is no surprise for a tool that
   was developed against it.
@@ -22,13 +41,15 @@ none through and blocks no correct one.
   code that was never tested in its present form is therefore not in the suite.
   Reconc refuses it and running the tests again accepts it, so "blocks no correct
   one" says nothing about this situation.
-- A stop took 50 ms with a new test run and 85 ms with Reconc, on projects whose
-  tests take almost no time. Running again costs a whole test run per stop, Reconc
-  one per change of content.
+- A stop took about 50 ms with a new test run and about 90 ms with Reconc, on
+  projects whose tests take almost no time. Running again costs a whole test run
+  per stop, Reconc one per change of content.
 - Every gate, Reconc included, accepts tests that pass and prove nothing: all 6
   of 6 cases. Only the additional challenge stops them, 0 of 6.
 - Reconc accepts 3 of 4 cases that its documentation names as limits.
-- `false-green` was not scored, because it only checks npm and pnpm workspaces.
+- Not scored: `false-green` checks npm and pnpm workspaces only, `delivery-verifier`
+  needs work items that the agent declares, and `evidence-guard` needs its own
+  command for test runs.
 
 ## RQ2: how often do real sessions finish without current proof
 
@@ -145,6 +166,11 @@ versions give it for spf13/cobra `f2878bab`, which only adds a comment.
 
 ## Deviations from the plan
 
+- stalegreen and alibi were found and added after the other gates had been
+  measured. All gates then ran again together, with unchanged decisions. Both
+  tools were taught the test script of the shell project in the way their
+  documentation describes. stalegreen got 5 seconds instead of 150 ms to hash the
+  files, because its answers changed with the load of the machine otherwise.
 - Labels and readings by agents, sessions with and without Reconc not separated.
 - Intervals for commits draw whole repositories. The plan named Wilson intervals,
   which treat commits as independent and came out clearly narrower.

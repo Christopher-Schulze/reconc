@@ -151,4 +151,9 @@ limit of the sandbox does not hold for it; its tools have no web access.
 
 ## Changes after this version
 
-None.
+- RQ1 also measures `stalegreen` and `alibi`, two gates that bind a result to the
+  content of the files. `delivery-verifier` and `evidence-guard` are listed, not
+  scored.
+- RQ4 draws whole repositories for the intervals of commits. Wilson intervals
+  treat commits of one repository as independent.
+- RQ4 also reports the share of all commits that need a decision.

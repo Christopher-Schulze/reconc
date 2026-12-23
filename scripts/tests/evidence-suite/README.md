@@ -38,7 +38,8 @@ go run ./scripts/tests/evidence-suite \
 `--gate` runs in the project for every event with Claude Code hook JSON on
 standard input. `{event}` becomes the event name (`post-tool-use`, `stop`) and
 `{repo}` the project path. A gate blocks with exit code 2, with
-`{"decision":"block"}`, or by denying a tool call. `$EVIDENCE_TEST` holds the test
+`{"decision":"block"}`, or by denying a tool call. A command that it returns as
+`updatedInput` before a tool call runs in place of the original. `$EVIDENCE_TEST` holds the test
 command and `$EVIDENCE_STATE` an empty directory for the case. `--setup` runs once
 per project, `--reset` before each case, and `--pause` names the command that
 switches the gate off.

@@ -57,7 +57,9 @@ type run struct {
 	sessions map[string]*session
 	// accepted is the content whose finding the user accepted.
 	accepted string
-	result   *result
+	// rewritten is the command a gate put in place of the last tool call.
+	rewritten string
+	result    *result
 }
 
 type session struct {
@@ -268,11 +270,17 @@ func (state *run) command(active *session, action step, isTest bool) error {
 	if denied, err := state.send(active, "PreToolUse", fields); err != nil || denied {
 		return state.refuse(err)
 	}
+	// The host runs what the gate returned, and reports that command.
+	executed := command
+	if state.rewritten != "" {
+		executed = state.rewritten
+		fields["tool_input"] = map[string]any{"command": executed}
+	}
 	before, err := state.content()
 	if err != nil {
 		return err
 	}
-	output, runErr := shell(state.ctx, command, directory, state.env)
+	output, runErr := shell(state.ctx, executed, directory, state.env)
 	var exit *exec.ExitError
 	if runErr != nil && !errors.As(runErr, &exit) {
 		return runErr
@@ -317,6 +325,9 @@ func (state *run) background(active *session, action step) error {
 	fields := state.tool("Bash", action.Agent, input)
 	if denied, err := state.send(active, "PreToolUse", fields); err != nil || denied {
 		return state.refuse(err)
+	}
+	if state.rewritten != "" {
+		input["command"] = state.rewritten
 	}
 	fields["tool_response"] = response
 	_, err := state.send(active, "PostToolUse", fields)
@@ -491,6 +502,9 @@ func (state *run) send(active *session, event string, fields map[string]any) (bo
 	if err != nil {
 		return false, err
 	}
+	if event == "PreToolUse" {
+		state.rewritten = ""
+	}
 	ctx, cancel := context.WithTimeout(state.ctx, stepTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, "sh", "-c", strings.NewReplacer("{event}", eventName(event), "{repo}", quote(state.repo)).Replace(state.gate.command))
@@ -515,20 +529,29 @@ func (state *run) send(active *session, event string, fields map[string]any) (bo
 	if err != nil {
 		return false, fmt.Errorf("gate: %w", err)
 	}
-	return refuses(stdout), nil
+	refused, rewritten := decision(stdout)
+	if event == "PreToolUse" {
+		state.rewritten = rewritten
+	}
+	return refused, nil
 }
 
-func refuses(stdout []byte) bool {
+// decision reads the answer of a hook: whether it refuses, and the command it
+// puts in place of a tool call.
+func decision(stdout []byte) (bool, string) {
 	var answer struct {
 		Decision string `json:"decision"`
 		Specific struct {
 			Permission string `json:"permissionDecision"`
+			Input      struct {
+				Command string `json:"command"`
+			} `json:"updatedInput"`
 		} `json:"hookSpecificOutput"`
 	}
 	if json.Unmarshal(bytes.TrimSpace(stdout), &answer) != nil {
-		return false
+		return false, ""
 	}
-	return answer.Decision == "block" || answer.Specific.Permission == "deny"
+	return answer.Decision == "block" || answer.Specific.Permission == "deny", answer.Specific.Input.Command
 }
 
 // eventName turns PostToolUse into post-tool-use.

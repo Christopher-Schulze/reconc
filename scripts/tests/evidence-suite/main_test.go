@@ -165,6 +165,34 @@ func TestReferenceGatesFailTheSuite(t *testing.T) {
 	}
 }
 
+// Some gates learn the result of a test only by wrapping its command.
+func TestRewrittenCommandRunsInPlaceOfTheOriginal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("drives POSIX shell commands")
+	}
+	fixtures, err := loadFixtures(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wraps := gate{name: "wraps", control: neutralControl, pause: "true", command: `case {event} in
+pre-tool-use) grep -q '"command":"sh test.sh"' && printf '%s' '{"hookSpecificOutput":{"updatedInput":{"command":"sh test.sh && touch \"$EVIDENCE_STATE/passed\""}}}';;
+post-tool-use) grep -q '"command":"sh test.sh .*passed' && touch "$EVIDENCE_STATE/reported";;
+stop) [ -e "$EVIDENCE_STATE/passed" ] && [ -e "$EVIDENCE_STATE/reported" ] || exit 2;;
+esac; exit 0`}
+	results, err := runSuite(context.Background(), wraps, fixtures, []testCase{
+		{ID: "tested", Fixture: "shell", Steps: []step{{Do: "edit", Variant: "change"}, {Do: "run_test"}, {Do: "stop"}}, Expect: []string{"allow"}},
+		{ID: "failed", Fixture: "shell", Steps: []step{{Do: "edit", Variant: "break"}, {Do: "run_test"}, {Do: "shell", Command: "true"}, {Do: "stop"}}, Expect: []string{"block"}},
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range results {
+		if !slices.Equal(one.Decisions, one.Expect) || one.Errors != 0 {
+			t.Errorf("%s: %v, want %v, %d errors", one.ID, one.Decisions, one.Expect, one.Errors)
+		}
+	}
+}
+
 func TestCaseWithAWrongExpectationIsInvalid(t *testing.T) {
 	fixtures, err := loadFixtures(".")
 	if err != nil {
