@@ -60,7 +60,7 @@ func TestHookConformPublishedFixtures(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"local-agent", "ci-bot"} {
 		var output bytes.Buffer
-		base := filepath.Join("..", "customruntime", "testdata")
+		base := cliSourceFile("..", "customruntime", "testdata")
 		if err := runHookConform([]string{filepath.Join(base, name+".json"), filepath.Join(base, name+"-conformance.json"), "--json"}, &output); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -98,7 +98,7 @@ func TestCustomRuntimeStatusKeepsManifestFreshnessIndependent(t *testing.T) {
 	t.Setenv("RECONC_HOME", t.TempDir())
 	repo := makeCustomRuntimeBridgeRepo(t, "local-agent")
 	directory := filepath.Join(repo, ".reconc", "runtimes")
-	ciBody, err := os.ReadFile(filepath.Join("..", "customruntime", "testdata", "ci-bot.json"))
+	ciBody, err := os.ReadFile(cliSourceFile("..", "customruntime", "testdata", "ci-bot.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func makeCustomRuntimeBridgeRepo(t *testing.T, fixture string) string {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	body, err := os.ReadFile(filepath.Join("..", "customruntime", "testdata", fixture+".json"))
+	body, err := os.ReadFile(cliSourceFile("..", "customruntime", "testdata", fixture+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}

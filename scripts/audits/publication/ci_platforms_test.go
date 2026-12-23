@@ -85,7 +85,9 @@ func TestMacOSWorkflowRouting(t *testing.T) {
 			t.Fatal("shared macOS checks must not ignore or conditionally skip steps")
 		}
 		checkout = checkout || step.With["ref"] == "${{ github.sha }}"
-		tests = tests || step.Run == `./scripts/tests/go-test-shard.sh 1 1 -p="$TEST_PARALLELISM" -vet=off -count=1`
+		tests = tests || step.Run == `./scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1
+(cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)
+`
 		selfHost = selfHost || step.Run == "make self-host"
 	}
 	if !checkout || !tests || !selfHost {

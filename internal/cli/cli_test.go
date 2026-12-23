@@ -1273,7 +1273,7 @@ func TestRunVersionJSON(t *testing.T) {
 	if err := Run([]string{"version", "--json"}, "0.2.0", &stdout, &stderr); err != nil {
 		t.Fatalf("version --json: %v", err)
 	}
-	want, err := os.ReadFile(filepath.Join("testdata", "version-json.golden"))
+	want, err := os.ReadFile(cliSourceFile("testdata", "version-json.golden"))
 	if err != nil {
 		t.Fatal(err)
 	}

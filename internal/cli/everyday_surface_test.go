@@ -32,7 +32,7 @@ func TestHelpLevelsMatchTheirSnapshots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := os.ReadFile(filepath.Join("testdata", test.snapshot))
+			want, err := os.ReadFile(cliSourceFile("testdata", test.snapshot))
 			if err != nil {
 				t.Fatal(err)
 			}

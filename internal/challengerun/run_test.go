@@ -18,6 +18,7 @@ import (
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 const childRepository = "RECONC_CHALLENGE_TEST_CHILD"
@@ -29,23 +30,15 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(runWithPrivateState(m))
+	os.Exit(testtemp.MainWithSetup(m, setPrivateState))
 }
 
-func runWithPrivateState(m *testing.M) int {
+func setPrivateState() (func() error, error) {
 	state, err := os.MkdirTemp("", "reconc-challenge-test-")
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	defer func() {
-		if err := retention.RemoveTree(state); err != nil {
-			panic(err)
-		}
-	}()
-	if err := os.Setenv(agentsession.StateRootEnv, state); err != nil {
-		panic(err)
-	}
-	return m.Run()
+	return func() error { return retention.RemoveTree(state) }, os.Setenv(agentsession.StateRootEnv, state)
 }
 
 // project is one real Git repository with a compiled policy.

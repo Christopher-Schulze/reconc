@@ -16,7 +16,7 @@ import (
 // `help` is a usage alias, not a command, and stays exempt.
 func TestMetadataMatchesEveryDispatcherCase(t *testing.T) {
 	fset := token.NewFileSet()
-	tree, err := parser.ParseFile(fset, "cli.go", nil, parser.SkipObjectResolution)
+	tree, err := parser.ParseFile(fset, cliSourceFile("cli.go"), nil, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatalf("parse cli.go: %v", err)
 	}

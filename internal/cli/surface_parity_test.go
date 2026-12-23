@@ -162,7 +162,7 @@ func parserProbeBase(path []string) []string {
 
 func parserFlagCandidates(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(".")
+	entries, err := os.ReadDir(cliSourceDirectory)
 	if err != nil {
 		t.Fatalf("read CLI source directory: %v", err)
 	}
@@ -173,7 +173,7 @@ func parserFlagCandidates(t *testing.T) []string {
 		if entry.IsDir() || name != "cli.go" && !strings.HasSuffix(name, "_cmd.go") {
 			continue
 		}
-		file, err := parser.ParseFile(fileSet, name, nil, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(fileSet, cliSourceFile(name), nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatalf("parse CLI source %s: %v", name, err)
 		}

@@ -313,10 +313,17 @@ and runs cached normal tests in both modules for a short edit-feedback loop.
 audit, and cached normal tests in both modules. `make release-check` is the
 separate pre-release gate, run only when a release is made: tidy, vet,
 Staticcheck, Govulncheck, uncached race suites in both modules, the
-release-trust failure-path checks, and self-hosting. All targets cap
-package-level parallelism at two by default so an 8 GB development
-machine remains responsive; `TEST_PARALLELISM` accepts a different positive
-integer for larger hosts. The publication CLI contract test uses a
+release-trust failure-path checks, and self-hosting. All targets run at
+most four test processes by default, which leaves half of an eight-core
+development machine free; `TEST_PARALLELISM` accepts a different positive
+integer. The tests of `internal/cli` change the environment of their process and
+run one after another, so with four or more processes `test-fast` and `test`
+run that package in two processes that together select each test once.
+Unchanged packages answer from the Go test cache. `internal/testtemp` keeps that
+fast: it takes accesses to the private temporary directory and repeated accesses
+out of the record that `go test` replays, so only files and variables that can
+change a result remain. The `internal/cli` tests start in an empty directory and
+never read the Git state of this checkout. The publication CLI contract test uses a
 bounded temporary Git fixture instead of rescanning the real repository under
 the race detector. `make test-langchain` is the separate hash-pinned external
 consumer proof; it runs locally only and never on GitHub. `make fuzz` uses Go's `500x` execution budget and one worker per target
@@ -7028,9 +7035,10 @@ CI checks:
   subset. On macOS the packages that record the most file accesses run their
   tests under a short private temporary directory (`internal/testtemp`), so
   the cached-result lookup, which resolves every recorded path, stays cheap
-  without changing the cache key. `scripts/tests/go-test-shard.sh` deals every
-  package to exactly one shard, with the slowest packages leading their own
-  shards. Coverage is measured
+  without changing the cache key. CI runs `scripts/tests/go-test-all.sh`, the same
+  split as `make test`. The race suites of a release use
+  `scripts/tests/go-test-shard.sh`, which deals every package to exactly one
+  shard, with the slowest packages leading their own shards. Coverage is measured
   locally with `make coverage`
 - the `CI result` job requires successful boundary and Linux checks. It accepts
   a skipped macOS job only when macOS was not selected; selected macOS checks

@@ -47,7 +47,7 @@ endif
 PROVENANCE_PKG := reconc.dev/reconc/buildprovenance
 # Staticcheck and Govulncheck always run at their newest release.
 STATICCHECK_VERSION := latest
-TEST_PARALLELISM ?= 2
+TEST_PARALLELISM ?= 4
 # One package drives hundreds of real sessions and Git repositories in sequence;
 # on a busy machine it needs more than the ten minutes go test allows.
 TEST_TIMEOUT ?= 20m
@@ -103,7 +103,7 @@ check-test-parallelism:
 test-fast: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory reference-docs-check
-	$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG)
+	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG))
 	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) ./...)
 
 # The commit gate keeps every functional test and the publication audit and
@@ -113,7 +113,7 @@ test-fast: check-test-parallelism
 test: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory publication-audit
-	$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG)
+	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG))
 	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) ./...)
 
 GOVULNCHECK_VERSION := latest

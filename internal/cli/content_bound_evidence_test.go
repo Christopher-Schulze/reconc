@@ -56,7 +56,7 @@ func newContentLabWithPolicy(t *testing.T, rules string) *contentLab {
 	lab.write("src/a.txt", "a\n")
 	lab.write("src/b.txt", "b\n")
 	lab.write("notes.md", "n\n")
-	lab.sh("git init -q && git config user.name t && git config user.email t@example.com && git config commit.gpgsign false && git add -A && git commit -qm base")
+	lab.sh("git init -q && printf '[user]\\n\\tname = t\\n\\temail = t@example.com\\n[commit]\\n\\tgpgsign = false\\n' >> .git/config && git add -A && git commit -qm base")
 	lab.start()
 	return lab
 }

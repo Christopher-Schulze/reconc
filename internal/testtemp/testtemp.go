@@ -4,12 +4,12 @@
 // and, when it looks a cached result up again, resolves each recorded path
 // component by component. On macOS the default temporary directory lies eight
 // components deep behind the /var symlink, and the largest test packages
-// record hundreds of thousands of accesses under it, so a warm test run spent
-// most of its time on those lookups. A fresh private root directly under
+// record hundreds of thousands of accesses under it, so those lookups would
+// take most of a warm test run. A fresh private root directly under
 // /private/tmp keeps every test path three components shorter and free of
-// symlinks. Only the test process and the children it starts see the new
-// TMPDIR; the go command's own TMPDIR, which keys the test cache, stays
-// unchanged.
+// symlinks, and the accesses below it are taken out of the record at the end.
+// Only the test process and the children it starts see the new TMPDIR; the go
+// command's own TMPDIR, which keys the test cache, stays unchanged.
 package testtemp
 
 import (
@@ -24,33 +24,42 @@ import (
 
 // UseShortRoot points TMPDIR of this process and its children at a fresh
 // private directory under /private/tmp on macOS and returns the call that
-// removes it. It acts only in a test process that writes a test log, which go
-// test requests from the top-level process of a cacheable run: test binaries
-// that tests start again as helpers or fake servers, often with a rebuilt
-// environment, keep the default and never leave a root behind. Elsewhere the
-// returned call does nothing.
+// removes it after the tests have run. It acts only in a test process that
+// writes a test log, which go test requests from the top-level process of a
+// cacheable run: test binaries that tests start again as helpers or fake
+// servers, often with a rebuilt environment, keep the default and never leave a
+// root behind. Elsewhere the returned call does nothing.
 func UseShortRoot() (cleanup func() error, err error) {
 	none := func() error { return nil }
-	if runtime.GOOS != "darwin" || !writesTestLog(os.Args[1:]) {
+	log := testLogPath(os.Args[1:])
+	if runtime.GOOS != "darwin" || log == "" {
 		return none, nil
 	}
 	root, err := os.MkdirTemp("/private/tmp", "reconc-go-test-")
 	if err != nil {
 		return nil, fmt.Errorf("create short temporary root: %w", err)
 	}
+	// New files take the group of their directory, which is wheel here. Without
+	// membership in it the system drops setgid bits, unlike in the default root.
+	if err := os.Chown(root, -1, os.Getgid()); err != nil {
+		return nil, errors.Join(fmt.Errorf("set group of short temporary root: %w", err), os.RemoveAll(root))
+	}
 	if err := os.Setenv("TMPDIR", root); err != nil {
 		return nil, errors.Join(fmt.Errorf("set TMPDIR: %w", err), os.RemoveAll(root))
 	}
-	return func() error { return os.RemoveAll(root) }, nil
+	return func() error { return errors.Join(compactTestLog(log, root), os.RemoveAll(root)) }, nil
 }
 
-func writesTestLog(arguments []string) bool {
-	for _, argument := range arguments {
-		if strings.HasPrefix(argument, "-test.testlogfile=") || argument == "-test.testlogfile" {
-			return true
+func testLogPath(arguments []string) string {
+	for index, argument := range arguments {
+		if path, found := strings.CutPrefix(argument, "-test.testlogfile="); found {
+			return path
+		}
+		if argument == "-test.testlogfile" && index+1 < len(arguments) {
+			return arguments[index+1]
 		}
 	}
-	return false
+	return ""
 }
 
 // Main runs a package's tests under UseShortRoot and returns the exit code,

@@ -1,10 +1,13 @@
 package usercli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 // TestMain gives every test in this package a private home directory. The
@@ -24,6 +27,11 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "pin go locations:", err)
 		os.Exit(1)
 	}
+	removeRoot, err := testtemp.UseShortRoot()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	home, err := os.MkdirTemp("", "reconc-usercli-home-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "create hermetic test home:", err)
@@ -36,7 +44,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	code := m.Run()
-	if err := os.RemoveAll(home); err != nil {
+	if err := errors.Join(os.RemoveAll(home), removeRoot()); err != nil {
 		fmt.Fprintln(os.Stderr, "remove hermetic test home:", err)
 		if code == 0 {
 			code = 1

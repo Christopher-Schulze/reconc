@@ -11,19 +11,20 @@ import (
 
 // Only the top-level process of a cacheable go test run receives the test log
 // flag; re-executed helper binaries never do.
-func TestWritesTestLogRecognizesOnlyTheGoTestFlag(t *testing.T) {
+func TestTestLogPathRecognizesOnlyTheGoTestFlag(t *testing.T) {
 	for _, test := range []struct {
 		arguments []string
-		want      bool
+		want      string
 	}{
-		{[]string{"-test.paniconexit0", "-test.testlogfile=/tmp/testlog.txt", "-test.timeout=10m0s"}, true},
-		{[]string{"-test.testlogfile", "/tmp/testlog.txt"}, true},
-		{[]string{"-test.run=^TestMCPGatewayFakeProcess$"}, false},
-		{[]string{"-test.testlogfilex=/tmp/testlog.txt"}, false},
-		{nil, false},
+		{[]string{"-test.paniconexit0", "-test.testlogfile=/tmp/testlog.txt", "-test.timeout=10m0s"}, "/tmp/testlog.txt"},
+		{[]string{"-test.testlogfile", "/tmp/testlog.txt"}, "/tmp/testlog.txt"},
+		{[]string{"-test.run=^TestMCPGatewayFakeProcess$"}, ""},
+		{[]string{"-test.testlogfilex=/tmp/testlog.txt"}, ""},
+		{[]string{"-test.testlogfile"}, ""},
+		{nil, ""},
 	} {
-		if got := writesTestLog(test.arguments); got != test.want {
-			t.Fatalf("writesTestLog(%q) = %t, want %t", test.arguments, got, test.want)
+		if got := testLogPath(test.arguments); got != test.want {
+			t.Fatalf("testLogPath(%q) = %q, want %q", test.arguments, got, test.want)
 		}
 	}
 }

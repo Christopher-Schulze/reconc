@@ -273,7 +273,7 @@ func TestRenderWhyActionRedactsEveryOperand(t *testing.T) {
 				t.Fatalf("why action output = %q", output.String())
 			}
 			if test.golden != "" {
-				want, err := os.ReadFile(test.golden)
+				want, err := os.ReadFile(cliSourceFile(test.golden))
 				if err != nil {
 					t.Fatal(err)
 				}

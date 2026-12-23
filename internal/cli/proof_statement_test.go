@@ -226,7 +226,7 @@ func TestStatementFollowsTheOfficialDefinitions(t *testing.T) {
 	head := regexp.MustCompile(`(?s)message (\w+) \{(.*?)\n\}`)
 	field := regexp.MustCompile(`(?m)^\s*((?:repeated )?[\w.]+|map<string, string>) (\w+) = \d+(?: \[json_name = "(\w+)"\])?;`)
 	for _, name := range []string{"statement", "resource_descriptor", "test_result"} {
-		body, err := os.ReadFile(filepath.Join("..", "proofbundle", "testdata", "in-toto", name+".proto"))
+		body, err := os.ReadFile(cliSourceFile("..", "proofbundle", "testdata", "in-toto", name+".proto"))
 		if err != nil {
 			t.Fatal(err)
 		}

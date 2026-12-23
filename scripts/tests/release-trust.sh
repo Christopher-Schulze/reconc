@@ -146,10 +146,10 @@ require_text "$root/Makefile" "reference-docs-check:"
 require_text "$root/Makefile" '$(GO) run ./scripts/build/reference-docs --root . --check'
 (cd "$root" && make --no-print-directory reference-docs-check) \
   || fail "generated reference drift check failed"
-require_text "$root/Makefile" "TEST_PARALLELISM ?= 2"
+require_text "$root/Makefile" "TEST_PARALLELISM ?= 4"
 require_text "$root/Makefile" "test-fast: check-test-parallelism"
 # shellcheck disable=SC2016 # Match the Make expression literally.
-require_text "$root/Makefile" '$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG)'
+require_text "$root/Makefile" './scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT)'
 require_text "$root/Makefile" "make coverage           -- measure root and template coverage"
 require_text "$root/scripts/tests/coverage.sh" "root module coverage: %s%%"
 # shellcheck disable=SC2016 # Match the shell expression literally.
@@ -298,7 +298,7 @@ for workflow in "$ci_workflow" "$macos_workflow"; do
   [ "$(grep -Fc 'package-manager-cache: false' "$workflow")" -eq 1 ] \
     || fail "$workflow must disable implicit package-manager caching in its executable-test job"
 done
-if grep -Eq 'go-test-shard\.sh 1 1|make self-host|make test' "$release_workflow"; then
+if grep -Eq 'go-test-all\.sh|go-test-shard\.sh 1 1|make self-host|make test' "$release_workflow"; then
   fail "$release_workflow repeats commit-gate suites that CI already ran on the release commit"
 fi
 bun_integrity='sha512-aB6GVd42x1Y5ie1K16SF+oLGtgSkwX9hgoDdIW88pjvfTccU8F1vfpoOt34QLv0dZ1v3XimtaxPlZUG81Gx9Zg=='
@@ -456,7 +456,9 @@ fi
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
 require_text "$release_workflow" './scripts/tests/go-test-shard.sh "$SHARD" 3 -p="$TEST_PARALLELISM" -vet=off -race -count=1'
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
-require_text "$ci_workflow" './scripts/tests/go-test-shard.sh 1 1 -p="$TEST_PARALLELISM" -vet=off -count=1'
+require_text "$ci_workflow" './scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1'
+# shellcheck disable=SC2016 # Match the workflow shell expression literally.
+require_text "$ci_workflow" '(cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)'
 root_go_version=$(sed -n 's/^go //p' "$root/go.mod")
 template_go_version=$(sed -n 's/^go //p' "$root/harness/template/go.mod")
 [ "$root_go_version" = "1.27" ] \

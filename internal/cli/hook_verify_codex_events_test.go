@@ -9,7 +9,7 @@ import (
 )
 
 func TestCodexNativeStreamMatchesCapturedHostCommand(t *testing.T) {
-	body, err := os.ReadFile("testdata/codex-native-command-stream.txt")
+	body, err := os.ReadFile(cliSourceFile("testdata", "codex-native-command-stream.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestCodexNativeStreamRejectsMissingReplayedAndContradictoryEvents(t *testin
 
 func TestCodexNativeRejectionsMatchCapturedHostDiagnostics(t *testing.T) {
 	// Exact rejection entries from a real codex-cli 0.154.0 isolated probe.
-	body, err := os.ReadFile("testdata/codex-native-hook-rejections.txt")
+	body, err := os.ReadFile(cliSourceFile("testdata", "codex-native-hook-rejections.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}

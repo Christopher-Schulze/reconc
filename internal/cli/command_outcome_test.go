@@ -159,9 +159,11 @@ func TestResultCountsOnlyForItsDirectory(t *testing.T) {
 			{"negated", "! sh check.sh", ".", false},
 		} {
 			t.Run(policyName+"/"+test.name, func(t *testing.T) {
-				lab := newContentLab(t)
+				var lab *contentLab
 				if policyName == "assurance" {
 					lab = newContentLabWithPolicy(t, uncacheableStopPolicies()["assurance"])
+				} else {
+					lab = newContentLab(t)
 				}
 				cwd := test.cwd
 				if !filepath.IsAbs(cwd) {

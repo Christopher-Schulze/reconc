@@ -88,7 +88,7 @@ func TestNextArgValueCallSiteContracts(t *testing.T) {
 func nextArgValueCallSiteCounts(t *testing.T, filename string) (int, int) {
 	t.Helper()
 	fileSet := token.NewFileSet()
-	file, err := parser.ParseFile(fileSet, filename, nil, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(fileSet, cliSourceFile(filename), nil, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatal(err)
 	}

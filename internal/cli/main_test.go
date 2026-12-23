@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -31,6 +32,16 @@ var stagedCLITestDirectory string
 // the staged binary.
 func cliTestChildFlag() string {
 	return "-reconc-cli-test-directory=" + stagedCLITestDirectory
+}
+
+// cliSourceDirectory is the directory of this package. The tests start in an
+// empty directory instead, because a command without a repository operand
+// searches upward from the current one and would find this product repository.
+var cliSourceDirectory string
+
+// cliSourceFile names a file relative to the directory of this package.
+func cliSourceFile(elements ...string) string {
+	return filepath.Join(append([]string{cliSourceDirectory}, elements...)...)
 }
 
 func TestMain(testingMain *testing.M) {
@@ -64,8 +75,8 @@ func TestMain(testingMain *testing.M) {
 }
 
 // stageCLITestBinary copies the test binary as name into a fresh directory
-// that the package's tests use as staged CLI and state; the returned cleanup
-// removes that directory.
+// that the package's tests use as staged CLI and state, and enters an empty
+// directory in it; the returned cleanup removes that directory.
 func stageCLITestBinary(source, name string) (cleanup func() error, err error) {
 	directory, err := os.MkdirTemp("", "reconc-cli-test-*")
 	if err != nil {
@@ -79,6 +90,15 @@ func stageCLITestBinary(source, name string) (cleanup func() error, err error) {
 	if err := os.WriteFile(filepath.Join(directory, name), body, 0o755); err != nil {
 		return cleanup, err
 	}
+	if cliSourceDirectory, err = os.Getwd(); err != nil {
+		return cleanup, err
+	}
+	empty := filepath.Join(directory, "empty")
+	if err := errors.Join(os.Mkdir(empty, 0o755), os.Chdir(empty)); err != nil {
+		return cleanup, err
+	}
+	// A current directory cannot be removed on every system.
+	cleanup = func() error { return errors.Join(os.Chdir(cliSourceDirectory), os.RemoveAll(directory)) }
 	return cleanup, configureCLITestProcess(source, directory, directory)
 }
 
@@ -157,4 +177,16 @@ func stageDSHVerificationWorker(staged string) (string, error) {
 		}
 	})
 	return worker, stagedDSHVerificationWorkerErr
+}
+
+// A command without a repository operand must not reach the repository that
+// holds this package.
+func TestPackageTestsStartOutsideTheProductRepository(t *testing.T) {
+	current, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(current); err != nil || len(entries) != 0 || repositoryRoot(".") != "." {
+		t.Fatalf("tests start in %s with %d entries, %v; the default repository is %s", current, len(entries), err, repositoryRoot("."))
+	}
 }

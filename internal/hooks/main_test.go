@@ -1,11 +1,14 @@
 package hooks
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 // TestMain isolates hook status from the developer's host settings: the
@@ -13,6 +16,11 @@ import (
 // OMP config root, the Pi agent directory and the user-global Kimi Code home
 // all point at an empty temporary tree.
 func TestMain(testingMain *testing.M) {
+	removeRoot, err := testtemp.UseShortRoot()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	directory, err := os.MkdirTemp("", "reconc-hooks-test-*")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -60,7 +68,7 @@ func TestMain(testingMain *testing.M) {
 		os.Exit(1)
 	}
 	exitCode := testingMain.Run()
-	if err := os.RemoveAll(directory); err != nil {
+	if err := errors.Join(os.RemoveAll(directory), removeRoot()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		if exitCode == 0 {
 			exitCode = 1
