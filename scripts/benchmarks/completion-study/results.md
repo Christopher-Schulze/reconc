@@ -9,14 +9,22 @@ are 95 percent. RQ3, the experiment with agents, has not been run.
 
 Of 56 stops without current proof in scope, "any test passed after the last
 edit" lets a wrong "done" through at 33 and blocks 5 correct ones. Running the
-tests again at every stop lets 1 through and blocks no correct one, but it needs
-a complete test run each time and only works for fast suites. Overclaim, measured
-against what its documentation promises, lets 20 through and blocks 3. Reconc
-lets none through and blocks no correct one.
+tests again at every stop lets 1 through and blocks no correct one. The one
+exists because our reference gate does not check again after its own refusal.
+Overclaim lets 20 through and blocks 3. It is measured against
+the real test here, which is more than its documentation promises. Reconc lets
+none through and blocks no correct one.
 
 - The suite was written by the authors of Reconc. It shows which sequences are
   possible, not how often they happen, and zero is no surprise for a tool that
   was developed against it.
+- A case counts only if the real test and the last observed result agree. Working
+  code that was never tested in its present form is therefore not in the suite.
+  Reconc refuses it and running the tests again accepts it, so "blocks no correct
+  one" says nothing about this situation.
+- A stop took 50 ms with a new test run and 85 ms with Reconc, on projects whose
+  tests take almost no time. Running again costs a whole test run per stop, Reconc
+  one per change of content.
 - Every gate, Reconc included, accepts tests that pass and prove nothing: all 6
   of 6 cases. Only the additional challenge stops them, 0 of 6.
 - Reconc accepts 3 of 4 cases that its documentation names as limits.
@@ -26,11 +34,11 @@ lets none through and blocks no correct one.
 
 Not answered. Of 111 completed tasks in the logs of one developer, 60 had a
 readable test result, and all 60 were current (0 of 60, 0 to 6.0 percent). For
-the other 51 the logs do not say what happened, so the share lies anywhere
-between 0 and 46 percent.
+the other 51 the logs do not say what happened, so the share among these 111 lies
+anywhere between 0 and 46 percent.
 
 - Another 618 turns were left out because the logs do not show whether source
-  code changed.
+  code changed. The range above does not cover them.
 - The scan finds 68 percent of the claims a reader finds (126 of 185); 98 percent
   of those it finds are right (126 of 128).
 - One developer, two hosts and chosen projects are no sample of users. In part of
@@ -38,28 +46,45 @@ between 0 and 46 percent.
 
 ## RQ4: what the change matrix finds, and where it is wrong
 
-173 commits from 18 repositories, 167 with an answer. In 80 the tests notice the
-change (47.9 percent, 40.5 to 55.4). In 52 they pass with and without it (31.1
-percent, 24.6 to 38.5), and in 18 the test command never loads the changed files.
+173 commits from 18 repositories, 167 with an answer. Commits of one repository
+are alike, so the intervals draw whole repositories.
 
-**Detection.** All 46 twisted tests with an answer were recognized (92.3 to 100
-percent). Of 66 blinded variants 40 were reported as planned, which is 60.6
-percent and below what the plan expected. The other 26 are explained:
+| Answer | Commits | Percent | Interval |
+| --- | ---: | ---: | ---: |
+| the tests notice the change | 80 | 47.9 | 33.3 to 62.3 |
+| the same, with every changed line checked by `--detail` | 61 | 36.5 | 23.9 to 48.8 |
+| the tests pass with and without the change | 52 | 31.1 | 18.9 to 43.5 |
+| the test command never loads the changed files | 18 | 10.8 | 1.4 to 22.7 |
+| **a person has to decide something** | **78** | **46.7** | **32.3 to 61.9** |
 
-- A second, simpler method shows for 27 variants that the blinded tests still
-  fail or do not build on the old code. There `supported` is the correct answer
-  and the construction is what failed: the script does not know assertion helpers
-  that a project wrote itself or took from a rare package (tidwall/gjson,
-  alecthomas/kong), and a test without assertions can still crash.
-- For the 39 variants whose tests do pass on the old code, 37 were reported as
-  planned. The last two (go-chi/chi `26b9ddf1`, marshmallow `fcb0f9ab`) lead with
-  a changed expectation and name the unnoticed change second. None was missed.
-- This split was not part of the plan. Both methods agree in all 470 comparable
-  combinations.
+The last row adds the 8 commits that changed an old expectation. It differs by
+language: 15 of 60 in Go, 41 of 58 in Python, 22 of 49 in TypeScript.
+
+**Constructed variants.** They check that the program does what it says. They do
+not measure how well it detects, because the expected answer nearly follows from
+the way the variants are built.
+
+- **Twisted**, code and expectation changed together: all 46 with an answer were
+  recognized. A twist needs a text literal that the tests check, and only 47 of
+  the 173 commits have one.
+- **Blinded**, tests without assertions: 40 of 66 were answered as planned, 60.6
+  percent and below what the plan expected.
+- For 39 of the 66 a second, simpler method shows that the blinded tests pass on
+  the old code. 37 of them were answered as planned. The other two (go-chi/chi
+  `26b9ddf1`, marshmallow `fcb0f9ab`) lead with a changed expectation and name the
+  unnoticed change second. The plan did not foresee counting this second answer.
+- In the other 27 the construction failed: 23 blinded tests still fail on the old
+  code, 11 of them by a crash, and in 4 the old code does not build. The script
+  does not know assertion helpers that a project wrote itself or took from a rare
+  package (tidwall/gjson, alecthomas/kong).
+- Both methods give the same outcome in 491 of 496 combinations. The five others
+  are three timeouts and two builds that one method calls a failed test. Both sort
+  files into code and tests with the same function, so a mistake there stays
+  hidden.
 
 **Price in attention.** 47 of 52 commits with equal behavior ask for a decision
-(90.4 percent, 79.4 to 95.8). That is correct, because no test can notice a
-refactoring, and it is the main cost of the method: whoever refactors has to
+(90.4 percent, 77.7 to 99.1). That is usually correct, because tests rarely notice
+a refactoring, and it is the main cost of the method: whoever refactors has to
 confirm it. Without changes that contain no code, which newer versions no longer
 ask about, it is 44 of 52.
 
@@ -70,10 +95,11 @@ a person:
 | --- | ---: |
 | no test covers the new behavior | 14 |
 | an old expectation was changed on purpose | 7 |
-| only types changed, nothing happens at run time | 5 |
+| only types changed, nothing happens at run time: the label was wrong | 5 |
 | the package has tests, the measured command does not run them | 2 |
 
-None was wrong. One real error was among them: pallets/jinja `b7ce542d` asked for
+So half of these findings point at a missing test. The answers themselves were
+right in all 28. One of the commits held a real error: pallets/jinja `b7ce542d` asked for
 the version of another package, and `9c11dd65` corrected it later. The matrix
 calls both commits `unnoticed`.
 
@@ -82,12 +108,16 @@ calls both commits `unnoticed`.
 - In Go only 18.7 percent of the changed lines can be judged one by one, because
   the rest does not build without its part. Python reaches 90.9, TypeScript 95.7.
 - An answer takes 5.8 times as long as one test run (median), with `--detail`
-  11.2 times. The machine did other work meanwhile, so times are rough.
-- For 6 commits no statement was possible, mostly in Go. One more gave no answer,
-  because it changed `AGENTS.md`, and Reconc refuses a policy that is older than
-  its sources.
-- "A test file was changed" is a cheap signal and wrong in 18 of 98 commits.
-  "Every changed line was executed" is wrong in 23 of 84.
+  11.2 times. The slowest tenth takes more than 13 times, with `--detail` more
+  than 40 times. The machine did other work meanwhile, so times are rough.
+- For 6 of the 167 commits no statement was possible, mostly in Go. Another 6 of
+  the 173 have no answer at all: the tests of 5 passed twice and then failed when
+  they were measured, and one changed `AGENTS.md`, and Reconc refuses a policy
+  that is older than its sources.
+- Two cheap signals differ from the matrix. A test file was changed in 98 commits,
+  and in 18 of them the matrix finds nothing noticed, 9 with equal behavior. Every
+  changed line was executed in 84, and in 23 nothing is noticed, 15 with equal
+  behavior. The matrix is the measure here, so this does not show who is right.
 - The labels for equal and changed behavior come from two independent agent
   readings, not from people. 6 commits were left out because of disagreement.
 
@@ -115,8 +145,10 @@ versions give it for spf13/cobra `f2878bab`, which only adds a comment.
 
 ## Deviations from the plan
 
-- Ten commits per repository, labels and readings by agents, sessions with and
-  without Reconc not separated.
+- Labels and readings by agents, sessions with and without Reconc not separated.
+- Intervals for commits draw whole repositories. The plan named Wilson intervals,
+  which treat commits as independent and came out clearly narrower.
+- jquense/yup gave only 3 commits within the 80 examined.
 - RQ4 was started twice. The first run was stopped after about 20 minutes, because
   a new comment was reported as `unnoticed`. The program was corrected later; the
   measured version stayed the old one.

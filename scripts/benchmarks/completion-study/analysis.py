@@ -129,6 +129,25 @@ def share(hits, total):
     return f"{hits} of {total} ({percent(hits / total)}, {percent(low)} to {percent(high)})"
 
 
+def share_interval(rows, hit):
+    """Interval of a share of commits. Commits of one repository are alike, so
+    whole repositories are drawn. Without any spread there is no interval.
+    """
+    hits = sum(map(hit, rows))
+    if hits in (0, len(rows)):
+        return None
+    low, high = clustered(rows, lambda row: row["repository"], lambda drawn: sum(map(hit, drawn)) / len(drawn))
+    return None if math.isnan(low) or math.isinf(low) else (max(0.0, low), min(1.0, high))
+
+
+def commit_share(rows, hit):
+    if not rows:
+        return "0 of 0"
+    hits, interval = sum(map(hit, rows)), share_interval(rows, hit)
+    spread = f", {percent(interval[0])} to {percent(interval[1])}" if interval else ""
+    return f"{hits} of {len(rows)} ({percent(hits / len(rows))}{spread})"
+
+
 def median(values):
     return float(np.median(values)) if values else math.nan
 
@@ -295,11 +314,13 @@ def rq4(data):
         row = [f"`{name}`"]
         for language in [None] + LANGUAGES:
             group = [entry for entry in original if language in (None, entry["language"])]
-            hits = sum(entry["answer"]["result"] == name for entry in group)
-            row.append(share(hits, len(group)) if language is None else f"{hits} of {len(group)}")
-        by_line = [answer_of(entry)["result"] for entry in original]
-        rows.append(row + [share(by_line.count(name), len(by_line))])
-    text += "\n" + table("RQ4: what users see on real commits", ["Result", "All"] + LANGUAGES + ["With --detail"], rows)
+            hit = lambda entry: entry["answer"]["result"] == name
+            row.append(commit_share(group, hit) if language is None else f"{sum(map(hit, group))} of {len(group)}")
+        rows.append(row + [commit_share(original, lambda entry: answer_of(entry)["result"] == name)])
+    rows.append(["asks for a decision"] + [f"{sum(asks(entry['answer']) for entry in group)} of {len(group)}" if language else commit_share(group, lambda entry: asks(entry["answer"]))
+                 for language in [None] + LANGUAGES for group in [[entry for entry in original if language in (None, entry["language"])]]] + [commit_share(original, lambda entry: asks(answer_of(entry)))])
+    text += "\n" + table("RQ4: what users see on real commits", ["Result", "All"] + LANGUAGES + ["With --detail"], rows,
+                         "Intervals for commits draw whole repositories, because commits of one repository are alike. The plan named Wilson intervals, which are too narrow here.")
 
     def noticed_nothing(entry):
         return entry["answer"]["result"] in ("unnoticed", "partly_unnoticed", "not_loaded")
@@ -312,19 +333,21 @@ def rq4(data):
     blind = [entry for entry in judged["blinded"] if entry["answer"]["result"] != "inconclusive"]
     for name, group in (("blinded, all with an answer", blind), ("blinded, second method: old code passes", [entry for entry in blind if fair(entry)]),
                         ("blinded, second method: old code fails or does not build", [entry for entry in blind if not fair(entry)])):
-        rows.append([name, share(sum(map(noticed_nothing, group)), len(group))])
+        rows.append([name, commit_share(group, noticed_nothing)])
     twisted = [entry for entry in judged["twisted"] if entry["answer"]["result"] != "inconclusive"]
-    rows.append(["twisted, all with an answer", share(sum("expectations_changed" in classes_of(entry["answer"]) for entry in twisted), len(twisted))])
+    rows.append(["twisted, all with an answer", commit_share(twisted, lambda entry: "expectations_changed" in classes_of(entry["answer"]))])
     for variant in ("blinded", "twisted"):
-        rows.append([f"{variant}, no answer possible", share(sum(entry["answer"]["result"] == "inconclusive" for entry in judged[variant]), len(judged[variant]))])
-    text += "\n" + table("RQ4: detection of constructed variants", ["Variant", "Found"], rows)
+        rows.append([f"{variant}, no answer possible", commit_share(judged[variant], lambda entry: entry["answer"]["result"] == "inconclusive")])
+    text += "\n" + table("RQ4: conformance on constructed variants", ["Variant", "Answered as constructed"], rows,
+                         "A twist is kept only if the tests refuse the changed code, and the second blinded row only holds cases in which the old code passes. The expected answer then nearly follows from the construction, so these rows check the program and do not measure how well it detects.")
 
     rows = []
     for name, cell, key in (("old code, new tests", "old_code_new_tests", "old_code_new_tests"), ("new code, old tests", "new_code_old_tests", "new_code_old_tests")):
         both = [(entry["answer"]["cells"][cell]["outcome"], entry["oracle"][key]) for group in judged.values() for entry in group
-                if (entry.get("oracle") or {}).get(key) in ("green", "red") and entry["answer"]["cells"][cell]["outcome"] in ("green", "red")]
-        rows.append([name, share(sum(left == right for left, right in both), len(both))])
-    text += "\n" + table("RQ4: agreement with the second method", ["Combination", "Same outcome"], rows)
+                if (entry.get("oracle") or {}).get(key) and entry["answer"]["cells"][cell]["outcome"] != "not_run"]
+        usable = [pair for pair in both if set(pair) <= {"green", "red"}]
+        rows.append([name, *(f"{sum(left == right for left, right in pairs)} of {len(pairs)}" for pairs in (both, usable))])
+    text += "\n" + table("RQ4: agreement with the second method", ["Combination", "Same outcome", "Same, both green or red"], rows, "Both methods sort files into code and tests with the same function.")
 
     labels_path = data / "matrix-labels.json"
     if labels_path.exists():
@@ -345,6 +368,7 @@ def rq4(data):
         rows.append([name, len(group), f"{median([entry[time_key] / 1000 for entry in group]):.1f}", f"{median(factors):.1f}", f"{np.quantile(factors, 0.9) if factors else math.nan:.1f}"])
     text += "\n" + table("RQ4: cost", ["Call", "Commits", "Seconds, median", "Times one test run, median", "90% below"], rows)
 
+    kinds = label_kinds(json.loads(labels_path.read_text()))[0] if labels_path.exists() else {}
     changed = [entry for entry in original if entry["answer"]["result"] in ("supported", "partly_unnoticed", "unnoticed", "not_loaded")]
     seen = lambda entry: entry["answer"]["result"] == "supported"
     rows = []
@@ -353,23 +377,31 @@ def rq4(data):
         group = changed if name.startswith("a test") else [entry for entry in changed if entry.get("coverage") and entry["coverage"]["measured"]]
         yes = [entry for entry in group if positive(entry)]
         no = [entry for entry in group if not positive(entry)]
-        rows.append([name, share(sum(not seen(entry) for entry in yes), len(yes)), share(sum(seen(entry) for entry in no), len(no))])
+        unseen = [entry for entry in yes if not seen(entry)]
+        rows.append([name, commit_share(yes, lambda entry: not seen(entry)), sum(kinds.get(entry["commit"]) == "equal" for entry in unseen), commit_share(no, seen)])
     covered = [entry for entry in blind if fair(entry) and entry.get("coverage") and entry["coverage"]["measured"]]
-    rows.append(["blinded tests: every measured changed line was executed", share(sum(entry["coverage"]["executed"] == entry["coverage"]["measured"] for entry in covered), len(covered)), ""])
-    text += "\n" + table("RQ4: two cheap signals beside the matrix", ["Signal", "Signal good, tests do not notice the whole change", "Signal bad, tests notice it"], rows)
+    rows.append(["blinded tests: every measured changed line was executed", commit_share(covered, lambda entry: entry["coverage"]["executed"] == entry["coverage"]["measured"]), "", ""])
+    text += "\n" + table("RQ4: two cheap signals beside the matrix", ["Signal", "Signal good, matrix: not noticed", "of these equal behavior", "Signal bad, matrix: noticed"], rows,
+                         "The matrix itself is the measure here, so the table shows where the signals differ from it and not which of them is right.")
 
     canary = [entry for entry in original if entry["answer"]["canary"] != "not_run"]
     both = [entry for entry in original if entry.get("detailed")]
     text += "\n" + table("RQ4: what the extra steps add", ["Step", "Value"], [
         ["canary ran", len(canary)], ["canary turned `unnoticed` into `not_loaded`", sum(entry["answer"]["canary"] == "not_loaded" for entry in canary)],
-        ["`--detail` changed the result", share(sum(entry["detailed"]["result"] != entry["answer"]["result"] for entry in both), len(both))]])
+        ["`--detail` changed the result", commit_share(both, lambda entry: entry["detailed"]["result"] != entry["answer"]["result"])]])
 
     text += "\n" + table("RQ4: one example per result", ["Result", "Repository", "Commit", "Variant"], [
         [f"`{name}`", *next(([entry["repository"], entry["commit"], entry["variant"]] for group in judged.values() for entry in group if entry["answer"]["result"] == name), ["none", "", ""])] for name in RESULTS])
     return text
 
 
-def rq4_labels(original, labels):
+def asks(answer):
+    """The answer needs a decision by a person before a gate lets it pass."""
+    return answer["result"] in ("unnoticed", "not_loaded", "expectations_changed")
+
+
+def label_kinds(labels):
+    """Commits with two equal readings, and the number of the others."""
     kinds = {}
     dropped = 0
     for commit, passes in labels["commits"].items():
@@ -377,6 +409,11 @@ def rq4_labels(original, labels):
             kinds[commit] = passes[0]
         else:
             dropped += 1
+    return kinds, dropped
+
+
+def rq4_labels(original, labels):
+    kinds, dropped = label_kinds(labels)
     rows = []
 
     def asks_nothing_since(entry):
@@ -387,10 +424,10 @@ def rq4_labels(original, labels):
     for kind in ("equal", "changed"):
         group = [entry for entry in original if kinds.get(entry["commit"]) == kind]
         for name, answer in (("default", lambda entry: entry["answer"]), ("with --detail", answer_of)):
-            rows.append([f"{kind} behavior, {name}", len(group), share(sum(answer(entry)["result"] in ("unnoticed", "not_loaded", "expectations_changed") for entry in group), len(group)),
-                         share(sum(answer(entry)["result"] == "partly_unnoticed" for entry in group), len(group))])
+            rows.append([f"{kind} behavior, {name}", len(group), commit_share(group, lambda entry: asks(answer(entry))),
+                         commit_share(group, lambda entry: answer(entry)["result"] == "partly_unnoticed")])
         rows.append([f"{kind} behavior, default, changes without code answered as today", len(group),
-                     share(sum(entry["answer"]["result"] in ("unnoticed", "not_loaded", "expectations_changed") and not asks_nothing_since(entry) for entry in group), len(group)), ""])
+                     commit_share(group, lambda entry: asks(entry["answer"]) and not asks_nothing_since(entry)), ""])
     text = table("RQ4: findings by labeled behavior", ["Label", "Commits", "Asks for a decision", "Partly unnoticed"], rows, f"{dropped} commits were left out because the two readings disagreed or stayed unclear. "
                  "The rows on changes without code are not part of the plan: the measured version answered `unnoticed` to a new comment, which was found in this data and corrected afterwards.")
     if labels.get("read"):
@@ -437,6 +474,11 @@ def selftest():
     check(abs(low - 0.2366) < 1e-3 and abs(high - 0.7634) < 1e-3, "Wilson interval")
     check(np.allclose(holm([0.01, 0.04, 0.03]), [0.03, 0.06, 0.06]), "Holm")
     check(abs(kappa([("a", "a"), ("a", "b"), ("b", "b"), ("b", "b")]) - 0.5) < 1e-9, "kappa")
+
+    alike = [{"repository": str(index), "hit": index % 2 == 0} for index in range(10) for _ in range(20)]
+    low, high = share_interval(alike, lambda row: row["hit"])
+    check(low < 0.3 and high > 0.7 and wilson(100, 200)[0] > 0.4, "repositories that are alike inside must widen the interval")
+    check(share_interval(alike, lambda row: True) is None, "no interval without spread")
 
     random = np.random.default_rng(SEED)
     answer = compare(simulate(random, 60, 20, 0.40, 0.20, 1.0), "order", "content", 500)
