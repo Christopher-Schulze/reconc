@@ -100,7 +100,7 @@ func runKimiCodeRuntime(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "reconc hook kimi-runtime warning: resolve working directory: "+err.Error())
 		return nil
 	}
-	discovery, err := ingest.DiscoverPolicyRepo(cwd)
+	discovery, err := ingest.DiscoverGoverningPolicyRepo(cwd)
 	if err != nil {
 		fmt.Fprintln(stderr, "reconc hook kimi-runtime warning: discover repository: "+err.Error())
 		return nil

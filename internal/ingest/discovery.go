@@ -73,7 +73,9 @@ type DiscoveryResult struct {
 }
 
 // DiscoverPolicyRepo walks up from startPath until a policy marker is
-// found, or the filesystem root is reached.
+// found, or the root of the Git repository or of the filesystem is reached.
+// Above the root of a linked worktree or submodule only a directory with a
+// policy of its own counts, not one that merely has an entry document.
 //
 // Returns (result, nil) when discovery succeeds (even if Discovered is
 // false). Returns (zero, error) only for IO-level failures where
@@ -85,6 +87,16 @@ func DiscoverPolicyRepo(startPath string) (DiscoveryResult, error) {
 // DiscoverPolicyRepoWithContext walks up from startPath while honoring the
 // caller lifecycle between each bounded directory inspection.
 func DiscoverPolicyRepoWithContext(ctx context.Context, startPath string) (DiscoveryResult, error) {
+	return discoverPolicyRepo(ctx, startPath, false)
+}
+
+// DiscoverGoverningPolicyRepo also looks above the root of a Git repository. A
+// global hook uses it: a clone inside a governed workspace is governed as well.
+func DiscoverGoverningPolicyRepo(startPath string) (DiscoveryResult, error) {
+	return discoverPolicyRepo(context.Background(), startPath, true)
+}
+
+func discoverPolicyRepo(ctx context.Context, startPath string, aboveRepository bool) (DiscoveryResult, error) {
 	if ctx == nil {
 		return DiscoveryResult{}, context.Canceled
 	}
@@ -105,6 +117,7 @@ func DiscoverPolicyRepoWithContext(ctx context.Context, startPath string) (Disco
 	}
 	fallbackRoot := cursor
 
+	aboveCheckout := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return DiscoveryResult{}, err
@@ -113,12 +126,14 @@ func DiscoverPolicyRepoWithContext(ctx context.Context, startPath string) (Disco
 		if inspectErr != nil {
 			return DiscoveryResult{}, inspectErr
 		}
-		if found {
+		if found && (!aboveCheckout || result.hasPolicy()) {
 			return result, nil
 		}
 		parent := filepath.Dir(cursor)
-		if parent == cursor {
-			// reached filesystem root; no marker found
+		git, gitErr := os.Lstat(filepath.Join(cursor, ".git"))
+		aboveCheckout = aboveCheckout || gitErr == nil
+		if parent == cursor || gitErr == nil && git.IsDir() && !aboveRepository {
+			// No marker up to the root of the repository or filesystem.
 			return DiscoveryResult{
 				StartPath:        abs,
 				RepoRoot:         fallbackRoot,
@@ -132,6 +147,11 @@ func DiscoverPolicyRepoWithContext(ctx context.Context, startPath string) (Disco
 		}
 		cursor = parent
 	}
+}
+
+// hasPolicy reports whether the directory has more than an entry document.
+func (d DiscoveryResult) hasPolicy() bool {
+	return len(d.ConfigCandidates) > 0 || len(d.PolicyPaths) > 0 || d.LockfilePath != nil
 }
 
 func inspectDirectoryWithContext(ctx context.Context, dir, originalStart string) (DiscoveryResult, bool, error) {

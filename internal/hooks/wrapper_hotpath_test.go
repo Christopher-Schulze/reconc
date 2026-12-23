@@ -284,12 +284,6 @@ func TestHookWrapperRejectsSymlinkedExecutableCandidates(t *testing.T) {
 				return filepath.Join(repo, "tools", "reconc", "dist", "reconc-v9.9.9-"+runtime.GOOS+"-"+runtime.GOARCH)
 			},
 		},
-		{
-			name: "PATH fallback",
-			candidate: func(_, pathDirectory string) string {
-				return filepath.Join(pathDirectory, "reconc")
-			},
-		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

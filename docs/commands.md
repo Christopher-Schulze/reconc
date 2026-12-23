@@ -9,8 +9,10 @@ installed binary. Nested help works the same way, for example
 
 A command that takes a repository uses the current one when the operand is
 missing or `.`, also from a subdirectory. The nearest directory with a Reconc
-configuration or lockfile inside the Git checkout is that repository. Any other
-path is taken as given. `reconc init` and `reconc bootstrap` without an operand
+configuration or lockfile inside the Git repository is that repository. The
+search never leaves the repository, so a `CLAUDE.md` or `AGENTS.md` in a parent
+directory, such as the home directory, is not taken for one; from a submodule or
+linked worktree it finds the policy above it. Any other path is taken as given. `reconc init` and `reconc bootstrap` without an operand
 use the root of the Git checkout; an explicit `.` means the current directory.
 An error names the closest valid flag for a typo and one command to run next.
 

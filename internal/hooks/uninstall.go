@@ -2,7 +2,6 @@ package hooks
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -167,7 +166,7 @@ func uninstallTarget(root string, definition platformDefinition) (string, string
 
 func planNestedJSONUninstall(target, display string, data []byte, mode os.FileMode, kind string) ([]uninstallMutation, string, string, int, error) {
 	var document map[string]interface{}
-	if err := json.Unmarshal(data, &document); err != nil {
+	if err := decodeHostJSON(data, &document); err != nil {
 		return nil, display, "", 0, &rerrors.PolicySourceError{Message: display + " is not valid JSON; refusing removal", Cause: err}
 	}
 	generated, err := generatedJSONDocument(kind)
@@ -183,7 +182,7 @@ func planNestedJSONUninstall(target, display string, data []byte, mode os.FileMo
 
 func planNestedEventsJSONUninstall(target, display string, data []byte, mode os.FileMode, kind string) ([]uninstallMutation, string, string, int, error) {
 	var document map[string]interface{}
-	if err := json.Unmarshal(data, &document); err != nil {
+	if err := decodeHostJSON(data, &document); err != nil {
 		return nil, display, "", 0, &rerrors.PolicySourceError{Message: display + " is not valid JSON; refusing removal", Cause: err}
 	}
 	generated, err := generatedJSONDocument(kind)
@@ -199,7 +198,7 @@ func planNestedEventsJSONUninstall(target, display string, data []byte, mode os.
 
 func planFlatJSONUninstall(target, display string, data []byte, mode os.FileMode, kind string) ([]uninstallMutation, string, string, int, error) {
 	var hooksDocument map[string]interface{}
-	if err := json.Unmarshal(data, &hooksDocument); err != nil {
+	if err := decodeHostJSON(data, &hooksDocument); err != nil {
 		return nil, display, "", 0, &rerrors.PolicySourceError{Message: display + " is not valid JSON; refusing removal", Cause: err}
 	}
 	generatedHooks, err := generatedJSONDocument(kind)
@@ -221,7 +220,7 @@ func planFlatJSONUninstall(target, display string, data []byte, mode os.FileMode
 
 func planOwnedJSONUninstall(target, display string, data []byte, mode os.FileMode, kind string) ([]uninstallMutation, string, string, int, error) {
 	var document map[string]interface{}
-	if err := json.Unmarshal(data, &document); err != nil {
+	if err := decodeHostJSON(data, &document); err != nil {
 		return nil, display, "", 0, &rerrors.PolicySourceError{Message: display + " is not valid JSON; refusing removal", Cause: err}
 	}
 	value, exists := document["reconc"]
@@ -245,7 +244,7 @@ func generatedJSONDocument(kind string) (map[string]interface{}, error) {
 		return nil, err
 	}
 	var document map[string]interface{}
-	if err := json.Unmarshal([]byte(artifact.Content), &document); err != nil {
+	if err := decodeHostJSON([]byte(artifact.Content), &document); err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "internal generated hook is not valid JSON", Cause: err}
 	}
 	return document, nil
@@ -255,11 +254,10 @@ func jsonUninstallMutation(target, display string, before []byte, mode os.FileMo
 	if removed == 0 {
 		return nil, display, "unchanged", 0, nil
 	}
-	after, err := marshalHostJSON(document)
+	after, err := renderHostJSON(document, before)
 	if err != nil {
 		return nil, display, "", 0, &rerrors.PolicySourceError{Message: "marshal preserved hook config", Cause: err}
 	}
-	after = append(after, '\n')
 	mutation := uninstallMutation{path: target, display: display, before: before, after: after, mode: mode}
 	return []uninstallMutation{mutation}, display, "updated", removed, nil
 }

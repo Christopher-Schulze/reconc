@@ -51,7 +51,7 @@ case "$event" in
   *)
     if [ ! -e "$repo/tools/reconc/.build" ] && [ ! -e "$repo/.build" ] && [ ! -e "$repo/reconc" ] &&
       [ ! -e "$repo/tools/reconc/bin/hook-target" ] && [ ! -e "$repo/tools/reconc/dist" ] && [ ! -e "$repo/dist" ] &&
-      find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
+      find_path_reconc; then
       exec "$path_reconc" hook runtime "$event" "$repo"
     fi
     ;;
@@ -189,7 +189,7 @@ for reconc_dir in "$repo/tools/reconc/dist" "$repo/dist"; do
   fi
 done
 
-if find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
+if find_path_reconc; then
   run_reconc_hook "$path_reconc"
 fi
 
@@ -200,7 +200,9 @@ reconc_unavailable "no executable Reconc binary found. Install it: $reconc_insta
 
 // shellPathLookup defines find_path_reconc, which sets path_reconc to what
 // `command -v reconc` selects, the first executable regular file on PATH,
-// without the subshell a command substitution forks on every hook event. The
+// without the subshell a command substitution forks on every hook event. A
+// package manager may link that file; whoever controls PATH controls the target
+// as well, so only repository-local candidates refuse links. The
 // default installation directory follows PATH, because a desktop application
 // does not inherit the PATH a login shell sets.
 func shellPathLookup() string {

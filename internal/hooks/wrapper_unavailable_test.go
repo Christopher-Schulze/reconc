@@ -118,7 +118,7 @@ func TestWrapperFindsTheDefaultInstallationOutsidePATH(t *testing.T) {
 	if path, source, err := resolveWrapperBinary(repo); err != nil || path != installed || source != "default-installation" {
 		t.Fatalf("status resolves %q from %q: %v", path, source, err)
 	}
-	// A symlink there is no more trusted than one on PATH.
+	// A link there works as on PATH.
 	if err := os.Rename(installed, installed+"-real"); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,10 @@ func TestWrapperFindsTheDefaultInstallationOutsidePATH(t *testing.T) {
 	}
 	command := exec.Command("/bin/sh", wrapper, "claude-pre-tool-use", repo)
 	command.Env = []string{"PATH=", "HOME=" + home}
-	if output, err := command.CombinedOutput(); err == nil || strings.Contains(string(output), "home|") {
-		t.Fatalf("a symlinked installation ran: %s", output)
+	if output, err := command.CombinedOutput(); err != nil || !strings.HasPrefix(string(output), "home|") {
+		t.Fatalf("a linked installation did not run: %v %s", err, output)
+	}
+	if path, source, err := resolveWrapperBinary(repo); err != nil || path != installed || source != "default-installation" {
+		t.Fatalf("status resolves the link %q from %q: %v", path, source, err)
 	}
 }

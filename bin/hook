@@ -60,7 +60,7 @@ case "$event" in
   *)
     if [ ! -e "$repo/tools/reconc/.build" ] && [ ! -e "$repo/.build" ] && [ ! -e "$repo/reconc" ] &&
       [ ! -e "$repo/tools/reconc/bin/hook-target" ] && [ ! -e "$repo/tools/reconc/dist" ] && [ ! -e "$repo/dist" ] &&
-      find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
+      find_path_reconc; then
       exec "$path_reconc" hook runtime "$event" "$repo"
     fi
     ;;
@@ -333,7 +333,7 @@ for reconc_dir in "$repo/tools/reconc/dist" "$repo/dist"; do
   fi
 done
 
-if find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
+if find_path_reconc; then
   run_reconc_hook "$path_reconc"
 fi
 

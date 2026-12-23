@@ -103,12 +103,14 @@ func resolveWrapperBinary(root string) (string, string, error) {
 			return path, "repository", nil
 		}
 	}
+	// The person who controls these two places controls the target of a link as
+	// well, so a linked installation is as good as a file.
 	if path, err := exec.LookPath("reconc"); err == nil {
-		if wrapperCandidateTrusted(path) {
-			return path, "PATH", nil
+		return path, "PATH", nil
+	} else if path := defaultInstallBinary(); path != "" {
+		if target, err := filepath.EvalSymlinks(path); err == nil && executableFile(target) {
+			return path, "default-installation", nil
 		}
-	} else if path := defaultInstallBinary(); path != "" && wrapperCandidateTrusted(path) {
-		return path, "default-installation", nil
 	}
 	return "", "", fmt.Errorf("no executable Reconc binary found by the wrapper resolver")
 }

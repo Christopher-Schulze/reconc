@@ -5858,7 +5858,8 @@ session starts. `reconc hook install zcode` adds `hooks.enabled=true` only when
 that field is absent and preserves an explicit user `false`, which status
 reports as installed but disabled. It merges the seven generated event groups
 under `hooks.events` while preserving unrelated top-level keys, hook settings,
-and foreign event entries. An
+and foreign event entries. In every host's JSON file, install and uninstall keep the bytes of each value
+they do not own, the order of its keys, and the indentation of the file. An
 incompatible `hooks` or `hooks.events` shape fails closed; `--force` first
 publishes a private content-addressed backup and then repairs only the invalid
 hook subtree. Repeated install is byte-stable. Uninstall removes only exact
@@ -6101,8 +6102,10 @@ generated repository configs use `tools/reconc/bin/hook` on POSIX; the wrapper
 owns repo-local binary selection. Its last fallbacks are `reconc` on `PATH` and
 then `~/.local/bin/reconc`, the installer's default, because a desktop
 application does not inherit the `PATH` of a login shell. Without any
-repository-local candidate the wrapper runs that installation at once. Every
-candidate must be a regular, non-symlink executable before dispatch.
+repository-local candidate the wrapper runs that installation at once. A
+repository-local candidate must be a regular, non-symlink executable before
+dispatch; on `PATH` a link works as well, because package managers link their
+binaries there.
 
 When no candidate can run, the declared error policy of the route decides, and
 the answer names the installation command. A prompt, a session start, a

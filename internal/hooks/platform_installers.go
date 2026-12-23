@@ -27,7 +27,7 @@ func installDevinCLI(repoRoot string, force bool) (*InstallReport, error) {
 		return nil, err
 	}
 	var generatedHooks map[string]interface{}
-	if err := json.Unmarshal([]byte(artifact.Content), &generatedHooks); err != nil {
+	if err := decodeHostJSON([]byte(artifact.Content), &generatedHooks); err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "internal: generated Devin artifact is not valid JSON", Cause: err}
 	}
 
@@ -45,7 +45,7 @@ func installDevinCLI(repoRoot string, force bool) (*InstallReport, error) {
 	backupPath := ""
 	if !emptyJSONConfig(existing) {
 		var existingHooks map[string]interface{}
-		if err := json.Unmarshal(existing, &existingHooks); err != nil {
+		if err := decodeHostJSON(existing, &existingHooks); err != nil {
 			if !force {
 				return nil, &rerrors.PolicySourceError{Message: target + " is not valid JSON; pass --force to overwrite with a fresh reconc config", Cause: err}
 			}
@@ -67,11 +67,11 @@ func installDevinCLI(repoRoot string, force bool) (*InstallReport, error) {
 			}
 		}
 	}
-	out, err := marshalHostJSON(mergedHooks)
+	out, err := renderHostJSON(mergedHooks, existing)
 	if err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "marshal merged Devin hooks", Cause: err}
 	}
-	if writeAction, err := writeGeneratedArtifact(target, string(append(out, '\n')), false, snapshot); err != nil {
+	if writeAction, err := writeGeneratedArtifact(target, string(out), false, snapshot); err != nil {
 		return nil, err
 	} else if writeAction == "unchanged" {
 		action = writeAction

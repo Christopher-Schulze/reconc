@@ -75,11 +75,10 @@ func TestHookLaunchersResolveReconcFromPathWithoutSubshell(t *testing.T) {
 		if err != nil || !strings.HasPrefix(output, launcher.want) {
 			t.Fatalf("%s with an executable reconc on PATH: err=%v output=%q, want prefix %q", name, err, output, launcher.want)
 		}
-		// The first executable match decides; a symlinked one fails closed
-		// instead of falling through to a later PATH entry.
-		output, err = launch(launcher.argv, linked, trusted)
-		if err == nil || !strings.Contains(output, "no executable Reconc binary found") {
-			t.Fatalf("%s with a symlinked first PATH match: err=%v output=%q", name, err, output)
+		// Package managers link their binaries into a directory on PATH.
+		output, err = launch(launcher.argv, linked)
+		if err != nil || !strings.HasPrefix(output, launcher.want) {
+			t.Fatalf("%s with a linked reconc on PATH: err=%v output=%q, want prefix %q", name, err, output, launcher.want)
 		}
 	}
 }

@@ -11,7 +11,6 @@ package hooks
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -595,7 +594,7 @@ func installJSONHooks(kind, relPath, repoRoot string, force bool) (*InstallRepor
 		return nil, err
 	}
 	var reconcPart map[string]interface{}
-	if err := json.Unmarshal([]byte(artifact.Content), &reconcPart); err != nil {
+	if err := decodeHostJSON([]byte(artifact.Content), &reconcPart); err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "internal: generated artifact is not valid JSON", Cause: err}
 	}
 
@@ -614,7 +613,7 @@ func installJSONHooks(kind, relPath, repoRoot string, force bool) (*InstallRepor
 	if emptyJSONConfig(existing) {
 		merged = reconcPart
 	} else {
-		if err := json.Unmarshal(existing, &merged); err != nil {
+		if err := decodeHostJSON(existing, &merged); err != nil {
 			if !force {
 				return nil, &rerrors.PolicySourceError{
 					Message: target + " is not valid JSON; pass --force to overwrite with a fresh reconc config",
@@ -657,11 +656,11 @@ func installJSONHooks(kind, relPath, repoRoot string, force bool) (*InstallRepor
 		}
 	}
 
-	out, err := marshalHostJSON(merged)
+	out, err := renderHostJSON(merged, existing)
 	if err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "marshal merged config", Cause: err}
 	}
-	if writeAction, err := writeGeneratedArtifact(target, string(append(out, '\n')), false, snapshot); err != nil {
+	if writeAction, err := writeGeneratedArtifact(target, string(out), false, snapshot); err != nil {
 		return nil, err
 	} else if writeAction == "unchanged" {
 		action = writeAction
@@ -790,7 +789,7 @@ func installAntigravity(repoRoot string, force bool) (*InstallReport, error) {
 		return nil, err
 	}
 	var reconcPart map[string]interface{}
-	if err := json.Unmarshal([]byte(artifact.Content), &reconcPart); err != nil {
+	if err := decodeHostJSON([]byte(artifact.Content), &reconcPart); err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "internal: generated Antigravity artifact is not valid JSON", Cause: err}
 	}
 
@@ -810,7 +809,7 @@ func installAntigravity(repoRoot string, force bool) (*InstallReport, error) {
 	if emptyJSONConfig(existing) {
 		merged = reconcPart
 	} else {
-		if err := json.Unmarshal(existing, &merged); err != nil {
+		if err := decodeHostJSON(existing, &merged); err != nil {
 			if !force {
 				return nil, &rerrors.PolicySourceError{
 					Message: target + " is not valid JSON; pass --force to overwrite with a fresh reconc config",
@@ -846,11 +845,11 @@ func installAntigravity(repoRoot string, force bool) (*InstallReport, error) {
 		}
 	}
 
-	out, err := marshalHostJSON(merged)
+	out, err := renderHostJSON(merged, existing)
 	if err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "marshal merged Antigravity hooks", Cause: err}
 	}
-	if writeAction, err := writeGeneratedArtifact(target, string(append(out, '\n')), false, snapshot); err != nil {
+	if writeAction, err := writeGeneratedArtifact(target, string(out), false, snapshot); err != nil {
 		return nil, err
 	} else if writeAction == "unchanged" {
 		action = writeAction

@@ -306,3 +306,49 @@ func hasExactWarning(warnings []string, expected string) bool {
 	}
 	return false
 }
+
+func TestDiscoverStopsAtTheRootOfARepository(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		// marker is what the parent holds, git what the repository has.
+		marker, git         string
+		discovered, governs bool
+	}{
+		{name: "entry document above a repository", marker: "CLAUDE.md", git: "directory"},
+		{name: "policy above a repository", marker: ".reconc.yml", git: "directory", governs: true},
+		{name: "entry document above a linked checkout", marker: "AGENTS.md", git: "file"},
+		{name: "policy above a linked checkout", marker: ".reconc.yml", git: "file", discovered: true, governs: true},
+		{name: "entry document without Git", marker: "AGENTS.md", discovered: true, governs: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			parent := t.TempDir()
+			start := filepath.Join(parent, "code", "sub")
+			if err := os.MkdirAll(start, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(parent, test.marker), []byte("rules: []\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			git := filepath.Join(parent, "code", ".git")
+			var err error
+			switch test.git {
+			case "directory":
+				err = os.Mkdir(git, 0o755)
+			case "file":
+				err = os.WriteFile(git, []byte("gitdir: elsewhere\n"), 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for want, discover := range map[*bool]func(string) (DiscoveryResult, error){&test.discovered: DiscoverPolicyRepo, &test.governs: DiscoverGoverningPolicyRepo} {
+				got, err := discover(start)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Discovered != *want || got.Discovered && got.RepoRoot != parent || !got.Discovered && got.RepoRoot != start {
+					t.Errorf("discovered %t at %s, want %t", got.Discovered, got.RepoRoot, *want)
+				}
+			}
+		})
+	}
+}

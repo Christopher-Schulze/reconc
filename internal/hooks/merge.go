@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -471,7 +472,7 @@ func describeJSONType(v interface{}) string {
 		return "array"
 	case string:
 		return "string"
-	case float64:
+	case float64, json.Number:
 		return "number"
 	case bool:
 		return "boolean"

@@ -522,8 +522,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.githooks/pre-commit",
       "mode": 493,
-      "size": 3665,
-      "sha256": "a65cc69a93fa2f8b4127b84bbc8c96ff4c8d9413f8ce3aa45f66d3f9b513a25e",
+      "size": 3622,
+      "sha256": "626775ddfb598843b7c9a444237d7eb6a2a8d389da4bc33974dcfec9e4eacbe5",
       "ownership": "pack-file"
     },
     {
@@ -744,6 +744,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 780590,
-  "digest": "6fd07707a33c0d000393586950297767d32b9342a4ad1433c0e4487a0a81f997"
+  "total_bytes": 780547,
+  "digest": "8b95c0fc6af0a6b3d61211777ba53ddf060731182072a4b5d514d4d8dc728346"
 }

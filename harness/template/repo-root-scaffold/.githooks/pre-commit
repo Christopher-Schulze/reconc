@@ -106,7 +106,7 @@ find_path_reconc() {
   return 1
 }
 
-if find_path_reconc && reconc_candidate_trusted "$path_reconc"; then
+if find_path_reconc; then
     exec "$path_reconc" ci "$repo_root" --staged
 fi
 
