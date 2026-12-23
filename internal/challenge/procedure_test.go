@@ -83,7 +83,7 @@ func TestExamine(t *testing.T) {
 	}{
 		{name: "no code", change: Change{EditedTests: []string{"a_test"}}, result: NoCodeChange},
 		{name: "noticed, tests only added", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red},
-			result: Supported, calls: []string{"new/new", "old/new", "old/new"}},
+			result: Supported, calls: []string{"new/new", "old/new", "old/new", "new/new"}},
 		{name: "noticed, old tests hold", change: edited, runs: map[string][]Outcome{"new/new": green, "old/new": red, "new/old": green},
 			result: Supported, calls: []string{"new/new", "old/new", "old/new", "new/old"}},
 		{name: "unnoticed", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": green, "canary": red},
@@ -103,6 +103,8 @@ func TestExamine(t *testing.T) {
 		{name: "baseline red", change: edited, runs: map[string][]Outcome{"new/new": green, "old/new": red, "new/old": red, "old/old": red}, result: BaselineRed},
 		{name: "unnoticed on a red baseline", change: edited, runs: map[string][]Outcome{"new/new": green, "old/new": green, "canary": red, "new/old": red, "old/old": red},
 			result: Unnoticed, also: []Result{BaselineRed}},
+		{name: "a failing run spoils the copy", change: plain, runs: map[string][]Outcome{"new/new": {Green, Red}, "old/new": red},
+			result: Inconclusive, reason: ReasonUnstable},
 		{name: "copy is red", change: plain, runs: map[string][]Outcome{"new/new": red}, result: Inconclusive, reason: NotReproduced, calls: []string{"new/new", "new/new"}},
 		{name: "flaky report", change: plain, runs: map[string][]Outcome{"new/new": {Red, Green}}, result: Inconclusive, reason: ReasonUnstable},
 		{name: "flaky with the old code", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": {Red, Green}}, result: Inconclusive, reason: ReasonUnstable},
@@ -152,6 +154,8 @@ func TestGroupOf(t *testing.T) {
 		"app/test_total.py": Tests, "app/contest.py": Code, "app/total.py": Code, "conftest.py": Tests, "web/cart.test.tsx": Tests,
 		"web/__snapshots__/a.snap": Tests, "web/cart.tsx": Code, "package.json": Support, "web/vite.config.ts": Support, "go.sum": Support,
 		"README.md": Documentation, "docs/guide.md": Documentation, ".github/workflows/ci.yml": Support, ".reconc.yml": Support,
+		"spec/parse.go": Code, "internal/fixtures/load.go": Code, "src/spec/parse.ts": Code, "spec/cart_spec.rb": Tests,
+		"spec/support/helper.rb": Tests, "fixtures/order.json": Tests, "test/spec/order.ts": Tests, "src/spec/parse.test.ts": Tests,
 		"tests/helper.sh": Tests, "test.sh": Tests, "bin/run.sh": Code, "latest/latest.go": Code, "setup.py": Support,
 	} {
 		if got := GroupOf(path); got != want {

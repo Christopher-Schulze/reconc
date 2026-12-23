@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,6 +34,9 @@ const (
 	maxProofHeads = 4
 	maxSourceFile = 16 << 20
 )
+
+// errBudgetEnded marks a run that the budget stopped.
+var errBudgetEnded = errors.New("the budget ended")
 
 // Options is one request.
 type Options struct {
@@ -379,16 +384,14 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 	if budget <= 0 {
 		budget = DefaultBudget
 	}
-	limited, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
 	report := Report{Receipt: challenge.Receipt{
 		RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source, State: subject.work.State(),
 		RuleID: subject.rule.ID, RuleDigest: subject.digest, Command: command, Files: subject.groups, StartedAt: time.Now().UTC(),
 	}}
 	if options.Announce != nil {
-		runs := 3
+		runs := 4
 		if len(subject.change.EditedTests) > 0 {
-			runs = 4
+			runs = 5
 		}
 		last := ""
 		if recorded > 0 {
@@ -396,13 +399,13 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 		}
 		options.Announce(fmt.Sprintf("running `%s` about %d times in a private copy (%sbudget %s)", command, runs, last, budget))
 	}
-	statement, err := subject.inCopy(limited, options, &report)
+	statement, err := subject.inCopy(ctx, budget, options, &report)
 	if ctx.Err() != nil {
 		return Report{}, errors.New("interrupted; nothing was recorded")
 	}
 	if err != nil {
 		switch {
-		case limited.Err() != nil:
+		case errors.Is(err, errBudgetEnded):
 			statement = inconclusive(challenge.BudgetReached)
 		case errors.Is(err, errCopyUnavailable):
 			statement = inconclusive(challenge.CopyUnavailable)
@@ -425,8 +428,34 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 	report.Cells, report.Canary, report.Unclassified = statement.Cells, statement.Canary, statement.Unclassified
 	report.Detail, report.OldTestsNotBuilding = statement.Detail, statement.OldTestsNotBuilding
 	report.CompletedAt = time.Now().UTC()
+	keep, err := subject.replaces(report.Receipt, budget)
+	if err != nil {
+		return Report{}, err
+	}
+	if keep != "" {
+		report.Explanation = strings.TrimPrefix(report.Explanation+"; "+keep, "; ")
+		report.Receipt, err = report.Seal()
+		return report, err
+	}
 	report.Receipt, err = challenge.Store(report.Receipt)
 	return report, err
+}
+
+// replaces says why an answer is not recorded, or "" if it is. An answer
+// without a finding must not remove one, and a budget below the default must
+// not stand for a challenge that could not decide.
+func (subject *subject) replaces(receipt challenge.Receipt, budget time.Duration) (string, error) {
+	if receipt.Result != challenge.Inconclusive {
+		return "", nil
+	}
+	if receipt.Reason == challenge.BudgetReached && budget < DefaultBudget {
+		return "not recorded, because the budget was below the default of " + DefaultBudget.String(), nil
+	}
+	earlier, found, err := subject.receipt(receipt.Command, time.Now())
+	if err != nil || !found || earlier.Result == challenge.Inconclusive {
+		return "", err
+	}
+	return "the earlier result " + string(earlier.Result) + " for this content stays", nil
 }
 
 func inconclusive(reason challenge.Reason) challenge.Statement {
@@ -436,7 +465,8 @@ func inconclusive(reason challenge.Reason) challenge.Statement {
 }
 
 // inCopy makes the private copy, runs the procedure in it and removes it.
-func (subject *subject) inCopy(ctx context.Context, options Options, report *Report) (statement challenge.Statement, resultErr error) {
+// The budget starts when no other challenge of the repository is running.
+func (subject *subject) inCopy(ctx context.Context, budget time.Duration, options Options, report *Report) (statement challenge.Statement, resultErr error) {
 	checkout, err := git(ctx, subject.root, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return statement, err
@@ -451,6 +481,13 @@ func (subject *subject) inCopy(ctx context.Context, options Options, report *Rep
 		return statement, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, private.close()) }()
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer func() {
+		if resultErr != nil && ctx.Err() != nil {
+			resultErr = fmt.Errorf("%w: %w", errBudgetEnded, resultErr)
+		}
+		cancel()
+	}()
 	if err := private.fill(ctx, checkout); err != nil {
 		return statement, err
 	}
@@ -463,19 +500,35 @@ func (subject *subject) inCopy(ctx context.Context, options Options, report *Rep
 	if err != nil {
 		return statement, fmt.Errorf("%w: %w", errCopyUnavailable, err)
 	}
+	// A filter such as Git LFS that is set up outside of the repository makes
+	// equal files look different to Git here.
+	different = slices.DeleteFunc(different, func(path string) bool {
+		return sameFile(filepath.Join(subject.root, filepath.FromSlash(path)), filepath.Join(directory, filepath.FromSlash(path)))
+	})
 	if len(different) > 0 {
 		// An edit during the copy is found again by the comparison at the end.
 		return statement, fmt.Errorf("%w: %s differs from the original", errCopyUnavailable, different[0])
 	}
+	present := slices.Collect(maps.Keys(subject.work.State().Paths))
+	for index := range present {
+		present[index] = path.Join(filepath.ToSlash(below), present[index])
+	}
+	if err := private.moveLinks(ctx, checkout, present); err != nil {
+		return statement, fmt.Errorf("%w: %w", errCopyUnavailable, err)
+	}
+	moved := func(target string) string { return movedPath(checkout, private.checkout, target) }
 	space := &workspace{
-		directory: directory, command: strings.ReplaceAll(report.Command, checkout, private.checkout),
+		directory: directory, command: movedText(checkout, private.checkout, report.Command),
 		environment: copyEnvironment(os.Environ(), checkout, private.checkout, directory),
 		checks:      buildChecks(directory, report.Command, options.Build, pathsOf(subject.code)),
 	}
-	if space.code, err = prepareVersions(ctx, directory, filepath.Join(private.home, "code"), subject.base.Commit, subject.code); err != nil {
+	for index := range space.checks {
+		space.checks[index].command = movedText(checkout, private.checkout, space.checks[index].command)
+	}
+	if space.code, err = prepareVersions(ctx, directory, filepath.Join(private.home, "code"), subject.base.Commit, subject.code, moved); err != nil {
 		return statement, err
 	}
-	if space.tests, err = prepareVersions(ctx, directory, filepath.Join(private.home, "tests"), subject.base.Commit, subject.tests); err != nil {
+	if space.tests, err = prepareVersions(ctx, directory, filepath.Join(private.home, "tests"), subject.base.Commit, subject.tests, moved); err != nil {
 		return statement, err
 	}
 	if space.lines, err = space.code.split(ctx); err != nil {

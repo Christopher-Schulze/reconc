@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -91,6 +90,9 @@ func (space *workspace) test(ctx context.Context) (challenge.Run, error) {
 }
 
 func (space *workspace) Builds(ctx context.Context, arrangement challenge.Arrangement) (built, known bool, err error) {
+	if arrangement.Without != nil && space.code.blocked(*arrangement.Without) {
+		return false, true, nil
+	}
 	if len(space.checks) == 0 {
 		return false, false, nil
 	}
@@ -200,11 +202,7 @@ func copyEnvironment(environment []string, original, target, directory string) [
 		}
 		parts := strings.Split(value, string(os.PathListSeparator))
 		for index, part := range parts {
-			if filepath.IsAbs(part) && inside(original, part) {
-				if relative, err := filepath.Rel(original, part); err == nil {
-					parts[index] = filepath.Join(target, relative)
-				}
-			}
+			parts[index] = movedPath(original, target, part)
 		}
 		moved = append(moved, name+"="+strings.Join(parts, string(os.PathListSeparator)))
 	}

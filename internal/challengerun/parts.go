@@ -73,9 +73,9 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			continue
 		}
 		oldLines, newLines := splitLines(oldBody), splitLines(newBody)
-		testsFrom := rustTestsFrom(name, newLines)
+		tests := rustTestModules(name, newLines)
 		for _, one := range found {
-			if one.newStart >= testsFrom {
+			if slices.ContainsFunc(tests, func(module lineRange) bool { return one.newStart >= module.from && one.newStart <= module.to }) {
 				continue
 			}
 			size := one.newSize
@@ -87,6 +87,8 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			added := newLines[lineIndex(one.newStart, one.newSize):][:one.newSize]
 			code := size
 			switch {
+			case insideBackticks(name, newBody, lineIndex(one.newStart, one.newSize)):
+				// White space and comment signs are content there.
 			case sameLayoutFree(name, removed, added):
 				code = 0
 			case one.newSize > 0:
@@ -133,10 +135,10 @@ func lineIndex(start, size int) int {
 }
 
 func (versions *versions) read(version, name string) ([]byte, bool, error) {
-	source := versions.stored(version, name)
-	if noFile(source) {
+	if versions.missing(version, name) {
 		return nil, false, nil
 	}
+	source := versions.stored(version, name)
 	info, err := os.Lstat(source)
 	if err != nil {
 		return nil, false, err
@@ -150,7 +152,8 @@ func (versions *versions) read(version, name string) ([]byte, bool, error) {
 }
 
 // hunks asks Git for the changed lines of every file that exists in both
-// versions as text.
+// versions as text. A file that became a link, or the reverse, has none: Git
+// lists it once but prints two patches for it.
 func (versions *versions) hunks(ctx context.Context) (map[string][]hunk, error) {
 	for _, version := range []string{"old", "new"} {
 		if err := os.MkdirAll(filepath.Join(versions.store, version), 0o700); err != nil {
@@ -158,7 +161,7 @@ func (versions *versions) hunks(ctx context.Context) (map[string][]hunk, error) 
 		}
 	}
 	compare := func(arguments ...string) ([]byte, error) {
-		arguments = append([]string{"diff", "--no-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv"}, arguments...)
+		arguments = append([]string{"diff", "--no-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=M"}, arguments...)
 		output, err := boundedexec.Output(gitexec.CommandContext(ctx, versions.store, nil, append(arguments, "old", "new")...), maxGitOutput)
 		var exit *exec.ExitError
 		if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
@@ -247,13 +250,41 @@ func countLines(body []byte) int { return len(splitLines(body)) }
 
 func isText(body []byte) bool { return bytes.IndexByte(body[:min(len(body), 8000)], 0) < 0 }
 
-func rustTestsFrom(name string, lines [][]byte) int {
-	if path.Ext(name) == ".rs" {
-		for index, line := range lines {
-			if bytes.Contains(line, []byte(challenge.RustTestMarker)) {
-				return index + 1
+// lineRange is a range of lines that count from one.
+type lineRange struct{ from, to int }
+
+// rustTestModules finds the test modules inside a Rust file. The marker also
+// stands before single functions and imports, and code follows those.
+func rustTestModules(name string, lines [][]byte) []lineRange {
+	if path.Ext(name) != ".rs" {
+		return nil
+	}
+	var modules []lineRange
+	for index := 0; index < len(lines); index++ {
+		before, after, found := strings.Cut(string(lines[index]), challenge.RustTestMarker)
+		if !found || strings.TrimSpace(before) != "" {
+			continue
+		}
+		head := index
+		item := strings.TrimSpace(after)
+		for (item == "" || strings.HasPrefix(item, "#[") || strings.HasPrefix(item, "//")) && head+1 < len(lines) {
+			head++
+			item = strings.TrimSpace(string(lines[head]))
+		}
+		words := strings.Fields(item)
+		if len(words) > 0 && strings.HasPrefix(words[0], "pub") {
+			words = words[1:]
+		}
+		if len(words) < 2 || words[0] != "mod" || strings.HasSuffix(words[1], ";") {
+			continue
+		}
+		end := head
+		if !strings.HasSuffix(item, "}") {
+			for end++; end < len(lines) && !strings.HasPrefix(string(lines[end]), before+"}"); end++ {
 			}
 		}
+		modules = append(modules, lineRange{from: index + 1, to: end + 1})
+		index = end
 	}
-	return len(lines) + 2
+	return modules
 }

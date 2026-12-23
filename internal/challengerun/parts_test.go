@@ -237,6 +237,27 @@ func TestNoise(t *testing.T) {
 	}
 }
 
+func TestRustTestModules(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		body string
+		want []lineRange
+	}{
+		"module at the end":     {"fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n", []lineRange{{2, 5}}},
+		"code after the module": {"#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn a() {}\n", []lineRange{{1, 4}}},
+		"on one line":           {"#[cfg(test)] mod tests {}\nfn a() {}\n", []lineRange{{1, 1}}},
+		"more attributes":       {"#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod tests {\n}\n", []lineRange{{1, 4}}},
+		"an import":             {"#[cfg(test)]\nuse std::fs;\nfn a() {}\n", nil},
+		"a function":            {"#[cfg(test)]\nfn helper() {}\nfn a() {}\n", nil},
+		"a module elsewhere":    {"#[cfg(test)]\nmod tests;\nfn a() {}\n", nil},
+		"inside a module":       {"mod a {\n    #[cfg(test)]\n    mod tests {\n        fn t() {\n        }\n    }\n    fn b() {}\n}\n", []lineRange{{2, 6}}},
+	} {
+		if got := rustTestModules("lib.rs", splitLines([]byte(test.body))); !slices.Equal(got, test.want) {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+}
+
 func TestShortBudgetKeepsFinishedParts(t *testing.T) {
 	t.Parallel()
 	base, change := files{"test.sh": "sleep 0.5\nsh a.sh\n"}, files{}

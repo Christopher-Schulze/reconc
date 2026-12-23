@@ -159,6 +159,14 @@ func decide(change Change, statement Statement) Statement {
 			statement.Canary = CanaryNotLoaded
 		}
 	}
+	if cells.NewNew.Outcome != Green {
+		// Nothing holds if the reported state itself does not stay green.
+		statement.Result, statement.Reason = Inconclusive, reasonFrom(change, Cells{NewNew: cells.NewNew})
+		if cells.NewNew.Outcome == NotRun {
+			statement.Reason = BudgetReached
+		}
+		return statement
+	}
 	oldTestsLost := len(statement.OldTestsNotBuilding) > 0
 	oldTestsHold := len(change.EditedTests) == 0 || cells.NewOld.Outcome == Green || cells.NewOld.Outcome == NoBuild
 	add(ExpectationsChanged, cells.NewOld.Outcome == Red && cells.OldOld.Outcome == Green)

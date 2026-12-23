@@ -4,13 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/pelletier/go-toml/v2"
@@ -22,6 +26,8 @@ const (
 	maxWorkspacePackages  = 4096
 	maxWorkspaceDirectory = 20000
 	maxWorkspacePatterns  = 512
+	maxWorkspaceGoFiles   = 50000
+	maxGoFileBytes        = 64 << 20
 )
 
 // WorkspacePackage is one member of a workspace.
@@ -37,7 +43,7 @@ type WorkspacePackage struct {
 }
 
 // Workspace is the dependency graph of the packages below one directory. It
-// comes from manifests alone.
+// comes from manifests, for Go also from the imports.
 type Workspace struct {
 	// Directory holds the workspace manifests, relative to the repository.
 	Directory string
@@ -356,8 +362,83 @@ func (loader *workspaceLoader) goWork() error {
 	if !slices.Contains(members, directory) {
 		loader.workspace.virtual = append(loader.workspace.virtual, "go")
 	}
+	if err := loader.goImports(packages); err != nil {
+		return err
+	}
 	loader.workspace.Packages = append(loader.workspace.Packages, packages...)
 	return nil
+}
+
+// goImports adds the members that the Go files of a module import. In workspace
+// mode Go resolves such an import although no go.mod names it.
+func (loader *workspaceLoader) goImports(packages []WorkspacePackage) error {
+	if len(packages) < 2 {
+		return nil
+	}
+	var files atomic.Int64
+	failures := make([]error, len(packages))
+	var group sync.WaitGroup
+	next := make(chan int)
+	for range min(8, runtime.GOMAXPROCS(0), len(packages)) {
+		group.Go(func() {
+			for index := range next {
+				failures[index] = loader.moduleImports(packages, index, &files)
+			}
+		})
+	}
+	for index := range packages {
+		next <- index
+	}
+	close(next)
+	group.Wait()
+	return errors.Join(failures...)
+}
+
+func (loader *workspaceLoader) moduleImports(packages []WorkspacePackage, index int, files *atomic.Int64) error {
+	one := &packages[index]
+	directory := filepath.Join(loader.root, filepath.FromSlash(one.Root))
+	known := map[string]bool{}
+	return filepath.WalkDir(directory, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			base := entry.Name()
+			if name != directory && (base == "vendor" || base == "testdata" || base == "node_modules" || strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") ||
+				regularFile(filepath.Join(name, "go.mod"))) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		if files.Add(1) > maxWorkspaceGoFiles {
+			return fmt.Errorf("the Go workspace has more than %d files", maxWorkspaceGoFiles)
+		}
+		body, err := boundedio.ReadRegularFile(name, maxGoFileBytes)
+		if err != nil {
+			return fmt.Errorf("read the imports of %s: %w", name, err)
+		}
+		// A file that is broken further down still shows its imports.
+		parsed, _ := parser.ParseFile(token.NewFileSet(), name, body, parser.ImportsOnly)
+		if parsed == nil {
+			return nil
+		}
+		for _, imported := range parsed.Imports {
+			target, err := strconv.Unquote(imported.Path.Value)
+			if err != nil || known[target] {
+				continue
+			}
+			known[target] = true
+			for other := range packages {
+				if other != index && (target == packages[other].Name || strings.HasPrefix(target, packages[other].Name+"/")) {
+					one.dependencies = append(one.dependencies, packages[other].Name)
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // goModule reads the module name and every required or replaced module.

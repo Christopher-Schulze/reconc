@@ -46,6 +46,24 @@ func countNoise(name string, body []byte, from, size int) int {
 	return noise
 }
 
+// Languages in which a string between backticks spans lines.
+var backtickStrings = []string{".cjs", ".cts", ".go", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"}
+
+// insideBackticks reports whether a line starts inside such a string.
+func insideBackticks(name string, body []byte, line int) bool {
+	if !slices.Contains(backtickStrings, path.Ext(name)) {
+		return false
+	}
+	count := 0
+	for index, raw := range splitLines(body) {
+		if index == line {
+			break
+		}
+		count += bytes.Count(raw, []byte("`"))
+	}
+	return count%2 == 1
+}
+
 // commentLine reports whether a line is nothing but a comment, and whether a
 // block comment continues after it.
 func commentLine(extension, line string, inside bool) (comment, continues bool) {

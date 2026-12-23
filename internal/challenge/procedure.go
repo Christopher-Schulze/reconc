@@ -54,6 +54,9 @@ func Examine(ctx context.Context, change Change, workspace Workspace, detail boo
 	if err := examination.run(change, detail); err != nil {
 		return Statement{}, err
 	}
+	if err := examination.control(); err != nil {
+		return Statement{}, err
+	}
 	if ctx.Err() != nil {
 		statement.Reason = BudgetReached
 	}
@@ -64,6 +67,27 @@ type examination struct {
 	ctx       context.Context
 	workspace Workspace
 	statement *Statement
+	// red is true while no green run followed the last red one.
+	red bool
+}
+
+// control runs the unchanged state again if the last run was red. A failing
+// run can leave something behind that makes every later one fail; then none of
+// them says anything about the change.
+func (e *examination) control() error {
+	if !e.red || e.statement.Cells.NewNew.Outcome != Green || e.ctx.Err() != nil {
+		return nil
+	}
+	run, err := e.workspace.Test(e.ctx, Arrangement{})
+	if err != nil {
+		return err
+	}
+	e.statement.Cells.NewNew.Runs++
+	e.statement.Cells.NewNew.Millis += run.Duration.Milliseconds()
+	if e.ctx.Err() == nil && run.Outcome != Green {
+		e.statement.Cells.NewNew.Outcome = Unstable
+	}
+	return nil
 }
 
 func (e *examination) run(change Change, detail bool) error {
@@ -154,6 +178,7 @@ func (e *examination) previousTestsOneByOne(tests []string) error {
 
 // combination runs one combination and tells a failed build from failed tests.
 func (e *examination) combination(cell *Cell, arrangement Arrangement) error {
+	before := e.red
 	if err := e.once(cell, arrangement); err != nil || cell.Outcome != Red || e.ctx.Err() != nil {
 		return err
 	}
@@ -165,7 +190,8 @@ func (e *examination) combination(cell *Cell, arrangement Arrangement) error {
 		cell.Outcome = Timeout
 		return nil
 	case known && !built:
-		cell.Outcome = NoBuild
+		// No test ran, so this red decides nothing.
+		cell.Outcome, e.red = NoBuild, before
 		return nil
 	}
 	e.statement.Unclassified = e.statement.Unclassified || !known
@@ -214,5 +240,6 @@ func (e *examination) test(cell *Cell, arrangement Arrangement) (Outcome, error)
 	}
 	cell.Runs++
 	cell.Millis += run.Duration.Milliseconds()
+	e.red = run.Outcome == Red || e.red && run.Outcome != Green
 	return run.Outcome, nil
 }

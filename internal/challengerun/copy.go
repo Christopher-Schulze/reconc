@@ -1,7 +1,9 @@
 package challengerun
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -86,6 +88,103 @@ func (private *privateCopy) fill(ctx context.Context, checkout string) error {
 		return fmt.Errorf("%w: %w", errCopyUnavailable, err)
 	}
 	return nil
+}
+
+// moveLinks points links with an absolute target inside the checkout into the
+// copy. Tests would read the original through them.
+func (private *privateCopy) moveLinks(ctx context.Context, checkout string, changed []string) error {
+	output, err := git(ctx, private.checkout, "ls-files", "-s", "-z")
+	if err != nil {
+		return err
+	}
+	links := changed
+	for _, entry := range strings.Split(output, "\x00") {
+		if mode, path, found := strings.Cut(entry, "\t"); found && strings.HasPrefix(mode, "120000 ") {
+			links = append(links, path)
+		}
+	}
+	root, err := os.OpenRoot(private.checkout)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for _, path := range links {
+		target, err := root.Readlink(filepath.FromSlash(path))
+		if err != nil {
+			// The index names a link that is gone or something else by now.
+			continue
+		}
+		if moved := movedPath(checkout, private.checkout, target); moved != target {
+			if err := errors.Join(root.Remove(filepath.FromSlash(path)), root.Symlink(moved, filepath.FromSlash(path))); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// movedPath leads an absolute path inside the original into the copy.
+func movedPath(original, target, path string) string {
+	if !filepath.IsAbs(path) || !inside(original, path) {
+		return path
+	}
+	relative, err := filepath.Rel(original, path)
+	if err != nil {
+		return path
+	}
+	return filepath.Join(target, relative)
+}
+
+// movedText does the same for every path in a command. A longer name that only
+// starts like the original is another path.
+func movedText(original, target, text string) string {
+	name := func(letter byte) bool {
+		return letter == '_' || letter == '-' || letter == '.' || letter >= '0' && letter <= '9' ||
+			letter >= 'a' && letter <= 'z' || letter >= 'A' && letter <= 'Z' || letter >= 0x80
+	}
+	var moved strings.Builder
+	for {
+		index := strings.Index(text, original)
+		if index < 0 {
+			return moved.String() + text
+		}
+		end := index + len(original)
+		moved.WriteString(text[:index])
+		if index > 0 && name(text[index-1]) || end < len(text) && name(text[end]) {
+			moved.WriteString(original)
+		} else {
+			moved.WriteString(target)
+		}
+		text = text[end:]
+	}
+}
+
+// sameFile compares two files without any filter Git would apply.
+func sameFile(first, second string) bool {
+	before, beforeErr := os.Lstat(first)
+	after, afterErr := os.Lstat(second)
+	if beforeErr != nil || afterErr != nil {
+		return errors.Is(beforeErr, fs.ErrNotExist) && errors.Is(afterErr, fs.ErrNotExist)
+	}
+	if before.IsDir() && after.IsDir() {
+		// The files below it are listed by their own paths.
+		return true
+	}
+	if before.Mode() != after.Mode() || !before.Mode().IsRegular() || before.Size() != after.Size() {
+		return false
+	}
+	digest := func(path string) ([]byte, error) {
+		file, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		hash := sha256.New()
+		_, err = io.Copy(hash, file)
+		return hash.Sum(nil), errors.Join(err, file.Close())
+	}
+	one, oneErr := digest(first)
+	other, otherErr := digest(second)
+	return oneErr == nil && otherErr == nil && bytes.Equal(one, other)
 }
 
 func inside(directory, path string) bool {

@@ -83,6 +83,14 @@ func TestWorkspaceAffectedPackages(t *testing.T) {
 		{"cargo outside", cargoWorkspaceFiles, "cargo", []string{"crates/skipped/src/lib.rs"}, "", "crates/skipped/src/lib.rs"},
 		{"go dependents", goWorkspaceFiles, "go", []string{"core/core.go"}, "example.com/api example.com/cli example.com/core", ""},
 		{"go leaf", goWorkspaceFiles, "go", []string{"cli/main.go"}, "example.com/cli", ""},
+		{"go import without require", map[string]string{
+			"go.work": "use (\n./lib\n./app\n./tool\n./library\n)\n", "lib/go.mod": "module example.com/lib\n", "app/go.mod": "module example.com/app\n",
+			"tool/go.mod": "module example.com/tool\n", "library/go.mod": "module example.com/library\n",
+			"app/sub/app_test.go": "package app\n\nimport \"example.com/lib/part\"\n\nbroken {",
+			"tool/tool.go":        "package tool\n\nimport _ \"example.com/library\"\n// example.com/lib\n",
+			"tool/testdata/a.go":  "package a\n\nimport _ \"example.com/lib\"\n",
+			"tool/other/go.mod":   "module example.com/other\n", "tool/other/a.go": "package a\n\nimport _ \"example.com/lib\"\n",
+		}, "go", []string{"lib/part/part.go"}, "example.com/app example.com/lib", ""},
 		{"go outside", goWorkspaceFiles, "go", []string{"outside/main.go"}, "", "outside/main.go"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

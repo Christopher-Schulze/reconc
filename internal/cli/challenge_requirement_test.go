@@ -113,6 +113,9 @@ func TestChallengeRequirementDecisionTable(t *testing.T) {
 		}, run, challenge.ExpectationsChanged, true, "The previous tests fail on your code and only the edited ones pass."},
 		{"inconclusive", func(lab *contentLab) {
 			lab.edit("src/total.sh", plusTotal)
+			// Green only in the repository itself, so the copy cannot repeat it.
+			lab.edit("src/tests/one.sh", "test \"$(pwd -P)\" = \"$(cat .git/place)\"\n")
+			lab.sh("pwd -P > .git/place")
 		}, run, challenge.Inconclusive, false, "the challenge could not decide"},
 	} {
 		for _, mode := range []string{"warn", "block"} {
@@ -121,11 +124,7 @@ func TestChallengeRequirementDecisionTable(t *testing.T) {
 				test.prepare(lab)
 				lab.bash(contentCheck, nil)
 				if test.run {
-					arguments := []string{"--json"}
-					if test.result == challenge.Inconclusive {
-						arguments = append(arguments, "--budget", "1ms")
-					}
-					text, _ := lab.challenge(arguments...)
+					text, _ := lab.challenge("--json")
 					var report struct {
 						Result challenge.Result `json:"result"`
 						Reason challenge.Reason `json:"reason"`

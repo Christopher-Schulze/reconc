@@ -535,7 +535,7 @@ func TestVersionsReturnEveryByte(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, err := prepareVersions(context.Background(), project.root, filepath.Join(t.TempDir(), "store"), base, changed)
+	kept, err := prepareVersions(context.Background(), project.root, filepath.Join(t.TempDir(), "store"), base, changed, func(target string) string { return target })
 	if err != nil {
 		t.Fatal(err)
 	}

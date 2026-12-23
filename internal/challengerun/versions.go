@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -50,6 +51,8 @@ func contentOf(side challenge.Side) content {
 type versions struct {
 	// root is the policy root inside the copy.
 	root string
+	// moved leads the target of a symbolic link into the copy.
+	moved func(target string) string
 	// store holds the directories "new" and "old" of one half of the change.
 	store string
 	paths []string
@@ -63,8 +66,15 @@ type versions struct {
 
 // prepareVersions takes the new content from the copy and the old content from
 // the base.
-func prepareVersions(ctx context.Context, root, store, base string, files []changedFile) (*versions, error) {
-	prepared := &versions{root: root, store: store, paths: pathsOf(files), present: map[string]content{}}
+func prepareVersions(ctx context.Context, root, store, base string, files []changedFile, moved func(string) string) (*versions, error) {
+	prepared := &versions{root: root, store: store, moved: moved, paths: pathsOf(files), present: map[string]content{}}
+	for _, path := range prepared.paths {
+		// Git would replace a link that is not part of this half, and the new
+		// state could not come back.
+		if link := linkAbove(root, path); link != "" && !slices.Contains(prepared.paths, link) {
+			return nil, fmt.Errorf("%w: %s is below the symbolic link %s", errCopyUnavailable, path, link)
+		}
+	}
 	var inBase []string
 	for _, file := range files {
 		if info, err := os.Lstat(prepared.inCopy(file.path)); err == nil && info.ModTime().After(prepared.lastStamp) {
@@ -112,15 +122,44 @@ func (versions *versions) inCopy(path string) string {
 	return filepath.Join(versions.root, filepath.FromSlash(path))
 }
 
+// linkAbove returns the first directory of a path below root that is a symbolic
+// link. Such a link can lead out of the copy, so nothing below it is read or
+// written.
+func linkAbove(root, path string) string {
+	for index, letter := range path {
+		if letter != '/' {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path[:index]))); err != nil {
+			return ""
+		} else if info.Mode()&fs.ModeSymlink != 0 {
+			return path[:index]
+		}
+	}
+	return ""
+}
+
+// absent reports whether the copy holds no file at the path itself.
+func (versions *versions) absent(path string) bool {
+	return linkAbove(versions.root, path) != "" || noFile(versions.inCopy(path))
+}
+
+// missing reports whether a stored version has no such file.
+func (versions *versions) missing(version, path string) bool {
+	return linkAbove(filepath.Join(versions.store, version), path) != "" || noFile(versions.stored(version, path))
+}
+
 // keep stores the content the copy holds now.
 func (versions *versions) keep(version, path string) error {
-	source := versions.inCopy(path)
-	if noFile(source) {
+	if versions.absent(path) {
 		return nil
 	}
-	target := versions.stored(version, path)
+	source, target := versions.inCopy(path), versions.stored(version, path)
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
+	}
+	if link, err := os.Readlink(source); err == nil {
+		return os.Symlink(versions.moved(link), target)
 	}
 	return copyOne(source, target)
 }
@@ -155,10 +194,10 @@ func copyOne(source, target string) error {
 
 // clear removes a file and the directories that only it kept alive.
 func (versions *versions) clear(path string) error {
-	full := versions.inCopy(path)
-	if noFile(full) {
+	if versions.absent(path) {
 		return nil
 	}
+	full := versions.inCopy(path)
 	if err := os.Remove(full); err != nil {
 		return err
 	}
@@ -207,13 +246,23 @@ func (versions *versions) put(wanted func(path string) content) error {
 	return nil
 }
 
-// source names the stored file behind a content.
-func (versions *versions) source(path string, wanted content) string {
-	stored := "new"
+// name is the stored version behind a content.
+func (wanted content) name() string {
 	if wanted.version == oldVersion {
-		stored = "old"
+		return "old"
 	}
-	return versions.stored(stored, path)
+	return "new"
+}
+
+// blocked reports whether a removed file cannot come back alone, because a new
+// file stands where its directory was, or a new directory where it was.
+func (versions *versions) blocked(part challenge.Part) bool {
+	if part.Kind != challenge.PartFile || versions.missing("old", part.Path) {
+		return false
+	}
+	return slices.ContainsFunc(versions.paths, func(path string) bool {
+		return (strings.HasPrefix(path, part.Path+"/") || strings.HasPrefix(part.Path, path+"/")) && !versions.missing("new", path)
+	})
 }
 
 // intact reports whether the copy still holds what was put there. Only whole
@@ -223,9 +272,9 @@ func (versions *versions) intact(path string) bool {
 	if present.version != newVersion && present.version != oldVersion {
 		return true
 	}
-	source, target := versions.source(path, present), versions.inCopy(path)
-	if noFile(source) || noFile(target) {
-		return noFile(source) == noFile(target)
+	source, target := versions.stored(present.name(), path), versions.inCopy(path)
+	if missing, absent := versions.missing(present.name(), path), versions.absent(path); missing || absent {
+		return missing == absent
 	}
 	before, beforeErr := os.Lstat(source)
 	after, afterErr := os.Lstat(target)
@@ -246,9 +295,12 @@ func (versions *versions) write(path string, wanted content) error {
 	if wanted.version == partialVersion && wanted.part.Kind == challenge.PartFile {
 		wanted = content{version: oldVersion}
 	}
-	source := versions.source(path, wanted)
-	if noFile(source) {
+	if versions.missing(wanted.name(), path) {
 		return nil
+	}
+	source := versions.stored(wanted.name(), path)
+	if link := linkAbove(versions.root, path); link != "" {
+		return fmt.Errorf("%w: a test replaced %s by a symbolic link", errCopyUnavailable, link)
 	}
 	target := versions.inCopy(path)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {

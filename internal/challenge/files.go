@@ -26,8 +26,16 @@ const (
 const RustTestMarker = "#[cfg(test)]"
 
 var testDirectories = map[string]bool{
-	"test": true, "tests": true, "testdata": true, "__tests__": true, "__snapshots__": true, "spec": true, "specs": true, "fixtures": true, "e2e": true,
+	"test": true, "tests": true, "testdata": true, "__tests__": true, "__snapshots__": true, "e2e": true,
 }
+
+// These names also stand for production code, such as the parser of a
+// specification. They count unless the file is Go, whose tests have a name of
+// their own, or lies in a directory for production code.
+var (
+	ambiguousTestDirectories = map[string]bool{"spec": true, "specs": true, "fixtures": true}
+	productionDirectories    = map[string]bool{"src": true, "lib": true, "internal": true, "pkg": true, "cmd": true, "app": true}
+)
 
 var testNames = []string{
 	"*_test.*", "test_*.*", "*.test.*", "*.spec.*", "*_spec.*", "*.bats", "*.snap", "conftest.py", "test.sh", "tests.sh", "tests.py",
@@ -50,10 +58,12 @@ var documentationNames = []string{"*.md", "*.mdx", "*.rst", "*.adoc", "LICENSE*"
 func GroupOf(name string, contents ...[]byte) Group {
 	base := path.Base(name)
 	directories := strings.Split(path.Dir(name), "/")
+	production := strings.HasSuffix(base, ".go")
 	for _, directory := range directories {
-		if testDirectories[directory] {
+		if testDirectories[directory] || ambiguousTestDirectories[directory] && !production {
 			return Tests
 		}
+		production = production || productionDirectories[directory]
 	}
 	switch {
 	case matchesAny(testNames, base):

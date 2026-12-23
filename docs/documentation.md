@@ -3447,7 +3447,9 @@ tests and runs the recorded test command on combinations of old and new:
 Two combinations that run the same tests differ only in the code. If the new
 code passes and the old code fails, a test notices the change; if both pass,
 none does. The method needs no knowledge of the language, only deterministic
-tests, so every failure that decides a result is repeated once.
+tests, so every failure that decides a result is repeated once. If the last run failed,
+the unchanged new state runs once more: a failing run can leave something behind
+that makes every later one fail, and the answer is then `inconclusive`.
 
 - **Order.** First the new code with the new tests, as a check of the copy. Then
   the old code with the new tests. If that passes, the changed files are made
@@ -3469,10 +3471,11 @@ tests, so every failure that decides a result is repeated once.
   Every answer names it.
 - **File roles.** Tests are recognized by common names and directories, such as
   `*_test.go`, `test_*.py`, `*.spec.ts`, `tests/`, `testdata/`, and
-  `__snapshots__/`. Dependency manifests, lockfiles, and tool configuration keep
+  `__snapshots__/`. `spec/`, `specs/`, and `fixtures/` count too, except for Go
+  files and below a directory for production code such as `src/`. Dependency manifests, lockfiles, and tool configuration keep
   their new content and are named as not challenged. A Rust file with a
-  `#[cfg(test)]` module holds both halves, so only its parts above that module
-  are taken back.
+  `#[cfg(test)]` module holds both halves, so only its parts outside of that
+  module are taken back.
 - **Build failures.** A combination that does not compile says nothing about the
   tests. Go is checked with `go vet`, Rust with `cargo check --tests`,
   TypeScript with the project's own `tsc --noEmit`, and pytest with its
@@ -3511,7 +3514,9 @@ elsewhere up to 500 MB are copied if 2 GB of disk space stay free. The
 repository's files, index, refs, and Git configuration are never written. A
 linked worktree or a submodule gets a Git directory of its own that only reads
 the original objects. `PWD`, and paths into the repository in environment
-variables, point to the copy. Git variables of a surrounding hook are removed.
+variables, in the commands, and in symbolic links, point to the copy. A changed
+file below a symbolic link that the change does not contain ends as
+`copy_unavailable`, because the link can lead to other files of the user. Git variables of a surrounding hook are removed.
 Each repository has one copy path, guarded by a lock and removed on every exit.
 A timeout, an interrupt, and the death of Reconc end the whole process group.
 
@@ -3524,7 +3529,9 @@ is reported as `not_loaded`.
 
 **Receipt.** The answer is stored for 24 hours with the base, the exact content,
 the rule, the command, and the outcome of each combination, but without source
-text or test output. `reconc done` shows a receipt for the present content in
+text or test output. An `inconclusive` answer never replaces a conclusive one for
+the same content, and it is not stored if a budget below the default ended it.
+Waiting for another challenge of the repository costs no budget. `reconc done` shows a receipt for the present content in
 one line. No hook starts a challenge.
 
 #### Require a challenge
@@ -3751,10 +3758,11 @@ content: the changed packages and all that depend on them, directly or not. The
 runs may be separate. A later change makes only the runs of the packages it
 affects stale. The advice names the missing packages and one command for them.
 
-- **Graph.** Read from manifests alone, without a package manager: npm, Yarn, Bun,
+- **Graph.** Read from the files alone, without a package manager: npm, Yarn, Bun,
   and pnpm workspaces; Cargo workspaces including path dependencies; `go.work`
-  modules with requirements and local replacements. The workspace root is the
-  directory in which the rule's command runs.
+  modules with requirements, local replacements, and the imports of their Go
+  files, because workspace mode resolves an import that no `go.mod` names. The
+  workspace root is the directory in which the rule's command runs.
 - **Shared files.** A change of the root manifest or workspace file affects every
   package. A lockfile does so only when no package manifest changed with it.
 - **Known commands.** The root `test` script; `npm` with `-w` or `--workspaces`;
