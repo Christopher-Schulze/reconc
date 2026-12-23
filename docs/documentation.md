@@ -3495,7 +3495,9 @@ each run of changed lines is taken back alone, the largest first:
 The change is `supported` if every checked part is noticed, `partly_unnoticed` if
 only some are, and `unnoticed` if none is. The answer always says how many of the
 changed code lines were checked, and a `supported` with less than half of them
-says so first. Blank lines, full-line comments, and changes of layout only are
+says so first. `unnoticed` and `not_loaded` then speak only of what could be
+checked. If the previous tests fail on the new code and the budget ends before
+they ran on the old code, the answer says that this comparison is open. Blank lines, full-line comments, and changes of layout only are
 left out. If the previous tests no longer build with the new code, their files
 are tried one by one; the rest is named and is not a finding, because a changed
 interface causes it as well. A part can also be noticed because the halves of a

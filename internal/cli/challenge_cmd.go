@@ -101,6 +101,13 @@ var challengeStatements = map[challenge.Result]string{
 	challenge.OldTestsDoNotBuild:  "the previous tests no longer build with your code",
 }
 
+// challengePartStatements replace the statement when the old code as a whole
+// did not run with the new tests, so that only parts of the change answered.
+var challengePartStatements = map[challenge.Result]string{
+	challenge.NotLoaded: "the test command never loads the files that could be checked",
+	challenge.Unnoticed: "no test notices the lines that could be checked",
+}
+
 var challengeAdvice = map[challenge.Result]string{
 	challenge.ExpectationsChanged: "Correct if the required behavior changed. Otherwise restore the expectation.",
 	challenge.NotLoaded:           "Run the test that covers these files, or check that the command tests this checkout.",
@@ -146,6 +153,9 @@ func challengeHeadline(report challengerun.Report) string {
 	statement := challengeStatements[report.Result]
 	if report.Result == challenge.Inconclusive {
 		statement = challengeReasons[report.Reason]
+	}
+	if text := challengePartStatements[report.Result]; text != "" && report.Cells.OldNew.Outcome != challenge.Green {
+		statement = text
 	}
 	if detail := report.Detail; detail != nil {
 		size := fmt.Sprintf("checked %d of %d changed code lines", detail.CheckedLines, detail.CodeLines)
@@ -225,6 +235,9 @@ func challengeNotes(report challengerun.Report) []string {
 			note += ": " + boundedNames(report.OldTestsNotBuilding)
 		}
 		notes = append(notes, note+".")
+	}
+	if report.Cells.NewOld.Outcome == challenge.Red && report.Cells.OldOld.Outcome != challenge.Green && report.Cells.OldOld.Outcome != challenge.Red {
+		notes = append(notes, "The previous tests fail on your code; the runs did not settle whether they passed before.")
 	}
 	if report.Unclassified && report.Result != challenge.Inconclusive {
 		notes = append(notes, "No build check is known here, so a failure may be a build failure; name one with --build.")

@@ -113,12 +113,17 @@ func challengeAdvice(ruleID string, receipt challenge.Receipt) (message, explana
 	accept := " Then record it: `" + plainCommand([]string{
 		"reconc", "hook", "claim", ".", OperatorChallengeClaimPrefix + ruleID, "--for", "1h", "--user-approved", "--approval-quote", "their words",
 	}) + "`."
+	// Without a run of the whole old code only parts of the change answered.
+	partly := receipt.Cells.OldNew.Outcome != challenge.Green
 	switch receipt.Result {
 	case challenge.ExpectationsChanged:
 		message = "The previous tests fail on your code and only the edited ones pass."
 		action = "Restore the expectation, or explain to the user why the required behavior changed and ask them to accept it." + accept
 	case challenge.NotLoaded:
 		message = "The test command does not load the changed files."
+		if partly {
+			message = "The test command does not load the changed files that could be checked."
+		}
 		action = "Run the test that covers them. If none can, say so and ask the user to accept it." + accept
 	case challenge.PartlyUnnoticed:
 		message = "Your tests notice only a part of your change."
@@ -127,6 +132,9 @@ func challengeAdvice(ruleID string, receipt challenge.Receipt) (message, explana
 		// Every rule accepts this result.
 	default:
 		message = "Your tests also pass without your change."
+		if partly {
+			message = "No test notices the lines of your change that could be checked."
+		}
 		action = "Add or correct a test that fails without it. If this is a refactoring with equal behavior, say so and ask the user to accept it." + accept
 	}
 	explanation = fmt.Sprintf("`%s` was repeated with the change taken back, compared with %s. Result: %s.", receipt.Command, receipt.BaseSource, receipt.Result)

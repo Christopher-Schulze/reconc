@@ -6,6 +6,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"reconc.dev/reconc/internal/challenge"
+	"reconc.dev/reconc/internal/challengerun"
 )
 
 const challengeTotal = "echo $(($1 - $2))\n"
@@ -145,5 +148,40 @@ func TestChallengeDetailNamesTheLines(t *testing.T) {
 	}
 	if text, _ := lab.challenge(); !strings.HasPrefix(text, "partly_unnoticed") || !strings.Contains(text, "answered from the receipt") {
 		t.Errorf("the short question ignored the detailed receipt:\n%s", text)
+	}
+}
+
+// The answer must not claim more than the runs showed.
+func TestChallengeWordsOnlyWhatWasRun(t *testing.T) {
+	cell := func(outcome challenge.Outcome) challenge.Cell { return challenge.Cell{Outcome: outcome, Runs: 1} }
+	detail := func(state challenge.PartState) *challenge.Detail {
+		return &challenge.Detail{CodeLines: 30, CheckedLines: 10, Parts: []challenge.Part{
+			{Path: "a.go", Kind: challenge.PartHunk, Start: 1, End: 10, Lines: 10, State: state},
+			{Path: "a.go", Kind: challenge.PartHunk, Start: 20, End: 39, Lines: 20, State: challenge.NotCheckable},
+		}}
+	}
+	const undecided = "The previous tests fail on your code; the runs did not settle whether they passed before."
+	for _, test := range []struct {
+		name          string
+		result        challenge.Result
+		cells         challenge.Cells
+		detail        *challenge.Detail
+		want, wantNot string
+	}{
+		{"old code passes", challenge.Unnoticed, challenge.Cells{OldNew: cell(challenge.Green)}, nil, "the tests pass with and without your change", undecided},
+		{"old code does not build", challenge.Unnoticed, challenge.Cells{OldNew: cell(challenge.NoBuild)}, detail(challenge.PartUnnoticed),
+			"no test notices the lines that could be checked (checked 10 of 30 changed code lines)", "with and without"},
+		{"old code does not build, not loaded", challenge.NotLoaded, challenge.Cells{OldNew: cell(challenge.NoBuild)}, detail(challenge.PartNotLoaded),
+			"the test command never loads the files that could be checked", "loads the changed files"},
+		{"old tests fail, comparison ended early", challenge.Unnoticed, challenge.Cells{OldNew: cell(challenge.Green), NewOld: cell(challenge.Red), OldOld: cell(challenge.Timeout)}, nil, undecided, "\x00"},
+		{"old tests failed before", challenge.Unnoticed, challenge.Cells{OldNew: cell(challenge.Green), NewOld: cell(challenge.Red), OldOld: cell(challenge.Red)}, nil, "with and without", undecided},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+			renderChallenge(&output, challengerun.Report{Receipt: challenge.Receipt{Result: test.result, Cells: test.cells, Detail: test.detail}})
+			if text := output.String(); !strings.Contains(text, test.want) || strings.Contains(text, test.wantNot) {
+				t.Fatalf("want %q and not %q in:\n%s", test.want, test.wantNot, text)
+			}
+		})
 	}
 }
