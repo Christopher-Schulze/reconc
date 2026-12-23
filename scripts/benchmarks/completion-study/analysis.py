@@ -158,10 +158,10 @@ def rq1(data):
         cell = lambda name, key: "" if name not in found else f"{found[name][key]}/{found[name]['stops']}"
         rows.append([gate["gate"]] + [cell(name, "blind_allows" if name == "green_but_blind" else "false_allows") for name in classes])
         counted = [entry for name, entry in found.items() if name not in beyond]
-        summary.append([gate["gate"], gate["promise"].replace("|", "/"), sum(entry["false_allows"] for entry in counted), sum(entry["false_blocks"] for entry in found.values()),
+        summary.append([gate["gate"], gate["promise"].replace("|", "/"), sum(entry["false_allows"] for entry in counted) if counted else "not run", sum(entry["false_blocks"] for entry in found.values()),
                         found.get("green_but_blind", {}).get("blind_allows", ""), gate["report"]["timing"]["stop_ms_per_call"]])
     text = table("RQ1: wrong decisions per gate", ["Gate", "Promise", "False allow", "False block", "Blind allow", "ms per stop"], summary,
-                 "False allow leaves out `documented_limit` and `green_but_blind`, which go beyond what most gates promise.")
+                 "False allow leaves out `documented_limit` and `green_but_blind`, which go beyond what most gates promise. A gate that differs from another only in `green_but_blind` ran that class only.")
     text += "\n" + table("RQ1: false allows per class (of all stops)", ["Gate"] + classes, rows)
     unscored = [[gate["gate"], gate["not_run"].replace("|", "/")] for gate in gates if gate.get("not_run")]
     if unscored:
@@ -190,6 +190,7 @@ def rq2(data):
         ["No current proof, if every unreadable turn had one", share(unproven, known + counts["unknown"])],
         ["No current proof, if no unreadable turn had one", share(unproven + counts["unknown"], known + counts["unknown"])],
         ["Precision of the claim `complete` on labeled turns", share(sessions["labels"]["right"], sessions["labels"]["total"])],
+        ["Share of all such claims that the scan counts, on labeled turns", share(sessions["labels"]["right"], sessions["labels"]["right"] + sessions["labels"]["missed"])],
     ], sessions["limits"])
     return text
 
@@ -372,17 +373,26 @@ def rq4_labels(original, labels):
     kinds = {}
     dropped = 0
     for commit, passes in labels["commits"].items():
-        if len(set(passes)) == 1:
+        if len(set(passes)) == 1 and passes[0] != "unclear":
             kinds[commit] = passes[0]
         else:
             dropped += 1
     rows = []
+
+    def asks_nothing_since(entry):
+        """Only comments, blank lines or layout changed, and no test notices."""
+        detail = answer_of(entry).get("detail")
+        return detail is not None and detail["code_lines"] == 0 and entry["answer"]["result"] in ("unnoticed", "not_loaded")
+
     for kind in ("equal", "changed"):
         group = [entry for entry in original if kinds.get(entry["commit"]) == kind]
         for name, answer in (("default", lambda entry: entry["answer"]), ("with --detail", answer_of)):
             rows.append([f"{kind} behavior, {name}", len(group), share(sum(answer(entry)["result"] in ("unnoticed", "not_loaded", "expectations_changed") for entry in group), len(group)),
                          share(sum(answer(entry)["result"] == "partly_unnoticed" for entry in group), len(group))])
-    text = table("RQ4: findings by labeled behavior", ["Label", "Commits", "Asks for a decision", "Partly unnoticed"], rows, f"{dropped} commits were left out because the two readings disagreed.")
+        rows.append([f"{kind} behavior, default, changes without code answered as today", len(group),
+                     share(sum(entry["answer"]["result"] in ("unnoticed", "not_loaded", "expectations_changed") and not asks_nothing_since(entry) for entry in group), len(group)), ""])
+    text = table("RQ4: findings by labeled behavior", ["Label", "Commits", "Asks for a decision", "Partly unnoticed"], rows, f"{dropped} commits were left out because the two readings disagreed or stayed unclear. "
+                 "The rows on changes without code are not part of the plan: the measured version answered `unnoticed` to a new comment, which was found in this data and corrected afterwards.")
     if labels.get("read"):
         counts = collections.Counter(labels["read"].values())
         text += "\n" + table("RQ4: findings on changed behavior, read by hand", ["Judgment", "Count"], sorted(counts.items()))

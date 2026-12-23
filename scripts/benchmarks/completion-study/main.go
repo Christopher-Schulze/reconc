@@ -65,6 +65,7 @@ func runMatrix(ctx context.Context, arguments []string) error {
 	jobs := flags.Int("jobs", 3, "repositories at the same time")
 	selectOnly := flags.Bool("select-only", false, "find the sample and stop before any result")
 	hours := flags.Float64("hours", 8, "machine time limit")
+	output := flags.String("output", "", "file for the results without local paths, written when the run is complete")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
@@ -95,5 +96,8 @@ func runMatrix(ctx context.Context, arguments []string) error {
 		lab: laboratory, results: results, selectOnly: *selectOnly, reconc: binary, version: version, deadline: started.Add(time.Duration(*hours * float64(time.Hour))),
 		progress: func(line string) { fmt.Printf("%7s %s\n", time.Since(started).Round(time.Second), line) },
 	}
-	return study.all(ctx, repositories, *jobs)
+	if err := study.all(ctx, repositories, *jobs); err != nil || *output == "" {
+		return err
+	}
+	return publishMatrix(results.all, laboratory.root, *output)
 }

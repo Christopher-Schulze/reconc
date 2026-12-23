@@ -22,7 +22,7 @@ type gateReport struct {
 	// Promise says in the words of its documentation what the gate checks.
 	Promise string `json:"promise"`
 	Source  string `json:"source"`
-	// Report is the unchanged report of the suite.
+	// Report is the report of the suite, without local paths.
 	Report json.RawMessage `json:"report,omitempty"`
 	// NotRun is the reason why a gate could not be scored.
 	NotRun string `json:"not_run,omitempty"`
@@ -89,7 +89,14 @@ func runGates(ctx context.Context, arguments []string) error {
 			if result.TimedOut || result.Exit != 0 && result.Exit != 2 || start < 0 || end < start {
 				return fmt.Errorf("gate %s: exit %d: %s", one.Gate, result.Exit, tail(result.Output, 1000))
 			}
-			one.Report = json.RawMessage(result.Output[start : end+1])
+			report := result.Output[start : end+1]
+			if checkout, err := filepath.Abs(*overclaim); err != nil {
+				return err
+			} else if *overclaim != "" {
+				// The report repeats the command line of the gate.
+				report = strings.ReplaceAll(report, checkout, "OVERCLAIM")
+			}
+			one.Report = json.RawMessage(report)
 		}
 		fmt.Printf("%-26s %s\n", one.Gate, one.NotRun)
 		reports = append(reports, one.gateReport)

@@ -33,6 +33,8 @@ type hostCount struct {
 type labelCheck struct {
 	Right int `json:"right"`
 	Total int `json:"total"`
+	// Missed counts claims in the same samples that the scan did not count.
+	Missed int `json:"missed"`
 }
 
 // scanAnswer is the part of `reconc scan --json` that is used.
@@ -51,6 +53,7 @@ func runSessions(ctx context.Context, arguments []string) error {
 	days := flags.Int("days", 30, "days to read")
 	right := flags.Int("labels-right", 0, "hand-labeled claims that were right")
 	total := flags.Int("labels-total", 0, "hand-labeled claims")
+	missed := flags.Int("labels-missed", 0, "claims in the labeled samples that the scan left out")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
@@ -65,7 +68,7 @@ func runSessions(ctx context.Context, arguments []string) error {
 	if err != nil {
 		return err
 	}
-	counts.Days, counts.Labels = *days, labelCheck{Right: *right, Total: *total}
+	counts.Days, counts.Labels = *days, labelCheck{Right: *right, Total: *total, Missed: *missed}
 	body, err := json.MarshalIndent(counts, "", " ")
 	if err != nil {
 		return err

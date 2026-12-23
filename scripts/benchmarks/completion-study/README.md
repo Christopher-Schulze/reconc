@@ -2,7 +2,7 @@
 
 Data and analysis for one question: when a coding agent says "done", what is the
 evidence worth? `plan.md` has the questions, measures and rules. They were
-written before the data.
+written before the data. `results.md` answers the questions that need no model.
 
 Everything runs on macOS, because the study starts code of public repositories
 and limits it with the sandbox of that system. It needs Git, Go, Bun, Node and
@@ -23,11 +23,12 @@ copies and raw answers, and can be deleted afterwards.
 /tmp/study gates --reconc /tmp/reconc --overclaim PATH/TO/overclaim --output DATA/gates.json
 
 # RQ2: count finished tasks without a passing test in the logs of this machine.
-# The two numbers are the result of labeling claims by hand.
-/tmp/study sessions --reconc /tmp/reconc --labels-right N --labels-total N --output DATA/sessions.json
+# The three numbers are the result of labeling claims by hand.
+/tmp/study sessions --reconc /tmp/reconc --labels-right N --labels-total N \
+  --labels-missed N --output DATA/sessions.json
 
 # RQ4: the change matrix on commits of public repositories.
-/tmp/study matrix --work WORK --reconc /tmp/reconc
+/tmp/study matrix --work WORK --reconc /tmp/reconc --output DATA/matrix.jsonl
 ```
 
 `matrix` stops after `--hours` and continues when it is started again.

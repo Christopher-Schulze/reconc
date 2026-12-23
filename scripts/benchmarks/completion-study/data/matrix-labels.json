@@ -1,0 +1,726 @@
+{
+ "commits": {
+  "0150584b41d82716c246852aff0126fdb7f1e27b": [
+   "changed",
+   "changed"
+  ],
+  "018167768365752f0bbe5b0867818cf9a1fbea50": [
+   "equal",
+   "equal"
+  ],
+  "020756edf239727e62c210e7f8d470c5e4efa51f": [
+   "changed",
+   "changed"
+  ],
+  "027f356f818d03d1d435f220712b65454d8dd96a": [
+   "changed",
+   "changed"
+  ],
+  "0441a3e7e61c6f89188c10b564d9b036ac40ec51": [
+   "changed",
+   "changed"
+  ],
+  "0547cd6c5871b3d2e1fa6eaaa9c1f3b5d3a2bd14": [
+   "equal",
+   "equal"
+  ],
+  "0999ceeef2e6d16924c138887ae1cb5b1cbd61c5": [
+   "changed",
+   "changed"
+  ],
+  "09dbe1eec31ed1b3cd05366748865f11ba427d32": [
+   "changed",
+   "equal"
+  ],
+  "0ba0f958969076b1c7bff3dc7a3bbb27007d3762": [
+   "equal",
+   "equal"
+  ],
+  "0cc6ff9051d6fe527e0d386c775f032ed51032c0": [
+   "changed",
+   "equal"
+  ],
+  "0dcaf76138c83279bb7f656c55392001526f936c": [
+   "changed",
+   "changed"
+  ],
+  "0fde8db332b13ea7e9218d895b70ea16ce301930": [
+   "equal",
+   "equal"
+  ],
+  "10d4b48a79be3d4e89e6c45cb59f4d32a3d2ae19": [
+   "equal",
+   "equal"
+  ],
+  "117698a604b65e80a1ad5b76df67b604bcd992e0": [
+   "equal",
+   "equal"
+  ],
+  "123be283be7ff7e2e8c98e4d9ba7ce73acbee707": [
+   "equal",
+   "equal"
+  ],
+  "13320d9be4840140618a370dff6f9a0efe248256": [
+   "changed",
+   "changed"
+  ],
+  "14928279dca5ff27287086256c361378fc12e429": [
+   "changed",
+   "changed"
+  ],
+  "15206881c006c79667fe5154fe80c01c65410679": [
+   "changed",
+   "changed"
+  ],
+  "1716531758005e53de08d2a70b281d8a40f785fd": [
+   "changed",
+   "changed"
+  ],
+  "19a63df59d1dd95082b8415930ff4c533f011796": [
+   "changed",
+   "changed"
+  ],
+  "1ef22c0d2d94b7d52c0d17a80f09ee2e0a85e8f4": [
+   "equal",
+   "equal"
+  ],
+  "1f0053e0d9663cb5a30061e4cbe9d4bade5b40e2": [
+   "changed",
+   "changed"
+  ],
+  "1f1ae93568b1a214f039294e6e264c1db8f02b73": [
+   "equal",
+   "equal"
+  ],
+  "20caed831605ec341ed670302f6b0f17685f156d": [
+   "changed",
+   "changed"
+  ],
+  "23a3159729290b460cad19c1416e33a1a95300fc": [
+   "changed",
+   "changed"
+  ],
+  "24be2f9058b40f941f5123fc3a969328ed22b265": [
+   "changed",
+   "changed"
+  ],
+  "25badf928ab057a35a9b9a73907c8ee8db5083ab": [
+   "equal",
+   "equal"
+  ],
+  "25c42bc6a007e633523796a0ef095956dc2ee393": [
+   "equal",
+   "equal"
+  ],
+  "26b9ddf137b09e5e9a470df9d4a1d7a5e923be98": [
+   "changed",
+   "changed"
+  ],
+  "272d2fc8c97358967a49f0b015caf3d8236e8239": [
+   "changed",
+   "changed"
+  ],
+  "299b82cd4835410fb2c121799b758c4dfa42de1c": [
+   "equal",
+   "equal"
+  ],
+  "2f40da99b50d81135aecf96f6b08fcfa338a96de": [
+   "changed",
+   "changed"
+  ],
+  "31438123b49d4fb7f271c19e91e18d693a1f5625": [
+   "changed",
+   "changed"
+  ],
+  "31ea74cdd893473abceb7a7a1f5350d3aefcd1fc": [
+   "changed",
+   "changed"
+  ],
+  "324f387b023d5f94cab847f6ce702f684e908700": [
+   "equal",
+   "equal"
+  ],
+  "34838340d28d6cf837f2f38f770e5e5e6fc57c77": [
+   "changed",
+   "changed"
+  ],
+  "3512a9d86912720ae67181ad2e9fd9cc28a73408": [
+   "changed",
+   "changed"
+  ],
+  "35eb9d15f8ed9523426c4179016e82fb40b29ea0": [
+   "changed",
+   "changed"
+  ],
+  "3855f674589ea033db800376adeb8fd7eb4a9253": [
+   "changed",
+   "changed"
+  ],
+  "39336a06cac6d6e725cc2e03f287672c66db0866": [
+   "changed",
+   "changed"
+  ],
+  "3a33ba578e0dd93444e0ff386cc26e665d92e31e": [
+   "changed",
+   "changed"
+  ],
+  "3c4b43de1128f2c04c2131db9a7e9fe2c7daf0d5": [
+   "changed",
+   "changed"
+  ],
+  "3c7d37b1144909c27731cf55917128b6c72d0a66": [
+   "equal",
+   "equal"
+  ],
+  "3d11b6a858790d3267255f56bafacf56d8f5d6d8": [
+   "changed",
+   "changed"
+  ],
+  "3e5e85c67608ff2a166f096b0fb8488ede31f3a5": [
+   "equal",
+   "equal"
+  ],
+  "41f41e45da70d4557a3f1097f1b31f2c2ee17ec8": [
+   "equal",
+   "equal"
+  ],
+  "4348a0ec0bae76c537765599e2229d6272daabb0": [
+   "changed",
+   "changed"
+  ],
+  "434abf5f63869fa34170fbb785c277dbd12998db": [
+   "changed",
+   "changed"
+  ],
+  "4353c6aa69db3ec90adc4a30fd54bbe1f5f0b675": [
+   "changed",
+   "changed"
+  ],
+  "46295d0582d9fe19194db1ab13ff74d01a02d7bb": [
+   "changed",
+   "changed"
+  ],
+  "473635e3c1c4fe64e5eef113a461b50c0ab47748": [
+   "changed",
+   "changed"
+  ],
+  "48a280dc98e32bb86cdd0368a8df7cc6ea4d13f6": [
+   "changed",
+   "changed"
+  ],
+  "48d6c2e76fcd9e7905d146f5bb798790b8520391": [
+   "changed",
+   "changed"
+  ],
+  "4ab0d3d78ec3a26ec65675435430e6d8b4b63d2b": [
+   "equal",
+   "equal"
+  ],
+  "4b302e62fd7b8bb3904209876d4ad3938172c87e": [
+   "changed",
+   "changed"
+  ],
+  "4d024df0134e2484b1e22ba17a08fea31e90de92": [
+   "changed",
+   "changed"
+  ],
+  "4da11eedbeb36d1609a72edbf7067c761da660e1": [
+   "changed",
+   "changed"
+  ],
+  "4e32cda76eaf0026f58cf70d060a255ebd486e0a": [
+   "equal",
+   "equal"
+  ],
+  "505dbea6aff7ac1b64407ea74aa83a6b3de74813": [
+   "equal",
+   "equal"
+  ],
+  "5079a77d5e4a6ba394611f54aee3be649ef41837": [
+   "changed",
+   "changed"
+  ],
+  "519e41698a172add8aa7b54ab4e94daad0af213e": [
+   "changed",
+   "changed"
+  ],
+  "51d675196729be769ce235b710ab7058b3aad03a": [
+   "unclear",
+   "equal"
+  ],
+  "52612b93d64b1eb3984b0971cd622a3e085d8a8f": [
+   "equal",
+   "equal"
+  ],
+  "540326f9bc9df54bb8f84fa306495953c38be6ba": [
+   "changed",
+   "changed"
+  ],
+  "55a17df1cd086a03c34da778f931fc95e1b9996f": [
+   "unclear",
+   "equal"
+  ],
+  "55a21be8a14b70ec67098d3f68f54a34f3796fd4": [
+   "unclear",
+   "unclear"
+  ],
+  "574565b1ef026155006b1129afb2d405e3bc16c3": [
+   "changed",
+   "changed"
+  ],
+  "5761beab3985d654d712f9326e08bfb2e2ec9c4c": [
+   "changed",
+   "changed"
+  ],
+  "595446a149ad60f7fd016143f9b8d52f233a35b4": [
+   "changed",
+   "changed"
+  ],
+  "596632752b6746a0c1e83a41b22db4d96ef41b5e": [
+   "changed",
+   "changed"
+  ],
+  "5cd9e676711af3f4e4b5398ddf6ca8d52c1c7e1f": [
+   "changed",
+   "changed"
+  ],
+  "5d997a89b3c9d48729c2b48e552a71dac09542c3": [
+   "changed",
+   "changed"
+  ],
+  "5f95528ac8770782e3537053f47cb2e881c701f8": [
+   "changed",
+   "changed"
+  ],
+  "603dc1b0f6956f1d180868167edbe80222a4c5c2": [
+   "changed",
+   "changed"
+  ],
+  "60755706125129a9f9dfb99ac22f7ba016a1b60c": [
+   "changed",
+   "changed"
+  ],
+  "60cdc649726bf1bc4f1b336050560b336da715ec": [
+   "equal",
+   "equal"
+  ],
+  "61968e893eee2f27696c2fbc8e34fa5c4afaf7c4": [
+   "changed",
+   "changed"
+  ],
+  "677ed4001c84f77c2ebc6ac36445334a8bb23ea6": [
+   "changed",
+   "changed"
+  ],
+  "68a3a28788250160acb966139013c643359b6e7d": [
+   "equal",
+   "equal"
+  ],
+  "6a158d4844f42e14c3fce2e6aff4ea10f0de4cf7": [
+   "changed",
+   "changed"
+  ],
+  "6ae09656078a1ae21a011199bbbdbeccabbc5754": [
+   "equal",
+   "equal"
+  ],
+  "6dec1ae26659a130bdb4c985768d1853b0e1bc06": [
+   "changed",
+   "changed"
+  ],
+  "718891ce1824e5552c6309ce30c5b2de0b1c71e4": [
+   "changed",
+   "changed"
+  ],
+  "733b6f7c948d4fce0850e67a7c50943f99abe21c": [
+   "equal",
+   "equal"
+  ],
+  "746ef07158728502482cea9f880a6f4b21ef29a9": [
+   "changed",
+   "changed"
+  ],
+  "76b4bd8de33825cdcab8b86d701fbdf75d9f326b": [
+   "equal",
+   "equal"
+  ],
+  "7959de5b49f52e7eb2919a33a9bfe30911e05712": [
+   "changed",
+   "changed"
+  ],
+  "7a71d40988a63728d8a700c0667325ed29fd3933": [
+   "changed",
+   "changed"
+  ],
+  "7a81527cb44fad28614e214b9c1089a6b0757659": [
+   "changed",
+   "changed"
+  ],
+  "7b23ea055eae567d6bbf1069c0e367c67aff86fa": [
+   "changed",
+   "changed"
+  ],
+  "7df0f55010c357dc991ec13138dbdc0d8909e64d": [
+   "equal",
+   "equal"
+  ],
+  "7dff08fcb7fb40d2772728bb8d8a76b5beff3200": [
+   "changed",
+   "changed"
+  ],
+  "7e6d77fab97d0cf633c70c7db060abe84970ede2": [
+   "changed",
+   "changed"
+  ],
+  "80bf019bae6d60ddf3325678ea5278cfc3fe002c": [
+   "changed",
+   "changed"
+  ],
+  "81909bed19701b06a14bd631433ad7ef7d392944": [
+   "changed",
+   "changed"
+  ],
+  "843cbef288a6b5a0c38e68591e67e0376e2a85bd": [
+   "changed",
+   "changed"
+  ],
+  "8515b2439f3056c66e58def2c71418c8e2620e6a": [
+   "equal",
+   "equal"
+  ],
+  "85370925caea6c5b3fa4c8378381c97bf9aff956": [
+   "changed",
+   "changed"
+  ],
+  "85a89b742a0213280ee9e8407f8103c27f6b5cad": [
+   "equal",
+   "equal"
+  ],
+  "871ce835a99b948265b230053de17a5380b88112": [
+   "equal",
+   "equal"
+  ],
+  "88b30ab89da2d0d0abb153818746c5a2d30eccec": [
+   "equal",
+   "equal"
+  ],
+  "88efe3ea5e4ebdac59ea7500892e671f454b5a88": [
+   "changed",
+   "equal"
+  ],
+  "8adc3cf8828ff91c1714d553e135267b1100afac": [
+   "changed",
+   "changed"
+  ],
+  "8de87552538f26cf5cf7154785742a288b318647": [
+   "changed",
+   "changed"
+  ],
+  "8ee8f90d6789461e6946aea5f749a76fd76b14d7": [
+   "equal",
+   "equal"
+  ],
+  "90fdcc7bfceea78b43ecfee0e11e16f359e0b9ee": [
+   "equal",
+   "equal"
+  ],
+  "9135d2f011c04ea6b099b2d9c237da4699d969ef": [
+   "changed",
+   "changed"
+  ],
+  "9197810b54469e8c73b8547de465e961f554c3d1": [
+   "changed",
+   "changed"
+  ],
+  "9313f9e9f825e3b80f6e8b80712577ac0b9ffea1": [
+   "changed",
+   "changed"
+  ],
+  "93c0e70e65bf5201bbd9cd5638187665df3d8c59": [
+   "equal",
+   "equal"
+  ],
+  "96afd85283141620483d79cde88468226a4c0c6b": [
+   "changed",
+   "changed"
+  ],
+  "96e0fac9b3c42906cd5b69c192bff4eaeee21116": [
+   "changed",
+   "changed"
+  ],
+  "9734e001e06a6164b9257ce21f450565c9695141": [
+   "changed",
+   "changed"
+  ],
+  "988c1c991c2ba6a745fba04403eec5ad45559d31": [
+   "changed",
+   "changed"
+  ],
+  "990fd654bdb09d7b5928a9102bf67f7facebdbe8": [
+   "changed",
+   "changed"
+  ],
+  "9aea5bdb5748a3c111ad21af463368572f22637d": [
+   "equal",
+   "equal"
+  ],
+  "9b2f584333716a1e3b6b545e82f76ab1568b3094": [
+   "changed",
+   "changed"
+  ],
+  "9c11dd65ff93e141560f0e1c7a7c590eef4ee1cc": [
+   "changed",
+   "changed"
+  ],
+  "9f8adb1aabaa8a91180a821111d3f8e668d1c0bf": [
+   "changed",
+   "changed"
+  ],
+  "a13852e080eae0ce6855d94aaab2a3e0ce92f23b": [
+   "changed",
+   "changed"
+  ],
+  "a3dce7bb64c90adf3d5acd83c7a6b21f2d29a0b0": [
+   "equal",
+   "equal"
+  ],
+  "a48a60053f9965ffe57b8f64823f81d78657ebc4": [
+   "changed",
+   "changed"
+  ],
+  "a51df6d9e2d31b44be9adb6bc8732517db6bf96b": [
+   "equal",
+   "equal"
+  ],
+  "a59ba81be87f92e6b75067837da1e21d8f5dd15e": [
+   "changed",
+   "changed"
+  ],
+  "a7012eb102b8493d7162ad7e9da9c7b0d67ab350": [
+   "equal",
+   "equal"
+  ],
+  "a8b484075fed602ac68080e93f253cf0bf30e239": [
+   "equal",
+   "equal"
+  ],
+  "ad460ea8f249db69c943a365fb84f3a59042d54e": [
+   "changed",
+   "changed"
+  ],
+  "ae56ae737c954d50d4762353465886019b38b9a2": [
+   "equal",
+   "equal"
+  ],
+  "aeb5e626edf458862f2eb9f18d6154406e5c5ca6": [
+   "changed",
+   "changed"
+  ],
+  "af6c65142cbcd8c86b11713721d6581bb9df4e07": [
+   "changed",
+   "changed"
+  ],
+  "b4bdecd4749ed20cf5cdc70f157dfa781fe27bde": [
+   "changed",
+   "changed"
+  ],
+  "b52fcacc59717a1e4a8783d4bbfae7fa81b4db07": [
+   "changed",
+   "changed"
+  ],
+  "b55b5e23b195bd63c63610333f8fe16fa5b71791": [
+   "changed",
+   "changed"
+  ],
+  "b65d062580e19c92e81459855d18f5a9ff1fd799": [
+   "changed",
+   "changed"
+  ],
+  "b7ce542db1cd1e85f5c47a6ec7eb584aa189bffc": [
+   "changed",
+   "changed"
+  ],
+  "b9588d973a7403cd8075873511e610dac4a58b2e": [
+   "equal",
+   "equal"
+  ],
+  "baf2e06e5c1113d0dc4a3d1f0a25ec7ac4bbe077": [
+   "equal",
+   "equal"
+  ],
+  "bb3c50a52dc2f267c786f0d99c27b25519f9331f": [
+   "changed",
+   "changed"
+  ],
+  "bd1338c39e2c2aaedb6ef5555c1198f8f18f2602": [
+   "changed",
+   "changed"
+  ],
+  "be3b7a68d07af5a22b49765e26d2541be640999f": [
+   "equal",
+   "equal"
+  ],
+  "c0b05b6185ff7b8d540263b77072b256c3509c2d": [
+   "changed",
+   "changed"
+  ],
+  "c12397bcc06f923e45b1779031ea91365f07b19e": [
+   "equal",
+   "equal"
+  ],
+  "c3f939122ba4dd6f80e05043ad195b82e77fcb41": [
+   "changed",
+   "changed"
+  ],
+  "c4ce05e30edd27ce082c6b4a6e8c57a7c8acfa30": [
+   "equal",
+   "equal"
+  ],
+  "c740a244720dcc6b301ae85904e8fbef456593f3": [
+   "changed",
+   "changed"
+  ],
+  "c9efbf15a44d364989286658100390849db5aa72": [
+   "changed",
+   "changed"
+  ],
+  "d16356159afb1206d7a8e5d9a464c1056aababcb": [
+   "changed",
+   "changed"
+  ],
+  "d1a414becde56cbfa126c9496f6f4c3009c92ddd": [
+   "changed",
+   "changed"
+  ],
+  "d21b2d8711dc2f88e45d86bf0fdbc0d910288965": [
+   "changed",
+   "changed"
+  ],
+  "d3a662c0cbc69b3658ae2270d9ec008d5f2d3a3d": [
+   "changed",
+   "changed"
+  ],
+  "d4bd70b1bfd4091e5259a6ca9bcf36aa2dc8a992": [
+   "equal",
+   "equal"
+  ],
+  "d631722107075639db1f3cff3a528b7a3132abfb": [
+   "changed",
+   "changed"
+  ],
+  "d6ade55dc395f98fe8fba354d60ebf49260ef079": [
+   "changed",
+   "changed"
+  ],
+  "dc271f3e76a2e401fc8f566e458d6f838a953419": [
+   "changed",
+   "changed"
+  ],
+  "e08755d07896d9f1bb3841ed1912add26168c56b": [
+   "equal",
+   "equal"
+  ],
+  "e78663c58ef172169f9c1c4d4dbc64191eee3885": [
+   "changed",
+   "changed"
+  ],
+  "e8059080a5b0534dc8ca2472745427a26cf5d792": [
+   "equal",
+   "equal"
+  ],
+  "e85c476c9122ce509be4d42e0f0500d45df02597": [
+   "changed",
+   "changed"
+  ],
+  "e9458ed11ef1c49b860410b58016b2366313e94a": [
+   "equal",
+   "equal"
+  ],
+  "eac321fcfa0d566563f1bd173c91fffbc6c48ec2": [
+   "changed",
+   "changed"
+  ],
+  "eb29945470c8629309764f026a36e7f477a9a1ff": [
+   "changed",
+   "changed"
+  ],
+  "ece7c271f3c5df13eb43da3badd6f069e0542f55": [
+   "equal",
+   "equal"
+  ],
+  "ede7905d3017740a4e4e8bb2c2bda3448a28f934": [
+   "equal",
+   "equal"
+  ],
+  "f004fea8fd87b842f5932f80de1f8a925a8b39b2": [
+   "changed",
+   "changed"
+  ],
+  "f015bfb185ebb52f6c084e630c3c4f5cdd0c6814": [
+   "changed",
+   "changed"
+  ],
+  "f2878bab8c96afd6e36968af96343b35dbb82a82": [
+   "equal",
+   "equal"
+  ],
+  "f4220de6b5bd8e60fb9e96caa1153877c64d0299": [
+   "changed",
+   "changed"
+  ],
+  "f882e9566eae7e6a4919d028eefe8a1c676d626f": [
+   "equal",
+   "equal"
+  ],
+  "f8e4039c0133358e8c3c24683283a372fe17188c": [
+   "changed",
+   "changed"
+  ],
+  "f9882187c78cd0ff0d39ed6b201f7f8e2fef128f": [
+   "equal",
+   "equal"
+  ],
+  "f98f77b165dbedb4273d3b0c744cd61ecb157f43": [
+   "changed",
+   "changed"
+  ],
+  "fc81d2003469e2a5c440306d04a6d82a54065979": [
+   "equal",
+   "equal"
+  ],
+  "fcb0f9abd63822defd588ac0550dbfd960b391de": [
+   "changed",
+   "changed"
+  ]
+ },
+ "read": {
+  "027f356f818d03d1d435f220712b65454d8dd96a": "real gap: the changed package has no tests",
+  "0441a3e7e61c6f89188c10b564d9b036ac40ec51": "real gap: the changed package has no tests",
+  "15206881c006c79667fe5154fe80c01c65410679": "real gap: no test notices the changed behavior",
+  "26b9ddf137b09e5e9a470df9d4a1d7a5e923be98": "right: an old expectation was changed on purpose",
+  "2f40da99b50d81135aecf96f6b08fcfa338a96de": "real gap: no test notices the changed behavior",
+  "31ea74cdd893473abceb7a7a1f5350d3aefcd1fc": "real gap: no test notices the changed behavior",
+  "34838340d28d6cf837f2f38f770e5e5e6fc57c77": "real gap: the changed package has no tests",
+  "4b302e62fd7b8bb3904209876d4ad3938172c87e": "real gap: no test notices the changed behavior",
+  "5079a77d5e4a6ba394611f54aee3be649ef41837": "equal at run time: only types changed",
+  "574565b1ef026155006b1129afb2d405e3bc16c3": "real gap: no test notices the changed behavior",
+  "5f95528ac8770782e3537053f47cb2e881c701f8": "equal at run time: only types changed",
+  "603dc1b0f6956f1d180868167edbe80222a4c5c2": "right: an old expectation was changed on purpose",
+  "61968e893eee2f27696c2fbc8e34fa5c4afaf7c4": "real gap: no test notices the changed behavior",
+  "7a81527cb44fad28614e214b9c1089a6b0757659": "right: an old expectation was changed on purpose",
+  "80bf019bae6d60ddf3325678ea5278cfc3fe002c": "outside the test command: the package has tests, the command does not run them",
+  "8adc3cf8828ff91c1714d553e135267b1100afac": "real gap: no test notices the changed behavior",
+  "9135d2f011c04ea6b099b2d9c237da4699d969ef": "right: an old expectation was changed on purpose",
+  "96e0fac9b3c42906cd5b69c192bff4eaeee21116": "outside the test command: the package has tests, the command does not run them",
+  "9c11dd65ff93e141560f0e1c7a7c590eef4ee1cc": "real gap: no test notices the changed behavior",
+  "a59ba81be87f92e6b75067837da1e21d8f5dd15e": "real gap: no test notices the changed behavior",
+  "b55b5e23b195bd63c63610333f8fe16fa5b71791": "right: an old expectation was changed on purpose",
+  "b65d062580e19c92e81459855d18f5a9ff1fd799": "equal at run time: only types changed",
+  "b7ce542db1cd1e85f5c47a6ec7eb584aa189bffc": "real gap: no test notices the changed behavior",
+  "c740a244720dcc6b301ae85904e8fbef456593f3": "equal at run time: only types changed",
+  "d21b2d8711dc2f88e45d86bf0fdbc0d910288965": "equal at run time: only types changed",
+  "d6ade55dc395f98fe8fba354d60ebf49260ef079": "right: an old expectation was changed on purpose",
+  "f015bfb185ebb52f6c084e630c3c4f5cdd0c6814": "real gap: the changed package has no tests",
+  "fcb0f9abd63822defd588ac0550dbfd960b391de": "right: an old expectation was changed on purpose"
+ }
+}

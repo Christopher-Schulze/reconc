@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -93,6 +94,7 @@ func (m *matrixRun) all(ctx context.Context, repositories []repository, jobs int
 		workers.Go(func() {
 			for one := range queue {
 				if err := m.repository(ctx, one); err != nil {
+					m.progress(one.Name + " stopped: " + err.Error())
 					failures <- fmt.Errorf("%s: %w", one.Name, err)
 				}
 			}
@@ -145,6 +147,22 @@ func (m *matrixRun) repository(ctx context.Context, one repository) error {
 	return nil
 }
 
+// publishMatrix writes the results in a fixed order. Build checks name the
+// interpreter in the work directory, which is replaced.
+func publishMatrix(results []entry, root, output string) error {
+	sorted := slices.Clone(results)
+	slices.SortFunc(sorted, func(left, right entry) int { return strings.Compare(left.key(), right.key()) })
+	var text strings.Builder
+	for _, one := range sorted {
+		line, err := json.Marshal(one)
+		if err != nil {
+			return err
+		}
+		text.WriteString(strings.ReplaceAll(string(line), root, "WORK") + "\n")
+	}
+	return os.WriteFile(output, []byte(text.String()), 0o600)
+}
+
 // subject is one accepted commit with its files.
 type subject struct {
 	commit, parent string
@@ -164,8 +182,12 @@ func (m *matrixRun) commit(ctx context.Context, space *workspace, commit string)
 	key.CodeFiles, key.TestFiles, key.ChangedTests = len(one.code), len(one.tests), len(one.tests) > 0
 	if !done {
 		if reason == "" {
-			reason, key.Note, key.TestMillis, err = m.greenTwice(ctx, space, one)
-			if err != nil {
+			err = m.lab.undisturbed(ctx, key.Language, func() (err error) {
+				reason, key.Note, key.TestMillis, err = m.greenTwice(ctx, space, one)
+				return err
+			})
+			// A stopped run says nothing about the commit.
+			if err = errors.Join(err, ctx.Err()); err != nil {
 				return false, err
 			}
 		}
@@ -190,11 +212,16 @@ func (m *matrixRun) commit(ctx context.Context, space *workspace, commit string)
 		if _, finished := m.results.get(record.key()); finished {
 			continue
 		}
-		record.Excluded, err = variant.build(ctx, space, one, &record)
-		if err == nil && record.Excluded == "" {
-			err = m.judge(ctx, space, one, &record)
-		}
-		if err != nil {
+		empty := record
+		err = m.lab.undisturbed(ctx, key.Language, func() (err error) {
+			record = empty
+			record.Excluded, err = variant.build(ctx, space, one, &record)
+			if err == nil && record.Excluded == "" {
+				err = m.judge(ctx, space, one, &record)
+			}
+			return err
+		})
+		if err = errors.Join(err, ctx.Err()); err != nil {
 			return false, fmt.Errorf("%s: %w", variant.name, err)
 		}
 		if err := m.results.add(record); err != nil {

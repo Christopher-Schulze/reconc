@@ -70,6 +70,10 @@ type lab struct {
 	box  sandbox
 	// base is the environment of every sandboxed process, without secrets.
 	base []string
+	// goCache is the build cache that all Go programs on the machine share.
+	goCache string
+	// cacheRest is the time without a change after which it counts as usable.
+	cacheRest time.Duration
 }
 
 func newLab(ctx context.Context, root string) (*lab, error) {
@@ -103,7 +107,7 @@ func newLab(ctx context.Context, root string) (*lab, error) {
 	if err := box.prove(ctx, root, home); err != nil {
 		return nil, err
 	}
-	return &lab{root: root, box: box, base: []string{
+	return &lab{root: root, box: box, goCache: caches[0], cacheRest: cacheRest, base: []string{
 		// The binary under test comes before any installed one.
 		"PATH=" + filepath.Join(root, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"), "LANG=en_US.UTF-8", "TZ=UTC",
 		"GOCACHE=" + caches[0], "GOMODCACHE=" + caches[1], "GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=-trimpath", "GOTELEMETRY=off",

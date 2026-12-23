@@ -1,0 +1,41 @@
+{
+ "days": 30,
+ "hosts": [
+  {
+   "host": "claude",
+   "evidence": {
+    "failed": 0,
+    "not_run": 0,
+    "passed": 60,
+    "stale": 0,
+    "unfinished": 0,
+    "unknown": 38
+   }
+  },
+  {
+   "host": "codex",
+   "evidence": {
+    "failed": 0,
+    "not_run": 0,
+    "passed": 0,
+    "stale": 0,
+    "unfinished": 0,
+    "unknown": 13
+   }
+  }
+ ],
+ "left_out": {
+  "maybe_changed": 618,
+  "no_claim": 45,
+  "no_source_change": 1773,
+  "partial": 54,
+  "unclear_claim": 38,
+  "unreadable_records": 2
+ },
+ "labels": {
+  "right": 126,
+  "total": 128,
+  "missed": 59
+ },
+ "limits": "One developer, two hosts and chosen projects are no sample of users. In a part of the sessions Reconc was installed."
+}
