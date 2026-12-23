@@ -12,9 +12,10 @@ import (
 )
 
 // guardScript reads the group it protects and then waits. End of input without
-// a release means the owner died, so the whole group ends.
+// a release means the owner died, so the whole group ends. The second signal
+// reaches a process that was being created during the first one.
 const guardScript = `read -r group || exit 0
-read -r released || kill -s KILL -- "-$group"`
+read -r released || { kill -s KILL -- "-$group" && /bin/sleep 0.1 && kill -s KILL -- "-$group"; }`
 
 // Guard kills a process group when the process that started it dies. The
 // kernel closes the owner's pipe on every exit, SIGKILL included.

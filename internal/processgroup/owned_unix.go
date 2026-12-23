@@ -31,6 +31,13 @@ func configureOwned(cmd *exec.Cmd, killGrace time.Duration) {
 	cmd.WaitDelay = killGrace
 }
 
+const shellPath = "/bin/sh"
+
+// announceScript names its own group to the guard and then becomes the shell
+// that runs the text. An owner that dies right after the start therefore never
+// leaves a group behind that the guard does not know.
+const announceScript = `echo $$ >&3; exec 3>&-; exec /bin/sh -c "$1"`
+
 // guardOwned ends the command with this process, even when a host kills
 // it. A command still runs if the watcher cannot start.
 func guardOwned(cmd *exec.Cmd) (protect func() error, release func() error) {
@@ -38,6 +45,11 @@ func guardOwned(cmd *exec.Cmd) (protect func() error, release func() error) {
 	guard, err := StartGuard()
 	if err != nil {
 		return none, none
+	}
+	if cmd.Path == shellPath && len(cmd.Args) == 3 && cmd.Args[1] == "-c" && len(cmd.ExtraFiles) == 0 {
+		cmd.Args = []string{shellPath, "-c", announceScript, shellPath, cmd.Args[2]}
+		cmd.ExtraFiles = []*os.File{guard.owner}
+		return none, guard.Release
 	}
 	return func() error { return guard.Protect(cmd.Process.Pid) }, guard.Release
 }
@@ -70,7 +82,7 @@ func monitorOwned(ctx context.Context, pid int, done <-chan struct{}, killGrace 
 
 // ShellCommand runs text the way `reconc exec --shell` does.
 func ShellCommand(ctx context.Context, text string) *exec.Cmd {
-	return exec.CommandContext(ctx, "/bin/sh", "-c", text)
+	return exec.CommandContext(ctx, shellPath, "-c", text)
 }
 
 // End kills what a finished command left running in its group.

@@ -6888,8 +6888,9 @@ marker prefilter before JSON decoding. `RECONC_HOOK_TIMING=1` or
 to stderr for hook latency diagnosis.
 Policy scripts end with the hook that started them, even when the host kills the
 hook. On Unix a small watcher holds a pipe that the kernel closes when Reconc
-exits, and then kills the script's process group. On Windows a job object does
-the same. A script that finished normally keeps its background processes.
+exits, and then kills the script's process group. The test commands of
+`reconc challenge` end the same way and name their group to the watcher before
+they run. On Windows a job object does the same. A script that finished normally keeps its background processes.
 Require-script subprocesses run in their own process group; on timeout Reconc
 sends SIGTERM to the group and escalates to SIGKILL after the configured kill
 grace period, so shell grandchildren such as `go build` compiler workers cannot
