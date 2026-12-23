@@ -10,9 +10,15 @@ import (
 	"testing"
 )
 
-// countGitIndexListings routes Git through a wrapper that counts
-// `git ls-files` processes.
+// countGitIndexListings counts `git ls-files` processes.
 func countGitIndexListings(t *testing.T) func() int {
+	t.Helper()
+	return countGitCalls(t, "ls-files")
+}
+
+// countGitCalls routes Git through a wrapper that counts the processes of the
+// named subcommands.
+func countGitCalls(t *testing.T, subcommands ...string) func() int {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the counting Git wrapper is a POSIX shell script")
@@ -21,9 +27,9 @@ func countGitIndexListings(t *testing.T) func() int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logPath := filepath.Join(t.TempDir(), "ls-files.log")
+	logPath := filepath.Join(t.TempDir(), "git.log")
 	wrapperDir := t.TempDir()
-	script := "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = ls-files ]; then\n    printf '%s\\n' \"$*\" >> '" + logPath + "'\n    break\n  fi\ndone\nexec '" + gitPath + "' \"$@\"\n"
+	script := "#!/bin/sh\nfor arg in \"$@\"; do\n  case \"$arg\" in " + strings.Join(subcommands, "|") + ")\n    printf '%s\\n' \"$*\" >> '" + logPath + "'\n    break ;;\n  esac\ndone\nexec '" + gitPath + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(wrapperDir, "git"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}

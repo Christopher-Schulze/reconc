@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,10 +23,17 @@ import (
 // from other commits. Receipts beyond it do not count.
 const maxProofHeads = 4
 
+// maxComparedPathBytes bounds the paths one Git command line names. It keeps
+// clear of the 32,767 characters Windows allows.
+const maxComparedPathBytes = 24 * 1024
+
 // observedWorkState is a work state with the observation that produced it.
 type observedWorkState struct {
 	state     workstate.State
 	untracked map[string]struct{}
+	// differs keeps the paths that differ from another commit, by commit. It
+	// belongs to this observation, which one evaluation reads in sequence.
+	differs map[string][]string
 }
 
 // captureWorkState observes HEAD and the exact content of every changed path
@@ -54,6 +62,7 @@ func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCach
 	observed := observedWorkState{
 		state:     workstate.State{Head: head, Paths: make(map[string]string, len(paths))},
 		untracked: untrackedStatusPaths(snapshot.Status),
+		differs:   map[string][]string{},
 	}
 	for _, path := range paths {
 		observed.state.Paths[path] = contentIdentity(root, path, scanCache)
@@ -128,11 +137,15 @@ func trustedContentIdentity(identity string) bool {
 func changedSince(root string, recorded workstate.State, current observedWorkState) ([]string, error) {
 	var differs []string
 	if recorded.Head != current.state.Head {
-		paths, err := pathsDifferingFromCommit(root, recorded.Head)
-		if err != nil {
-			return nil, err
+		known := false
+		if differs, known = current.differs[recorded.Head]; !known {
+			paths, err := pathsDifferingFromCommit(root, recorded.Head, current)
+			if err != nil {
+				return nil, err
+			}
+			current.differs[recorded.Head] = paths
+			differs = paths
 		}
-		differs = paths
 	}
 	return workstate.Changed(recorded, workstate.Observation{
 		Current:         current.state,
@@ -146,19 +159,62 @@ func changedSince(root string, recorded workstate.State, current observedWorkSta
 	}), nil
 }
 
-func pathsDifferingFromCommit(root, head string) ([]string, error) {
+// pathsDifferingFromCommit lists the tracked paths whose observed content
+// differs from another commit. Only paths Git reported as changed can differ
+// from HEAD, so the two commits and those paths answer it without reading the
+// rest of the worktree again.
+func pathsDifferingFromCommit(root, head string, current observedWorkState) ([]string, error) {
+	base, err := comparableTree(root, head)
+	if err != nil {
+		return nil, err
+	}
+	dirty, size := []string{}, 0
+	for path := range current.state.Paths {
+		if _, untracked := current.untracked[path]; !untracked {
+			dirty = append(dirty, ":(literal)"+path)
+			size += len(":(literal)") + len(path) + 3
+		}
+	}
+	if size > maxComparedPathBytes {
+		return differingPaths(root, "diff", base, "--")
+	}
+	tree, err := comparableTree(root, current.state.Head)
+	if err != nil {
+		return nil, err
+	}
+	between, err := differingPaths(root, "diff-tree", "-r", base, tree, "--")
+	if err != nil || len(dirty) == 0 {
+		return between, err
+	}
+	slices.Sort(dirty)
+	differs, err := differingPaths(root, "diff", append([]string{base, "--"}, dirty...)...)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range between {
+		if _, changed := current.state.Paths[path]; !changed {
+			differs = append(differs, path)
+		}
+	}
+	return differs, nil
+}
+
+// comparableTree returns an object Git can compare for a recorded HEAD.
+func comparableTree(root, head string) (string, error) {
 	if head == workstate.Unborn {
 		empty, err := gitCommandOutput(root, "hash-object", "-t", "tree", os.DevNull)
-		if err != nil {
-			return nil, err
-		}
-		head = strings.TrimSpace(empty)
-	} else if _, err := hex.DecodeString(head); err != nil || head == "" {
-		// A receipt must never turn into a Git option or revision expression.
-		return nil, errors.New("recorded HEAD is not an object ID")
+		return strings.TrimSpace(empty), err
 	}
-	output, err := gitCommandOutput(root, "diff", "--name-only", "-z", "--relative", "--no-renames",
-		"--no-ext-diff", "--no-textconv", "--ignore-submodules=none", head, "--")
+	if _, err := hex.DecodeString(head); err != nil || head == "" {
+		// A receipt must never turn into a Git option or revision expression.
+		return "", errors.New("recorded HEAD is not an object ID")
+	}
+	return head, nil
+}
+
+func differingPaths(root, command string, arguments ...string) ([]string, error) {
+	output, err := gitCommandOutput(root, append([]string{command, "--name-only", "-z", "--relative",
+		"--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none"}, arguments...)...)
 	if err != nil {
 		return nil, err
 	}
