@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/reconc.png" alt="Reconc: AI agents say they're done. Reconc proves it." width="100%">
+  <img src="assets/demo/reconc-demo.gif" alt="A scripted agent changes a shipping rule, tests it, makes one more small edit and says all tests pass. Reconc blocks because the file changed after the test. The test then fails, the agent takes the edit back, the test passes, and Reconc accepts." width="830">
 </p>
 
 # Reconc
@@ -10,10 +10,6 @@
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/runtime-offline_by_default-111827)](#what-it-does-not-do)
-
-<p align="center">
-  <img src="assets/demo/reconc-demo.gif" alt="A scripted agent changes a shipping rule, tests it, makes one more small edit and says all tests pass. Reconc blocks because the file changed after the test. The test then fails, the agent takes the edit back, the test passes, and Reconc accepts." width="830">
-</p>
 
 An agent saying "done" is a claim. Reconc verifies that claim against the
 current repository: did the required tests pass on exactly this code, and did
