@@ -88,25 +88,61 @@ func runInstallCLI(args []string, version string, stdout io.Writer) error {
 	return nil
 }
 
-func ensureCurrentUserCLI(command string, version string) error {
+func ensureCurrentUserCLI(command string, version string) (userCLIState, error) {
 	diagnostic, err := usercli.DiagnoseGlobal(version)
 	if err != nil {
-		return userCLICommandError(command, "diagnose user CLI: "+err.Error())
+		return userCLIState{}, userCLICommandError(command, "diagnose user CLI: "+err.Error())
 	}
-	if diagnostic.BinaryStatus() == usercli.DiagnosticHealthy || callableReceiptOwnedCLI(diagnostic) {
-		return nil
+	if diagnostic.BinaryStatus() == usercli.DiagnosticHealthy {
+		return userCLIState{Detail: "the running build is installed and directly callable as reconc"}, nil
+	}
+	if callableReceiptOwnedCLI(diagnostic) {
+		return keptUserCLI(diagnostic), nil
 	}
 	if reason := directInstallReplacementRefusal(diagnostic); reason != "" {
-		return userCLICommandError(command, reason)
+		return userCLIState{}, userCLICommandError(command, reason)
+	}
+	status, err := usercli.InspectCurrent("")
+	if err != nil {
+		return userCLIState{}, userCLICommandError(command, "inspect user CLI: "+err.Error())
+	}
+	if !status.Current && diagnostic.ResolvedPath != nil {
+		return keptUserCLI(diagnostic), nil
+	}
+	if !status.Current && status.Installed {
+		return userCLIState{}, userCLICommandError(command, status.TargetPath+" is another Reconc build that PATH does not resolve; it is unchanged. "+
+			"Put its directory on PATH, or replace it with `"+installRunningBuild(status.SourcePath)+"`, then retry")
 	}
 	report, err := usercli.InstallCurrentWithReceipt("", usercli.InstallOptions{Version: version, SkillMode: usercli.SkillSkip})
 	if err != nil {
-		return userCLICommandError(command, "install user CLI: "+err.Error())
+		return userCLIState{}, userCLICommandError(command, "install user CLI: "+err.Error())
 	}
 	if report.Status.Ready {
-		return nil
+		detail := "the running build is installed and directly callable as reconc"
+		if report.Changed {
+			return userCLIState{Detail: detail, Notice: "Installed this build as `reconc` in " + filepath.Dir(report.Status.TargetPath) + "."}, nil
+		}
+		return userCLIState{Detail: detail}, nil
 	}
-	return userCLICommandError(command, "the running Reconc build was installed but is not directly callable from PATH; "+report.Status.NextAction)
+	return userCLIState{}, userCLICommandError(command, "the running Reconc build was installed but is not directly callable from PATH; "+report.Status.NextAction)
+}
+
+// userCLIState describes the global CLI that a command found or installed.
+type userCLIState struct {
+	// Detail is the check detail. Notice is a line for the user, empty when
+	// the running build already was the installed one.
+	Detail, Notice string
+}
+
+// keptUserCLI describes an installed build that stays although it is not the
+// running one. Hooks start the installed build.
+func keptUserCLI(diagnostic *usercli.GlobalDiagnostic) userCLIState {
+	detail := "`reconc` stays " + *diagnostic.ResolvedPath + ", which is not the running build"
+	return userCLIState{Detail: detail, Notice: detail + ". Hooks use it. To install the running build instead: " + installRunningBuild(diagnostic.RunningPath)}
+}
+
+func installRunningBuild(source string) string {
+	return "'" + strings.ReplaceAll(source, "'", `'\''`) + "' install-cli"
 }
 
 // callableReceiptOwnedCLI reports an intact receipt-owned global CLI that PATH

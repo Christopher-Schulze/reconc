@@ -652,10 +652,12 @@ immutable tag. Exact downgrades fail unless the caller explicitly opts in, and
 `reconc update` refuses a downgrade below reconc-v0.10.0, the first release
 that reads the format 2 installation receipt the update leaves behind.
 `reconc init` and `bootstrap apply` keep an intact receipt-owned CLI that PATH
-resolves even when it is a different build than the running one; they install
-the running build only when no callable owned CLI exists, and never in place of
-a valid direct release install, whose receipt owner that would rewrite: they
-stop and name `reconc update` or the release installer instead. A custom
+resolves even when it is a different build than the running one, and they keep a
+callable CLI whose receipt they cannot see, for example because `RECONC_HOME`
+points elsewhere. They install the running build only when no `reconc` exists,
+never replace another build that PATH does not resolve, and never rewrite a
+damaged direct release install: they stop and name the command that changes it.
+They name what they installed or kept, because hooks use that build. A custom
 release base requires an exact version and cannot be mixed with latest
 release discovery. POSIX defaults to `~/.local/bin`; Windows defaults to the
 user-writable `%LOCALAPPDATA%\Programs\Reconc\bin`. Both report the exact PATH
@@ -734,7 +736,7 @@ New repositories use canonical non-interactive init:
 reconc init . --profile governed --hook codex --json
 ```
 
-Init installs and verifies the exact running user CLI, inspects, selects,
+Init installs the running build if no `reconc` is callable, inspects, selects,
 plans, applies, records, and verifies through `internal/bootstrap`. A fresh
 repository defaults to `minimal`; one valid recorded transaction reuses its
 selection. A repository with a Reconc policy, lockfile, or receipt but no valid

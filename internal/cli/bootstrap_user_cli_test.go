@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 
@@ -30,7 +32,7 @@ func TestEnsureCurrentUserCLIKeepsAnIntactReceiptOwnedInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureCurrentUserCLI("apply", "1.0.0-running"); err != nil {
+	if _, err := ensureCurrentUserCLI("apply", "1.0.0-running"); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
 	after, err := os.ReadFile(*diagnostic.ReceiptPath)
@@ -39,6 +41,50 @@ func TestEnsureCurrentUserCLIKeepsAnIntactReceiptOwnedInstall(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) {
 		t.Fatalf("bootstrap rewrote the receipt of an intact install:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+// RECONC_HOME moves the receipt, not the binary. An existing binary without a
+// visible receipt is still somebody's installation.
+func TestInitKeepsAnInstalledCLIWhoseReceiptItCannotSee(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the installed stand-in is a POSIX script")
+	}
+	for _, test := range []struct {
+		name    string
+		onPATH  bool
+		refused bool
+	}{
+		{name: "callable", onPATH: true},
+		{name: "not on PATH", refused: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			installDir, repo := t.TempDir(), t.TempDir()
+			target := filepath.Join(installDir, "reconc")
+			other := []byte("#!/bin/sh\nexit 0\n")
+			if err := os.WriteFile(target, other, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("RECONC_INSTALL_DIR", installDir)
+			t.Setenv("RECONC_HOME", t.TempDir())
+			path := t.TempDir()
+			if test.onPATH {
+				path = installDir + string(os.PathListSeparator) + os.Getenv("PATH")
+			}
+			t.Setenv("PATH", path)
+			var stdout, stderr bytes.Buffer
+			err := Run([]string{"init", repo, "--no-hooks"}, "test", &stdout, &stderr)
+			if after, readErr := os.ReadFile(target); readErr != nil || !bytes.Equal(after, other) {
+				t.Fatalf("init replaced the installed CLI: %v", readErr)
+			}
+			output := stdout.String() + stderr.String()
+			if err != nil {
+				output += err.Error()
+			}
+			if (err != nil) != test.refused || !strings.Contains(output, target) || !strings.Contains(output, "install-cli") {
+				t.Fatalf("init: err %v, output:\n%s", err, output)
+			}
+		})
 	}
 }
 

@@ -225,8 +225,12 @@ func runBootstrapApply(args []string, version string, stdout io.Writer) error {
 	if err != nil {
 		return bootstrapCLIError("apply", err.Error())
 	}
-	if err := ensureCurrentUserCLI("apply", version); err != nil {
+	installed, err := ensureCurrentUserCLI("apply", version)
+	if err != nil {
 		return err
+	}
+	if installed.Notice != "" && !jsonOut {
+		fmt.Fprintln(stdout, installed.Notice)
 	}
 	report, applyErr := reconbootstrap.Apply(plan, version)
 	if applyErr != nil {

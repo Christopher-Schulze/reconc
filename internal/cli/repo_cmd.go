@@ -138,8 +138,12 @@ func runRepoSyncApply(args []string, version string, stdout io.Writer) error {
 	if err != nil {
 		return repoCLIError(err.Error())
 	}
-	if err := ensureCurrentUserCLI("repo sync apply", version); err != nil {
+	installed, err := ensureCurrentUserCLI("repo sync apply", version)
+	if err != nil {
 		return err
+	}
+	if installed.Notice != "" && !jsonOut {
+		fmt.Fprintln(stdout, installed.Notice)
 	}
 	report, applyErr := reconbootstrap.ApplySyncPlan(plan, digest, version)
 	if jsonOut {
@@ -226,8 +230,12 @@ func runRepoSyncResolve(args []string, version string, stdout io.Writer) error {
 	if err != nil {
 		return repoCLIError(err.Error())
 	}
-	if err := ensureCurrentUserCLI("repo sync resolve", version); err != nil {
+	installed, err := ensureCurrentUserCLI("repo sync resolve", version)
+	if err != nil {
 		return err
+	}
+	if installed.Notice != "" && !jsonOut {
+		fmt.Fprintln(stdout, installed.Notice)
 	}
 	report, resolveErr := reconbootstrap.ResolveRepositorySync(reconbootstrap.SyncResolutionRequest{
 		Plan: plan, ExactDigest: digest, Path: targetPath,

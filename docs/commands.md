@@ -141,10 +141,10 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 ## Daily path
 
 Install a portable build explicitly with `PATH/TO/reconc install-cli`, or invoke
-`PATH/TO/reconc init .` and let init perform the same installation.
-Init fails before repository writes unless the exact running build is
-directly callable as bare `reconc`. Then use the same four-command daily loop
-taught by the README and agent skill:
+`PATH/TO/reconc init .` and let init perform the same installation when no
+`reconc` is callable yet. An installed build stays, and init names it. Init
+fails before repository writes unless bare `reconc` is callable. Then use the
+same four-command daily loop taught by the README and agent skill:
 
 ```bash
 reconc session-briefing . --json

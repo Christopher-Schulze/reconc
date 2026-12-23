@@ -120,7 +120,8 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 	}
 	defer joinOutputCloseError(&resultErr, closeOutput)
 
-	if err := ensureCurrentUserCLI("init", version); err != nil {
+	installed, err := ensureCurrentUserCLI("init", version)
+	if err != nil {
 		report := failedInitReport(options.request.RepoRoot, version, err.Error())
 		if renderErr := renderInitResult(out, report, options.jsonOut); renderErr != nil {
 			return renderErr
@@ -135,9 +136,11 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 	report, initErr := reconbootstrap.Initialize(options.request, version)
 	if report != nil {
 		report.Checks = append(report.Checks, reconbootstrap.Check{
-			Name: "user-cli", Status: "PASS",
-			Detail: "the running build is installed and directly callable as reconc",
+			Name: "user-cli", Status: "PASS", Detail: installed.Detail,
 		})
+		if installed.Notice != "" {
+			report.Notes = append(report.Notes, installed.Notice)
+		}
 	}
 	if err := renderInitResult(out, report, options.jsonOut); err != nil {
 		return err
