@@ -3823,10 +3823,13 @@ the foreground and in the background.
 | `tool_input.run_in_background` is true and no exit code is reported | `unfinished` |
 | `tool_response` has `backgroundTaskId`, `timedOutAfterMs`, `backgroundedAfterJob`, `backgroundedToDeliverMessage`, or `backgroundedForAgentReport` | `unfinished` |
 | `tool_response.interrupted` is true | `unfinished` |
-| `tool_response.hiddenRunFailure` is set | `failure` |
+| `tool_response.hiddenRunFailure` or `returnCodeInterpretation` is set | `failure` |
 
 These are the Claude Code fields; they are read from every host that uses the
-same tool contract. Hosts that must report an exit code record nothing without
+same tool contract. Some hosts say it only in their text: a Kimi Code answer that
+starts with a running `task_id`, an Antigravity result without its line about the
+exit code, and every command of Kilo Code's `background_process` are
+`unfinished` as well. Hosts that must report an exit code record nothing without
 one, and an Oh My Pi background start is not recorded. A host that sends none
 of these signals is taken at its word when it reports a completed command.
 
@@ -5540,7 +5543,7 @@ contains no second matrix.
 | Oh My Pi CLI | `.omp/extensions/reconc.ts`; native session, input, tool, user-shell, user-Python observation, approval, compaction, shutdown, and awaited main-session Stop routes | OMP 18.1.18 emitted Reconc session, pre-tool, final post-tool, Stop, and shutdown routes in a disposable repository; `tool_call` and `user_bash` have blocking contracts, but native policy denial was not exercised; `user_python` is observed and never decided |
 | DeepSeek Harness CLI | `.dsh/reconc.mjs` and `.dsh/reconc.patch.yml` loaded with the selected profile; blocking pre-tool decisions, passive results, and awaited bounded Stop continuation | Pinned source/profile contracts and executable offline tests verify policy denial/allow, worker failures, continuation, composition, and observational evidence |
 | Pi Coding Agent | `.pi/extensions/reconc.ts`; trusted-project session, input, tool, user-shell, result, compaction, awaited before-settle Stop, settled, and shutdown routes | Static extension and saved-trust contract plus per-route liveness; `tool_call` and `user_bash` can enforce before host action, while settled continuation remains inferred |
-| ZCode CLI | `.zcode/config.json`; all seven native session, prompt, tool, permission, failure, and synchronous Stop routes through the documented process executor | Static workspace contract plus per-route liveness; pre-tool, permission, and Stop can block, while host timeouts remain fail-open |
+| ZCode CLI | `.zcode/config.json`; all seven native session, prompt, tool, permission, failure, and synchronous Stop routes through the documented process executor | Static workspace contract plus per-route liveness; pre-tool, permission, and Stop can block. `onError: "deny"` on `PreToolUse` refuses the tool when the hook crashes or runs too long; the host lets every other failed hook pass |
 | Kimi Code CLI | User-global `$KIMI_CODE_HOME/config.toml`; the 16 decision- and evidence-carrying hooks of the host's twenty dispatch through receipt-bound bare `reconc` and discover the current repository | Generator-exact global configuration plus installation-receipt executable identity; no live claim without a real Kimi route observation |
 
 The installed Cursor CLI `2026.09.10-fd3934a` has this per-event inventory.
@@ -5896,6 +5899,12 @@ honors only when every finalized call in a tool batch sets it. Reconc has no pol
 ends a session, so the adapter keeps returning `{block, reason}` and leaves the
 hint unused.
 
+An edit is judged for every file it names: `apply_patch` in the spelling and
+field each host uses (Codex, Copilot, Devin, OpenCode, Kilo Code, DeepSeek
+Harness, and ZCode's `ApplyPatch`), the several `paths` of an Oh My Pi `edit`,
+and the files that the paths and patterns of its `ast_edit` cover before the
+edit is prepared.
+
 ZCode snapshots workspace configuration from `.zcode/config.json` when a
 session starts. `reconc hook install zcode` adds `hooks.enabled=true` only when
 that field is absent and preserves an explicit user `false`, which status
@@ -5918,7 +5927,8 @@ ZCode exposes `SessionStart`, `UserPromptSubmit`, `PreToolUse`,
 one-line snake_case JSON envelopes. Hard pre-tool blocks use exit code 2,
 permission denials use the native `hookSpecificOutput.decision` object, and
 Stop continuation uses `decision: "block"`; malformed fail-closed requests use
-the native exit-code-2 shortcut. Observation errors and all host timeouts are
+the native exit-code-2 shortcut. A `PreToolUse` hook that fails or times out
+refuses the tool; observation errors and every other host timeout are
 fail-open. Stop can request at most three consecutive continuations. ZCode has
 no native SessionEnd or post-compaction event, and Reconc reports both as
 unsupported rather than inventing compatibility routes.

@@ -63,6 +63,7 @@
                 "."
               ],
               "command": "sh",
+              "onError": "deny",
               "timeoutMs": 10000,
               "type": "process"
             }

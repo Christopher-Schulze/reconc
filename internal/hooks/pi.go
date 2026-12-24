@@ -53,6 +53,7 @@ const maxContinuationSessions = 1024
 let continuationTouch = 0
 let capacityDiagnosticActive = false
 
+const openSessions = new Map<string, Set<string>>()
 const workerTransports = new Map<string, ReturnType<typeof createReconcWorkerTransport>>()
 const workerTransport = (repo: string): ReturnType<typeof createReconcWorkerTransport> => {
   const existing = workerTransports.get(repo)
@@ -69,9 +70,8 @@ const workerTransport = (repo: string): ReturnType<typeof createReconcWorkerTran
 const run = (event: string, payload: JsonObject, repo: string, signal?: AbortSignal): Promise<RunResult> =>
   workerTransport(repo).run(event, payload, signal)
 
-const toolDecision = (event: string, result: RunResult): ToolCallEventResult | undefined => {
-  if (result.aborted) return undefined
-  const failure = failureReason(event, result)
+const toolDecision = (event: string, result: RunResult, signal?: AbortSignal): ToolCallEventResult | undefined => {
+  const failure = failureReason(event, result, signal)
   if (failure) return { block: true, reason: failure }
   if (!result.stdout) return undefined
   const body = parseObject(result.stdout)
@@ -271,6 +271,7 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
 
   pi.on("session_start", async (event, ctx) => {
     if (workerTransports.get(ctx.cwd)?.isClosed()) workerTransports.delete(ctx.cwd)
+    openSessions.set(ctx.cwd, (openSessions.get(ctx.cwd) ?? new Set<string>()).add(ctx.sessionManager.getSessionId()))
     continuationState(ctx.sessionManager.getSessionId())
     await observe("pi-session-start", sessionPayload(ctx, "session_start", {
       reason: event.reason,
@@ -298,7 +299,7 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
     markActivity(ctx.sessionManager.getSessionId())
     const route = "pi-pre-tool-use"
     const result = await run(route, toolPayload(ctx, event, "tool_call"), ctx.cwd, ctx.signal)
-    return toolDecision(route, result)
+    return toolDecision(route, result, ctx.signal)
   })
 
   pi.on("tool_result", async (event, ctx) => {
@@ -330,7 +331,7 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
       user_bash_cwd: event.cwd,
       exclude_from_context: event.excludeFromContext,
     }), ctx.cwd, ctx.signal)
-    const decision = toolDecision(route, result)
+    const decision = toolDecision(route, result, ctx.signal)
     if (!decision?.block) return undefined
     return {
       result: {
@@ -376,8 +377,11 @@ export default function ReconcPiExtension(pi: ExtensionAPI): void {
       reason: event.reason,
       target_session_file: event.targetSessionFile,
     }), ctx)
-    // The closed entry stays: a late event must not start another worker.
-    await workerTransports.get(ctx.cwd)?.close()
+    // Sessions of one process share the worker of a directory. The closed entry
+    // stays: a late event must not start another worker.
+    const open = openSessions.get(ctx.cwd)
+    open?.delete(ctx.sessionManager.getSessionId())
+    if (!open?.size) await workerTransports.get(ctx.cwd)?.close()
     continuationStates.delete(ctx.sessionManager.getSessionId())
   })
 }

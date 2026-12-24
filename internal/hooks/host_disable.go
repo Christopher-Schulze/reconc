@@ -110,10 +110,12 @@ func claudeHooksDisableSwitch(root string) (*hostDisableSwitch, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Since 2.1.353 the user's value wins over the one of the project, so a
+	// repository cannot switch on hooks that a person switched off.
 	layers := []string{
 		filepath.Join(root, ".claude", "settings.local.json"),
-		filepath.Join(root, ".claude", "settings.json"),
 		userPath,
+		filepath.Join(root, ".claude", "settings.json"),
 	}
 	return firstBooleanDisableAllHooks(layers)
 }

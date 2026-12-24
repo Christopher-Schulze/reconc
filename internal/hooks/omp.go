@@ -24,8 +24,8 @@ import type {
 } from "@oh-my-pi/pi-coding-agent"
 
 __SHARED_CLIENT__
-const toolDecision = (event: string, result: RunResult): ToolCallEventResult | undefined => {
-  const failure = failureReason(event, result)
+const toolDecision = (event: string, result: RunResult, signal?: AbortSignal): ToolCallEventResult | undefined => {
+  const failure = failureReason(event, result, signal)
   if (failure) return { block: true, reason: failure }
   if (!result.stdout) return undefined
   const body = parseObject(result.stdout)

@@ -300,6 +300,10 @@ func NormalizeAntigravityPayload(event string, payloadBytes []byte) ([]byte, err
 			if code != 0 && antigravityString(raw, "error") == "" {
 				out["error"] = fmt.Sprintf("Command exited with code %d.", code)
 			}
+		} else if !reported && mappedName == "Bash" && antigravityString(raw, "result") != "" {
+			// A finished command starts its result with the exit code. Another
+			// text belongs to one that moved to the background.
+			out["tool_response"] = map[string]interface{}{unfinishedMarker: true}
 		}
 	}
 	body, err := json.Marshal(out)

@@ -75,6 +75,12 @@ await Bun.sleep(200)
 check(alive().length === 0, "suspend left a worker", alive())
 check((await queue.run("quick", { wait: 0 })).code === 0, "suspend was permanent", null)
 
+// A session that ends must not disturb the call of another one.
+for (let round = 0; round < 10; round += 1) {
+  const [, next] = await Promise.all([queue.suspend(), queue.run("quick", { wait: 0 })])
+  check(next.code === 0, "suspend broke the next call", next)
+}
+
 const running = queue.run("slow", { wait: 9000 })
 await Bun.sleep(100)
 const closing = await timed(queue.close())

@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"reconc.dev/reconc/internal/policy"
 )
 
@@ -84,6 +88,57 @@ type ompNormalizedPayload struct {
 // NormalizeOMPPayload validates Reconc's generated OMP ExtensionAPI envelope
 // and converts it into the platform-neutral session payload. The OMP extension
 // derives identity from ExtensionContext rather than model-controlled input.
+// maxPatternFiles bounds the files one structural edit is judged for.
+const maxPatternFiles = 4096
+
+// ompPatternInput names the files that the paths and patterns of ast_edit cover.
+func ompPatternInput(input json.RawMessage, repoRoot string) (json.RawMessage, error) {
+	var fields map[string]interface{}
+	if err := json.Unmarshal(input, &fields); err != nil {
+		return nil, fmt.Errorf("decode OMP ast_edit input: %w", err)
+	}
+	var named []string
+	switch paths := fields["paths"].(type) {
+	case string:
+		named = append(named, paths)
+	case []interface{}:
+		for _, path := range paths {
+			if text, isText := path.(string); isText {
+				named = append(named, text)
+			}
+		}
+	}
+	files := []string{}
+	for _, pattern := range named {
+		files = append(files, pattern)
+		full := pattern
+		if !filepath.IsAbs(full) {
+			full = filepath.Join(repoRoot, full)
+		}
+		if info, err := os.Stat(full); err == nil && info.IsDir() {
+			full = filepath.Join(full, "**")
+		}
+		base, rest := doublestar.SplitPattern(filepath.ToSlash(full))
+		if rest == "" || rest == "." {
+			continue
+		}
+		err := doublestar.GlobWalk(os.DirFS(base), rest, func(path string, entry fs.DirEntry) error {
+			if entry.IsDir() {
+				return nil
+			}
+			if len(files) >= maxPatternFiles {
+				return fs.SkipAll
+			}
+			files = append(files, filepath.Join(base, filepath.FromSlash(path)))
+			return nil
+		})
+		if err != nil && !errors.Is(err, fs.SkipAll) && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("list the files of OMP ast_edit: %w", err)
+		}
+	}
+	return json.Marshal(map[string]interface{}{"paths": files})
+}
+
 func NormalizeOMPPayload(event string, payloadBytes []byte, repoRoot string) ([]byte, error) {
 	binding, supported := ompNativeEvents.lookup(event)
 	if !supported {
@@ -128,6 +183,15 @@ func NormalizeOMPPayload(event string, payloadBytes []byte, repoRoot string) ([]
 		OMPInputSource:  strings.TrimSpace(raw.InputSource),
 		OMPApprovalMode: strings.TrimSpace(raw.ApprovalMode),
 		OMPApproved:     raw.Approved,
+	}
+	if normalized.ToolName == "ast_edit" && event == "omp-pre-tool-use" {
+		// The tool only prepares the edit that another one applies later, so
+		// this is the last moment to judge its files.
+		input, err := ompPatternInput(raw.ToolInput, repoRoot)
+		if err != nil {
+			return nil, err
+		}
+		normalized.ToolName, normalized.ToolInput = "Edit", input
 	}
 	if event == "omp-stop" {
 		normalized.StrictContinuation = true

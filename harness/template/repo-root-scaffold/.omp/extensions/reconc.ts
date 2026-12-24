@@ -539,9 +539,14 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
     return Promise.race([left, turn])
   }
 
-  // Ends the worker process; the next call starts another one.
-  const suspend = async () => {
-    await serial
+  // Ends the worker process; the next call starts another one. It takes its turn
+  // in the queue, so a call that arrives meanwhile waits for the new worker.
+  const suspend = () => {
+    const ended = serial.then(endWorker)
+    serial = ended
+    return ended
+  }
+  const endWorker = async () => {
     const current = worker
     if (!current) return
     const id = "shutdown-" + (++nextRequestID)
@@ -569,9 +574,13 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
   return { run, suspend, close, isClosed: () => closed }
 }
 
-const failureReason = (event: string, result: RunResult): string => {
+const failureReason = (event: string, result: RunResult, signal?: AbortSignal): string => {
   const budget = routeBudgets[event] ?? defaultBudget
-  if (result.aborted) return ""
+  if (result.aborted) {
+    // Only the host's own abort ends the event. A closed worker judged nothing.
+    if (signal?.aborted || budget.errorPolicy !== "block") return ""
+    return result.stderr || "Reconc stopped before it judged this OMP event"
+  }
   if (result.timedOut && budget.timeoutPolicy === "block") return "Reconc timed out while evaluating this OMP event"
   if ((result.invalidUTF8 || result.truncated) && budget.errorPolicy === "block") return "Reconc returned an invalid or oversized OMP response"
   if (result.code !== 0 && budget.errorPolicy === "block") {
@@ -609,8 +618,8 @@ const toolPayload = (
   ...extra,
 })
 
-const toolDecision = (event: string, result: RunResult): ToolCallEventResult | undefined => {
-  const failure = failureReason(event, result)
+const toolDecision = (event: string, result: RunResult, signal?: AbortSignal): ToolCallEventResult | undefined => {
+  const failure = failureReason(event, result, signal)
   if (failure) return { block: true, reason: failure }
   if (!result.stdout) return undefined
   const body = parseObject(result.stdout)

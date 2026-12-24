@@ -21,7 +21,12 @@ func generateZCode() (*Artifact, error) {
 		}
 	}
 	entry := func(event string, lifecycle Event, matcher string) map[string]interface{} {
-		group := map[string]interface{}{"hooks": []interface{}{process(event, lifecycle)}}
+		runner := process(event, lifecycle)
+		if lifecycle == EventPreToolUse {
+			// Without it a hook that crashes or runs too long lets the tool run.
+			runner["onError"] = "deny"
+		}
+		group := map[string]interface{}{"hooks": []interface{}{runner}}
 		if matcher != "" {
 			group["matcher"] = matcher
 		}

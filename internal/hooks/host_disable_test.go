@@ -37,7 +37,9 @@ func TestClaudeHooksDisableSwitchFollowsSettingsPrecedence(t *testing.T) {
 	}{
 		{name: "nothing set"},
 		{name: "user disables", user: `{"disableAllHooks":true}`, wantPath: "user"},
-		{name: "project false overrides user true", project: `{"disableAllHooks":false}`, user: `{"disableAllHooks":true}`},
+		{name: "user true overrides project false", project: `{"disableAllHooks":false}`, user: `{"disableAllHooks":true}`, wantPath: "user"},
+		{name: "user false overrides project true", project: `{"disableAllHooks":true}`, user: `{"disableAllHooks":false}`},
+		{name: "local false overrides user true", local: `{"disableAllHooks":false}`, user: `{"disableAllHooks":true}`},
 		{name: "local true overrides project false", local: `{"disableAllHooks":true}`, project: `{"disableAllHooks":false}`, wantPath: "local"},
 		{name: "local false overrides project true", local: `{"disableAllHooks":false}`, project: `{"disableAllHooks":true}`},
 		{name: "non-boolean value is skipped", local: `{"disableAllHooks":"yes"}`, project: `{"disableAllHooks":true}`, wantPath: "project"},

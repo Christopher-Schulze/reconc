@@ -97,6 +97,20 @@ func NormalizeZCodePayload(event string, payloadBytes []byte, repoRoot string) (
 		ReconcRuntime:  "zcode",
 		ZCodeEvent:     event,
 	}
+	if strings.EqualFold(normalized.ToolName, "ApplyPatch") {
+		normalized.ToolName = "apply_patch"
+		var fields map[string]interface{}
+		if err := json.Unmarshal(raw.ToolInput, &fields); err != nil {
+			return nil, fmt.Errorf("decode ZCode patch: %w", err)
+		}
+		if input, isPatch := patchCommandInput(fields); isPatch {
+			body, err := json.Marshal(input)
+			if err != nil {
+				return nil, fmt.Errorf("normalize ZCode patch: %w", err)
+			}
+			normalized.ToolInput = body
+		}
+	}
 	if zcodeToolEvent(event) {
 		normalized.MCP = newNativeMCPEnvelope(policy.MCPPlatformZCode, raw.ToolName, raw.ToolInput, event, "zcode-post-tool-use", "zcode-post-tool-use-failure")
 	}

@@ -187,6 +187,13 @@ func (p *HookPayload) FilePaths() []string {
 	}
 	if p.ToolName == "apply_patch" {
 		paths = append(paths, parseApplyPatchPaths(p.Command())...)
+	} else if values, several := p.ToolInput["paths"].([]interface{}); several && p.IsWriteTool() {
+		// An edit of several files names them together.
+		for _, value := range values {
+			if path, _ := value.(string); path != "" {
+				paths = append(paths, path)
+			}
+		}
 	}
 	return dedupePaths(paths)
 }
@@ -249,6 +256,46 @@ func (p *HookPayload) IsWriteTool() bool {
 	return ok
 }
 
+// patchBegin starts the patch text that several hosts share.
+const patchBegin = "*** Begin Patch"
+
+// patchCommandInput puts the patch text of a tool input where apply_patch
+// carries it. Hosts name the field differently or send the bare text.
+func patchCommandInput(value interface{}) (map[string]interface{}, bool) {
+	if text, isText := value.(string); isText {
+		return map[string]interface{}{"command": text}, strings.Contains(text, patchBegin)
+	}
+	fields, isObject := value.(map[string]interface{})
+	if !isObject {
+		return nil, false
+	}
+	for _, key := range []string{"command", "input", "patch", "patchText", "patch_text"} {
+		if text, _ := fields[key].(string); strings.Contains(text, patchBegin) {
+			input := cloneObject(fields)
+			input["command"] = text
+			return input, true
+		}
+	}
+	return nil, false
+}
+
+// rebasePatch rewrites every path of a patch.
+func rebasePatch(patch string, rebase func(string) string) string {
+	lines := strings.SplitAfter(patch, "\n")
+	for index, line := range lines {
+		for _, prefix := range patchPathPrefixes {
+			if path, named := strings.CutPrefix(line, prefix); named {
+				text := strings.TrimRight(path, "\r\n")
+				lines[index] = prefix + rebase(text) + path[len(text):]
+				break
+			}
+		}
+	}
+	return strings.Join(lines, "")
+}
+
+var patchPathPrefixes = []string{"*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "}
+
 func parseApplyPatchPaths(patch string) []string {
 	// Collect every referenced path without deduping here; the caller runs
 	// one linear dedupePaths pass over the combined result, so this stays
@@ -257,12 +304,7 @@ func parseApplyPatchPaths(patch string) []string {
 	var paths []string
 	for _, line := range strings.Split(patch, "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		for _, prefix := range []string{
-			"*** Add File: ",
-			"*** Update File: ",
-			"*** Delete File: ",
-			"*** Move to: ",
-		} {
+		for _, prefix := range patchPathPrefixes {
 			if strings.HasPrefix(line, prefix) {
 				if path := strings.TrimPrefix(line, prefix); path != "" {
 					paths = append(paths, path)
@@ -334,6 +376,11 @@ func payloadFromMap(raw map[string]interface{}) (*HookPayload, error) {
 	prompt = strings.TrimSpace(prompt)
 
 	toolInput, _ := raw["tool_input"].(map[string]interface{})
+	if command, _ := toolInput["command"].(string); toolName == "background_process" && strings.TrimSpace(command) != "" {
+		// Kilo Code starts this command in its shell without waiting for it.
+		toolName, toolInput = "Bash", cloneObject(toolInput)
+		toolInput["run_in_background"] = true
+	}
 	toolResponse, _ := raw["tool_response"].(map[string]interface{})
 	toolUseID, _ := raw["tool_use_id"].(string)
 	toolUseID = strings.TrimSpace(toolUseID)

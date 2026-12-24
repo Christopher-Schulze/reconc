@@ -160,6 +160,11 @@ func NormalizeDSHPayload(event string, payloadBytes []byte, repoRoot string) ([]
 			name = "Write"
 		}
 	}
+	if name == "apply_patch" {
+		if raw.ToolInput, err = dshPatchInput(raw.ToolInput, root, current); err != nil {
+			return nil, err
+		}
+	}
 	if current != root && (name == "Read" || name == "Write" || name == "Edit") {
 		raw.ToolInput, err = rebaseDSHFileInput(raw.ToolInput, root, current)
 		if err != nil {
@@ -196,6 +201,33 @@ func NormalizeDSHPayload(event string, payloadBytes []byte, repoRoot string) ([]
 // rebaseDSHFileInput resolves relative file paths against the directory the
 // tool runs in: repository-relative inside the repository, absolute outside
 // it, so a path never appears to name a different repository file.
+// dshPatchInput moves the patch text of the native `input` field to the one
+// apply_patch uses, with paths relative to the repository.
+func dshPatchInput(input json.RawMessage, root, cwd string) (json.RawMessage, error) {
+	var fields map[string]interface{}
+	if err := json.Unmarshal(input, &fields); err != nil {
+		return nil, fmt.Errorf("decode DSH patch: %w", err)
+	}
+	patch, isPatch := patchCommandInput(fields)
+	if !isPatch {
+		return input, nil
+	}
+	if text, _ := patch["command"].(string); cwd != root {
+		patch["command"] = rebasePatch(text, func(path string) string {
+			if filepath.IsAbs(path) {
+				return path
+			}
+			target := filepath.Join(cwd, path)
+			relative, err := filepath.Rel(root, target)
+			if err != nil || !filepath.IsLocal(relative) {
+				return target
+			}
+			return filepath.ToSlash(relative)
+		})
+	}
+	return json.Marshal(patch)
+}
+
 func rebaseDSHFileInput(input json.RawMessage, root, cwd string) (json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(input, &fields); err != nil {

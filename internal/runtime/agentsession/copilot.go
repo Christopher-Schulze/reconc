@@ -71,6 +71,16 @@ func NormalizeGitHubCopilotPayload(event string, payloadBytes []byte, repoRoot s
 		out["tool_name"] = toolName
 	}
 	toolInput, hasToolInput := firstGitHubCopilotValue(raw, "tool_input", "toolArgs")
+	if text, isText := toolInput.(string); isText && strings.HasPrefix(strings.TrimSpace(text), "{") {
+		var object map[string]interface{}
+		if json.Unmarshal([]byte(text), &object) == nil && object != nil {
+			toolInput = object
+		}
+	}
+	// The Claude compatible payload calls apply_patch an Edit.
+	if input, isPatch := patchCommandInput(toolInput); isPatch && (out["tool_name"] == "Edit" || out["tool_name"] == "apply_patch") {
+		out["tool_name"], toolInput = "apply_patch", input
+	}
 	if hasToolInput {
 		if event == "copilot-pre-tool-use" || event == "copilot-permission-request" {
 			normalized, err := githubCopilotGuardedToolInput(cursorFirstString(out, "tool_name"), toolInput)
@@ -213,7 +223,9 @@ func normalizeGitHubCopilotToolName(name string) string {
 		return "Read"
 	case "create":
 		return "Write"
-	case "edit", "str_replace_editor", "apply_patch":
+	case "apply_patch":
+		return "apply_patch"
+	case "edit", "str_replace_editor":
 		return "Edit"
 	default:
 		return trimmed

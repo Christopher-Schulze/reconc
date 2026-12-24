@@ -426,7 +426,7 @@ var platformRegistry = []platformDefinition{
 		Platform: Platform{Kind: KindZCode, DisplayName: "ZCode", TargetPath: ZCodeConfigPath, ScaffoldPath: ZCodeConfigPath, InstallMode: InstallNestedEventsJSON, Activation: ActivationProbe{Mode: ActivationAutomatic, ConfigDirs: []string{".zcode"}, RequiresWrapper: true}, Capabilities: []Capability{
 			capability(EventSessionStart, "SessionStart", SupportNative, FailureAllow, FailureAllow, 5, "zcode-session-start"),
 			capability(EventUserPromptSubmit, "UserPromptSubmit", SupportNative, FailureAllow, FailureAllow, 5, "zcode-user-prompt-submit"),
-			capability(EventPreToolUse, "PreToolUse", SupportNative, FailureBlock, FailureAllow, 10, "zcode-pre-tool-use"),
+			capability(EventPreToolUse, "PreToolUse", SupportNative, FailureBlock, FailureBlock, 10, "zcode-pre-tool-use"),
 			capability(EventPermissionRequest, "PermissionRequest", SupportNative, FailureBlock, FailureAllow, 10, "zcode-permission-request"),
 			capability(EventPostToolUse, "PostToolUse", SupportNative, FailureAllow, FailureAllow, 5, "zcode-post-tool-use"),
 			capability(EventPostToolUseFailure, "PostToolUseFailure", SupportNative, FailureAllow, FailureAllow, 5, "zcode-post-tool-use-failure"),

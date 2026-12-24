@@ -225,9 +225,13 @@ const runOneShot = async (
 }
 
 __WORKER_CLIENT__
-const failureReason = (event: string, result: RunResult): string => {
+const failureReason = (event: string, result: RunResult, signal?: AbortSignal): string => {
   const budget = routeBudgets[event] ?? defaultBudget
-  if (result.aborted) return ""
+  if (result.aborted) {
+    // Only the host's own abort ends the event. A closed worker judged nothing.
+    if (signal?.aborted || budget.errorPolicy !== "block") return ""
+    return result.stderr || "Reconc stopped before it judged this __HOST__ event"
+  }
   if (result.timedOut && budget.timeoutPolicy === "block") return "Reconc timed out while evaluating this __HOST__ event"
   if ((result.invalidUTF8 || result.truncated) && budget.errorPolicy === "block") return "Reconc returned an invalid or oversized __HOST__ response"
   if (result.code !== 0 && budget.errorPolicy === "block") {

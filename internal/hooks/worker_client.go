@@ -320,9 +320,14 @@ const createReconcWorkerTransport = (repo, commandFor, runOneShot, canceledMessa
     return Promise.race([left, turn])
   }
 
-  // Ends the worker process; the next call starts another one.
-  const suspend = async () => {
-    await serial
+  // Ends the worker process; the next call starts another one. It takes its turn
+  // in the queue, so a call that arrives meanwhile waits for the new worker.
+  const suspend = () => {
+    const ended = serial.then(endWorker)
+    serial = ended
+    return ended
+  }
+  const endWorker = async () => {
     const current = worker
     if (!current) return
     const id = "shutdown-" + (++nextRequestID)

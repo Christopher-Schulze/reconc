@@ -11,6 +11,10 @@ import (
 // the process had not ended. Policy evaluation never sees it as a result.
 const commandUnfinished = "unfinished"
 
+// unfinishedMarker is set by adapters of hosts that say only in their text that
+// a command still runs.
+const unfinishedMarker = "reconc_unfinished"
+
 // hostCommandOutcome classifies a command call the host reported as completed.
 // Hosts also complete the call when the command only started in the background,
 // was moved there after a timeout, or was interrupted.
@@ -18,11 +22,13 @@ func hostCommandOutcome(payload *HookPayload) string {
 	if payload == nil || !payload.IsCommandTool() {
 		return runtime.CommandOutcomeSuccess
 	}
-	if truthy(payload.ToolResponse["hiddenRunFailure"]) {
+	// Claude Code explains an exit code of 1 that some programs use as an
+	// answer, such as grep without a match, instead of reporting an error.
+	if truthy(payload.ToolResponse["hiddenRunFailure"]) || truthy(payload.ToolResponse["returnCodeInterpretation"]) {
 		return runtime.CommandOutcomeFailure
 	}
 	for _, key := range []string{"backgroundTaskId", "timedOutAfterMs", "backgroundedAfterJob",
-		"backgroundedToDeliverMessage", "backgroundedForAgentReport", "interrupted"} {
+		"backgroundedToDeliverMessage", "backgroundedForAgentReport", "interrupted", unfinishedMarker} {
 		if truthy(payload.ToolResponse[key]) {
 			return commandUnfinished
 		}

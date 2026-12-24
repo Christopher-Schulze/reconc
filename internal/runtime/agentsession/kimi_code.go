@@ -66,6 +66,8 @@ type kimiCodeNormalizedPayload struct {
 
 type kimiCodeToolResponse struct {
 	Output string `json:"output"`
+	// Unfinished is set when the command moved to the background.
+	Unfinished bool `json:"reconc_unfinished,omitempty"`
 }
 
 type kimiCodeError struct {
@@ -128,7 +130,7 @@ func NormalizeKimiCodePayload(event string, payloadBytes []byte, repoRoot string
 		KimiCodeEvent:  event,
 	}
 	if raw.ToolOutput != nil {
-		normalized.ToolResponse = &kimiCodeToolResponse{Output: *raw.ToolOutput}
+		normalized.ToolResponse = &kimiCodeToolResponse{Output: *raw.ToolOutput, Unfinished: kimiCodeMovedToBackground(*raw.ToolOutput)}
 	}
 	if expectedEvent == "Interrupt" {
 		interrupted := true
@@ -204,6 +206,14 @@ func kimiCodeToolEvent(event string) bool {
 	default:
 		return false
 	}
+}
+
+// kimiCodeMovedToBackground recognizes the answer of a command that reached its
+// time limit or was started in the background. It names the task instead of an
+// exit code.
+func kimiCodeMovedToBackground(output string) bool {
+	head, _, _ := strings.Cut(strings.TrimSpace(output), "\n\n")
+	return strings.HasPrefix(head, "task_id:") && strings.Contains(head, "status: running")
 }
 
 func requireKimiCodeToolInput(input json.RawMessage) error {

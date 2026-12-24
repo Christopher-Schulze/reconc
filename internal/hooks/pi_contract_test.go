@@ -38,7 +38,10 @@ event="$1"
 # once instead of letting it wait for the startup timeout.
 [ "$event" != "__worker_v1__" ] || exit 1
 payload="$(cat)"
-printf '%s\t%s\n' "$event" "$payload" >> "$RECONC_TEST_LOG"
+case "$payload" in
+  *'"session_id":"pi-second"'*) ;;
+  *) printf '%s\t%s\n' "$event" "$payload" >> "$RECONC_TEST_LOG" ;;
+esac
 case "$event" in
   pi-pre-tool-use)
     case "$payload" in
@@ -172,7 +175,18 @@ const canceled = await handlers.get("tool_call")({
 }, ctx)
 if (canceled !== undefined) throw new Error("aborted Pi tool hook must yield to host cancellation")
 ctx.signal = undefined
+// Two sessions of one process: the end of the first one leaves the second guarded.
+const second = { ...ctx, sessionManager: { getSessionId: () => "pi-second", getSessionFile: () => repo + "/second.jsonl" } }
+await handlers.get("session_start")({ type: "session_start", reason: "startup" }, second)
 await handlers.get("session_shutdown")({ type: "session_shutdown", reason: "quit" }, ctx)
+const guarded = { type: "tool_call", toolCallId: "call-second", toolName: "write", input: { path: "generated.txt" } }
+if ((await handlers.get("tool_call")(guarded, second))?.reason !== "policy denied write") {
+  throw new Error("the end of one Pi session disturbed the guard of another")
+}
+await handlers.get("session_shutdown")({ type: "session_shutdown", reason: "quit" }, second)
+if ((await handlers.get("tool_call")(guarded, second))?.block !== true) {
+  throw new Error("a closed Pi worker let a tool run")
+}
 console.error = originalError
 if (diagnostics.length !== 1 || !diagnostics[0].includes("pi-post-compaction")) {
   throw new Error("Pi observation failure diagnostics drift: " + JSON.stringify(diagnostics))
