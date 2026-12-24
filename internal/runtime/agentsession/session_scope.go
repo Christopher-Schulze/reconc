@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/commandreceipt"
-	"reconc.dev/reconc/internal/privatefs"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/workstate"
 )
@@ -48,7 +48,7 @@ func writeSessionBaseline(root, sessionID string, state workstate.State) error {
 	if err := ensurePrivateStateDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("create session baseline directory: %w", err)
 	}
-	if _, err := privatefs.WritePrivateIfChanged(path, data, 0o600); err != nil {
+	if _, err := atomicfile.WritePrivateOrderedIfChanged(path, data, 0o600); err != nil {
 		return fmt.Errorf("write session baseline: %w", err)
 	}
 	return nil

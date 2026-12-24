@@ -735,22 +735,45 @@ func withActiveSessionLock(repoRoot string, fn func() error) error {
 }
 
 func withStateLock(lockPath, subject string, fn func() error) error {
-	if err := ensurePrivateStateDir(filepath.Dir(lockPath)); err != nil {
-		return fmt.Errorf("mkdir %s lock dir: %w", subject, err)
-	}
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	file, unlock, err := lockStateFile(lockPath, subject)
 	if err != nil {
-		return fmt.Errorf("open %s lock: %w", subject, err)
-	}
-	unlock, err := filelock.LockContext(context.Background(), file, boundedWait(agentSessionLockTimeout))
-	if err != nil {
-		closeErr := file.Close()
-		return errors.Join(fmt.Errorf("lock %s state: %w", subject, err), wrapOperationError("close "+subject+" lock", closeErr))
+		return err
 	}
 	fnErr := fn()
 	unlockErr := unlock()
 	closeErr := file.Close()
 	return errors.Join(fnErr, wrapOperationError("unlock "+subject+" state", unlockErr), wrapOperationError("close "+subject+" lock", closeErr))
+}
+
+// lockStateFile locks the file that lockPath names while it is held. Retention
+// removes an idle lock file under its own lock, so a waiter can receive a file
+// that no longer has the name; the next process would lock another one.
+func lockStateFile(lockPath, subject string) (*os.File, func() error, error) {
+	deadline := time.Now().Add(boundedWait(agentSessionLockTimeout))
+	for {
+		if err := ensurePrivateStateDir(filepath.Dir(lockPath)); err != nil {
+			return nil, nil, fmt.Errorf("mkdir %s lock dir: %w", subject, err)
+		}
+		file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open %s lock: %w", subject, err)
+		}
+		unlock, err := filelock.LockContext(context.Background(), file, max(time.Until(deadline), time.Millisecond))
+		if err != nil {
+			return nil, nil, errors.Join(fmt.Errorf("lock %s state: %w", subject, err), wrapOperationError("close "+subject+" lock", file.Close()))
+		}
+		held, heldErr := file.Stat()
+		named, namedErr := os.Stat(lockPath)
+		if heldErr == nil && namedErr == nil && os.SameFile(held, named) {
+			return file, unlock, nil
+		}
+		if err := errors.Join(heldErr, unlock(), file.Close()); err != nil {
+			return nil, nil, fmt.Errorf("release a removed %s lock: %w", subject, err)
+		}
+		if namedErr != nil && !errors.Is(namedErr, os.ErrNotExist) {
+			return nil, nil, fmt.Errorf("inspect %s lock: %w", subject, namedErr)
+		}
+	}
 }
 
 func wrapOperationError(operation string, err error) error {
@@ -1326,7 +1349,7 @@ func writeActiveSessionLockedIfChanged(repoRoot, sessionID string) (bool, error)
 	if current {
 		return false, nil
 	}
-	result, err := atomicfile.WritePrivateIfChanged(path, []byte(sessionID+"\n"), 0o600)
+	result, err := atomicfile.WritePrivateOrderedIfChanged(path, []byte(sessionID+"\n"), 0o600)
 	if err != nil {
 		return false, fmt.Errorf("write active session: %w", err)
 	}

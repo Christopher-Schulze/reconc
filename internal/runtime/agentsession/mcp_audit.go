@@ -1,7 +1,6 @@
 package agentsession
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 
 	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
-	"reconc.dev/reconc/internal/filelock"
 	"reconc.dev/reconc/internal/policy"
 )
 
@@ -85,23 +83,7 @@ func recordMCPAuditResolved(root string, envelope *MCPPayload, effect policy.MCP
 	if entry.Outcome == "" {
 		entry.Outcome = "observed"
 	}
-	lockPath := mcpAuditLockPath(root)
-	if err := ensurePrivateStateDir(filepath.Dir(lockPath)); err != nil {
-		return fmt.Errorf("create MCP audit lock directory: %w", err)
-	}
-	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return fmt.Errorf("open MCP audit lock: %w", err)
-	}
-	unlock, err := filelock.LockContext(context.Background(), lockFile, boundedWait(agentSessionLockTimeout))
-	if err != nil {
-		closeErr := lockFile.Close()
-		return errors.Join(fmt.Errorf("lock MCP audit: %w", err), closeErr)
-	}
-	writeErr := appendMCPAuditLocked(root, entry)
-	unlockErr := unlock()
-	closeErr := lockFile.Close()
-	return errors.Join(writeErr, wrapOperationError("unlock MCP audit", unlockErr), wrapOperationError("close MCP audit lock", closeErr))
+	return withStateLock(mcpAuditLockPath(root), "MCP audit", func() error { return appendMCPAuditLocked(root, entry) })
 }
 
 func appendMCPAuditLocked(root string, entry MCPAuditEntry) error {

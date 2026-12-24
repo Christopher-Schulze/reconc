@@ -289,7 +289,7 @@ func writeHookLivenessRecords(root string, records map[string]HookLiveness) erro
 	if len(body) > maxHookLivenessBytes {
 		return fmt.Errorf("hook liveness exceeds %d bytes", maxHookLivenessBytes)
 	}
-	if _, err := atomicfile.WritePrivateIfChanged(hookLivenessPath(root), body, 0o600); err != nil {
+	if _, err := atomicfile.WritePrivateOrderedIfChanged(hookLivenessPath(root), body, 0o600); err != nil {
 		return fmt.Errorf("write hook liveness: %w", err)
 	}
 	return nil
@@ -318,7 +318,7 @@ func writeHookLivenessMarker(root, runtime, event, timestamp string, modTime tim
 	if len(markerBody) > maxHookLivenessMarkerBytes {
 		return fmt.Errorf("hook-liveness marker exceeds %d bytes", maxHookLivenessMarkerBytes)
 	}
-	if _, err := atomicfile.WritePrivateIfChanged(markerPath, markerBody, 0o600); err != nil {
+	if _, err := atomicfile.WritePrivateOrderedIfChanged(markerPath, markerBody, 0o600); err != nil {
 		return fmt.Errorf("write hook-liveness marker: %w", err)
 	}
 	if err := os.Chtimes(markerPath, modTime, modTime); err != nil {
@@ -378,7 +378,7 @@ func writeHookObservation(root, runtime, event, routeSeen, previousRouteSeen str
 	if len(body) > maxHookObservationBytes {
 		return fmt.Errorf("hook observation exceeds %d bytes", maxHookObservationBytes)
 	}
-	if _, err := atomicfile.WritePrivateIfChanged(path, body, 0o600); err != nil {
+	if _, err := atomicfile.WritePrivateOrderedIfChanged(path, body, 0o600); err != nil {
 		return fmt.Errorf("write hook observation: %w", err)
 	}
 	return nil

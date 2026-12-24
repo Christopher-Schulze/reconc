@@ -4,6 +4,7 @@ package policyproof
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/filelock"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/privatefs"
 	"reconc.dev/reconc/internal/retention"
@@ -61,7 +63,10 @@ func Store(repoRoot, event, candidateFingerprint string, report *runtime.CheckRe
 		return err
 	}
 	if record.Report.Decision != runtime.DecisionBlock {
-		return clear(repoRoot)
+		if _, err := os.Lstat(Path(repoRoot)); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return withDecisionLock(repoRoot, func() error { return clear(repoRoot) })
 	}
 	body, err := json.Marshal(record)
 	if err != nil {
@@ -75,10 +80,27 @@ func Store(repoRoot, event, candidateFingerprint string, report *runtime.CheckRe
 	if err := privatefs.RepairDirectory(dir); err != nil {
 		return fmt.Errorf("secure policy decision proof directory: %w", err)
 	}
-	if _, err := privatefs.WritePrivateIfChanged(Path(repoRoot), body, 0o600); err != nil {
-		return fmt.Errorf("write policy decision proof: %w", err)
+	return withDecisionLock(repoRoot, func() error {
+		if _, err := privatefs.WritePrivateIfChanged(Path(repoRoot), body, 0o600); err != nil {
+			return fmt.Errorf("write policy decision proof: %w", err)
+		}
+		return nil
+	})
+}
+
+// withDecisionLock orders evaluations of one repository that end at the same
+// moment. Each decision is complete, so the later one stays.
+func withDecisionLock(repoRoot string, publish func() error) error {
+	project := filepath.Dir(filepath.Dir(Path(repoRoot)))
+	lock, err := privatefs.OpenLock(filepath.Join(project, "locks", "policy-decision.lock"))
+	if err != nil {
+		return fmt.Errorf("open policy decision lock: %w", err)
 	}
-	return nil
+	unlock, err := filelock.LockContext(context.Background(), lock, filelock.DefaultTimeout)
+	if err != nil {
+		return errors.Join(fmt.Errorf("lock policy decision: %w", err), lock.Close())
+	}
+	return errors.Join(publish(), unlock(), lock.Close())
 }
 
 func clear(repoRoot string) error {

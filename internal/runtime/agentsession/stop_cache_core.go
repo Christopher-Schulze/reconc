@@ -1,14 +1,11 @@
 package agentsession
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"reconc.dev/reconc/internal/filelock"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/runtime"
 )
@@ -813,17 +810,9 @@ func withStopPolicyReportLock(repoRoot, sessionID string, fn func() (stopPolicyC
 		return stopPolicyCheckResult{}, err
 	}
 	lockPath := filepath.Join(projectDir(repoRoot), "locks", sessionFileKey(sessionID)+".stop-policy.lock")
-	if err := ensurePrivateStateDir(filepath.Dir(lockPath)); err != nil {
-		return stopPolicyCheckResult{}, fmt.Errorf("create stop-policy lock dir: %w", err)
-	}
-	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	file, unlock, err := lockStateFile(lockPath, "stop-policy")
 	if err != nil {
-		return stopPolicyCheckResult{}, fmt.Errorf("open stop-policy lock: %w", err)
-	}
-	unlock, err := filelock.LockContext(context.Background(), file, boundedWait(agentSessionLockTimeout))
-	if err != nil {
-		closeErr := file.Close()
-		return stopPolicyCheckResult{}, errors.Join(fmt.Errorf("lock stop-policy report: %w", err), wrapOperationError("close stop-policy lock", closeErr))
+		return stopPolicyCheckResult{}, err
 	}
 	result, fnErr := fn()
 	unlockErr := unlock()
