@@ -424,7 +424,10 @@ func appendBoundedCommandResultPrepared(state *SessionState, result CommandResul
 		if repeated := slices.IndexFunc(state.CommandResults, func(current CommandResult) bool {
 			return commandResultsEqual(current, result)
 		}); repeated >= 0 {
-			state.CommandResults = moveResultToEnd(state.CommandResults, repeated)
+			if repeated < len(state.CommandResults)-1 {
+				state.CommandResults = moveResultToEnd(state.CommandResults, repeated)
+				state.CommandResults[len(state.CommandResults)-1].CompletedAtUnixNano = result.CompletedAtUnixNano
+			}
 			return
 		}
 	}

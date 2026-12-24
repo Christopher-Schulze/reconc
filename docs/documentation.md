@@ -3390,7 +3390,8 @@ a command-backed assurance gate is bound to repository content, not to the
 order of events. Reconc observes the work state before and after the command:
 the HEAD commit plus the identity of every path that differs from it, including
 untracked files that are not ignored. An identity covers the raw bytes, the
-owner's executable bit, a symlink's target, and a submodule's state.
+owner's executable bit, a symlink's target, and a submodule's commit with the
+content of its changed files.
 
 - **When it is observed.** At PreToolUse and PostToolUse for a command the
   compiled policy expects, and at process start and end for `reconc exec`. The
@@ -3403,9 +3404,11 @@ owner's executable bit, a symlink's target, and a submodule's state.
   invalidates a success as a write tool does. A `touch`, staging, a commit of
   the tested content, an exact revert, and changes elsewhere do not.
 - **Changes during the run.** A path that changed between start and end is not
-  proven, and the violation names at most eight such paths.
+  proven, and the violation names at most eight such paths. A command that
+  writes there itself needs its output ignored or moved, and the violation says so.
 - **Which result decides.** The latest ended run of a command whose content is
-  still current. A failure on the current content ends an earlier success until
+  still current, by the time it ended, whether the session, a receipt, or a
+  staged proof holds it. A failure on the current content ends an earlier success until
   the command passes again. A failure on content that has since changed has no
   effect, so an exact revert to tested content counts again.
 - **Where it lives.** A receipt in the private project state directory
@@ -3416,11 +3419,14 @@ owner's executable bit, a symlink's target, and a submodule's state.
   another session's command violate a `forbid_command` rule, and policy scripts
   see only receipts whose whole content is unchanged.
 
-Outside Git, without a pre-event, with more than 4,096 changed paths, or when
-an observation fails, the write epoch decides: a success is stale once a later
-matching write is recorded. A failed observation never blocks the command.
-Comparison spans at most four earlier commits per evaluation; receipts from
-older ones do not count. Ignored files, environment variables, toolchain
+Outside Git, without a pre-event, with more than 4,096 changed paths or 2 MB of
+them, or when an observation fails, the write epoch decides: a success is stale
+once a later matching write is recorded. A failed observation never blocks the
+command, and a violation names the limit and what to do about it.
+Comparison spans the commits of the newest receipts, at most four besides HEAD
+per evaluation; receipts from others do not count. A change nobody reported in
+this session belongs to another session only if that one worked after this one
+began and has not verified the write yet. Ignored files, environment variables, toolchain
 versions, network services, and paths marked `assume-unchanged` or
 `skip-worktree` are not part of the observed content.
 

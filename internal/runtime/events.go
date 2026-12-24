@@ -3,6 +3,7 @@ package runtime
 import (
 	"maps"
 	"slices"
+	"time"
 )
 
 const (
@@ -26,6 +27,9 @@ type CommandResult struct {
 	// Located marks a Command that Reconc spelled from the repository root. It
 	// proves an outcome, but it is not the text the agent ran.
 	Located bool `json:"-"`
+	// CompletedAt orders results that come from different records. It is zero
+	// when the record has no time.
+	CompletedAt time.Time `json:"-"`
 }
 
 // ranInSession reports whether Command is text the evaluated session ran. A
@@ -61,6 +65,9 @@ type ExecutionInputs struct {
 	// UnfinishedCommands ran, but the host could not report how they ended.
 	// They only explain a missing result and are never serialized.
 	UnfinishedCommands []string `json:"-"`
+	// ContentUnknown says why no result can be bound to the present content. It
+	// only explains a missing result.
+	ContentUnknown string `json:"-"`
 	// CommittedWrites maps session writes a commit already contains to their
 	// epochs. The commit gate judged them, so only require_command_success
 	// still asks for a test of their content.

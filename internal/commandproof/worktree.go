@@ -24,6 +24,9 @@ const worktreeStartPrefix = "start-"
 // MaxReceiptFiles bounds the entries one receipt directory may hold.
 const MaxReceiptFiles = maxProofFiles
 
+// ErrWorktreeProofTooLarge means that the changed paths do not fit in a receipt.
+var ErrWorktreeProofTooLarge = errors.New("worktree proof is too large")
+
 // WorktreeStart is the content observed before a host runs a command. The post
 // event of the same call turns it into a receipt or discards it.
 type WorktreeStart struct {
@@ -101,7 +104,7 @@ func StoreWorktreeProof(proof commandreceipt.WorktreeProof) error {
 
 func writeWorktreeFile(repoRoot, name string, data []byte) error {
 	if len(data) > commandreceipt.WorktreeMaxSize {
-		return fmt.Errorf("worktree proof exceeds %d bytes", commandreceipt.WorktreeMaxSize)
+		return fmt.Errorf("%w: more than %d bytes", ErrWorktreeProofTooLarge, commandreceipt.WorktreeMaxSize)
 	}
 	dir := WorktreeProofDir(repoRoot)
 	if err := privatefs.RepairDirectory(dir); err != nil {

@@ -14,7 +14,7 @@ var (
 	dashComments      = []string{".elm", ".hs", ".lua", ".sql"}
 	semicolonComments = []string{".asm", ".clj", ".el", ".lisp", ".scm"}
 	// Indentation is syntax in these languages.
-	indented = []string{".elm", ".hs", ".nim", ".py", ".yaml", ".yml"}
+	indented = []string{".coffee", ".elm", ".fs", ".fsi", ".fsx", ".haml", ".hs", ".nim", ".pug", ".py", ".sass", ".slim", ".styl", ".yaml", ".yml"}
 )
 
 // Comments that a compiler or a tool obeys.

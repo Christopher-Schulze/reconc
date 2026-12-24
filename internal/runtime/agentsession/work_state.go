@@ -34,6 +34,8 @@ type observedWorkState struct {
 	// differs keeps the paths that differ from another commit, by commit. It
 	// belongs to this observation, which one evaluation reads in sequence.
 	differs map[string][]string
+	// scanCache keeps the hashes of files that several receipts name.
+	scanCache *stopPolicyScanCache
 }
 
 // captureWorkState observes HEAD and the exact content of every changed path
@@ -53,7 +55,10 @@ func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCach
 		return captureWorkState(root)
 	}
 	if len(paths) > workstate.MaxPaths {
-		return observedWorkState{}, fmt.Errorf("%d changed paths exceed %d", len(paths), workstate.MaxPaths)
+		return observedWorkState{}, tooManyPathsError(len(paths))
+	}
+	if scanCache == nil {
+		scanCache = &stopPolicyScanCache{}
 	}
 	head, err := headObjectID(snapshot.Head)
 	if err != nil {
@@ -63,11 +68,30 @@ func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCach
 		state:     workstate.State{Head: head, Paths: make(map[string]string, len(paths))},
 		untracked: untrackedStatusPaths(snapshot.Status),
 		differs:   map[string][]string{},
+		scanCache: scanCache,
 	}
 	for _, path := range paths {
 		observed.state.Paths[path] = contentIdentity(root, path, scanCache)
 	}
 	return observed, nil
+}
+
+// tooManyPathsError means that no result can be bound to the present content.
+type tooManyPathsError int
+
+func (count tooManyPathsError) Error() string {
+	return fmt.Sprintf("Git reports %d changed paths, more than a result can be bound to (%d paths or %d MB). Add generated files to .gitignore or commit them, then run the command again.",
+		int(count), workstate.MaxPaths, commandreceipt.WorktreeMaxSize>>20)
+}
+
+// contentLimit says why the reported changes do not fit in a receipt, or "".
+func contentLimit(status string) string {
+	const identitySize = 75 // the hash of a path with its JSON punctuation
+	count := len(dirtyPathsFromStatus(status))
+	if count <= workstate.MaxPaths && len(status)+count*identitySize <= commandreceipt.WorktreeMaxSize {
+		return ""
+	}
+	return tooManyPathsError(count).Error()
 }
 
 func hasCollapsedDirectory(paths []string) bool {
@@ -108,6 +132,9 @@ func contentIdentity(root, path string, scanCache *stopPolicyScanCache) string {
 	}
 	if info.IsDir() {
 		entries := gitIndexEntries(root, []string{path})
+		if strings.HasPrefix(entries[path], "160000 ") {
+			return submoduleContentHash(full)
+		}
 		return worktreePathHashWithScan(root, path, entries[path], scanCache)
 	}
 	hash := worktreePathHashWithScan(root, path, "", scanCache)
@@ -154,7 +181,7 @@ func changedSince(root string, recorded workstate.State, current observedWorkSta
 			_, untracked := current.untracked[path]
 			return untracked
 		},
-		Identity: func(path string) string { return contentIdentity(root, path, nil) },
+		Identity: func(path string) string { return contentIdentity(root, path, current.scanCache) },
 		Trusted:  trustedContentIdentity,
 	}), nil
 }
@@ -343,7 +370,17 @@ func publishWorktreeResult(root string, state workstate.State, changed []string,
 		RepoRoot: root, State: state, ChangedDuringRun: changed,
 		Command: run.command, Outcome: run.outcome, StartedAt: run.startedAt.UTC(), CompletedAt: time.Now().UTC(),
 	})
+	if errors.Is(err, commandproof.ErrWorktreeProofTooLarge) {
+		// The result still counts by the order of events.
+		return false, nil
+	}
 	return err == nil, err
+}
+
+// sortByCompletion puts results of the session, repository receipts, and staged
+// proofs into one order. A result without a time stays before all others.
+func sortByCompletion(results []runtime.CommandResult) {
+	slices.SortStableFunc(results, func(a, b runtime.CommandResult) int { return a.CompletedAt.Compare(b.CompletedAt) })
 }
 
 // bindCommandResults replaces the order of events by the content of the
@@ -361,8 +398,12 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 		return nil
 	}
 	proofs, err := commandproof.LoadWorktreeProofs(root, time.Now())
-	if err != nil || len(proofs) == 0 {
+	if err != nil {
 		return err
+	}
+	inputs.ContentUnknown = contentLimit(snapshot.Status)
+	if len(proofs) == 0 {
+		return nil
 	}
 	current, err := workStateFromSnapshot(root, snapshot, scanCache)
 	if err != nil {
@@ -372,13 +413,16 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 	for _, epoch := range inputs.WriteEpochs {
 		latest = max(latest, epoch)
 	}
-	heads := map[string]struct{}{}
-	for _, proof := range proofs {
-		if proof.State.Head != current.state.Head {
-			if _, known := heads[proof.State.Head]; !known && len(heads) == maxProofHeads {
-				continue
-			}
+	// The newest receipts choose the commits worth a comparison.
+	heads := map[string]struct{}{current.state.Head: {}}
+	for _, proof := range slices.Backward(proofs) {
+		if len(heads) <= maxProofHeads {
 			heads[proof.State.Head] = struct{}{}
+		}
+	}
+	for _, proof := range proofs {
+		if _, compared := heads[proof.State.Head]; !compared {
+			continue
 		}
 		stale, err := changedSince(root, proof.State, current)
 		if err != nil {
@@ -390,9 +434,10 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 			epoch = latest
 		}
 		inputs.CommandResults = append(inputs.CommandResults, runtime.CommandResult{
-			Command: proof.Command, Outcome: proof.Outcome, EvidenceEpoch: epoch, Content: binding,
+			Command: proof.Command, Outcome: proof.Outcome, EvidenceEpoch: epoch, Content: binding, CompletedAt: proof.CompletedAt,
 		})
 	}
+	sortByCompletion(inputs.CommandResults)
 	return nil
 }
 

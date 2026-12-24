@@ -60,7 +60,7 @@ func lostToolResult(root string, payload *HookPayload, failed bool, recordErr er
 	case payload.IsWriteTool() && !failed:
 		gap.Writes = withoutAgentMemoryPaths(root, payload.FilePaths())
 	case payload.IsCommandTool() && failed:
-		gap.Failed = payload.Command()
+		gap.Failed = finishedCommand(root, payload)
 	}
 	open, _, err := readEvidenceGaps(root, payload.SessionID)
 	if err != nil {

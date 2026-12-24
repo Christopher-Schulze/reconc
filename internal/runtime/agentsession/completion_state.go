@@ -234,9 +234,10 @@ func completionExecutionInputs(
 	for _, proof := range proofs {
 		inputs.Commands = append(inputs.Commands, proof.Command)
 		inputs.CommandResults = append(inputs.CommandResults, runtime.CommandResult{
-			Command: proof.Command, Outcome: runtime.CommandOutcomeSuccess, EvidenceEpoch: runtime.ExplicitEvidenceEpoch,
+			Command: proof.Command, Outcome: runtime.CommandOutcomeSuccess, EvidenceEpoch: runtime.ExplicitEvidenceEpoch, CompletedAt: proof.CompletedAt,
 		})
 	}
+	sortByCompletion(inputs.CommandResults)
 	return inputs, nil
 }
 

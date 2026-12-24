@@ -322,12 +322,12 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 		case failed:
 			continue
 		case len(during) > 0:
-			return fmt.Sprintf("%s passed, but %s changed while it ran.", quote(result.raw), boundedPathList(during)), nil
+			return fmt.Sprintf("%s passed, but %s changed while it ran. If the command writes there itself, another run cannot help: ignore the file in Git or write it outside of the checked paths.", quote(result.raw), boundedPathList(during)), nil
 		case len(since) > 0:
 			return fmt.Sprintf("%s passed earlier, but %s changed since.", quote(result.raw), boundedPathList(since)), nil
 		}
 	}
-	return "", nil
+	return inputs.ContentUnknown, nil
 }
 
 func boundedPathList(paths []string) string {

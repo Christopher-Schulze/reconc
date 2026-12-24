@@ -157,8 +157,8 @@ func (scope *sessionScope) observe(snapshot stopPolicyGitSnapshot, scanCache *st
 	return true
 }
 
-// withoutForeignWrites drops paths another session of this worktree recorded
-// as its own write.
+// withoutForeignWrites drops paths that another session of this worktree wrote
+// while this one was at work and has not verified yet.
 func withoutForeignWrites(root, sessionID string, paths []string) []string {
 	if len(paths) == 0 {
 		return nil
@@ -167,11 +167,19 @@ func withoutForeignWrites(root, sessionID string, paths []string) []string {
 	if err != nil {
 		return paths
 	}
+	baseline, err := os.Lstat(sessionBaselinePath(root, sessionID))
+	if err != nil {
+		return paths
+	}
 	foreign := map[string]struct{}{}
 	own := filepath.Base(sessionStatePath(root, sessionID))
 	read := 0
 	for _, entry := range entries {
 		if entry.Name() == own || !strings.HasSuffix(entry.Name(), ".json") || read == maxConcurrentSessions {
+			continue
+		}
+		if info, err := entry.Info(); err != nil || info.ModTime().Before(baseline.ModTime()) {
+			// Whatever it wrote is part of the content this session began with.
 			continue
 		}
 		read++
@@ -209,5 +217,11 @@ func foreignWrites(root, statePath string) []string {
 	if state, err = loadCompleteSessionEvidence(root, state); err != nil {
 		return nil
 	}
-	return repositoryRelativePaths(root, state.WritePaths)
+	var open []string
+	for _, path := range state.WritePaths {
+		if state.WriteEpochs[path] > state.VerifiedEpoch {
+			open = append(open, path)
+		}
+	}
+	return repositoryRelativePaths(root, open)
 }

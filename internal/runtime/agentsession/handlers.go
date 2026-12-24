@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/pathidentity"
@@ -1032,6 +1033,9 @@ func executionInputs(
 			Outcome:       r.Outcome,
 			EvidenceEpoch: r.EvidenceEpoch,
 			Located:       r.Located,
+		}
+		if r.CompletedAtUnixNano > 0 {
+			evalResults[i].CompletedAt = time.Unix(0, r.CompletedAtUnixNano)
 		}
 	}
 	return runtime.ExecutionInputs{

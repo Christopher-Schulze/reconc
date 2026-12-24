@@ -121,6 +121,9 @@ type CommandResult struct {
 	// Located marks a Command that Reconc spelled from the repository root. The
 	// text the agent ran is in the session's commands.
 	Located bool `json:"located,omitempty"`
+	// CompletedAtUnixNano orders the result among repository receipts. States
+	// of earlier versions have none.
+	CompletedAtUnixNano int64 `json:"completed_at_unix_nano,omitempty"`
 }
 
 type PendingToolCall struct {
@@ -1428,6 +1431,9 @@ func AppendClaim(state SessionState, claim string) SessionState {
 
 // AppendCommandResult adds one command-execution outcome.
 func AppendCommandResult(state SessionState, result CommandResult) SessionState {
+	if result.CompletedAtUnixNano == 0 {
+		result.CompletedAtUnixNano = time.Now().UnixNano()
+	}
 	appendBoundedCommandResult(&state, result)
 	return state
 }

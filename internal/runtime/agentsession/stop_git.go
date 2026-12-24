@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -586,6 +587,29 @@ func storeStopDirtyIdentity(
 	}
 	key := repoRoot + "\x00" + path + "\x00" + indexEntry
 	cache.dirtyIdentities[key] = stopCachedDirtyIdentity{generation: generation, identity: identity}
+}
+
+// submoduleContentHash names what the files of a submodule hold. Unlike
+// submoduleWorktreeHash it stays equal when the same content is only staged.
+func submoduleContentHash(root string) string {
+	head, err := gitCommandOutput(root, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return "submodule-error:" + err.Error()
+	}
+	status, err := gitCommandOutput(root, "status", "--porcelain=v1", "-z", "--no-renames", "--ignore-submodules=none", "--untracked-files=all")
+	if err != nil {
+		return "submodule-error:" + err.Error()
+	}
+	files := gitDirtyFiles(root, filterStopPolicyGitStatus(status))
+	if !completionDirtyFilesTrusted(files) {
+		return "submodule-error:dirty content could not be bound safely"
+	}
+	content := []string{strings.TrimSpace(head)}
+	for _, file := range files {
+		content = append(content, fmt.Sprintf("%q %t %s", file.Path, file.Executable, file.WorktreeHash))
+	}
+	slices.Sort(content[1:])
+	return "submodule:" + hashBytes([]byte(strings.Join(slices.Compact(content), "\n")))
 }
 
 func submoduleWorktreeHash(root string) string {
