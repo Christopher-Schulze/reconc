@@ -2,6 +2,7 @@ package retention
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -192,5 +193,27 @@ func TestRetentionLeavesTheTemporaryDirectoriesOfOtherUsersAlone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(options.TempRoot, "reconc-script-own")); !os.IsNotExist(err) {
 		t.Fatalf("the own leftover is still there: %v", err)
+	}
+}
+
+// The receipt of a long test run needs the observation from its start, however
+// many short commands end meanwhile.
+func TestReceiptLimitsKeepTheStartOfARunningCommand(t *testing.T) {
+	directory, now := t.TempDir(), time.Now()
+	running, ended := filepath.Join(directory, WorktreeStartPrefix+"running.json"), filepath.Join(directory, WorktreeStartPrefix+"ended.json")
+	writeTimed(t, running, []byte("{}"), now.Add(-20*time.Minute))
+	writeTimed(t, ended, []byte("{}"), now.Add(-48*time.Hour))
+	for index := range 130 {
+		at := now.Add(-time.Duration(130-index) * time.Second)
+		writeTimed(t, filepath.Join(directory, fmt.Sprintf("r%03d.json", index)), fmt.Appendf(nil, `{"command":"ls","completed_at":%q}`, at.Format(time.RFC3339Nano)), at)
+	}
+	if err := BoundWorktreeProofs(directory, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(running); err != nil {
+		t.Fatalf("the start of a running command is gone: %v", err)
+	}
+	if _, err := os.Stat(ended); !os.IsNotExist(err) {
+		t.Fatalf("the start of a command from the day before yesterday stays: %v", err)
 	}
 }

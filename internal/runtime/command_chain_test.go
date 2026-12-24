@@ -62,6 +62,8 @@ func TestASuccessfulChainProvesEachOfItsCalls(t *testing.T) {
 		{"git stash | cat && npm test && git stash pop | cat", "npm test", false},
 		{"git stash && npm test && trap 'git stash pop' EXIT", "npm test", false},
 		{"python swap.py && npm test && python swap.py", "npm test", false},
+		{"go generate ./... && npm test && cp bad.js a.js", "npm test", false},
+		{"git -c core.hooksPath=h commit -m x && npm test && git -c core.hooksPath=h commit -m y", "npm test", false},
 	} {
 		results := []CommandResult{{Command: test.command, Outcome: CommandOutcomeSuccess}}
 		if got := len(matchingCommandResults(results, []string{test.expected}, CommandOutcomeSuccess, repo)) == 1; got != test.want {

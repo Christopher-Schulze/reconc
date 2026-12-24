@@ -78,7 +78,7 @@ func LiteralWriteTargets(command string, maxDepth int) WriteTargets {
 		return targets
 	}
 	state := newParserState()
-	collectWriteTargets(&state, command, maxDepth, startDirectory, &targets)
+	collectWriteTargets(&state, command, maxDepth, startDirectory, pathVariables{}, &targets)
 	targets.Paths = dedupeStrings(targets.Paths)
 	targets.Patterns = dedupeStrings(targets.Patterns)
 	targets.Trees = dedupeStrings(targets.Trees)
@@ -86,7 +86,7 @@ func LiteralWriteTargets(command string, maxDepth int) WriteTargets {
 	return targets
 }
 
-func collectWriteTargets(state *parserState, command string, depth int, start workingDirectory, targets *WriteTargets) {
+func collectWriteTargets(state *parserState, command string, depth int, start workingDirectory, outer pathVariables, targets *WriteTargets) {
 	if depth < 0 {
 		targets.Complete = false
 		return
@@ -96,7 +96,7 @@ func collectWriteTargets(state *parserState, command string, depth int, start wo
 		targets.Complete = false
 		return
 	}
-	known := literalVariables(file)
+	known := literalVariables(file, outer)
 	bodies := shellInput(file)
 	directories := followDirectories(file, known, start)
 	var collect func(words []commandWord, input string, depth int, directory workingDirectory)
@@ -118,9 +118,9 @@ func collectWriteTargets(state *parserState, command string, depth int, start wo
 		if nested, ok := nestedCommandString(effective); !ok {
 			targets.Complete = false
 		} else if nested != "" {
-			collectWriteTargets(state, nested, depth-1, directory, targets)
+			collectWriteTargets(state, nested, depth-1, directory, known.directories, targets)
 		} else if input != "" && readsShellInput(effective) {
-			collectWriteTargets(state, input, depth-1, directory, targets)
+			collectWriteTargets(state, input, depth-1, directory, known.directories, targets)
 		}
 		launched, complete := launcherCommands(effective)
 		targets.Complete = targets.Complete && complete
@@ -138,7 +138,7 @@ func collectWriteTargets(state *parserState, command string, depth int, start wo
 				return true
 			}
 			found := WriteTargets{Complete: true}
-			for _, scope := range known.at(typed, []*syntax.Word{typed.Word}) {
+			for _, scope := range known.at(typed, []*syntax.Word{typed.Word}, &state.turns) {
 				if target, static := staticWordPartsIn(typed.Word.Parts, false, scope.values); static && target != "" {
 					found.Paths = append(found.Paths, target)
 				} else {
@@ -148,7 +148,7 @@ func collectWriteTargets(state *parserState, command string, depth int, start wo
 			targets.add(found, directories.at(typed))
 		case *syntax.CallExpr:
 			if len(typed.Args) > 0 {
-				for _, scope := range known.at(typed, typed.Args) {
+				for _, scope := range known.at(typed, typed.Args, &state.turns) {
 					collect(commandWords(typed.Args, scope), bodies[typed], depth, directories.at(typed))
 				}
 			}

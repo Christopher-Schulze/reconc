@@ -26,7 +26,7 @@ var steadyPrograms = programSet(`
 
 // unsteadySubcommands start another program or replace files.
 var unsteadySubcommands = map[string][]string{
-	"go": {"run"}, "cargo": {"run"}, "swift": {"run"}, "dotnet": {"run"}, "zig": {"run"}, "dart": {"run"},
+	"go": {"run", "generate"}, "cargo": {"run"}, "swift": {"run"}, "dotnet": {"run"}, "zig": {"run"}, "dart": {"run"},
 	"npm": {"exec", "x"}, "pnpm": {"exec", "dlx"}, "yarn": {"exec", "dlx", "node"}, "bun": {"x", "exec"},
 	"uv": {"run"}, "poetry": {"run"}, "pdm": {"run"}, "hatch": {"run"}, "pipenv": {"run"}, "coverage": {"run"},
 	"docker": {"run", "exec", "cp"}, "podman": {"run", "exec", "cp"}, "docker-compose": {"run", "exec", "cp"},
@@ -95,6 +95,14 @@ func steadyCall(call *syntax.CallExpr) bool {
 		if !resolved || index >= len(words) {
 			return resolved
 		}
+		for position := 1; position < index; position++ {
+			if words[position] == "-c" && harmlessGitSetting(words[position+1]) {
+				position++
+			} else if strings.HasPrefix(words[position], "-c") || strings.HasPrefix(words[position], "--config-env") {
+				// A setting can name hooks and other programs.
+				return false
+			}
+		}
 		_, known := steadyGitCommands()[words[index]]
 		return known
 	}
@@ -102,6 +110,11 @@ func steadyCall(call *syntax.CallExpr) bool {
 		return false
 	}
 	return len(words) == 1 || words[1] != computed && !slices.Contains(unsteadySubcommands[name], words[1])
+}
+
+func harmlessGitSetting(setting string) bool {
+	section, _, _ := strings.Cut(strings.ToLower(setting), ".")
+	return section == "user" || section == "color" || section == "advice" || section == "commit" || section == "push"
 }
 
 // unsteadyRedirect reports a redirect that may write a file of a repository.

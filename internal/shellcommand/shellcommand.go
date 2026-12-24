@@ -128,6 +128,9 @@ type CompiledExpectation struct {
 // recentParses trees do.
 type parserState struct {
 	parser *syntax.Parser
+	// turns counts the additional turns of loops analyzed so far. Nested texts
+	// share it, so loops inside of them cannot multiply without bound.
+	turns int
 }
 
 func newParserState() parserState {
@@ -447,6 +450,12 @@ func gitSubcommandIndex(invocation Invocation) (int, bool) {
 				if index >= len(invocation.Words) || invocation.Dynamic(index) && !invocation.known(index).Unsplit {
 					return index, false
 				}
+				if invocation.Dynamic(index) && !invocation.known(index).Single && index+2 < len(invocation.Words) &&
+					(invocation.Dynamic(index+2) || changesRepository(invocation.Words[index+2])) {
+					// If the value is empty, Git takes the next word for it and
+					// the one behind that for the subcommand.
+					return index, false
+				}
 			}
 		case "-p", "--paginate", "-P", "--no-pager", "--no-replace-objects", "--bare", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--no-optional-locks", "--no-lazy-fetch", "--no-advice":
 			if joined {
@@ -467,6 +476,15 @@ func gitSubcommandIndex(invocation Invocation) (int, bool) {
 		index++
 	}
 	return index, true
+}
+
+// changesRepository names the subcommands of Git that a policy may forbid.
+func changesRepository(subcommand string) bool {
+	return slices.Contains([]string{
+		"add", "am", "apply", "branch", "checkout", "cherry-pick", "clean", "commit", "config", "fetch", "filter-branch", "gc", "merge", "mv", "notes",
+		"prune", "pull", "push", "rebase", "reflog", "remote", "replace", "reset", "restore", "revert", "rm", "sparse-checkout", "stash", "submodule",
+		"switch", "tag", "update-ref", "worktree",
+	}, subcommand)
 }
 
 func executableWordMatches(actual, expected string, fold bool) bool {
@@ -521,7 +539,7 @@ func invocationsWithReason(state *parserState, command string, maxDepth int) ([]
 	if len(command) > maxCommandBytes {
 		return nil, IncompleteTooLarge
 	}
-	return invocationsAt(state, command, maxDepth, 0)
+	return invocationsAt(state, command, maxDepth, 0, pathVariables{})
 }
 
 // StripTrailingRedirects removes only syntactic redirections that form the
@@ -652,7 +670,7 @@ func redirectWritesFile(redirect *syntax.Redirect) bool {
 	return target != "/dev/null"
 }
 
-func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]Invocation, IncompleteReason) {
+func invocationsAt(state *parserState, command string, maxDepth, depth int, outer pathVariables) ([]Invocation, IncompleteReason) {
 	if depth > maxDepth {
 		return nil, IncompleteNestingDepth
 	}
@@ -660,7 +678,7 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 	if err != nil {
 		return nil, IncompleteUnparsable
 	}
-	known := literalVariables(file)
+	known := literalVariables(file, outer)
 	bodies := shellInput(file)
 	result := make([]Invocation, 0, 4)
 	environmentChanged := false
@@ -704,7 +722,7 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 		if !nestedResolved {
 			note(IncompleteDynamicCommand)
 		} else if nestedCommand != "" {
-			nestedInvocations, nestedReason := invocationsAt(state, nestedCommand, maxDepth, nesting+1)
+			nestedInvocations, nestedReason := invocationsAt(state, nestedCommand, maxDepth, nesting+1, known.directories)
 			result = append(result, nestedInvocations...)
 			note(nestedReason)
 		}
@@ -763,7 +781,7 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 		if !ok || nestingDepth > maxDepth || len(call.Args) == 0 {
 			return true
 		}
-		for _, scope := range known.at(call, call.Args) {
+		for _, scope := range known.at(call, call.Args, &state.turns) {
 			inspect(commandWords(call.Args, scope), nestingDepth, environmentChanged || len(call.Assigns) > 0, bodies[call])
 		}
 		return true
@@ -1073,7 +1091,7 @@ func (word commandWord) shellText() (string, bool) {
 				known = known && plainParameter(part) && word.scope.directories.kind(part.Param.Value) == plainPath
 				text.WriteString(renderedWord(&syntax.Word{Parts: []syntax.WordPart{part}}))
 			case *syntax.CmdSubst:
-				known = known && printsOnePath(part.Stmts)
+				known = known && word.scope.directories.printsOnePath(part.Stmts)
 				text.WriteString(renderedWord(&syntax.Word{Parts: []syntax.WordPart{part}}))
 			default:
 				known = false
@@ -1146,7 +1164,9 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 	wrapped := false
 	last := -1
 	for index < len(words) {
-		if words[index].dynamic && words[index].program != "" {
+		if words[index].dynamic && words[index].program != "" && words[index].known.Single {
+			// Unquoted, a word that turns out empty would vanish, and the next
+			// one would be the command.
 			words = slices.Clone(words)
 			words[index] = commandWord{value: unknownDirectory + words[index].program}
 		}
@@ -1369,7 +1389,7 @@ func skipShellOptions(words []commandWord) (index int, isCommand, known bool) {
 		if word.dynamic {
 			// After -c it is the program text. Before it a path is the script
 			// file, and any other word perhaps an option.
-			return index, isCommand, isCommand || word.known.Path
+			return index, isCommand, isCommand || word.known.Path && (word.known.Single || word.known.Prefix != "")
 		}
 		switch text := word.value; {
 		case text == "--" || text == "-":

@@ -161,17 +161,23 @@ func ObserveServer(
 // file system keeps.
 const executableSettleTime = 2 * time.Second
 
+// executableRecheckTime bounds how long a settled digest stands without another
+// hash: a write through a shared memory mapping can leave the change time alone.
+const executableRecheckTime = 5 * time.Second
+
 // ServerObserver observes one downstream server again and again. It repeats
 // the hash of the complete executable only after the file changed. The digest
 // of a generation counts as settled once a second hash, taken after
 // executableSettleTime, confirmed it: every later write then carries a later
-// change time and so another generation.
+// change time and so another generation. Even then the hash is repeated after
+// executableRecheckTime.
 type ServerObserver struct {
 	mu         sync.Mutex
 	path       string
 	generation string
 	digest     string
 	hashedAt   time.Time
+	checkedAt  time.Time
 	settled    bool
 }
 
@@ -180,7 +186,7 @@ func (o *ServerObserver) executableDigest(path string) (string, error) {
 	defer o.mu.Unlock()
 	generation, generationErr := FileGeneration(path)
 	known := generationErr == nil && o.path == path && o.generation == generation
-	if known && o.settled {
+	if known && o.settled && time.Since(o.checkedAt) < executableRecheckTime {
 		return o.digest, nil
 	}
 	started := time.Now()
@@ -188,6 +194,7 @@ func (o *ServerObserver) executableDigest(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	o.checkedAt = started
 	after, err := FileGeneration(path)
 	if generationErr != nil || err != nil || after != generation {
 		o.path = ""

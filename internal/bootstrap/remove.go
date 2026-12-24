@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/atomicfile"
+	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/hooks"
 )
 
@@ -338,6 +339,9 @@ func appendHostHookRemovals(owned map[string]bool, root string, report *RemovalR
 	for _, platform := range hooks.RepositoryAgentPlatforms() {
 		changes, err := hooks.PlanArtifactRemoval(platform.Kind, root)
 		if err != nil && !owned[platform.TargetPath] {
+			if !callsWrapper(root, platform.TargetPath) {
+				continue
+			}
 			appendPortableRemovalResult(report, mutations, platform.TargetPath, nil, "", err)
 			continue
 		}
@@ -360,6 +364,17 @@ func appendHostHookRemovals(owned map[string]bool, root string, report *RemovalR
 			}, "", nil)
 		}
 	}
+}
+
+// callsWrapper reports whether a host file that Reconc cannot take apart still
+// calls the wrapper. Any other file belongs to the user and concerns no removal.
+func callsWrapper(root, relative string) bool {
+	target, err := safeBootstrapTarget(root, relative)
+	if err != nil {
+		return false
+	}
+	body, err := boundedio.ReadRegularFile(target, maxHookSettingsBytes)
+	return err == nil && bytes.Contains(body, []byte(hooks.WrapperPath))
 }
 
 func appendPrivateLifecycleRemoval(plan *Plan, report *RemovalReport, mutations *[]removalMutation) {

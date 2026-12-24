@@ -82,9 +82,12 @@ func TestLiteralVariablesNameTheExecutable(t *testing.T) {
 		`IFS=/; S=a/b; $S/x`:               "?",
 		`S='a b'; $S`:                      "?",
 		`S='*'; $S`:                        "?",
-		`S=$(which go); $S test`:           "which go|$DIRECTORY/go test",
-		`$(command -v go) test`:            "$DIRECTORY/go test|command -v go",
-		`S=$(which "$X"); $S test`:         `which "$X" ?`,
+		`S=$(which go); "$S" test`:         "which go|$DIRECTORY/go test",
+		`"$(command -v go)" test`:          "$DIRECTORY/go test|command -v go",
+		// Without quotes an empty answer would make the next word the command.
+		`S=$(which go); $S test`:   "which go ?",
+		`$(command -v go) test`:    "command -v go ?",
+		`S=$(which "$X"); $S test`: `which "$X" ?`,
 		// Variables in front of a command, arithmetic without an assignment and
 		// printf leave the value certain.
 		`S=a; S=$S sh $S/x.sh; ls`:                         "sh a/x.sh|ls",

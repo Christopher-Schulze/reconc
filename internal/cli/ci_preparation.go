@@ -61,7 +61,7 @@ func prepareCIEvaluation(repo string, staged bool, base, head string, inputs run
 			return result, 1, fmt.Errorf("judge recorded commands for %s: %w", head, err)
 		}
 	}
-	mergeCIActiveEvidence(staged, active, &result.inputs)
+	mergeCIActiveEvidence(staged, result.candidate.WorktreeMatchesIndex, active, &result.inputs)
 	result.git, err = addCIGitEvidence(result.candidate, staged, base, head, &result.inputs)
 	return result, 1, err
 }
@@ -75,6 +75,9 @@ func requireNoTriggeredRule(candidate agentsession.CompletionStateSnapshot) erro
 		return err
 	}
 	staged, other := agentsession.StagedPaths(candidate.GitStatus)
+	if path := runtime.UnstagedPolicyChange(candidate.RepoRoot, other); path != "" {
+		return fmt.Errorf("%s changes the policy that judges this commit, but it is not staged; stage it too, or put it aside with `git stash push --keep-index --include-untracked`, then commit again", path)
+	}
 	triggered, err := evaluator.TriggeredRuleIDs(candidate.RepoRoot, runtime.ExecutionInputs{WritePaths: staged})
 	if err != nil || len(triggered) == 0 {
 		return err
@@ -94,14 +97,14 @@ func evidenceOverflowError(candidate agentsession.CompletionStateSnapshot) error
 	return fmt.Errorf("persisted evidence is uncertified at %s", detail)
 }
 
-func mergeCIActiveEvidence(staged bool, active runtime.ExecutionInputs, inputs *runtime.ExecutionInputs) {
+func mergeCIActiveEvidence(staged, matchesIndex bool, active runtime.ExecutionInputs, inputs *runtime.ExecutionInputs) {
 	inputs.ReadPaths = append(inputs.ReadPaths, active.ReadPaths...)
 	inputs.Commands = append(inputs.Commands, active.Commands...)
 	for _, result := range active.CommandResults {
-		// The staged worktree equals its index, so a receipt that is bound to the
+		// When the worktree equals its index, a receipt that is bound to the
 		// present worktree content speaks for the index as well. Tool history
 		// without such a binding cannot certify the index.
-		if !staged || result.Content != nil || result.EvidenceEpoch == runtime.ExplicitEvidenceEpoch && result.Outcome == runtime.CommandOutcomeSuccess {
+		if !staged || matchesIndex && result.Content != nil || result.EvidenceEpoch == runtime.ExplicitEvidenceEpoch && result.Outcome == runtime.CommandOutcomeSuccess {
 			inputs.CommandResults = append(inputs.CommandResults, result)
 		}
 	}

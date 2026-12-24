@@ -2,6 +2,9 @@ package bootstrap
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 
@@ -53,22 +56,24 @@ func TestRemoveKeepsSettingsAddedToItsOwnFile(t *testing.T) {
 	}
 }
 
+func outdateSettings(t *testing.T, repo string, mode os.FileMode) {
+	t.Helper()
+	var settings map[string]any
+	if err := json.Unmarshal([]byte(readTestFile(t, repo, ".claude/settings.json")), &settings); err != nil {
+		t.Fatal(err)
+	}
+	delete(settings["hooks"].(map[string]any), "PreSkillShellCommand")
+	settings["model"] = "mine"
+	body, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeBootstrapTestFile(t, repo, ".claude/settings.json", string(body)+"\n", mode)
+}
+
 // A later release changes the hook contract. The entries in a settings file
 // that also holds user content are renewed, and the content stays.
 func TestSyncRenewsHookEntriesInSharedSettings(t *testing.T) {
-	outdated := func(t *testing.T, repo string) {
-		var settings map[string]any
-		if err := json.Unmarshal([]byte(readTestFile(t, repo, ".claude/settings.json")), &settings); err != nil {
-			t.Fatal(err)
-		}
-		delete(settings["hooks"].(map[string]any), "PreSkillShellCommand")
-		settings["model"] = "mine"
-		body, err := json.MarshalIndent(settings, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeBootstrapTestFile(t, repo, ".claude/settings.json", string(body)+"\n", 0o644)
-	}
 	for name, files := range map[string]map[string]string{
 		"shared from the start":           {".claude/settings.json": sharedClaudeSettings},
 		"setting added to the owned file": {".claude/CLAUDE.md": "# x\n"},
@@ -77,7 +82,7 @@ func TestSyncRenewsHookEntriesInSharedSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo := existingRepository(t, files)
 			initializeTwice(t, repo)
-			outdated(t, repo)
+			outdateSettings(t, repo, 0o644)
 			plan, err := BuildSyncPlan(repo, "next-version")
 			if err != nil || len(plan.BlockingIssues) != 0 {
 				t.Fatalf("plan: %v %+v", err, plan)
@@ -98,5 +103,41 @@ func TestSyncRenewsHookEntriesInSharedSettings(t *testing.T) {
 				t.Fatalf("a second sync has work left: %v %+v", err, again)
 			}
 		})
+	}
+}
+
+// A sync renews what is there. A hook the user took out stays out, and the file
+// keeps its mode.
+func TestSyncRespectsAnUninstalledHookAndTheFileMode(t *testing.T) {
+	repo := existingRepository(t, map[string]string{".claude/settings.json": sharedClaudeSettings})
+	path := filepath.Join(repo, ".claude", "settings.json")
+	if err := os.Chmod(path, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	initializeTwice(t, repo)
+	outdateSettings(t, repo, 0o664)
+	if err := os.Chmod(path, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	sync := func() error {
+		plan, err := BuildSyncPlan(repo, "test-version")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ApplySyncPlan(plan, plan.PlanDigest, "test-version")
+		return err
+	}
+	if err := sync(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o664 && goruntime.GOOS != "windows" {
+		t.Fatalf("mode = %v, %v", info.Mode(), err)
+	}
+	if _, err := hooks.Uninstall(hooks.KindClaudeCode, repo); err != nil {
+		t.Fatal(err)
+	}
+	_ = sync()
+	if settings := readTestFile(t, repo, ".claude/settings.json"); strings.Contains(settings, hooks.WrapperPath) {
+		t.Fatalf("a sync brought the hook back:\n%s", settings)
 	}
 }

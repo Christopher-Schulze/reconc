@@ -1048,8 +1048,9 @@ byte, and never deletes user-owned policy, docs, TASKs, or unrelated files
 merely because an older private receipt once created them. Drift blocks the
 normal mutation set and emits hash-addressed review candidates. The private
 receipt may remove only its own exact lifecycle records. Settings of an agent
-that also hold other entries stay, without the entries of Reconc: left behind,
-they would call the removed wrapper. Every removal target
+that also hold other entries stay, without the entries of Reconc, and hooks that
+were installed after the setup go as well: left behind, they would call the
+removed wrapper. Every removal target
 retains its validated file identity and bytes through an immediate
 pre-removal recheck; replacement, symlink, type, or content drift fails closed
 and multi-target rollback preserves the replacement.
@@ -1076,7 +1077,9 @@ config remains available. Two matching snapshots are required. The plan
 reports current and target policy/harness pack identities and classifies every path as `unchanged`,
 `replace-owned`, `update-managed-block`, `create-owned`, `user-drift`,
 `orphaned-legacy`, `incompatible`, or `manual-review`, and performs no
-repository write unless `--output` is supplied.
+repository write unless `--output` is supplied. A settings file of an agent that
+also holds entries of the user is no drift: sync renews the entries of Reconc in
+it and records the file as owned by the user.
 
 Every product, hook-inspection, harness-build, and publication-audit Git
 subprocess uses the shared Git execution boundary. It reads the configuration of
@@ -2022,8 +2025,8 @@ state is always retained.
 Bootstrap removal verifies the portable receipt and current hashes, removes
 only exact owned files and generated artifacts, strips only exact marker-owned
 blocks, preserves every user-owned path and outside byte, and refuses drift.
-Private receipts cannot expand that authority. Repeat
-`hook uninstall` only for separately installed runtime kinds. Reconc
+Private receipts cannot expand that authority. Hooks installed separately are
+removed with it, except the user-global one of Kimi Code. Reconc
 intentionally does not delete user-owned
 `.reconc.yml`, `AGENTS.md`, TASK files, or policy source; review those
 manually. `reconc prune .` bounds owned runtime residue but is not a substitute
@@ -3480,7 +3483,9 @@ Violations name `reconc exec <repo> --staged --shell -- '<command>'`, and
 persisted staged decisions retain it in their executable Next action. The gate
 needs a readable Git status. When unstaged or untracked changes remain, it passes
 only if no rule asks anything about the staged paths; otherwise it names the rule
-and the files that are not staged. Its write paths are the staged changes, read
+and the files that are not staged. An unstaged change of the policy itself stops
+the commit, because it would decide about a commit that does not contain it.
+Its write paths are the staged changes, read
 from the same status snapshot its fingerprint binds, never from a
 second Git call that could observe another index. Loading index-bound proofs
 lists the receipts first and captures HEAD and the index tree (whose
@@ -3489,6 +3494,8 @@ lists the receipts first and captures HEAD and the index tree (whose
 capturing it again before and after. Range CI reads files from the worktree, but
 it judges recorded runs for the commit it is asked about: a run on uncommitted
 content or on another branch proves nothing for it.
+The Git hook serves every branch. On a branch without a Reconc policy the staged
+gate says so and lets the commit pass; it refuses a commit that deletes the policy.
 A `require_command_success` rule accepts the expected command as written, with
 trailing redirects, and with arguments that leave out no test of a known test
 runner: `go test -v -race ./...` satisfies `go test ./...`. Reconc keeps one list
@@ -3514,8 +3521,8 @@ between two steps which can exchange files, as in
 message says why. It is enough that the steps before the tests, or those after
 them, leave files alone: changes of the directory, output, readers, Git commands
 such as `add`, `commit` and `push`, and the builders, linters, formatters,
-package managers and test runners that Reconc knows. A program it does not know
-may do anything.
+package managers and test runners that Reconc knows. A program it does not know,
+`go generate`, and Git with a setting that can name a program may do anything.
 
 The command kinds accept an additive `command_match: prefix` opt-in that also
 matches a recorded command extending an expected command at a token boundary
@@ -4130,8 +4137,9 @@ git $c; done` contains `git clean`. The value
 counts only where it is certain. An assignment inside a condition, loop,
 subshell, or background job, after a command other than a literal `cd` that can
 fail, or as a prefix (`S=x $S`), a later `read`, `unset`, `eval`, `source`, or
-function, and a value with spaces or pattern characters leave the word dynamic, as
-does `$(which go)`. Brace expansion runs first, so `{git,clean,-fdx}` is
+function, and a value with spaces or pattern characters leave the word dynamic.
+`"$(which go)" test` is `go test`; without the quotes the word stays dynamic,
+because an empty answer would make `test` the command. Brace expansion runs first, so `{git,clean,-fdx}` is
 `git clean`.
 
 A path keeps its last name even if its directory is unknown: `"$DIR/git" clean`,
@@ -4145,7 +4153,10 @@ A script file behind a shell may have an unknown directory as well, and `sh -c`
 text may hold such path variables.
 
 What is certain of a dynamic argument counts: `"$DIR/x"` is never `-rf`, and the
-quoted value in `git -C "$DIR" status` leaves the subcommand certain.
+quoted value in `git -C "$DIR" status` leaves the subcommand certain. Text for
+`sh -c` or `eval` sees the variables of the command that starts it. A function
+can bear the name of any program, so in a command that declares one the answer of
+a program stays unknown.
 
 GNU
 Parallel's static command template is reparsed through the bounded shell
@@ -6297,7 +6308,7 @@ request ID acknowledges delivery. Crash, malformed response, or protocol loss
 after that boundary returns an ambiguous-delivery failure and never replays the
 event. A post-handshake crash or a worker that ended while idle starts another one
 for the next event. After an upgrade the worker continues as the new release: it
-notices between two calls that its binary was replaced, and it starts that one in
+notices before it reads the next call that its binary was replaced, and it starts that one in
 its own process with the same pipes. Windows keeps the old worker until the
 plugin instance ends.
 A Stop may run policy scripts for many seconds. Calls of other sessions do not

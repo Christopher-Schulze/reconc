@@ -34,6 +34,13 @@ func TestServerObserverReusesOnlyASettledUnchangedExecutable(t *testing.T) {
 		t.Fatal("an unchanged executable did not settle")
 	}
 
+	// A mapped write can leave the change time alone, so a settled digest is
+	// computed again after a while.
+	observer.digest, observer.checkedAt = "outdated", observer.checkedAt.Add(-executableRecheckTime)
+	digest()
+	observer.hashedAt = observer.hashedAt.Add(-executableSettleTime - time.Second)
+	digest()
+
 	// A write that restores size and modification time still changes the
 	// change time.
 	info, err := os.Stat(path)

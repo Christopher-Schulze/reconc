@@ -171,7 +171,7 @@ func buildRepositorySyncTransaction(
 		}
 		seen[mutation.Path] = true
 		if !validRepositoryRelativePath(mutation.Path) ||
-			(mutation.Mode != 0o644 && mutation.Mode != 0o755) ||
+			!validSyncMode(mutation.Mode, mutation.Created) ||
 			len(mutation.After) == 0 {
 			return nil, fmt.Errorf("repository sync mutation is invalid: %s", mutation.Path)
 		}
@@ -321,6 +321,12 @@ func publishRepositorySyncMutation(
 	return verifyRepositorySyncMutation(target, journalFile.AfterSHA256, journalFile.AfterMode)
 }
 
+// validSyncMode admits the two published modes, and for a file that existed also
+// the mode its owner gave it.
+func validSyncMode(mode uint32, created bool) bool {
+	return mode == 0o644 || mode == 0o755 || !created && keepsOwnerMode(mode)
+}
+
 func verifyRepositorySyncMutation(target, expectedSHA string, expectedMode uint32) error {
 	info, err := os.Lstat(target)
 	if err != nil {
@@ -427,7 +433,7 @@ func validateRepositorySyncTransaction(transaction *repositorySyncTransaction) e
 	for _, file := range transaction.Files {
 		if seen[file.Path] || !validRepositoryRelativePath(file.Path) ||
 			file.BeforeMode == 0 || file.BeforeMode > 0o777 ||
-			(file.AfterMode != 0o644 && file.AfterMode != 0o755) ||
+			!validSyncMode(file.AfterMode, file.Created) ||
 			!validSHA256(file.BeforeSHA256) || !validSHA256(file.AfterSHA256) {
 			return fmt.Errorf("repository sync transaction journal file is invalid: %s", file.Path)
 		}

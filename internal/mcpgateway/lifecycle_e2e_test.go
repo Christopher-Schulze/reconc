@@ -37,6 +37,10 @@ type gatewayLifecycleHarness struct {
 	closeErr    error
 }
 
+// wrapHarnessDownstream replaces the server connection before the gateway
+// serves it.
+var wrapHarnessDownstream func(Downstream) Downstream
+
 func newGatewayLifecycleHarness(
 	t testing.TB,
 	plan *action.CompiledPlan,
@@ -122,6 +126,9 @@ func newGatewayLifecycleHarnessWithAuthority(
 	harness := &gatewayLifecycleHarness{
 		gateway: gateway, cancel: cancel, serveDone: make(chan error, 1), diagnostics: diagnostics,
 		home: home, repository: repository,
+	}
+	if wrapHarnessDownstream != nil {
+		gateway.downstream = wrapHarnessDownstream(gateway.downstream)
 	}
 	go func() {
 		serveErr := gateway.serve()

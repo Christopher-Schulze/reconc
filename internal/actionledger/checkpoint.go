@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"hash"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,6 +52,33 @@ type ledgerCheckpointCache struct {
 	payload              ledgerCheckpointPayload
 	checkpointGeneration string
 	terminalCallIDs      map[string]struct{}
+	// live is the running hash of the first liveSize bytes of the live file as
+	// this store verified or wrote them.
+	live     hash.Hash
+	liveSize int64
+}
+
+// extendLiveHash adds what the live file gained since the last checkpoint. A
+// rotation starts a new file and a new hash.
+func (s *Store) extendLiveHash(previous *ledgerCheckpointCache, files []ledgerFileCheckpoint) (hash.Hash, int64, error) {
+	index := slices.IndexFunc(files, func(file ledgerFileCheckpoint) bool { return file.Name == liveFileName })
+	if index < 0 {
+		return nil, 0, nil
+	}
+	size := files[index].Size
+	sum, from := sha256.New(), int64(0)
+	if previous != nil && previous.live != nil && previous.liveSize <= size && len(previous.payload.Files) == len(files) {
+		sum, from = previous.live, previous.liveSize
+	}
+	file, err := os.Open(s.livePath)
+	if err != nil {
+		return nil, 0, fmt.Errorf("read live action ledger: %w", err)
+	}
+	copied, copyErr := io.Copy(sum, io.NewSectionReader(file, from, size-from))
+	if err := errors.Join(copyErr, file.Close()); err != nil || copied != size-from {
+		return nil, 0, errors.Join(fmt.Errorf("hash live action ledger"), err)
+	}
+	return sum, size, nil
 }
 
 func (s *Store) checkpointFromRecords(
@@ -240,6 +270,12 @@ func (s *Store) adoptCheckpointLocked() (ledgerCheckpointPayload, map[string]str
 		live[knownLiveSize-1] != '\n' || live[len(live)-1] != '\n' {
 		return refused()
 	}
+	// The other writer trusts the change time of the file. What this store knows
+	// of it is compared itself.
+	prefix := sha256.Sum256(live[:knownLiveSize])
+	if s.checkpoint.live == nil || s.checkpoint.liveSize != knownLiveSize || !bytes.Equal(prefix[:], s.checkpoint.live.Sum(nil)) {
+		return refused()
+	}
 	added := make([]Record, 0, 8)
 	for _, line := range bytes.Split(live[knownLiveSize:len(live)-1], []byte{'\n'}) {
 		record, err := Decode(line)
@@ -263,8 +299,10 @@ func (s *Store) adoptCheckpointLocked() (ledgerCheckpointPayload, map[string]str
 	for _, callID := range completedCallIDs {
 		s.checkpoint.terminalCallIDs[callID] = struct{}{}
 	}
+	_, _ = s.checkpoint.live.Write(live[knownLiveSize:])
 	s.checkpoint = &ledgerCheckpointCache{
 		payload: payload, checkpointGeneration: generation, terminalCallIDs: s.checkpoint.terminalCallIDs,
+		live: s.checkpoint.live, liveSize: int64(len(live)),
 	}
 	return s.fastCheckpointLocked()
 }
@@ -318,8 +356,13 @@ func (s *Store) publishCheckpointLocked(
 	for _, callID := range completedCallIDs {
 		terminalCallIDs[callID] = struct{}{}
 	}
+	live, liveSize, err := s.extendLiveHash(s.checkpoint, files)
+	if err != nil {
+		return err
+	}
 	s.checkpoint = &ledgerCheckpointCache{
 		payload: payload, checkpointGeneration: generation, terminalCallIDs: terminalCallIDs,
+		live: live, liveSize: liveSize,
 	}
 	return nil
 }

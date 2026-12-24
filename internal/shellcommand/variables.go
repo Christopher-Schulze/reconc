@@ -29,7 +29,11 @@ type certainValue struct {
 	values     []assignedValue
 }
 
-type assignedValue struct{ text, program string }
+type assignedValue struct {
+	text, program string
+	// present is true for a path with certain text, which is never empty.
+	present bool
+}
 
 // wordScope is what is known where a word stands.
 type wordScope struct {
@@ -37,12 +41,17 @@ type wordScope struct {
 	directories pathVariables
 }
 
-// maxLoopTurns bounds how often a command in nested loops is analyzed.
-const maxLoopTurns = 64
+// maxLoopTurns bounds how often a command in nested loops is analyzed, and
+// maxTotalTurns the same for all commands of one text with its nested ones.
+const (
+	maxLoopTurns  = 64
+	maxTotalTurns = 4096
+)
 
 // at returns what is known where node stands, once for every combination of the
-// values that loops over literal words give the variables of words.
-func (known variables) at(node syntax.Node, words []*syntax.Word) []wordScope {
+// values that loops over literal words give the variables of words. spent counts
+// the turns of the whole analysis.
+func (known variables) at(node syntax.Node, words []*syntax.Word, spent *int) []wordScope {
 	scopes := known.plain
 	if len(known.values) == 0 {
 		return scopes
@@ -59,7 +68,8 @@ func (known variables) at(node syntax.Node, words []*syntax.Word) []wordScope {
 		if index == len(spans) || offset < spans[index].start {
 			return
 		}
-		if _, visited := scopes[0].values[name]; visited || len(scopes)*len(spans[index].values) > maxLoopTurns {
+		if _, visited := scopes[0].values[name]; visited || len(scopes)*len(spans[index].values) > maxLoopTurns ||
+			len(spans[index].values) > 1 && *spent > maxTotalTurns {
 			return
 		}
 		turns := make([]wordScope, 0, len(scopes)*len(spans[index].values))
@@ -73,6 +83,7 @@ func (known variables) at(node syntax.Node, words []*syntax.Word) []wordScope {
 		}
 		scopes = turns
 	})
+	*spent += len(scopes) - 1
 	return scopes
 }
 
@@ -96,9 +107,10 @@ func visitParameters(words []*syntax.Word, visit func(name string)) {
 	}
 }
 
-// literalVariables walks the outermost statements in order.
-func literalVariables(file *syntax.File) variables {
-	directories := findPathVariables(file)
+// literalVariables walks the outermost statements in order. outer has the
+// variables of the command that starts this text.
+func literalVariables(file *syntax.File, outer pathVariables) variables {
+	directories := findPathVariables(file, outer)
 	tracker := variableTracker{variables: variables{directories: directories, plain: []wordScope{{directories: directories}}}}
 	for _, statement := range file.Stmts {
 		tracker.list(statement)
@@ -120,6 +132,9 @@ type variableTracker struct {
 	current map[string]currentValue
 	// lost is true once a statement can change what every later one means.
 	lost bool
+	// equations is true once a variable had a text that arithmetic could take
+	// for an assignment.
+	equations bool
 }
 
 // forget ends the certain value of name in front of the source from end on.
@@ -202,6 +217,16 @@ type pathVariables struct {
 	// hidden is true if an assignment can be invisible or words split at other
 	// characters. Then nothing is known.
 	hidden bool
+	// functions is true if the command declares one. It can bear the name of any
+	// program.
+	functions bool
+}
+
+// inherited is what a text sees that this command starts. It adds assignments of
+// its own to a copy.
+func (paths pathVariables) inherited() pathVariables {
+	paths.assigned = maps.Clone(paths.assigned)
+	return paths
 }
 
 type pathKind int
@@ -230,9 +255,12 @@ func (paths pathVariables) kind(name string) pathKind {
 	return noPath
 }
 
+// declaringBuiltins set variables that their arguments name.
+var declaringBuiltins = []string{"export", "declare", "typeset", "local", "readonly", "integer", "float"}
+
 // findPathVariables looks at every assignment of a command, wherever it is.
-func findPathVariables(file *syntax.File) pathVariables {
-	paths := pathVariables{}
+func findPathVariables(file *syntax.File, outer pathVariables) pathVariables {
+	paths := outer.inherited()
 	set := func(name string, kind pathKind) {
 		if paths.assigned == nil {
 			paths.assigned = map[string]pathKind{}
@@ -243,8 +271,28 @@ func findPathVariables(file *syntax.File) pathVariables {
 		paths.assigned[name] = kind
 		paths.hidden = paths.hidden || name == "IFS"
 	}
+	// named records `NAME=value` or NAME in the text of an argument.
+	named := func(word *syntax.Word) {
+		text, static := staticWordParts(word.Parts)
+		name, _, _ := strings.Cut(text, "=")
+		if paths.hidden = paths.hidden || !static; static && !strings.HasPrefix(text, "-") {
+			set(strings.TrimSuffix(name, "+"), noPath)
+		}
+	}
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch node := node.(type) {
+		case *syntax.FuncDecl:
+			paths.functions = true
+		case *syntax.ParamExp:
+			if node.Param != nil && node.Exp != nil && (node.Exp.Op == syntax.AssignUnset || node.Exp.Op == syntax.AssignUnsetOrNull) {
+				set(node.Param.Value, noPath)
+			}
+		case *syntax.DeclClause:
+			for _, assign := range node.Args {
+				if assign.Name == nil && assign.Value != nil {
+					named(assign.Value)
+				}
+			}
 		case *syntax.Assign:
 			if node.Name == nil || node.Value == nil && node.Naked {
 				return true
@@ -262,13 +310,28 @@ func findPathVariables(file *syntax.File) pathVariables {
 			set(node.Name.Value, kind)
 		case *syntax.CallExpr:
 			// `A=x command` reaches only the environment of that command.
-			if len(node.Args) > 1 {
-				name, _ := staticWordParts(node.Args[0].Parts)
-				paths.hidden = paths.hidden || name == "eval"
-				if name == "read" || name == "printf" || name == "mapfile" || name == "readarray" || name == "getopts" {
-					for _, word := range node.Args[1:] {
-						text, _ := staticWordParts(word.Parts)
-						set(text, noPath)
+			words := node.Args
+			name := ""
+			for len(words) > 1 {
+				if name, _ = staticWordParts(words[0].Parts); name != "builtin" && name != "command" {
+					break
+				}
+				words = words[1:]
+			}
+			if len(words) < 2 {
+				return true
+			}
+			paths.hidden = paths.hidden || name == "eval"
+			switch {
+			case name == "read" || name == "mapfile" || name == "readarray" || name == "getopts" || slices.Contains(declaringBuiltins, name):
+				for _, word := range words[1:] {
+					named(word)
+				}
+			case name == "printf":
+				if first, static := staticWordParts(words[1].Parts); !static || strings.HasPrefix(first, "-v") {
+					set(strings.TrimPrefix(first, "-v"), noPath)
+					if len(words) > 2 {
+						named(words[2])
 					}
 				}
 			}
@@ -322,7 +385,7 @@ func (paths pathVariables) word(word *syntax.Word) pathKind {
 					kind = min(kind, inner)
 				}
 			case *syntax.CmdSubst:
-				if !printsOnePath(part.Stmts) {
+				if !paths.printsOnePath(part.Stmts) {
 					if kind = min(kind, spacedPath); first {
 						kind = noPath
 					}
@@ -348,15 +411,15 @@ func (paths pathVariables) word(word *syntax.Word) pathKind {
 
 // printsOnePath reports commands whose output is one path, one hash or one
 // number, such as `pwd`, `cd DIR && pwd` or `git rev-parse --show-toplevel`.
-func printsOnePath(statements []*syntax.Stmt) bool {
-	if len(statements) != 1 {
+func (paths pathVariables) printsOnePath(statements []*syntax.Stmt) bool {
+	if len(statements) != 1 || paths.functions {
 		return false
 	}
 	switch command := statements[0].Cmd.(type) {
 	case *syntax.BinaryCmd:
-		right := printsOnePath([]*syntax.Stmt{command.Y})
+		right := paths.printsOnePath([]*syntax.Stmt{command.Y})
 		if command.Op == syntax.OrStmt {
-			return right && printsOnePath([]*syntax.Stmt{command.X})
+			return right && paths.printsOnePath([]*syntax.Stmt{command.X})
 		}
 		change, isCall := command.X.Cmd.(*syntax.CallExpr)
 		if !isCall || len(change.Args) == 0 || command.Op != syntax.AndStmt {
@@ -372,10 +435,16 @@ func printsOnePath(statements []*syntax.Stmt) bool {
 			}
 		}
 		switch words[0] {
-		case "pwd", "mktemp", "dirname", "realpath", "nproc":
+		case "pwd", "nproc":
 			return true
+		case "mktemp", "dirname", "realpath":
+			return !slices.ContainsFunc(command.Args[1:], func(word *syntax.Word) bool {
+				text, _ := staticWordParts(word.Parts)
+				option := words[0] == "mktemp" && slices.Contains([]string{"-d", "-q", "-u", "-t"}, text)
+				return !option && !ownScript(word) && paths.word(word) != plainPath
+			})
 		case "which", "command":
-			return locatedProgram(statements) != ""
+			return paths.locatedProgram(statements) != ""
 		case "git":
 			return words[1] == "merge-base" || words[1] == "rev-parse" &&
 				(slices.Contains([]string{"--show-toplevel", "--git-dir", "--absolute-git-dir", "--git-common-dir"}, words[2]) || len(command.Args) == 3 && words[2] != "" && words[2][0] != '-')
@@ -386,6 +455,21 @@ func printsOnePath(statements []*syntax.Stmt) bool {
 		}
 	}
 	return false
+}
+
+// ownScript reports `$0` and `${BASH_SOURCE[0]}`, the path of the running script.
+func ownScript(word *syntax.Word) bool {
+	parts := word.Parts
+	if len(parts) == 1 {
+		if quoted, isQuoted := parts[0].(*syntax.DblQuoted); isQuoted {
+			parts = quoted.Parts
+		}
+	}
+	if len(parts) != 1 {
+		return false
+	}
+	parameter, isParameter := parts[0].(*syntax.ParamExp)
+	return isParameter && parameter.Param != nil && parameter.Exp == nil && (parameter.Param.Value == "0" || parameter.Param.Value == "BASH_SOURCE")
 }
 
 func plainStatement(statement *syntax.Stmt) bool {
@@ -431,6 +515,7 @@ func (tracker *variableTracker) assign(assign *syntax.Assign) {
 			tracker.current = map[string]currentValue{}
 		}
 		tracker.current[name] = currentValue{since: end, value: value}
+		tracker.equations = tracker.equations || strings.Contains(value.text, "=")
 	}
 }
 
@@ -471,15 +556,15 @@ func (tracker *variableTracker) assigned(word *syntax.Word) assignedValue {
 	if static {
 		if rest, inHome := strings.CutPrefix(text, "~/"); inHome && !strings.ContainsAny(rest, uncertainCharacters) {
 			// The assignment expands the home directory.
-			return assignedValue{program: path.Base(rest)}
+			return assignedValue{program: path.Base(rest), present: true}
 		}
 		if strings.ContainsAny(text, uncertainCharacters) {
 			text = ""
 		}
 		return assignedValue{text: text}
 	}
-	_, program := pathShape(&syntax.Word{Parts: quoteParts(word.Parts)}, scope)
-	return assignedValue{program: program}
+	known, program := pathShape(&syntax.Word{Parts: quoteParts(word.Parts)}, scope)
+	return assignedValue{program: program, present: program != "" && known.Prefix+known.Suffix != ""}
 }
 
 // quoteParts treats an assigned value as quoted, because it never splits.
@@ -534,9 +619,7 @@ func (tracker *variableTracker) statement(statement *syntax.Stmt) {
 			cleared = true
 		case *syntax.ArithmExp, *syntax.ArithmCmd:
 			// The text of a variable is evaluated as well.
-			for _, value := range tracker.current {
-				cleared = cleared || strings.Contains(value.value.text, "=")
-			}
+			cleared = cleared || tracker.equations
 		case *syntax.BinaryArithm:
 			cleared = cleared || assigningOperators[node.Op]
 		case *syntax.UnaryArithm:
@@ -781,17 +864,23 @@ func pathShape(word *syntax.Word, scope wordScope) (known KnownPart, program str
 					continue
 				}
 				known.Unsplit = known.Unsplit && (kind == plainPath || quoted && oneWordInQuotes(part))
+				starts := !dynamic && text == "" || strings.HasSuffix(text, "/")
 				known.Path = known.Path || kind != noPath && text == "" && !dynamic
 				// A shell always has a home and a working directory.
-				present = present || kind == plainPath && (part.Param.Value == "HOME" || part.Param.Value == "PWD")
+				present = present || value.present || kind == plainPath && (part.Param.Value == "HOME" || part.Param.Value == "PWD")
 				expands()
-				program = value.program
+				if starts {
+					program = value.program
+				}
 			case *syntax.CmdSubst:
-				onePath := printsOnePath(part.Stmts)
+				starts := !dynamic && text == "" || strings.HasSuffix(text, "/")
+				onePath := scope.directories.printsOnePath(part.Stmts)
 				known.Unsplit = known.Unsplit && (quoted || onePath)
 				known.Path = known.Path || onePath && text == "" && !dynamic
 				expands()
-				program = locatedProgram(part.Stmts)
+				if starts {
+					program = scope.directories.locatedProgram(part.Stmts)
+				}
 			default:
 				known.Unsplit = known.Unsplit && quoted
 				expands()
@@ -816,9 +905,17 @@ func pathShape(word *syntax.Word, scope wordScope) (known KnownPart, program str
 	return known, program
 }
 
+// shellBuiltins are commands of the shell itself, for which `command -v` prints
+// the bare name.
+var shellBuiltins = programSet(`. : [ alias autoload bg bind break builtin caller cd chdir command compgen complete compopt continue declare
+	dirs disable disown echo emulate enable eval exec exit export false fc fg float function getopts hash help history integer jobs kill let local
+	logout mapfile noglob popd print printf pushd pwd read readarray readonly return set setopt shift shopt source suspend test time times trap true
+	type typeset ulimit umask unalias unfunction unset unsetopt vared wait whence where which zmodload if then else elif fi case esac for select
+	while until do done in { } ! [[`)
+
 // locatedProgram returns the name that `which NAME` or `command -v NAME` looks up.
-func locatedProgram(statements []*syntax.Stmt) string {
-	if len(statements) != 1 {
+func (paths pathVariables) locatedProgram(statements []*syntax.Stmt) string {
+	if len(statements) != 1 || paths.functions {
 		return ""
 	}
 	call, isCall := statements[0].Cmd.(*syntax.CallExpr)
@@ -830,7 +927,9 @@ func locatedProgram(statements []*syntax.Stmt) string {
 		words[index], _ = staticWordParts(word.Parts)
 	}
 	if name := words[len(words)-1]; len(words) == 2 && words[0] == "which" || len(words) == 3 && words[0] == "command" && words[1] == "-v" {
-		return baseName(name)
+		if _, isBuiltin := shellBuiltins()[name]; !isBuiltin {
+			return baseName(name)
+		}
 	}
 	return ""
 }

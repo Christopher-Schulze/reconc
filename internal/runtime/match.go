@@ -279,7 +279,7 @@ func MatchAny(patterns []string, path string) (matchedPattern string, matched bo
 func MatchAnyPath(patterns, paths []string) (matchedPath, matchedPattern string, matched bool, err error) {
 	for index, candidate := range paths {
 		for _, pattern := range patterns {
-			normalized := strings.TrimSpace(pattern)
+			normalized := pathidentity.CanonicalSpelling(strings.TrimSpace(pattern))
 			// The first path that misses every pattern has validated them all.
 			if index == 0 && !doublestar.ValidatePattern(normalized) {
 				return "", "", false, doublestar.ErrBadPattern

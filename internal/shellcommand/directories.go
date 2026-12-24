@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -37,6 +38,12 @@ type directoryChange struct {
 	directory workingDirectory
 }
 
+// pushedDirectory is the top of a stack that a subshell shares and never changes.
+type pushedDirectory struct {
+	directory workingDirectory
+	below     *pushedDirectory
+}
+
 // workingDirectories follows `cd`, `pushd` and `popd` through a command. As
 // everywhere, a `cd` to a literal directory counts as successful.
 type workingDirectories struct {
@@ -44,7 +51,7 @@ type workingDirectories struct {
 	changes  []directoryChange
 	current  workingDirectory
 	previous workingDirectory
-	stack    []workingDirectory
+	stack    *pushedDirectory
 	// functions holds the bodies, which run in the directory of their caller.
 	functions []*syntax.FuncDecl
 }
@@ -58,8 +65,10 @@ func followDirectories(file *syntax.File, known variables, start workingDirector
 
 func (followed *workingDirectories) at(node syntax.Node) workingDirectory {
 	offset := node.Pos().Offset()
-	if len(followed.changes) > 1 && slices.ContainsFunc(followed.functions, func(function *syntax.FuncDecl) bool {
-		return function.Pos().Offset() <= offset && offset < function.End().Offset()
+	last := followed.changes[len(followed.changes)-1].from
+	if slices.ContainsFunc(followed.functions, func(function *syntax.FuncDecl) bool {
+		// Without a later change every caller is in the directory it stands in.
+		return function.Pos().Offset() <= offset && offset < function.End().Offset() && last >= function.End().Offset()
 	}) {
 		return ""
 	}
@@ -116,12 +125,17 @@ func (followed *workingDirectories) statement(statement *syntax.Stmt) {
 			followed.statement(command.X)
 			followed.statement(command.Y)
 		case syntax.OrStmt:
-			// The right side runs where the left one failed to go.
+			// Behind a lone `cd` the right side runs where that failed to go.
+			// Behind a longer list any later part may have failed.
 			followed.statement(command.X)
 			reached := followed.current
-			followed.set(before, command.Y.Pos())
+			fallback := reached
+			if _, isCall := command.X.Cmd.(*syntax.CallExpr); isCall {
+				fallback = before
+			}
+			followed.set(fallback, command.Y.Pos())
 			followed.statement(command.Y)
-			if followed.current == before {
+			if followed.current == fallback {
 				followed.set(reached, command.Y.End())
 			} else {
 				followed.set("", command.Y.End())
@@ -205,7 +219,7 @@ func (followed *workingDirectories) call(call *syntax.CallExpr, end syntax.Pos) 
 	default:
 		return
 	}
-	scopes := followed.known.at(call, call.Args)
+	scopes := followed.known.at(call, call.Args, new(int))
 	words := commandWords(call.Args, scopes[0])
 	if len(scopes) > 1 {
 		// Every turn of the loop goes somewhere else.
@@ -221,12 +235,13 @@ func (followed *workingDirectories) call(call *syntax.CallExpr, end syntax.Pos) 
 	before, target := followed.current, workingDirectory("")
 	switch {
 	case name == "eval":
-		if text := wordsSource(operands); !strings.Contains(text, "cd") && !strings.Contains(text, "pushd") && !strings.Contains(text, "popd") {
+		names := strings.FieldsFunc(wordsSource(operands), func(letter rune) bool { return !unicode.IsLetter(letter) && letter != '_' })
+		if !slices.ContainsFunc(names, func(name string) bool { return slices.Contains([]string{"cd", "chdir", "pushd", "popd"}, name) }) {
 			return
 		}
 	case name == "popd":
-		if last := len(followed.stack) - 1; last >= 0 {
-			target, followed.stack = followed.stack[last], followed.stack[:last]
+		if followed.stack != nil {
+			target, followed.stack = followed.stack.directory, followed.stack.below
 		}
 	case name != "cd" && name != "chdir" && name != "pushd":
 		return
@@ -241,7 +256,7 @@ func (followed *workingDirectories) call(call *syntax.CallExpr, end syntax.Pos) 
 		}
 	}
 	if name == "pushd" {
-		followed.stack = append(slices.Clone(followed.stack), before)
+		followed.stack = &pushedDirectory{directory: before, below: followed.stack}
 	}
 	followed.previous = before
 	followed.set(target, end)

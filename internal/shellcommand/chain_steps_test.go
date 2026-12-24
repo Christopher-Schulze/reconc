@@ -14,7 +14,7 @@ func TestCallsKnowWhatSurroundsThem(t *testing.T) {
 		{"go vet ./... && go test ./... && go build ./...", false, false},
 		{"rm -rf dist && go test ./... && rm -rf dist", false, true},
 		{"unknown && go test ./... && unknown", false, true},
-		{"unknown && go test ./... && git -c a.b=c --no-pager log", false, false},
+		{"unknown && go test ./... && git -c user.name=c --no-pager log", false, false},
 		{"unknown && go test ./... && git restore .", false, true},
 		{"unknown && go test ./... && timeout 5 env A=1 npx prettier --check .", false, false},
 		{"unknown && go test ./... && npx tsx swap.ts", false, true},

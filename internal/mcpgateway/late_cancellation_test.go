@@ -23,11 +23,14 @@ func (d *answerThenCancel) CallTool(ctx context.Context, name string, arguments 
 // The server answered, so the call has an outcome. Its reservation and its
 // ledger lifecycle must end although the caller is gone.
 func TestGatewaySettlesAnAnsweredCallAfterItsCancellation(t *testing.T) {
-	harness, _ := newDispatchConflictHarness(t)
-	gateway := harness.gateway
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	gateway.downstream = &answerThenCancel{Downstream: gateway.downstream, cancel: cancel}
+	wrapHarnessDownstream = func(downstream Downstream) Downstream {
+		return &answerThenCancel{Downstream: downstream, cancel: cancel}
+	}
+	t.Cleanup(func() { wrapHarnessDownstream = nil })
+	harness, _ := newDispatchConflictHarness(t)
+	gateway := harness.gateway
 	contract, generation, exists := gateway.tool("echo")
 	if !exists {
 		t.Fatal("echo contract missing")

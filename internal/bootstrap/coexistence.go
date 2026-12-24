@@ -164,18 +164,12 @@ func syncSelection(root string, receipt *RepositoryReceipt, productVersion strin
 		if err != nil {
 			return Selection{}, err
 		}
-		if !merged || recorded[platform.TargetPath] == bytesSHA256([]byte(existing)) {
+		if !merged || recorded[platform.TargetPath] == bytesSHA256([]byte(existing)) || !strings.Contains(existing, hooks.WrapperPath) {
+			// Without any entry the user took the hook out; a sync never brings
+			// it back.
 			continue
 		}
-		// The published plan format knows no private mode, and a sync must not
-		// make the file readable for others.
-		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(platform.TargetPath)))
-		if err != nil {
-			return Selection{}, fmt.Errorf("inspect %s: %w", platform.TargetPath, err)
-		}
-		if info.Mode().Perm()&0o044 == 0o044 {
-			selection.MergeHooks = append(selection.MergeHooks, kind)
-		}
+		selection.MergeHooks = append(selection.MergeHooks, kind)
 	}
 	return selection, nil
 }

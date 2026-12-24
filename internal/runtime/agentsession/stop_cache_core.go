@@ -655,6 +655,11 @@ func stopScopeWritePathsToUncommitted(repoRoot string, writePaths []string, snap
 	scope := stopRepoPaths{repoRoot: repoRoot, prospective: pathidentity.NewProspectiveResolver()}
 	_ = scope.prospective.WithConfirmedSpellings(func() error {
 		for _, writePath := range writePaths {
+			if _, named := dirty[writePath]; named {
+				// Git reported it in the spelling of its index.
+				out = append(out, writePath)
+				continue
+			}
 			rel := scope.relPosix(writePath)
 			if rel == "" || stopPathDirtyOrUnderDirtyDir(rel, dirty) {
 				out = append(out, writePath)

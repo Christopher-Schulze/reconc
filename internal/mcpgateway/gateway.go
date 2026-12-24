@@ -838,7 +838,9 @@ func (g *Gateway) finishTerminalizedPostApproval(
 		); err != nil {
 			return err
 		}
-		cleanup.budgetRecorded = true
+		// A held settlement is recorded together with the delivery below. When
+		// that fails, the next attempt states it again.
+		cleanup.budgetRecorded = !call.ledger.holds()
 	}
 	if cleanup.deliveryRecorded {
 		return nil
@@ -857,7 +859,7 @@ func (g *Gateway) finishTerminalizedPostApproval(
 	); err != nil {
 		return err
 	}
-	cleanup.deliveryRecorded = true
+	cleanup.budgetRecorded, cleanup.deliveryRecorded = true, true
 	return nil
 }
 

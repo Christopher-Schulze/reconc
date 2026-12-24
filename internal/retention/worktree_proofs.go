@@ -39,9 +39,15 @@ func newestWorktreeProofs(directory string, policy ClassPolicy, now time.Time, r
 		name        string
 		size        int64
 	}
-	newest := map[string]receipt{}
+	newest, protected := map[string]receipt{}, map[string]bool{}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), WorktreeStartPrefix) || filepath.Ext(entry.Name()) != ".json" {
+		if strings.HasPrefix(entry.Name(), WorktreeStartPrefix) {
+			// The command may still run, and its receipt needs this observation.
+			info, err := entry.Info()
+			protected[entry.Name()] = err == nil && now.Sub(info.ModTime()) <= policy.MaxAge
+			continue
+		}
+		if filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		body, err := boundedio.ReadRegularFile(filepath.Join(directory, entry.Name()), commandreceipt.WorktreeMaxSize)
@@ -61,12 +67,13 @@ func newestWorktreeProofs(directory string, policy ClassPolicy, now time.Time, r
 	slices.SortFunc(ordered, func(a, b receipt) int {
 		return cmp.Or(b.CompletedAt.Compare(a.CompletedAt), strings.Compare(a.name, b.name))
 	})
-	protected, size := map[string]bool{}, int64(0)
+	kept, size := 0, int64(0)
 	for _, one := range ordered {
-		if len(protected) >= policy.MaxFiles/2 || size+one.size > policy.MaxBytes/2 {
+		if kept >= policy.MaxFiles/2 || size+one.size > policy.MaxBytes/2 {
 			break
 		}
 		protected[one.name] = true
+		kept++
 		size += one.size
 	}
 	return protected

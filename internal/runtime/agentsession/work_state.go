@@ -688,7 +688,12 @@ func CommitCommandResults(root, commit string, recorded []runtime.CommandResult)
 	commit = strings.TrimSpace(resolved)
 	checkedOut := commit == worktree.state.Head
 	results := slices.DeleteFunc(slices.Clone(recorded), func(result runtime.CommandResult) bool {
-		return result.Content != nil && !result.Content.Unknown || result.Content == nil && result.EvidenceEpoch != runtime.ExplicitEvidenceEpoch && !checkedOut
+		if result.Content == nil && result.EvidenceEpoch == runtime.ExplicitEvidenceEpoch {
+			// A staged proof speaks for the index, which is the commit only
+			// when nothing differs from it.
+			return !checkedOut || len(worktree.state.Paths) > 0
+		}
+		return result.Content != nil && !result.Content.Unknown || result.Content == nil && !checkedOut
 	})
 	differs := map[string][]string{commit: nil}
 	for _, proof := range slices.Backward(proofs) {

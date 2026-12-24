@@ -144,6 +144,7 @@ internal/
   impactlab/      strict format-2 repository/action corpora, exact action-delta review, and deterministic policy comparison
   lockdiff/       structural lockfile comparison with envelope, source-inventory, and provenance reporting
   filelock/       cross-platform process locks
+  jsonhash/       SHA-256 identity of a JSON value, computed while it is encoded
   jsonl/          bounded decode, validation, locked publication, recovery, and indexed tail reads
   manpage/        groff reconc(1) generation from the canonical command table
   mcpgateway/     tools-only MCP stdio enforcement, SDK boundary, child ownership, and orchestration

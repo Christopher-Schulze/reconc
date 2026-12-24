@@ -611,6 +611,13 @@ func (l *callLedger) hold(record actionledger.Record) {
 	l.mu.Unlock()
 }
 
+// holds reports events that are not recorded yet.
+func (l *callLedger) holds() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.held) > 0
+}
+
 // flush records held events that no later event of the call took along.
 func (l *callLedger) flush(ctx context.Context) error {
 	return l.record(ctx)

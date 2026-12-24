@@ -105,7 +105,7 @@ func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pat
 			continue
 		}
 		if _, exact := n.git[raw]; exact {
-			n.normalized[index] = raw
+			n.normalized[index] = gitPathSpelling(raw, resolvedRoot, prospective)
 			continue
 		}
 		normalized, keep, err := normalizeEvidencePath(raw, resolvedRoot, prospective)
@@ -126,6 +126,17 @@ func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pat
 		n.normalized[index] = normalized
 	}
 	return nil
+}
+
+// gitPathSpelling names a path of Git as patterns see it. The index can keep a
+// name in other letter case than the disk has it. Links are not followed: Git
+// names a link itself, and a deleted file may lie behind one now.
+func gitPathSpelling(raw, resolvedRoot string, prospective *pathidentity.ProspectiveResolver) string {
+	canonical := pathidentity.CanonicalSpelling(raw)
+	if resolved, keep, err := normalizeEvidencePath(raw, resolvedRoot, prospective); err == nil && keep && strings.EqualFold(resolved, canonical) {
+		return resolved
+	}
+	return canonical
 }
 
 // lexicalRepoPath names raw below resolvedRoot without following links behind

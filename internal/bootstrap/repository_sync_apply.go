@@ -125,8 +125,13 @@ func applySyncPlanLocked(plan *SyncPlan, report *SyncReport, productVersion stri
 			return fmt.Errorf("repository sync desired bytes drifted for %s", action.Path)
 		}
 		desiredByPath[action.Path] = desired
+		mode := action.Mode
+		if action.State == SyncUpdateManagedBlock && strings.HasPrefix(action.Component, "hook:") && keepsOwnerMode(action.CurrentMode) {
+			// The published plan knows two modes only; a file of the user keeps its own.
+			mode = action.CurrentMode
+		}
 		mutations = append(mutations, syncMutation{
-			Path: action.Path, Mode: action.Mode, After: desired,
+			Path: action.Path, Mode: mode, After: desired,
 			Created: action.State == SyncCreateOwned,
 		})
 	}

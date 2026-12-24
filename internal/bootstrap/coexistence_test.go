@@ -269,6 +269,7 @@ func TestRemoveCoversHooksInstalledAfterTheSetup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, ".cursor", "hooks.json"), []byte(commented), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writeBootstrapTestFile(t, repo, ".kilo/plugin/reconc.js", "// my own reconc helper\n", 0o644)
 	for _, kind := range []string{hooks.KindOpenCode, hooks.KindDSH, hooks.KindPi} {
 		if _, err := hooks.Install(kind, repo, false); err != nil {
 			t.Fatal(err)
