@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 	"reconc.dev/reconc/internal/boundedio"
@@ -270,7 +271,28 @@ func SuggestForStacks(stacks []string) ([]Metadata, error) {
 	return out, nil
 }
 
+// parsedManifest is a validated manifest with the content it was read from.
+type parsedManifest struct {
+	content  string
+	manifest *Manifest
+}
+
+var parsedManifests sync.Map // preset name -> parsedManifest
+
+// parseManifest returns the read-only manifest of a preset. One command
+// validates the same selection several times; only equal content shares it.
 func parseManifest(name, content string) (*Manifest, error) {
+	if known, ok := parsedManifests.Load(name); ok && known.(parsedManifest).content == content {
+		return known.(parsedManifest).manifest, nil
+	}
+	manifest, err := decodeManifest(name, content)
+	if err == nil {
+		parsedManifests.Store(name, parsedManifest{content: content, manifest: manifest})
+	}
+	return manifest, err
+}
+
+func decodeManifest(name, content string) (*Manifest, error) {
 	root, _, err := yamlbound.DecodeMapping([]byte(content), "preset "+name)
 	if err != nil {
 		return nil, &rerrors.PresetError{Message: "parse preset " + name, Cause: err}

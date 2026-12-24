@@ -3,11 +3,13 @@
 package tasklifecycle
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
 	"reconc.dev/reconc/internal/boundedio"
@@ -86,7 +88,6 @@ func (raw *rawConfig) UnmarshalYAML(node *yaml.Node) error {
 // LoadConfig reads only task_lifecycle from .reconc.yml. Unknown policy keys
 // remain owned by the policy parser and are deliberately ignored here.
 func LoadConfig(repoRoot string) (Config, error) {
-	cfg := defaultConfig()
 	configPath := filepath.Join(repoRoot, ".reconc.yml")
 	guard := newTaskPathGuard(repoRoot, 8)
 	if err := guard.reject(configPath); err != nil {
@@ -94,7 +95,7 @@ func LoadConfig(repoRoot string) (Config, error) {
 	}
 	body, err := readTaskControlFile(configPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return cfg, nil
+		return defaultConfig(), nil
 	}
 	if err != nil {
 		return Config{}, fmt.Errorf("read .reconc.yml: %w", err)
@@ -102,6 +103,28 @@ func LoadConfig(repoRoot string) (Config, error) {
 	if err := guard.revalidate(); err != nil {
 		return Config{}, fmt.Errorf("unsafe .reconc.yml after read: %w", err)
 	}
+	if last := lastDecodedConfig.Load(); last != nil && bytes.Equal(last.body, body) {
+		return last.config, nil
+	}
+	cfg, err := decodeConfig(body)
+	if err == nil {
+		lastDecodedConfig.Store(&decodedConfig{body: body, config: cfg})
+	}
+	return cfg, err
+}
+
+// decodedConfig is a configuration with the exact bytes it was decoded from.
+// One command observes the TASK state many times and reads the file each time;
+// only equal bytes share one decoded, read-only configuration.
+type decodedConfig struct {
+	body   []byte
+	config Config
+}
+
+var lastDecodedConfig atomic.Pointer[decodedConfig]
+
+func decodeConfig(body []byte) (Config, error) {
+	cfg := defaultConfig()
 	var file fileConfig
 	if err := yaml.Unmarshal(body, &file); err != nil {
 		return Config{}, &rerrors.PolicySourceError{Message: "parse .reconc.yml task_lifecycle", Cause: err}

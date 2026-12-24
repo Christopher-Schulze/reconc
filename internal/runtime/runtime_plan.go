@@ -22,6 +22,7 @@ import (
 	"reconc.dev/reconc/internal/parser"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
+	"reconc.dev/reconc/internal/strictjson"
 	"reconc.dev/reconc/internal/templates"
 )
 
@@ -730,16 +731,12 @@ func decodeRuntimeRulesTyped(data []byte, validatePresence bool, ruleCount int) 
 	if ruleCount > 0 {
 		rules = make([]policy.Rule, 0, min(ruleCount, len(data)/2, maxInitialRules))
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
+	decode := json.Unmarshal
 	if validatePresence {
-		decoder.DisallowUnknownFields()
+		decode = strictjson.Unmarshal
 	}
-	if err := decoder.Decode(&rules); err != nil {
+	if err := decode(data, &rules); err != nil {
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile rules are invalid", Cause: err}
-	}
-	var trailing interface{}
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return nil, &rerrors.LockfileError{Message: "compiled lockfile rules contain trailing JSON"}
 	}
 	if rules == nil {
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile rules must contain a list"}
@@ -757,14 +754,8 @@ func decodeActionPlanJSON(data []byte) (*action.CompiledPlan, error) {
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile must contain an actions object"}
 	}
 	var plan action.Plan
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&plan); err != nil {
+	if err := strictjson.Unmarshal(data, &plan); err != nil {
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile action plan is invalid", Cause: err}
-	}
-	var trailing interface{}
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return nil, &rerrors.LockfileError{Message: "compiled lockfile action plan contains trailing JSON"}
 	}
 	compiled, err := action.CompilePlan(plan)
 	if err != nil {
@@ -817,14 +808,8 @@ func decodeRuntimeEnvelopeWithParts(payload map[string]interface{}, rulesJSON, a
 
 func decodeRuntimeEnvelopeJSON(data []byte) (*runtimeEnvelope, error) {
 	var envelope runtimeEnvelope
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&envelope); err != nil {
+	if err := strictjson.Unmarshal(data, &envelope); err != nil {
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile typed envelope is invalid", Cause: err}
-	}
-	var trailing interface{}
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return nil, &rerrors.LockfileError{Message: "compiled lockfile typed envelope contains trailing JSON"}
 	}
 	if envelope.CompilerVersion == "" || !envelope.DefaultMode.Valid() || envelope.Rules == nil || envelope.Actions == nil {
 		return nil, &rerrors.LockfileError{Message: "compiled lockfile typed envelope is incomplete"}

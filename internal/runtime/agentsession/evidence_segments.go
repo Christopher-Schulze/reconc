@@ -16,6 +16,7 @@ import (
 
 	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 const (
@@ -628,9 +629,7 @@ func persistEvidenceChainFailure(repoRoot string, state SessionState, cause erro
 func decodeEvidenceSegment(repoRoot, sessionID string, index uint64, body []byte) (evidenceSegment, error) {
 	var segment evidenceSegment
 	// A field this version does not know may carry evidence it would ignore.
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&segment); err != nil {
+	if err := strictjson.Unmarshal(body, &segment); err != nil {
 		return evidenceSegment{}, &evidenceIntegrityError{cause: fmt.Errorf("evidence segment %d is not valid JSON: %w", index, err)}
 	}
 	if segment.FormatVersion != evidenceSegmentFormatVersion || segment.RepoRoot != repoRoot ||

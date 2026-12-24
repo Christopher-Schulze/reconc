@@ -5,10 +5,13 @@ package strictjson
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // Limits bounds one document. A zero limit is no limit.
@@ -49,6 +52,17 @@ func Validate(data []byte, limits Limits) error {
 			return nil
 		}
 	}
+}
+
+// Unmarshal decodes exactly one value and refuses an object member that the
+// target does not know. A json.Decoder would first copy the whole document
+// into a buffer that it grows by doubling.
+func Unmarshal(data []byte, target any) error {
+	err := jsonv2.Unmarshal(data, target, json.DefaultOptionsV1(), jsonv2.RejectUnknownMembers(true))
+	if err != nil && strings.HasSuffix(err.Error(), "after top-level value") {
+		return fmt.Errorf("trailing JSON: %w", err)
+	}
+	return err
 }
 
 // IsObject reports whether the first value of data is an object.

@@ -276,13 +276,16 @@ func MatchAny(patterns []string, path string) (matchedPattern string, matched bo
 // matchedPattern carry the FIRST hit so callers can populate violation
 // reports with concrete examples.
 func MatchAnyPath(patterns, paths []string) (matchedPath, matchedPattern string, matched bool, err error) {
-	for _, pp := range paths {
-		pat, ok, err := MatchAny(patterns, pp)
-		if err != nil {
-			return "", "", false, err
-		}
-		if ok {
-			return pp, pat, true, nil
+	for index, candidate := range paths {
+		for _, pattern := range patterns {
+			normalized := strings.TrimSpace(pattern)
+			// The first path that misses every pattern has validated them all.
+			if index == 0 && !doublestar.ValidatePattern(normalized) {
+				return "", "", false, doublestar.ErrBadPattern
+			}
+			if doublestar.MatchUnvalidated(normalized, candidate) {
+				return candidate, pattern, true, nil
+			}
 		}
 	}
 	return "", "", false, nil

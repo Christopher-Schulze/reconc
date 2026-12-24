@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/commandproof"
 	"reconc.dev/reconc/internal/commandreceipt"
@@ -214,9 +213,10 @@ func resolve(ctx context.Context, options Options) ([]subject, error) {
 			if changed, err = changedFiles(ctx, root, subject.base.Commit); err != nil {
 				return nil, err
 			}
+			findRustTests(ctx, root, subject.base.Commit, changed)
 			changes[subject.base.Commit] = changed
 		}
-		if err := subject.sort(ctx, changed); err != nil {
+		if err := subject.sort(changed); err != nil {
 			return nil, err
 		}
 		subjects = append(subjects, subject)
@@ -240,7 +240,7 @@ func selectSubject(subjects []subject, ruleID string) (subject, error) {
 }
 
 // sort gives every changed file its role.
-func (subject *subject) sort(ctx context.Context, changed []changedFile) error {
+func (subject *subject) sort(changed []changedFile) error {
 	paths, err := subject.relevant(pathsOf(changed))
 	if err != nil {
 		return err
@@ -261,7 +261,7 @@ func (subject *subject) sort(ctx context.Context, changed []changedFile) error {
 		present := subject.present(file.path)
 		group := challenge.Tests
 		if !slices.Contains(tests, file.path) {
-			group = subject.group(ctx, file)
+			group = file.group()
 		}
 		switch group {
 		case challenge.Tests:
@@ -296,21 +296,14 @@ func (subject *subject) present(path string) bool {
 	return err == nil
 }
 
-func (subject *subject) group(ctx context.Context, file changedFile) challenge.Group {
-	if file.submodule {
+func (file changedFile) group() challenge.Group {
+	switch {
+	case file.submodule:
 		return challenge.Support
+	case file.rustTests:
+		return challenge.Mixed
 	}
-	if !strings.HasSuffix(file.path, ".rs") {
-		return challenge.GroupOf(file.path)
-	}
-	// An unreadable version cannot show a test module, and the file then counts
-	// as code.
-	present, _ := boundedio.ReadRegularFile(filepath.Join(subject.root, filepath.FromSlash(file.path)), maxSourceFile)
-	previous := ""
-	if file.inBase && subject.base.Commit != workstate.Unborn {
-		previous, _ = git(ctx, subject.root, "cat-file", "blob", subject.base.Commit+":./"+file.path)
-	}
-	return challenge.GroupOf(file.path, present, []byte(previous))
+	return challenge.GroupOf(file.path)
 }
 
 // provenRun returns the latest result of the rule's command if it passed on

@@ -3,11 +3,10 @@
 package workstate
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
+
+	"reconc.dev/reconc/internal/jsonhash"
 )
 
 // Unborn names a repository whose branch has no commit yet.
@@ -26,12 +25,11 @@ type State struct {
 
 // Digest identifies the state independent of map order.
 func (state State) Digest() (string, error) {
-	body, err := json.Marshal(state)
+	digest, err := jsonhash.SHA256(state)
 	if err != nil {
 		return "", fmt.Errorf("marshal work state: %w", err)
 	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
+	return digest, nil
 }
 
 // Observation answers what Changed needs to know about the present.

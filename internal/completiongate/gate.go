@@ -3,9 +3,6 @@
 package completiongate
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"reconc.dev/reconc/internal/jsonhash"
 	"reconc.dev/reconc/internal/policyproof"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -549,12 +547,11 @@ func reportDigest(report *Report) (string, error) {
 }
 
 func hashJSON(value interface{}) (string, error) {
-	body, err := json.Marshal(value)
+	digest, err := jsonhash.SHA256(value)
 	if err != nil {
 		return "", fmt.Errorf("marshal report payload: %w", err)
 	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
+	return digest, nil
 }
 
 func cloneEpochs(values map[string]uint64) map[string]uint64 {

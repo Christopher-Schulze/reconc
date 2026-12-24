@@ -1,16 +1,20 @@
 package challengerun
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"reconc.dev/reconc/internal/boundedexec"
+	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/workstate"
@@ -121,6 +125,63 @@ type changedFile struct {
 	inBase bool
 	// submodule is true when either version is a submodule.
 	submodule bool
+	// rustTests is true when either version of a Rust file holds a test module.
+	rustTests bool
+}
+
+// batchedVersions bounds how many old versions one Git process returns.
+const batchedVersions = 200
+
+// findRustTests looks for test modules in both versions of the changed Rust
+// files. One Git process returns many old versions. An unreadable version
+// cannot show a test module, and the file then counts as code.
+func findRustTests(ctx context.Context, root, base string, files []changedFile) {
+	previous := []int{}
+	for index, file := range files {
+		if file.submodule || !strings.HasSuffix(file.path, ".rs") || challenge.GroupOf(file.path) != challenge.Code {
+			continue
+		}
+		present, _ := boundedio.ReadRegularFile(filepath.Join(root, filepath.FromSlash(file.path)), maxSourceFile)
+		files[index].rustTests = bytes.Contains(present, []byte(challenge.RustTestMarker))
+		if !files[index].rustTests && file.inBase && base != workstate.Unborn {
+			previous = append(previous, index)
+		}
+	}
+	for batch := range slices.Chunk(previous, batchedVersions) {
+		names := strings.Builder{}
+		for _, index := range batch {
+			fmt.Fprintf(&names, "%s:./%s\x00", base, files[index].path)
+		}
+		output, err := runGit(ctx, root, names.String(), "cat-file", "--batch", "-z")
+		for _, index := range batch {
+			var body string
+			if err == nil {
+				body, output, err = nextBatchedObject(output)
+			}
+			if err != nil {
+				// An old Git without -z or too much output: read this one alone.
+				body, _ = git(ctx, root, "cat-file", "blob", base+":./"+files[index].path)
+			}
+			files[index].rustTests = strings.Contains(body, challenge.RustTestMarker)
+		}
+	}
+}
+
+// nextBatchedObject splits the first object from the output of cat-file --batch.
+func nextBatchedObject(output string) (body, rest string, err error) {
+	header, rest, found := strings.Cut(output, "\n")
+	if !found {
+		return "", "", errors.New("git cat-file ended early")
+	}
+	fields := strings.Fields(header)
+	if len(fields) == 0 || fields[len(fields)-1] == "missing" {
+		return "", rest, nil
+	}
+	size, err := strconv.Atoi(fields[len(fields)-1])
+	if err != nil || size < 0 || size >= len(rest) || rest[size] != '\n' {
+		return "", "", errors.New("git cat-file gave an unreadable record")
+	}
+	return rest[:size], rest[size+1:], nil
 }
 
 // treeish returns what Git compares with: the commit or the empty tree.

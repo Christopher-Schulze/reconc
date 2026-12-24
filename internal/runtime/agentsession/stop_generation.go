@@ -3,13 +3,13 @@ package agentsession
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"os"
 	"strings"
 	"sync"
 
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/ingest"
+	"reconc.dev/reconc/internal/jsonhash"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/tasklifecycle"
 )
@@ -198,11 +198,11 @@ func captureStopTaskSnapshot(root string) (stopTaskSnapshot, error) {
 }
 
 func stopTaskSnapshotHash(snapshot stopTaskSnapshot) string {
-	body, err := json.Marshal(snapshot)
+	digest, err := jsonhash.SHA256(snapshot)
 	if err != nil {
 		return "error:" + err.Error()
 	}
-	return hashBytes(body)
+	return digest
 }
 
 func stopPolicySourceIdentity(root string) (string, int, error) {
@@ -295,12 +295,12 @@ func captureStopRepositoryGenerationWithIdentityAndScan(
 	if strings.HasPrefix(generation.PolicyLockHash, "error:") || strings.HasPrefix(generation.TaskStateHash, "error:") {
 		return stopGenerationCapture{}, false
 	}
-	body, err := json.Marshal(generation)
+	fingerprint, err := jsonhash.SHA256(generation)
 	if err != nil {
 		return stopGenerationCapture{}, false
 	}
 	return stopGenerationCapture{
-		Fingerprint:        hashBytes(body),
+		Fingerprint:        fingerprint,
 		PolicySourceDigest: policyDigest,
 		PolicySourceCount:  policyCount,
 		TaskStateHash:      generation.TaskStateHash,

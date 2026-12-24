@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/jsonhash"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/runtime"
@@ -127,12 +128,11 @@ func hashStopPolicyFingerprintInput(input stopPolicyFingerprintInput) string {
 }
 
 func hashStopPolicyFingerprintInputWithError(input stopPolicyFingerprintInput) (string, error) {
-	body, err := json.Marshal(input)
+	digest, err := jsonhash.SHA256(input)
 	if err != nil {
 		return "", fmt.Errorf("marshal Stop policy fingerprint: %w", err)
 	}
-	sum := sha256.Sum256(body)
-	return hex.EncodeToString(sum[:]), nil
+	return digest, nil
 }
 
 // stopPolicyWritePaths is the exact set require_script rules match their
@@ -729,11 +729,11 @@ func gitSnapshotFor(repoRoot, untracked string) stopPolicyGitSnapshot {
 
 func stopPolicyEvidenceHash(state SessionState) (string, error) {
 	input := stopPolicyEvidenceInputFor(state)
-	body, err := json.Marshal(input)
+	digest, err := jsonhash.SHA256(input)
 	if err != nil {
 		return "", fmt.Errorf("marshal Stop evidence identity: %w", err)
 	}
-	return hashBytes(body), nil
+	return digest, nil
 }
 
 func stopPolicyEvidenceRevision(state SessionState) (string, error) {
@@ -745,11 +745,11 @@ func stopPolicyEvidenceRevision(state SessionState) (string, error) {
 		EvidenceOverflow:     state.EvidenceOverflow,
 		MaterialEvents:       state.MaterialEvents,
 	}
-	body, err := json.Marshal(input)
+	digest, err := jsonhash.SHA256(input)
 	if err != nil {
 		return "", fmt.Errorf("marshal Stop evidence revision: %w", err)
 	}
-	return hashBytes(body), nil
+	return digest, nil
 }
 
 func stopPolicyEvidenceInputFor(state SessionState) stopPolicyEvidenceInput {

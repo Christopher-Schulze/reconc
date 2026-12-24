@@ -3,14 +3,12 @@
 package policyproof
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +21,7 @@ import (
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/schema"
+	"reconc.dev/reconc/internal/strictjson"
 )
 
 const (
@@ -137,12 +136,7 @@ func LoadLatest(repoRoot string) (Record, bool, error) {
 		return Record{}, false, fmt.Errorf("read policy decision proof as a bounded regular file: %w", err)
 	}
 	var record Record
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&record); err != nil {
-		return Record{}, false, fmt.Errorf("decode policy decision proof: %w", err)
-	}
-	if err := ensureEOF(decoder); err != nil {
+	if err := strictjson.Unmarshal(body, &record); err != nil {
 		return Record{}, false, fmt.Errorf("decode policy decision proof: %w", err)
 	}
 	if err := validateRecord(record, repoRoot); err != nil {
@@ -315,16 +309,4 @@ func validDigest(value string) bool {
 		}
 	}
 	return true
-}
-
-func ensureEOF(decoder *json.Decoder) error {
-	var trailing interface{}
-	err := decoder.Decode(&trailing)
-	if errors.Is(err, io.EOF) {
-		return nil
-	}
-	if err == nil {
-		return errors.New("unexpected trailing JSON value")
-	}
-	return err
 }

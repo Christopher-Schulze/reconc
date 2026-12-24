@@ -3,8 +3,10 @@ package parser
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/policy"
@@ -53,6 +55,9 @@ func ResolveTemplateDependenciesWithContext(ctx context.Context, bundle *ingest.
 	if bundle == nil {
 		return nil, fmt.Errorf("template dependency source bundle is nil")
 	}
+	if cache := knownTemplateReferences(bundle.Sources); cache != nil {
+		return finishTemplateDependencies(ctx, cache)
+	}
 	cache := &templateSnapshot{}
 	for _, source := range bundle.Sources {
 		if err := ctx.Err(); err != nil {
@@ -80,6 +85,47 @@ func ResolveTemplateDependenciesWithContext(ctx context.Context, bundle *ingest.
 			}
 		}
 	}
+	dependencies, err := finishTemplateDependencies(ctx, cache)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(dependencies))
+	for name := range cache.entries {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	lastTemplateReferences.Store(&templateReferences{sources: slices.Clone(bundle.Sources), names: names})
+	return dependencies, nil
+}
+
+// templateReferences names the templates that the exact sources of one bundle
+// use. One command digests the same sources several times; only equal sources
+// share the names, and the templates themselves are read again each time.
+type templateReferences struct {
+	sources []policy.PolicySource
+	names   []string
+}
+
+var lastTemplateReferences atomic.Pointer[templateReferences]
+
+// knownTemplateReferences reads the templates of already decoded sources. It
+// returns nil when the sources are new or a template is gone, so that the
+// complete scan names the source of the problem.
+func knownTemplateReferences(sources []policy.PolicySource) *templateSnapshot {
+	last := lastTemplateReferences.Load()
+	if last == nil || !slices.Equal(last.sources, sources) {
+		return nil
+	}
+	cache := &templateSnapshot{}
+	for _, name := range last.names {
+		if _, err := cache.resolve(name); err != nil {
+			return nil
+		}
+	}
+	return cache
+}
+
+func finishTemplateDependencies(ctx context.Context, cache *templateSnapshot) ([]templates.Dependency, error) {
 	if err := validateTemplateCache(cache); err != nil {
 		return nil, err
 	}

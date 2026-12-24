@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
+	"reconc.dev/reconc/internal/jsonhash"
+	"reconc.dev/reconc/internal/strictjson"
 	"reconc.dev/reconc/internal/workstate"
 )
 
@@ -53,13 +53,8 @@ func (proof WorktreeProof) Seal() (WorktreeProof, error) {
 // DecodeWorktree validates one complete receipt, its digest, age and filename.
 func DecodeWorktree(data []byte, name string, now time.Time, maxAge time.Duration) (WorktreeProof, error) {
 	var proof WorktreeProof
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&proof); err != nil {
+	if err := strictjson.Unmarshal(data, &proof); err != nil {
 		return WorktreeProof{}, err
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return WorktreeProof{}, errors.New("trailing worktree proof data")
 	}
 	if err := proof.validate(); err != nil {
 		return WorktreeProof{}, err
@@ -70,18 +65,36 @@ func DecodeWorktree(data []byte, name string, now time.Time, maxAge time.Duratio
 	if maxAge > 0 && now.Sub(proof.CompletedAt) > maxAge {
 		return WorktreeProof{}, errors.New("worktree proof expired")
 	}
-	digest, err := proof.computeDigest()
-	if err != nil {
-		return WorktreeProof{}, err
+	sealed := storedDigestHolds(data, proof.Digest)
+	if !sealed {
+		digest, err := proof.computeDigest()
+		if err != nil {
+			return WorktreeProof{}, err
+		}
+		sealed = equalDigest(proof.Digest, digest)
 	}
 	identity, err := proof.Identity()
 	if err != nil {
 		return WorktreeProof{}, err
 	}
-	if !equalDigest(proof.Digest, digest) || name != identity+".json" {
+	if !sealed || name != identity+".json" {
 		return WorktreeProof{}, errors.New("worktree proof digest or filename mismatch")
 	}
 	return proof, nil
+}
+
+// storedDigestHolds verifies the digest over the stored bytes: it is the last
+// field and covers the encoding in which it is empty. Any other encoding is
+// judged by its marshalled content.
+func storedDigestHolds(data []byte, digest string) bool {
+	covered, found := bytes.CutSuffix(data, []byte(digest+`"}`))
+	if !found || len(digest) != hex.EncodedLen(sha256.Size) {
+		return false
+	}
+	hash := sha256.New()
+	_, _ = hash.Write(covered)
+	_, _ = hash.Write([]byte(`"}`))
+	return hex.EncodeToString(hash.Sum(nil)) == digest
 }
 
 func (proof WorktreeProof) validate() error {
@@ -104,12 +117,11 @@ func (proof WorktreeProof) validate() error {
 
 func (proof WorktreeProof) computeDigest() (string, error) {
 	proof.Digest = ""
-	data, err := json.Marshal(proof)
+	digest, err := jsonhash.SHA256(proof)
 	if err != nil {
 		return "", fmt.Errorf("marshal worktree proof digest: %w", err)
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	return digest, nil
 }
 
 // Identity names one command on one exact worktree content, whatever its

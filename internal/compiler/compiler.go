@@ -29,6 +29,7 @@ import (
 	"reconc.dev/reconc/internal/customruntime"
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/ingest"
+	"reconc.dev/reconc/internal/jsonhash"
 	"reconc.dev/reconc/internal/parser"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
@@ -378,12 +379,7 @@ func computeSerializedSourceDigest(sources []interface{}) (string, error) {
 		"source_precedence": stringifyKinds(policy.SourcePrecedence()),
 		"sources":           sources,
 	}
-	data, err := encodeCanonicalJSON(canonical)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	return jsonhash.SHA256(canonical)
 }
 
 // stringifyKinds turns a []SourceKind into a []string so it serializes

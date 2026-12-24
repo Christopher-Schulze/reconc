@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/customruntime"
@@ -201,21 +202,12 @@ func LoadPolicySourcesWithContextAndCancellation(ctx context.Context, sourceCont
 			Path:    *discovery.ConfigPath,
 			Content: string(configText),
 		})
-		configDocument, err := decodeYAMLMapping(string(configText), *discovery.ConfigPath)
+		references, err := loadConfigReferences(string(configText), *discovery.ConfigPath)
 		if err != nil {
 			return nil, err
 		}
-		extra, err := loadIncludePatternsDocument(configDocument, *discovery.ConfigPath)
-		if err != nil {
-			return nil, err
-		}
-		includePatterns = append(includePatterns, extra...)
-
-		names, err := loadPresetNamesDocument(configDocument, *discovery.ConfigPath)
-		if err != nil {
-			return nil, err
-		}
-		presetNames = names
+		includePatterns = append(includePatterns, references.includes...)
+		presetNames = references.presets
 	}
 
 	// 6. Preset packs referenced via extends:.
@@ -478,6 +470,34 @@ func isInlineOpeningLine(line string) bool {
 
 func isInlineClosingLine(line string) bool {
 	return strings.HasPrefix(line, "```") && strings.Trim(line[3:], " \t") == ""
+}
+
+// configReferences are the other sources that one compiler config names. Equal
+// bytes at the same path name the same ones, so one command decodes them once.
+type configReferences struct {
+	path, text        string
+	includes, presets []string
+}
+
+var lastConfigReferences atomic.Pointer[configReferences]
+
+func loadConfigReferences(text, path string) (*configReferences, error) {
+	if last := lastConfigReferences.Load(); last != nil && last.path == path && last.text == text {
+		return last, nil
+	}
+	document, err := decodeYAMLMapping(text, path)
+	if err != nil {
+		return nil, err
+	}
+	references := &configReferences{path: path, text: text}
+	if references.includes, err = loadIncludePatternsDocument(document, path); err != nil {
+		return nil, err
+	}
+	if references.presets, err = loadPresetNamesDocument(document, path); err != nil {
+		return nil, err
+	}
+	lastConfigReferences.Store(references)
+	return references, nil
 }
 
 func loadIncludePatternsDocument(doc map[string]interface{}, context string) ([]string, error) {

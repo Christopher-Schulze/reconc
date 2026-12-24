@@ -14,6 +14,7 @@ import (
 	"reconc.dev/reconc/internal/assurance"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/commandproof"
+	"reconc.dev/reconc/internal/jsonhash"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/tasklifecycle"
 )
@@ -141,7 +142,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 	scoped := newSessionScope(root, sessionID).apply(state, gitSnapshot, scanCache)
 	inputs.CommittedWrites = committedWrites(root, scoped)
 	policyScan := scanCache.get(root, inputs.WritePaths)
-	completionPolicyInputs := stopPolicyInputIdentities(root, policyScan.Paths)
+	completionPolicyInputs := stopPolicyInputIdentitiesWithScan(root, policyScan.Paths, scanCache)
 	worktreeTrusted := completionDirtyFilesTrusted(dirtyFiles) && completionPolicyInputsTrusted(completionPolicyInputs)
 	assuranceInputIdentity := ""
 	if len(policyScan.Assurance) > 0 {
@@ -154,7 +155,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		}
 	}
 	freshness := completionFreshnessStates(root, policyScan.FreshFiles, capturedAt)
-	worktreeBody, err := json.Marshal(struct {
+	worktreeHash, err := jsonhash.SHA256(struct {
 		Status     string         `json:"status"`
 		DirtyFiles []gitDirtyFile `json:"dirty_files"`
 	}{Status: gitSnapshot.Status, DirtyFiles: dirtyFiles})
@@ -199,7 +200,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		GitIndexHash:              gitIndexHash,
 		CommittedWrites:           inputs.CommittedWrites,
 	}
-	completionBody, err := json.Marshal(completionInput)
+	fingerprint, err := jsonhash.SHA256(completionInput)
 	if err != nil {
 		return CompletionStateSnapshot{}, fmt.Errorf("marshal completion state identity: %w", err)
 	}
@@ -208,7 +209,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		return CompletionStateSnapshot{}, fmt.Errorf("marshal completion evidence identity: %w", err)
 	}
 	return CompletionStateSnapshot{
-		FormatVersion: "4", RepoRoot: root, Fingerprint: hashBytes(completionBody),
+		FormatVersion: "4", RepoRoot: root, Fingerprint: fingerprint,
 		PolicyLockHash: fingerprintInput.PolicyLockHash,
 		SessionID:      sessionID, SessionEvidenceHash: evidenceHash,
 		SessionReportHash: reportHash, SessionReportTrusted: reportTrusted,
@@ -218,7 +219,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		GitAvailable:          gitAvailable,
 		GitHead:               gitSnapshot.Head, GitIndexHash: gitIndexHash, GitStatusMode: gitSnapshot.StatusMode,
 		GitStatusOK: gitSnapshot.StatusOK, GitStatus: gitSnapshot.Status,
-		WorktreeHash: hashBytes(worktreeBody), WorktreeTrusted: worktreeTrusted, UnboundContent: unboundContent(dirtyFiles),
+		WorktreeHash: worktreeHash, WorktreeTrusted: worktreeTrusted, UnboundContent: unboundContent(dirtyFiles),
 		WorktreeMatchesIndex: worktreeMatchesIndex,
 		DirtyPaths:           dirtyPaths, Inputs: inputs,
 		scanCache: scanCache,
@@ -406,19 +407,19 @@ func hashCheckReport(report *runtime.CheckReport) (string, error) {
 	if report == nil {
 		return "", nil
 	}
-	body, err := json.Marshal(report)
+	digest, err := jsonhash.SHA256(report)
 	if err != nil {
 		return "", fmt.Errorf("marshal check report identity: %w", err)
 	}
-	return hashBytes(body), nil
+	return digest, nil
 }
 
 func hashBlockingViolations(violations []runtime.Violation) (string, error) {
-	body, err := json.Marshal(violations)
+	digest, err := jsonhash.SHA256(violations)
 	if err != nil {
 		return "", fmt.Errorf("marshal blocking-violation identity: %w", err)
 	}
-	return hashBytes(body), nil
+	return digest, nil
 }
 
 func hashBytes(body []byte) string {
