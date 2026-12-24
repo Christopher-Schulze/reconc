@@ -18,8 +18,10 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -147,6 +149,20 @@ func userPresetsDir() (string, error) {
 // List returns every preset (bundled + user) sorted by name. User
 // presets override bundled ones when names collide.
 func List() ([]Metadata, error) {
+	listed, err := available()
+	if err != nil {
+		return nil, err
+	}
+	for index := range listed {
+		if listed[index].Manifest, err = loadManifest(listed[index].Name); err != nil {
+			return nil, err
+		}
+	}
+	return listed, nil
+}
+
+// available names every preset in order without reading its content.
+func available() ([]Metadata, error) {
 	bundled, err := scanBundled()
 	if err != nil {
 		return nil, &rerrors.PresetError{Message: "scan bundled presets", Cause: err}
@@ -166,20 +182,18 @@ func List() ([]Metadata, error) {
 	}
 
 	out := make([]Metadata, 0, len(merged))
-	for _, p := range merged {
-		content, err := Load(p.Name)
-		if err != nil {
-			return nil, err
-		}
-		manifest, err := parseManifest(p.Name, content)
-		if err != nil {
-			return nil, err
-		}
-		p.Manifest = manifest
-		out = append(out, p)
+	for _, name := range slices.Sorted(maps.Keys(merged)) {
+		out = append(out, merged[name])
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+func loadManifest(name string) (*Manifest, error) {
+	content, err := Load(name)
+	if err != nil {
+		return nil, err
+	}
+	return parseManifest(name, content)
 }
 
 // Inspect returns one preset's metadata plus validated manifest when present.
@@ -251,12 +265,21 @@ func SuggestForStacks(stacks []string) ([]Metadata, error) {
 	for _, stack := range stacks {
 		stackSet[strings.ToLower(strings.TrimSpace(stack))] = true
 	}
-	list, err := List()
+	list, err := available()
 	if err != nil {
 		return nil, err
 	}
 	out := []Metadata{}
 	for _, metadata := range list {
+		// A user pack that cannot be read is no suggestion. It must not stop the
+		// setup of a repository that never asked for it; selecting it still fails.
+		metadata.Manifest, err = loadManifest(metadata.Name)
+		if err != nil && metadata.Source == SourceUser {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
 		if metadata.Manifest == nil {
 			continue
 		}

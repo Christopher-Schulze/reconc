@@ -538,7 +538,7 @@ const normalizeTool = (tool) => {
 }
 
 const ReconcOpenCodeServer = async ({ directory, worktree, client }) => {
-  const repo = worktree || directory || process.cwd()
+  const repo = (worktree !== "/" && worktree) || directory || process.cwd()
   const workerTransport = createReconcHookClient(repo, "Host canceled the Reconc hook")
   const run = (event, payload) => workerTransport.run(event, payload)
 
@@ -621,6 +621,7 @@ const ReconcOpenCodeServer = async ({ directory, worktree, client }) => {
       : "success"
     const payload = {
       session_id: sessionIDFrom(input) || fallbackSessionID,
+      cwd: directory || repo,
       reconc_runtime: "opencode",
       tool_name: toolName,
       tool_input: toolInput,
@@ -639,6 +640,7 @@ const ReconcOpenCodeServer = async ({ directory, worktree, client }) => {
 
   const failurePayload = (part) => ({
     session_id: part?.sessionID || fallbackSessionID,
+    cwd: directory || repo,
     reconc_runtime: "opencode",
     tool_name: normalizeTool(part?.tool),
     tool_input: part?.state?.input || {},

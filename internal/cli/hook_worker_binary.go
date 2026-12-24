@@ -37,6 +37,7 @@ func (binary hookWorkerBinary) replaced() bool {
 // same pipes, so the host notices nothing. Without a new file, or when it
 // cannot run, the worker keeps serving.
 func (binary hookWorkerBinary) restartWhenReplaced() {
+	awaitHookWorkerFrame()
 	if binary.replaced() {
 		restartHookWorker(binary.path)
 	}

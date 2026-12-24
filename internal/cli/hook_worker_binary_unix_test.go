@@ -79,10 +79,6 @@ func TestHookWorkerContinuesAsTheReplacingRelease(t *testing.T) {
 	if err := os.Rename(replacement, binary); err != nil {
 		t.Fatal(err)
 	}
-	// The call that was already on its way still belongs to the old release.
-	if line := ask("during"); !strings.Contains(line, `"id":"during"`) {
-		t.Fatalf("answer during the upgrade = %s", line)
-	}
 	if line := ask("after"); !strings.HasPrefix(line, "new release: ") {
 		t.Fatalf("the worker kept serving as the old release: %s", line)
 	}

@@ -18,8 +18,8 @@
     {
       "path": "tools/reconc/harness/template/BOOTSTRAP.md",
       "mode": 420,
-      "size": 49412,
-      "sha256": "696a283170eab5606762113d74eaeb4015934805598636946fbd08984208b33f",
+      "size": 49547,
+      "sha256": "16b8775dd5c8221f51431b4be560f80dab2b0a25b0b8133ed4d539fe09a581b4",
       "ownership": "pack-file"
     },
     {
@@ -557,8 +557,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.kilo/plugin/reconc.js",
       "mode": 420,
-      "size": 38922,
-      "sha256": "d2d5ecfa7e04d24e76116e169c37cba32a491d8d0613d7d0b3504df9f0851f1e",
+      "size": 39002,
+      "sha256": "371f22a6e705e62aaaae504ae66288745aaab0eedcba2ba77cd4ff0b73d3f924",
       "ownership": "pack-file"
     },
     {
@@ -571,8 +571,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.opencode/plugins/reconc.js",
       "mode": 420,
-      "size": 44958,
-      "sha256": "12e0fae0253ac16b5d26939cdf453af404c5d1ae21faec352e064097e20d3134",
+      "size": 45038,
+      "sha256": "104c1062f0b0b5b8ae197a3ff8e10da6220b06571a69e6f881e41f8b7ebc8794",
       "ownership": "pack-file"
     },
     {
@@ -744,6 +744,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 783853,
-  "digest": "505a639106a293df589e1a78b7eb6d15bc53d02bfe0ef440ddf9cfcfb38ed39b"
+  "total_bytes": 784148,
+  "digest": "f9c4a3aba51c3ab6e6427ef5fbec3efbf97485ff625434d14d71b3e462302e77"
 }

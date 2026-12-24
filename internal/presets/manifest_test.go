@@ -142,3 +142,30 @@ func metadataContains(values []Metadata, name string) bool {
 	}
 	return false
 }
+
+// Two broken user packs are always reported in the same order, and neither
+// stops suggestions for a repository that does not use them.
+func TestBrokenUserPacksAreReportedInOrderAndNeverBlockSuggestions(t *testing.T) {
+	home := withRECONCHome(t)
+	dir := filepath.Join(home, "presets")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a-broken", "b-broken", "c-broken"} {
+		if err := os.WriteFile(filepath.Join(dir, name+PresetSuffix), []byte("rules: [oops\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 20 {
+		if _, err := List(); err == nil || !strings.Contains(err.Error(), "a-broken") {
+			t.Fatalf("list error = %v, want the first broken pack", err)
+		}
+	}
+	suggestions, err := SuggestForStacks([]string{"go"})
+	if err != nil || !metadataContains(suggestions, "go-assurance") {
+		t.Fatalf("suggestions = %+v, %v", suggestions, err)
+	}
+	if err := ValidateSelection([]string{"a-broken"}); err == nil {
+		t.Fatal("a broken pack was selected")
+	}
+}

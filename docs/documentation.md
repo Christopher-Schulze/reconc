@@ -4884,18 +4884,29 @@ downstream stdio MCP server. It invokes the transport-neutral evaluator and
 inspection core before downstream dispatch and before upstream result or
 progress delivery. Up to four calls prepare immutable policy and inspection
 state concurrently; action-state and ledger stores independently serialize
-their durable transitions. A reservation conflict refreshes only the request's
-state version and retries at most eight times; policy loading, request
+their durable transitions. A reservation is made at the state version that its own
+lock finds, so parallel calls never refuse each other; policy loading, request
 normalization, repository evidence, action inspection, and ledger work are not
-repeated and are never held behind the approval-transition mutex.
-An approval-free reservation also recovers at most eight typed state-version
-conflicts before dispatch. Each retry reuses its exact reservation, checks the
-current governing budget generation/window, reevaluates current state-bound
-inputs, and resamples policy/server/tool/path identities before commitment.
+held behind the approval-transition mutex. When another call moved the state on
+before the dispatch, an approval-free reservation is confirmed in the same
+transaction that dispatches it: it checks the current governing budget
+generation/window, reevaluates current state-bound inputs, and resamples
+policy/server/tool/path identities.
 The dispatch record carries the fresh decision and state version;
 the ledger retains one pre-call decision. Approval-bound calls do not rebind
 authorization across changed state. No downstream operation is retried after
 dispatch, and failed recovery uses the reservation cleanup path.
+A blocked result names the rules or budgets that blocked the call, the text of the
+policy author, and for any other cause the next step of the operator; it repeats
+nothing of the call. The result of a call that left the gateway never claims that
+it was not dispatched. A call that the server answered, also with an error or a
+malformed result, or whose caller has gone, is settled and returns its
+concurrency slot. The wait for an approver does not count toward the timeout of
+the approved call. A server that stops reading ends the call at its deadline.
+Numbers reach the server and the client in ordinary notation.
+Consecutive ledger events that no outside effect separates become durable in one
+transaction, and several gateways of one repository follow each other through the
+authenticated checkpoint instead of verifying the whole history again.
 Progress uses a 16-event per-call work queue inside the 128-event and
 1 MiB budgets. Notifications remain source-ordered, a slow upstream sink cannot
 block the transport reader, and queue admission plus non-blocking enqueue is
