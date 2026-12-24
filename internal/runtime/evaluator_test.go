@@ -1499,7 +1499,7 @@ func TestMatchingCommandResultsRejectsPipeAndExtraArgs(t *testing.T) {
 		"cd tools/reconc && go test ./... | tail -5",
 		"cd tools/reconc && go test ./... 2>&1 | tail -5",
 		"cd tools/reconc && go test ./... -run TestX",
-		"cd tools/reconc && go test ./... && echo done",
+		"cd tools/reconc && go test ./...; echo done",
 	} {
 		got := matchingCommandResults(
 			[]CommandResult{{Command: recorded, Outcome: CommandOutcomeSuccess}},

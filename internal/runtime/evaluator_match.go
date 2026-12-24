@@ -297,6 +297,9 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 				strings.HasPrefix(result.normalized, "cd ") && matches(elsewhere) {
 				return fmt.Sprintf("%s passed, but not in the directory the rule expects.", quote(result.raw)), nil
 			}
+			if tested, _, piped := strings.Cut(result.normalized, " | "); piped && result.epoch >= minimumEpoch && matches(tested) {
+				return fmt.Sprintf("%s ran, but the pipe hides whether it passed.", quote(result.raw)), nil
+			}
 			continue
 		}
 		failed := result.outcome != CommandOutcomeSuccess
@@ -338,7 +341,22 @@ func boundedPathList(paths []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(paths[:maxStalePathsShown], ", "), len(paths)-maxStalePathsShown)
 }
 
+// successfulCommandMatchesExpected reports whether a success of command is one
+// of an expected command. A chain joined by && succeeds only when each of its
+// commands did.
 func successfulCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {
+	if singleCommandMatchesExpected(command, expected, match) {
+		return true
+	}
+	if !strings.Contains(command, "&&") {
+		return false
+	}
+	return slices.ContainsFunc(shellcommand.SuccessfulCommands(command), func(part string) bool {
+		return singleCommandMatchesExpected(stripTrailingRedirects(part), expected, match)
+	})
+}
+
+func singleCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {
 	for _, candidate := range expected {
 		if command == candidate || shellcommand.RunsSameTests(command, candidate) ||
 			match == policy.CommandMatchPrefix && shellcommand.ExtendsSuccessArguments(command, candidate) {

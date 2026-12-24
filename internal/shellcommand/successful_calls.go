@@ -13,11 +13,20 @@ import (
 type Call struct {
 	Directory string
 	Words     []string
+	// Text is the call as written, with its redirects.
+	Text string
 }
 
 // testEnvironment names variables that tests commonly get and that do not
 // select them.
 var testEnvironment = []string{"CI", "FORCE_COLOR", "NO_COLOR", "NODE_ENV", "RUST_BACKTRACE"}
+
+// shellStateBuiltins change what a later call of the same shell runs or what
+// the shell itself reports.
+var shellStateBuiltins = []string{
+	"pushd", "popd", "eval", "source", ".", "exec", "exit", "return", "set", "export", "unset", "alias",
+	"builtin", "command", "enable", "getopts", "hash", "let", "mapfile", "read", "readarray", "shopt", "trap", "unalias", "wait",
+}
 
 // SuccessfulCalls returns the calls that must have succeeded when the whole
 // command line did: a single call, or a chain joined by &&. Everything it
@@ -31,12 +40,30 @@ func SuccessfulCalls(command string) []Call {
 	if err != nil {
 		return nil
 	}
-	walk := callWalk{directory: "."}
+	walk := callWalk{source: command, directory: "."}
 	walk.statements(file.Stmts)
 	return walk.calls
 }
 
+// SuccessfulCommands returns each call that must have succeeded when the whole
+// command line did, as the command line it would be alone.
+func SuccessfulCommands(command string) []string {
+	calls := SuccessfulCalls(command)
+	commands := make([]string, 0, len(calls))
+	for _, call := range calls {
+		if call.Directory == "." {
+			commands = append(commands, call.Text)
+			continue
+		}
+		if directory, err := syntax.Quote(call.Directory, syntax.LangPOSIX); err == nil {
+			commands = append(commands, "cd "+directory+" && "+call.Text)
+		}
+	}
+	return commands
+}
+
 type callWalk struct {
+	source    string
 	calls     []Call
 	directory string
 	// lost is true after a step whose directory or outcome is unknown.
@@ -67,44 +94,44 @@ func (walk *callWalk) statement(statement *syntax.Stmt) {
 		// unknown which side ran.
 		walk.lost = command.Op != syntax.Pipe && command.Op != syntax.PipeAll
 	case *syntax.Subshell:
-		inner := callWalk{directory: walk.directory}
+		inner := callWalk{source: walk.source, directory: walk.directory}
 		inner.statements(command.Stmts)
 		walk.calls = append(walk.calls, inner.calls...)
 	case *syntax.Block:
 		walk.statements(command.Stmts)
 	case *syntax.CallExpr:
-		walk.call(command)
+		walk.call(command, walk.source[statement.Pos().Offset():statement.End().Offset()])
 	default:
 		walk.lost = true
 	}
 }
 
-func (walk *callWalk) call(call *syntax.CallExpr) {
+func (walk *callWalk) call(call *syntax.CallExpr, text string) {
 	words := make([]string, 0, len(call.Args))
 	for _, word := range call.Args {
-		text, static := staticWordParts(word.Parts)
+		value, static := staticWordParts(word.Parts)
 		if !static {
 			// An argument the shell computes, for example of echo, changes
 			// neither the directory nor the outcome of the other calls.
-			walk.lost = len(words) == 0 || slices.Contains([]string{"cd", "pushd", "popd", "eval", "source", ".", "exec"}, words[0])
+			walk.lost = len(words) == 0 || words[0] == "cd" || changesShellState(words)
 			return
 		}
-		words = append(words, text)
+		words = append(words, value)
 	}
 	if len(words) == 0 {
 		walk.lost = true
 		return
 	}
-	switch words[0] {
-	case "cd":
+	if changesShellState(words) {
+		walk.lost = true
+		return
+	}
+	if words[0] == "cd" {
 		if len(words) != 2 || strings.HasPrefix(words[1], "-") || strings.HasPrefix(words[1], "~") || path.IsAbs(words[1]) || len(call.Assigns) > 0 {
 			walk.lost = true
 			return
 		}
 		walk.directory = path.Join(walk.directory, words[1])
-		return
-	case "pushd", "popd", "eval", "source", ".", "exec", "exit", "return", "set", "export", "unset", "alias":
-		walk.lost = true
 		return
 	}
 	for _, assignment := range call.Assigns {
@@ -112,7 +139,11 @@ func (walk *callWalk) call(call *syntax.CallExpr) {
 			return
 		}
 	}
-	walk.calls = append(walk.calls, Call{Directory: walk.directory, Words: words})
+	walk.calls = append(walk.calls, Call{Directory: walk.directory, Words: words, Text: text})
+}
+
+func changesShellState(words []string) bool {
+	return slices.Contains(shellStateBuiltins, words[0]) || words[0] == "printf" && len(words) > 1 && strings.HasPrefix(words[1], "-v")
 }
 
 // TestSelection returns the arguments of a test command that can select
