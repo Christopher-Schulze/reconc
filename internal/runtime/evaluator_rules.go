@@ -43,6 +43,33 @@ func ruleScopeMatchesWithMatchers(matchers *runtimePathMatchers, rule *policy.Ru
 	return false, nil
 }
 
+// inputsInRuleScope reports whether the scope of a rule is at work and narrows
+// the writes that can trigger the rule to that scope, so a rule of one subtree
+// never judges another. everyWrite keeps the complete set for companions,
+// scripts and gates. A lockfile of an earlier version can hold a rule about
+// files outside of its scope, which stays in force as it was.
+func inputsInRuleScope(matchers *runtimePathMatchers, rule *policy.Rule, inputs ExecutionInputs) (ExecutionInputs, bool, error) {
+	matched, err := ruleScopeMatchesWithMatchers(matchers, rule, inputs)
+	if err != nil || !matched || len(rule.ScopePaths) == 0 || rule.OutsideItsScope() {
+		return inputs, matched, err
+	}
+	inside, err := matchingPathsWithMatchers(matchers, inputs.WritePaths, rule.ScopePaths)
+	if err != nil {
+		return inputs, false, err
+	}
+	inputs.everyWrite, inputs.WritePaths = inputs.WritePaths, inside
+	return inputs, true, nil
+}
+
+// repositoryWrites returns every write, also outside of the scope of the rule
+// under evaluation.
+func (inputs ExecutionInputs) repositoryWrites() []string {
+	if inputs.everyWrite != nil {
+		return inputs.everyWrite
+	}
+	return inputs.WritePaths
+}
+
 func evaluateRule(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inputs ExecutionInputs) (*Violation, error) {
 	violation, err := evaluateRuleUnbounded(ctx, rule, defaultMode, inputs)
 	return boundViolationText(violation), err
@@ -66,7 +93,7 @@ func evaluateRuleUnbounded(ctx *evalContext, rule *policy.Rule, defaultMode poli
 	// Scope pattern errors surface as a synthetic blocking violation
 	// ("scope-pattern-error") rather than silently skipping the rule.
 	// A malformed scope_paths in the lockfile must NOT neutralise a rule.
-	matched, err := ruleScopeMatchesWithMatchers(ctx.matchers, rule, inputs)
+	inputs, matched, err := inputsInRuleScope(ctx.matchers, rule, inputs)
 	if err != nil {
 		ctx.operationalFailure = true
 		return &Violation{
@@ -139,7 +166,7 @@ func evalRequireAssurance(ctx *evalContext, rule *policy.Rule, defaultMode polic
 	}
 	if ctx.assuranceEvaluation == nil {
 		ctx.assuranceEvaluation, err = assurance.NewEvaluation(ctx.repoRoot, assurance.Inputs{
-			ChangedPaths: inputs.WritePaths, WriteEpochs: inputs.WriteEpochs,
+			ChangedPaths: inputs.repositoryWrites(), WriteEpochs: inputs.WriteEpochs,
 			SuccessfulCommandEvidence: successfulAssuranceEvidence(evidenceIndex),
 			Now:                       time.Now().UTC(),
 		})
@@ -276,7 +303,7 @@ func evalRequireScript(ctx *evalContext, rule *policy.Rule, defaultMode policy.M
 			RuleID:         ruleIDOf(rule),
 			RepoRoot:       ctx.repoRoot,
 			Captures:       invocation.captures,
-			WritePaths:     inputs.WritePaths,
+			WritePaths:     inputs.repositoryWrites(),
 			ReadPaths:      inputs.ReadPaths,
 			Commands:       inputs.Commands,
 			Claims:         inputs.Claims,
@@ -391,8 +418,7 @@ func evalRequireFreshFile(ctx *evalContext, rule *policy.Rule, defaultMode polic
 			}
 			if rf.MaxAgeHours > 0 {
 				age := now.Sub(info.ModTime())
-				limit := time.Duration(rf.MaxAgeHours) * time.Hour
-				if age > limit {
+				if age > policy.AgeLimit(rf.MaxAgeHours) {
 					stale.add(path)
 				}
 			}
@@ -641,7 +667,7 @@ func evalCoupleChange(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mo
 		return nil, nil
 	}
 	required := stringListField(rule, "when_paths")
-	coupled, err := matchingPathsWithMatchers(ctx.matchers, inputs.WritePaths, required)
+	coupled, err := matchingPathsWithMatchers(ctx.matchers, inputs.repositoryWrites(), required)
 	if err != nil {
 		return nil, err
 	}
@@ -693,7 +719,7 @@ func evalOwnerAwareCoupleChange(ctx *evalContext, rule *policy.Rule, defaultMode
 			present, known := companionPresent[concrete]
 			if !known {
 				var matchErr error
-				present, matchErr = anyConcreteCouplePath(concrete, inputs.WritePaths)
+				present, matchErr = anyConcreteCouplePath(concrete, inputs.repositoryWrites())
 				if matchErr != nil {
 					return nil, matchErr
 				}
@@ -935,7 +961,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	repoRoot := ctxRepoRoot(ctx)
 	if requireSuccess {
 		minimumEpoch := latestWriteEpoch(triggered, inputs.WriteEpochs)
-		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths"), submodules: ctx.submoduleFinder()}
+		scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
 		matched, err = matchingCommandResultsSinceWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.CommandResults, required, CommandOutcomeSuccess, repoRoot, minimumEpoch, scope, ruleCommandMatchMode(rule))
 		if err != nil {
 			return nil, err
@@ -973,7 +999,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	}
 	violation := buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil)
 	if requireSuccess {
-		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths"), submodules: ctx.submoduleFinder()}
+		scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
 		detail, err := missingSuccessDetail(ctx, inputs, required, scope, latestWriteEpoch(triggered, inputs.WriteEpochs), ruleCommandMatchMode(rule))
 		if err != nil {
 			return nil, err

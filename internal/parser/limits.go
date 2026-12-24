@@ -35,9 +35,9 @@ type parserSourceDocument struct {
 
 func decodeRuleSourceDocumentBounded(source policy.PolicySource) (*parserSourceDocument, error) {
 	if source.Kind == policy.SourceCompilerConfig || impactCandidateSource(source) {
-		return decodeYAMLDocumentBytesBounded(source.Content, source.Path)
+		return decodeYAMLDocumentBytesBounded(source.Content, sourceLocation(source))
 	}
-	return decodeYAMLDocumentBounded(source.Content, source.Path)
+	return decodeYAMLDocumentBounded(source.Content, sourceLocation(source))
 }
 
 func decodeYAMLDocumentBounded(raw, context string) (*parserSourceDocument, error) {
@@ -112,7 +112,7 @@ func validateRuleMapBounds(src policy.PolicySource, rule map[string]interface{},
 	if err := validateScalarLimit(src, location, ruleID, "script", rule["script"], maxParserPatternBytes); err != nil {
 		return err
 	}
-	for _, field := range []string{"paths", "exclude_paths", "before_paths", "when_paths", "scope_paths"} {
+	for _, field := range []string{"paths", "exclude_paths", "before_paths", "when_paths", "test_paths", "scope_paths"} {
 		if err := validateStringListLimit(src, location, ruleID, field, rule[field], maxParserPatternBytes); err != nil {
 			return err
 		}
@@ -152,6 +152,9 @@ func validateRuleMapBounds(src policy.PolicySource, rule map[string]interface{},
 				}
 			}
 			if err := validateScalarLimit(src, location, ruleID, fmt.Sprintf("checks[%d].script", index), check["script"], maxParserPatternBytes); err != nil {
+				return err
+			}
+			if err := validateStringListLimit(src, location, ruleID, fmt.Sprintf("checks[%d].paths", index), check["paths"], maxParserPatternBytes); err != nil {
 				return err
 			}
 			for _, field := range []string{"must_contain", "must_not_contain"} {

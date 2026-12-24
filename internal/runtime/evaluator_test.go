@@ -342,14 +342,14 @@ func TestWorkflowAuditBatchRejectsScopeMissBeforeSubprocess(t *testing.T) {
     rules:
       - id: script-a
         kind: require_script
-        when_paths: ['src/**']
+        when_paths: ['**/*.go']
         script: audits/run-workflow-audit
         args: ['mode-a']
         mode: block
         message: mode a
       - id: script-b
         kind: require_script
-        when_paths: ['src/**']
+        when_paths: ['**/*.go']
         script: audits/run-workflow-audit
         args: ['mode-b']
         mode: block

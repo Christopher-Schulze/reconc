@@ -512,7 +512,7 @@ func matchedRuleIDs(repoRoot string, plan *runtimePlan, normalized, original Exe
 }
 
 func ruleTriggerMatches(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs) (bool, error) {
-	scopeMatched, err := ruleScopeMatchesWithMatchers(ctx.matchers, rule, inputs)
+	inputs, scopeMatched, err := inputsInRuleScope(ctx.matchers, rule, inputs)
 	if err != nil {
 		return true, nil
 	}

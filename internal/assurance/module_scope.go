@@ -1,10 +1,12 @@
 package assurance
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,22 +31,25 @@ type moduleScope struct {
 // selectModuleScopes returns module-owned scopes for a gate whose
 // applicable_if patterns identify one or more manifests. The second return
 // value distinguishes "module-aware gate with no changed owner" from a legacy
-// gate that should retain repository-root semantics.
-func selectModuleScopes(root string, detection stackdetect.Result, gate policy.AssuranceGate, changed []string) ([]moduleScope, bool, error) {
+// gate that should retain repository-root semantics. The changed sources of the
+// gate's stack that no module owns are returned as well, because no scope can
+// judge them.
+func selectModuleScopes(root string, detection stackdetect.Result, gate policy.AssuranceGate, changed []string) ([]moduleScope, []string, bool, error) {
 	if len(gate.ApplicableIf) == 0 {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	for _, pattern := range gate.ApplicableIf {
 		if !doublestar.ValidatePattern(filepath.ToSlash(pattern)) {
-			return nil, true, doublestar.ErrBadPattern
+			return nil, nil, true, doublestar.ErrBadPattern
 		}
 		clean := filepath.Clean(filepath.FromSlash(pattern))
 		if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return nil, true, fmt.Errorf("applicability pattern escapes repository: %q", pattern)
+			return nil, nil, true, fmt.Errorf("applicability pattern escapes repository: %q", pattern)
 		}
 	}
-	if err := verifyChangedModuleManifests(root, changed, gate.ApplicableIf); err != nil {
-		return nil, true, err
+	removed, err := verifyChangedModuleManifests(root, changed, gate.ApplicableIf)
+	if err != nil {
+		return nil, nil, true, err
 	}
 	matching := make([]stackdetect.Module, 0, len(detection.Modules))
 	for _, module := range detection.Modules {
@@ -53,21 +58,19 @@ func selectModuleScopes(root string, detection stackdetect.Result, gate policy.A
 		}
 		matched, err := moduleManifestMatches(module.Manifest, gate.ApplicableIf)
 		if err != nil {
-			return nil, true, err
+			return nil, nil, true, err
 		}
 		if !matched {
 			continue
 		}
 		if err := verifyModuleManifest(root, module.Manifest); err != nil {
-			return nil, true, err
+			return nil, nil, true, err
 		}
 		matching = append(matching, module)
 	}
 	if len(matching) == 0 {
-		if missingModuleEvidence(changed, gate.ApplicableIf) {
-			return nil, true, fmt.Errorf("no detected module root covers changed paths for applicable module manifest patterns %v", gate.ApplicableIf)
-		}
-		return nil, false, nil
+		unowned := unownedSources(root, changed, removed, nil, gate.ApplicableIf)
+		return nil, unowned, len(unowned) > 0, nil
 	}
 
 	assigned := make(map[string][]string, len(matching))
@@ -81,9 +84,6 @@ func selectModuleScopes(root string, detection stackdetect.Result, gate policy.A
 		key := owner.Root + "\x00" + owner.Stack
 		assigned[key] = append(assigned[key], moduleRelativePath(relative, owner.Root))
 		assignedEffective[key] = append(assignedEffective[key], relative)
-	}
-	if missingModuleOwner(changed, matching, gate.ApplicableIf) {
-		return nil, true, fmt.Errorf("no detected module root covers changed paths for applicable module manifest patterns %v", gate.ApplicableIf)
 	}
 	if len(changed) == 0 {
 		for _, module := range matching {
@@ -103,13 +103,13 @@ func selectModuleScopes(root string, detection stackdetect.Result, gate policy.A
 		moduleRoot := filepath.Join(root, filepath.FromSlash(module.Root))
 		resolvedRoot, err := pathidentity.ResolveExisting(moduleRoot)
 		if err != nil {
-			return nil, true, fmt.Errorf("resolve assurance module root %s: %w", module.Root, err)
+			return nil, nil, true, fmt.Errorf("resolve assurance module root %s: %w", module.Root, err)
 		}
 		workspaceRootAbs := ""
 		if module.WorkspaceRoot != "" {
 			workspaceRootAbs, err = pathidentity.ResolveExisting(filepath.Join(root, filepath.FromSlash(module.WorkspaceRoot)))
 			if err != nil {
-				return nil, true, fmt.Errorf("resolve assurance workspace root %s: %w", module.WorkspaceRoot, err)
+				return nil, nil, true, fmt.Errorf("resolve assurance workspace root %s: %w", module.WorkspaceRoot, err)
 			}
 		}
 		local := append([]string(nil), assigned[key]...)
@@ -137,10 +137,14 @@ func selectModuleScopes(root string, detection stackdetect.Result, gate policy.A
 		}
 		return scopes[i].manifest < scopes[j].manifest
 	})
-	return scopes, true, nil
+	return scopes, unownedSources(root, changed, removed, matching, gate.ApplicableIf), true, nil
 }
 
-func verifyChangedModuleManifests(root string, changed, patterns []string) error {
+// verifyChangedModuleManifests rejects changed module files that are no regular
+// file and returns the removed ones whose directory remains. A module that was
+// removed together with its directory leaves nothing to judge.
+func verifyChangedModuleManifests(root string, changed, patterns []string) ([]string, error) {
+	var removed []string
 	for _, raw := range changed {
 		manifest, ok := stackdetect.CanonicalDiscoveryPath(raw)
 		if !ok || !isAssuranceModuleManifest(manifest) {
@@ -148,16 +152,25 @@ func verifyChangedModuleManifests(root string, changed, patterns []string) error
 		}
 		matched, err := moduleManifestMatches(manifest, patterns)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !matched {
 			continue
 		}
-		if err := verifyModuleManifest(root, manifest); err != nil {
-			return err
+		err = verifyModuleManifest(root, manifest)
+		if !errors.Is(err, os.ErrNotExist) {
+			if err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(root, filepath.Dir(filepath.FromSlash(manifest)))); err == nil {
+			removed = append(removed, filepath.ToSlash(manifest))
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("inspect directory of removed module manifest %s: %w", manifest, err)
 		}
 	}
-	return nil
+	return removed, nil
 }
 
 func isAssuranceModuleManifest(path string) bool {
@@ -178,34 +191,27 @@ func moduleSupportsAssuranceScope(stack string) bool {
 	}
 }
 
-func missingModuleEvidence(changed, patterns []string) bool {
+// unownedSources returns the changed sources of the gate's stacks and the
+// removed module files that lie in none of the modules. A removed source leaves
+// nothing to judge.
+func unownedSources(root string, changed, removed []string, modules []stackdetect.Module, patterns []string) []string {
 	stacks := moduleStacksForPatterns(patterns)
-	if len(stacks) == 0 {
-		return false
-	}
+	var unowned []string
 	for _, path := range changed {
-		if stack := moduleStackForChangedPath(path); stacks[stack] {
-			return true
-		}
-	}
-	return false
-}
-
-func missingModuleOwner(changed []string, modules []stackdetect.Module, patterns []string) bool {
-	stacks := moduleStacksForPatterns(patterns)
-	if len(stacks) == 0 {
-		return false
-	}
-	for _, path := range changed {
-		stack := moduleStackForChangedPath(path)
-		if !stacks[stack] {
-			continue
+		if !slices.Contains(removed, filepath.ToSlash(path)) {
+			if !stacks[moduleStackForChangedPath(path)] {
+				continue
+			}
+			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path))); errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 		}
 		if _, ok := nearestModuleOwner(path, modules); !ok {
-			return true
+			unowned = append(unowned, filepath.ToSlash(path))
 		}
 	}
-	return false
+	sort.Strings(unowned)
+	return unowned
 }
 
 func moduleStacksForPatterns(patterns []string) map[string]bool {

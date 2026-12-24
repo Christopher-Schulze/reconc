@@ -1,6 +1,7 @@
 package assurance
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,9 +126,25 @@ func TestAssuranceReportsMissingModuleEvidenceForChangedSource(t *testing.T) {
 		ID: "go-live", Type: policy.AssuranceLiveVerification,
 		ApplicableIf: []string{"go.mod"}, Commands: []string{"go test ./..."}, CommandPolicy: "all",
 	}
-	_, err := Evaluate(root, []policy.AssuranceGate{gate}, Inputs{ChangedPaths: []string{"services/api/main.go"}})
-	if err == nil || !strings.Contains(err.Error(), "no detected module root covers changed paths") {
-		t.Fatalf("missing module evidence error = %v", err)
+	findings, err := Evaluate(root, []policy.AssuranceGate{gate}, Inputs{ChangedPaths: []string{"services/api/main.go"}})
+	if err != nil || len(findings) != 1 || !strings.Contains(findings[0].Message, "services/api/main.go is covered by no module with go.mod") {
+		t.Fatalf("missing module evidence = %+v, %v", findings, err)
+	}
+}
+
+func TestSourceOutsideOfEveryModuleDoesNotHideTheOthers(t *testing.T) {
+	root := t.TempDir()
+	writeAssuranceFile(t, root, "scripts/gen.go", "package main\n")
+	writeAssuranceFile(t, root, "services/api/go.mod", "module api\n\ngo 1.24\n")
+	writeAssuranceFile(t, root, "services/api/main.go", "package main\n")
+	gates := []policy.AssuranceGate{
+		{ID: "go-live", Type: policy.AssuranceLiveVerification, ApplicableIf: []string{"go.mod"}, Commands: []string{"go test ./..."}, CommandPolicy: "all"},
+		{ID: "go-format", Type: policy.AssuranceGoFormat, ApplicableIf: []string{"go.mod"}, ScanPaths: []string{"**/*.go"}},
+	}
+	findings, err := Evaluate(root, gates, Inputs{ChangedPaths: []string{"scripts/gen.go", "services/api/main.go"}})
+	if err != nil || len(findings) != 2 || findings[0].ModuleRoot != "services/api" ||
+		!strings.Contains(findings[1].Message, "scripts/gen.go is covered by no module with go.mod") {
+		t.Fatalf("findings = %+v, %v", findings, err)
 	}
 }
 
@@ -137,7 +154,7 @@ func TestAssuranceReportsDeletedApplicableModuleManifest(t *testing.T) {
 		replace   func(string) error
 		wantError string
 	}{
-		{name: "deleted", replace: os.Remove, wantError: "unavailable"},
+		{name: "deleted", replace: os.Remove, wantError: "is covered by no module"},
 		{name: "non-regular", replace: func(path string) error {
 			if err := os.Remove(path); err != nil {
 				return err
@@ -156,9 +173,10 @@ func TestAssuranceReportsDeletedApplicableModuleManifest(t *testing.T) {
 				ID: "go-live", Type: policy.AssuranceLiveVerification,
 				ApplicableIf: []string{"go.mod"}, Commands: []string{"go test ./..."}, CommandPolicy: "all",
 			}
-			_, err := Evaluate(root, []policy.AssuranceGate{gate}, Inputs{ChangedPaths: []string{"services/api/go.mod"}})
-			if err == nil || !strings.Contains(err.Error(), "services/api/go.mod") || !strings.Contains(err.Error(), test.wantError) {
-				t.Fatalf("missing applicable module manifest error = %v", err)
+			findings, err := Evaluate(root, []policy.AssuranceGate{gate}, Inputs{ChangedPaths: []string{"services/api/go.mod"}})
+			reported := fmt.Sprint(findings, err)
+			if len(findings) == 0 && err == nil || !strings.Contains(reported, "services/api/go.mod") || !strings.Contains(reported, test.wantError) {
+				t.Fatalf("missing applicable module manifest = %s", reported)
 			}
 		})
 	}
@@ -260,5 +278,18 @@ func TestAssuranceInputIdentityIncludesScopedModuleFacts(t *testing.T) {
 	}
 	if first == second {
 		t.Fatal("scoped module fact changes must alter assurance input identity")
+	}
+}
+
+func TestRemovalOfAWholeModuleNeedsNoEvidence(t *testing.T) {
+	root := t.TempDir()
+	writeAssuranceFile(t, root, "services/api/go.mod", "module api\n\ngo 1.24\n")
+	gate := policy.AssuranceGate{
+		ID: "go-live", Type: policy.AssuranceLiveVerification,
+		ApplicableIf: []string{"go.mod"}, Commands: []string{"go test ./..."}, CommandPolicy: "all",
+	}
+	findings, err := Evaluate(root, []policy.AssuranceGate{gate}, Inputs{ChangedPaths: []string{"services/old/go.mod", "services/old/main.go"}})
+	if err != nil || len(findings) != 0 {
+		t.Fatalf("removed module = %+v, %v", findings, err)
 	}
 }

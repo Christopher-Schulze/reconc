@@ -57,12 +57,7 @@ func (e *CompiledPolicyEvaluator) CommandRulePaths(rule policy.Rule, paths []str
 }
 
 func commandRulePaths(matchers *runtimePathMatchers, rule *policy.Rule, paths []string) ([]string, error) {
-	scope := contentScope{matchers: matchers, patterns: rule.WhenPaths}
-	relevant, err := scope.relevant(paths)
-	if err != nil || len(rule.ScopePaths) == 0 {
-		return relevant, err
-	}
-	return matchingPathsWithMatchers(matchers, relevant, rule.ScopePaths)
+	return contentScope{matchers: matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths}.relevant(paths)
 }
 
 // RuleTestPaths returns the paths that the rule itself names as tests.

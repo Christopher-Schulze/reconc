@@ -10,8 +10,11 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 )
 
 // Mode controls how a rule's outcome is reported and enforced.
@@ -308,6 +311,40 @@ type Rule struct {
 	ScopeID string `json:"scope_id,omitempty" yaml:"scope_id,omitempty"`
 }
 
+// OutsideItsScope reports whether no file can lie in the scope of the rule and
+// match one of the patterns that trigger it, as far as the directories in front
+// of the first wildcard tell.
+func (r *Rule) OutsideItsScope() bool {
+	triggers := r.WhenPaths
+	switch r.Kind {
+	case KindDenyWrite, KindRequireRead, KindCoupleChange:
+		triggers = r.Paths
+	}
+	for _, scope := range r.ScopePaths {
+		for _, trigger := range triggers {
+			if !haveDifferentDirectories(scope, trigger) {
+				return false
+			}
+		}
+	}
+	return len(r.ScopePaths) > 0 && len(triggers) > 0
+}
+
+func haveDifferentDirectories(left, right string) bool {
+	leftParts, rightParts := strings.Split(strings.TrimSpace(left), "/"), strings.Split(strings.TrimSpace(right), "/")
+	for index := range min(len(leftParts), len(rightParts)) {
+		part := leftParts[index] + rightParts[index]
+		isLiteral := !strings.ContainsAny(part, `*?[{\`) && !strings.ContainsFunc(part, func(letter rune) bool { return letter > unicode.MaxASCII })
+		if !isLiteral {
+			return false
+		}
+		if !strings.EqualFold(leftParts[index], rightParts[index]) {
+			return true
+		}
+	}
+	return false
+}
+
 // RequiredFile is one file-presence-and-freshness assertion used by the
 // require_fresh_file rule kind.
 //
@@ -318,6 +355,16 @@ type RequiredFile struct {
 	Path        string `json:"path" yaml:"path"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty" yaml:"max_age_hours,omitempty"`
 	Optional    bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
+}
+
+// AgeLimit is the age MaxAgeHours allows. A limit longer than a duration can
+// hold is the longest one instead of a negative one.
+func AgeLimit(hours int) time.Duration {
+	const longest = time.Duration(math.MaxInt64)
+	if int64(hours) > int64(longest/time.Hour) {
+		return longest
+	}
+	return time.Duration(hours) * time.Hour
 }
 
 // EvidenceCheck is one filesystem assertion used by the require_evidence

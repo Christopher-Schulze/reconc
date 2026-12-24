@@ -80,14 +80,14 @@ func evaluateBatchedRequireScripts(ctx *evalContext, rules []policy.Rule, ruleIn
 		}
 		eligible := make([]workflowAuditBatchItem, 0, len(items))
 		for _, item := range items {
-			scopeMatches, scopeErr := ruleScopeMatchesWithMatchers(ctx.matchers, item.rule, inputs)
+			scoped, scopeMatches, scopeErr := inputsInRuleScope(ctx.matchers, item.rule, inputs)
 			if scopeErr != nil || !scopeMatches {
 				// Scope errors remain owned by evaluateRule so they produce the
 				// established fail-closed synthetic violation. A definite scope
 				// miss is rejected before match-context collection or subprocess IO.
 				continue
 			}
-			contexts, err := ctx.collectMatchContexts(inputs.WritePaths, stringListField(item.rule, "when_paths"))
+			contexts, err := ctx.collectMatchContexts(scoped.WritePaths, stringListField(item.rule, "when_paths"))
 			if err != nil {
 				return results, err
 			}

@@ -251,6 +251,8 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 type contentScope struct {
 	matchers *runtimePathMatchers
 	patterns []string
+	// ruleScope is the scope of the rule; content outside of it does not count.
+	ruleScope []string
 	// submodules finds the submodules among the paths. It may be nil.
 	submodules *submoduleFinder
 }
@@ -270,6 +272,13 @@ func (scope contentScope) current(content *ContentBinding) (bool, error) {
 
 func (scope contentScope) relevant(paths []string) ([]string, error) {
 	paths = withoutGeneratedAdapters(paths)
+	if len(scope.ruleScope) > 0 {
+		inside, err := matchingPathsWithMatchers(scope.matchers, paths, scope.ruleScope)
+		if err != nil {
+			return nil, err
+		}
+		paths = append(slices.Clip(inside), scope.submodules.covered(paths, inside, scope.ruleScope)...)
+	}
 	if len(scope.patterns) == 0 || len(paths) == 0 {
 		return paths, nil
 	}

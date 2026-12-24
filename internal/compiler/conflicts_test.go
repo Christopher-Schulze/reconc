@@ -143,14 +143,14 @@ func TestDetectConflictsDenyVsRequireRead(t *testing.T) {
 func TestDetectConflictsDenyExceptionAvoidsReadContradiction(t *testing.T) {
 	rules := []policy.Rule{
 		{ID: "deny-template", Kind: policy.KindDenyWrite, Paths: []string{".env.*"}, ExcludePaths: []string{".env.example"}},
-		{ID: "read-template", Kind: policy.KindRequireRead, WhenPaths: []string{".env.example"}, Paths: []string{"README.md"}},
+		{ID: "read-template", Kind: policy.KindRequireRead, Paths: []string{".env.example"}, BeforePaths: []string{"README.md"}},
 	}
 	if conflicts := DetectConflicts(rules); len(conflicts) != 0 {
 		t.Fatalf("deny exception was treated as unreachable read trigger: %+v", conflicts)
 	}
 	exact := []policy.Rule{
 		{ID: "deny-template", Kind: policy.KindDenyWrite, Paths: []string{".env.example"}, ExcludePaths: []string{".env.example"}},
-		{ID: "read-template", Kind: policy.KindRequireRead, WhenPaths: []string{".env.example"}, Paths: []string{"README.md"}},
+		{ID: "read-template", Kind: policy.KindRequireRead, Paths: []string{".env.example"}, BeforePaths: []string{"README.md"}},
 	}
 	if conflicts := DetectConflicts(exact); len(conflicts) != 0 {
 		t.Fatalf("exact deny exception was treated as unreachable read trigger: %+v", conflicts)
@@ -263,5 +263,23 @@ func TestDetectConflictsSingleRuleHasNoConflict(t *testing.T) {
 	}
 	if c := DetectConflicts(rules); len(c) != 0 {
 		t.Errorf("single rule should never conflict with itself, got %v", c)
+	}
+}
+
+func TestDetectConflictsKeepsRulesWithAnotherTrigger(t *testing.T) {
+	rules := []policy.Rule{
+		{ID: "api", Kind: policy.KindRequireCommand, WhenPaths: []string{"api/**"}, Commands: []string{"make test"}},
+		{ID: "web", Kind: policy.KindRequireCommand, WhenPaths: []string{"web/**"}, Commands: []string{"make test"}},
+		{ID: "db", Kind: policy.KindRequireClaim, WhenPaths: []string{"db/**"}, Claims: []string{"reviewed"}},
+		{ID: "auth", Kind: policy.KindRequireClaim, WhenPaths: []string{"auth/**"}, Claims: []string{"reviewed"}},
+		{ID: "api-gen", Kind: policy.KindDenyWrite, Paths: []string{"**/generated/**"}, ScopePaths: []string{"api/**"}},
+		{ID: "web-gen", Kind: policy.KindDenyWrite, Paths: []string{"**/generated/**"}, ScopePaths: []string{"web/**"}},
+	}
+	if conflicts := DetectConflicts(rules); len(conflicts) != 0 {
+		t.Fatalf("rules for different paths were called redundant: %+v", conflicts)
+	}
+	rules[1].WhenPaths = rules[0].WhenPaths
+	if conflicts := DetectConflicts(rules); len(conflicts) != 1 || conflicts[0].Kind != ConflictDuplicateRequireCmd {
+		t.Fatalf("a real duplicate is not reported: %+v", conflicts)
 	}
 }

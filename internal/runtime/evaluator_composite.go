@@ -159,7 +159,7 @@ func compositeSetup(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs)
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx.commandScope = contentScope{matchers: ctx.matchers, patterns: patterns, submodules: ctx.submoduleFinder()}
+	ctx.commandScope = contentScope{matchers: ctx.matchers, patterns: patterns, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
 	checks := checksFromRule(rule)
 	return contexts, checks, nil
 }
@@ -295,7 +295,7 @@ func runCheckRequireScript(ctx *evalContext, c policy.Check, args []string, capt
 		RuleID:         "<composite-subcheck>",
 		RepoRoot:       ctx.repoRoot,
 		Captures:       captures,
-		WritePaths:     inputs.WritePaths,
+		WritePaths:     inputs.repositoryWrites(),
 		ReadPaths:      inputs.ReadPaths,
 		Commands:       inputs.Commands,
 		Claims:         inputs.Claims,
@@ -343,7 +343,7 @@ func evalCheckRequireFreshFile(ctx *evalContext, c policy.Check, captures map[st
 	}
 	if c.MaxAgeHours > 0 {
 		age := time.Since(info.ModTime())
-		if age > time.Duration(c.MaxAgeHours)*time.Hour {
+		if age > policy.AgeLimit(c.MaxAgeHours) {
 			return false, fmt.Sprintf("stale: %s (age > %dh)", pathSubst, c.MaxAgeHours), nil
 		}
 	}

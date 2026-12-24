@@ -818,20 +818,27 @@ func validateRuntimeRuleFieldPresence(data []byte, rules []policy.Rule) error {
 	if err != nil || len(layouts) != len(rules) {
 		return &rerrors.LockfileError{Message: "compiled lockfile rule field layout is invalid", Cause: err}
 	}
+	type shape struct {
+		kind   policy.Kind
+		recipe bool
+	}
+	allowedByShape := map[shape]map[string]struct{}{}
 	for index, layout := range layouts {
-		allowed := runtimeFieldSet(
-			"source_path", "source_block_id",
-			"scope_paths", "scope_id",
-		)
-		if rules[index].RecipeContract != "" {
-			runtimeAddFields(allowed, "recipe_contract")
-		}
-		for _, field := range parser.RuleKindFields(rules[index].Kind) {
-			// template is an authoring-only field and is consumed before a
-			// rule reaches the compiled lockfile.
-			if field != "template" {
-				runtimeAddFields(allowed, field)
+		current := shape{kind: rules[index].Kind, recipe: rules[index].RecipeContract != ""}
+		allowed, known := allowedByShape[current]
+		if !known {
+			allowed = runtimeFieldSet("source_path", "source_block_id", "scope_paths", "scope_id")
+			if current.recipe {
+				runtimeAddFields(allowed, "recipe_contract")
 			}
+			for _, field := range parser.RuleKindFields(current.kind) {
+				// template is an authoring-only field and is consumed before a
+				// rule reaches the compiled lockfile.
+				if field != "template" {
+					runtimeAddFields(allowed, field)
+				}
+			}
+			allowedByShape[current] = allowed
 		}
 		if err := rejectRuntimeFields(layout.fields, allowed, fmt.Sprintf("rules[%d]", index)); err != nil {
 			return err
@@ -1004,7 +1011,7 @@ func scanRuntimeObjectArray(decoder *jsontext.Decoder, field string) ([]map[stri
 }
 
 func rejectRuntimeFields(fields map[string]struct{}, allowed map[string]struct{}, context string) error {
-	unknown := make([]string, 0)
+	var unknown []string
 	for field := range fields {
 		if _, ok := allowed[field]; !ok {
 			unknown = append(unknown, field)
@@ -1089,13 +1096,14 @@ func validateRuntimeRule(rule *policy.Rule) error {
 	if rule.ScopeID != "" && len(rule.ScopePaths) == 0 {
 		return fmt.Errorf("scope_id requires non-empty scope_paths")
 	}
-	patterns := append(append(append(append([]string{}, rule.Paths...), rule.ExcludePaths...), rule.BeforePaths...), rule.WhenPaths...)
-	for _, pattern := range append(append(patterns, rule.TestPaths...), rule.ScopePaths...) {
-		if _, err := templates.Variables(pattern); err != nil {
-			return fmt.Errorf("invalid template syntax in path pattern %q: %w", pattern, err)
-		}
-		if _, err := MatchPath(pattern, "runtime-plan-validation"); err != nil {
-			return fmt.Errorf("invalid path pattern %q: %w", pattern, err)
+	for _, patterns := range [...][]string{rule.Paths, rule.ExcludePaths, rule.BeforePaths, rule.WhenPaths, rule.TestPaths, rule.ScopePaths} {
+		for _, pattern := range patterns {
+			if _, err := templates.Variables(pattern); err != nil {
+				return fmt.Errorf("invalid template syntax in path pattern %q: %w", pattern, err)
+			}
+			if _, err := MatchPath(pattern, "runtime-plan-validation"); err != nil {
+				return fmt.Errorf("invalid path pattern %q: %w", pattern, err)
+			}
 		}
 	}
 	if err := validateRuntimeRuleShape(rule); err != nil {
@@ -1136,11 +1144,11 @@ func validateRuntimeRule(rule *policy.Rule) error {
 	return nil
 }
 
-func runtimeRuleFieldValues(rule *policy.Rule) []struct {
+func runtimeRuleFieldValues(rule *policy.Rule) [22]struct {
 	name    string
 	present bool
 } {
-	return []struct {
+	return [22]struct {
 		name    string
 		present bool
 	}{
@@ -1330,9 +1338,6 @@ func validateRuntimeEvidence(file string, mustExist bool, mustContain []string, 
 	}
 	if err := validateRuntimeStrings("must_contain", mustContain); err != nil {
 		return err
-	}
-	if mustNotContain != "" && strings.TrimSpace(mustNotContain) == "" {
-		return fmt.Errorf("must_not_contain must be non-empty when present")
 	}
 	if maxLineCount < 0 {
 		return fmt.Errorf("max_line_count must be non-negative")

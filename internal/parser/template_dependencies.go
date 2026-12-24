@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/policy"
@@ -65,6 +66,9 @@ func ResolveTemplateDependenciesWithContext(ctx context.Context, bundle *ingest.
 		}
 		switch source.Kind {
 		case policy.SourceClaudeMD, policy.SourceAgentsMD, policy.SourceStartMD, policy.SourceCustomRuntime:
+			continue
+		}
+		if !mayNameTemplate(source.Content) {
 			continue
 		}
 		document, err := decodeRuleSourceDocumentBounded(source)
@@ -133,6 +137,15 @@ func finishTemplateDependencies(ctx context.Context, cache *templateSnapshot) ([
 		return nil, err
 	}
 	return templateDependencies(cache), nil
+}
+
+// mayNameTemplate reports whether a source can hold a template reference. A
+// reference needs the key "template", and only an escape sequence or another
+// encoding could spell it differently. Every other source has no dependency,
+// so its identity needs no YAML tree. Its bytes are part of the source digest,
+// which decides whether the lockfile describes them.
+func mayNameTemplate(content string) bool {
+	return strings.Contains(content, "template") || strings.Contains(content, `\`) || !utf8.ValidString(content)
 }
 
 func collectTemplateReferences(raw interface{}, cache *templateSnapshot) error {

@@ -15,6 +15,7 @@ import (
 	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/pathidentity"
+	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/runtime"
 )
 
@@ -704,7 +705,7 @@ func applyPreDecisionFreshness(observation *preDecisionPathObservation, hours []
 		if value <= 0 {
 			continue
 		}
-		deadline := modified.Add(time.Duration(value) * time.Hour)
+		deadline := modified.Add(policy.AgeLimit(value))
 		expired := now.After(deadline)
 		observation.Freshness = append(observation.Freshness, preDecisionFreshnessObservation{Hours: value, Expired: expired})
 		if !expired && (earliest.IsZero() || deadline.Before(earliest)) {

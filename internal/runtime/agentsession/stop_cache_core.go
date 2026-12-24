@@ -3,6 +3,7 @@ package agentsession
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -688,14 +689,12 @@ type stopRepoPaths struct {
 	prospective *pathidentity.ProspectiveResolver
 }
 
+// relPosix spells a recorded path as Git does. A relative path that names a link
+// is that link, because Git reports its own changes; every other link on the way
+// is followed.
 func (scope *stopRepoPaths) relPosix(raw string) string {
-	path := raw
-	if path == "" {
+	if raw == "" {
 		return ""
-	}
-	path = filepath.FromSlash(path)
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(scope.repoRoot, path)
 	}
 	if !scope.rootDone {
 		scope.root, scope.rootErr = pathidentity.ResolveExisting(scope.repoRoot)
@@ -704,15 +703,22 @@ func (scope *stopRepoPaths) relPosix(raw string) string {
 	if scope.rootErr != nil {
 		return ""
 	}
-	cleaned, err := scope.prospective.Resolve(filepath.Clean(path))
+	path, link := filepath.FromSlash(raw), ""
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(scope.repoRoot, path)
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			path, link = filepath.Dir(path), filepath.Base(path)
+		}
+	}
+	resolved, err := scope.prospective.Resolve(filepath.Clean(path))
 	if err != nil {
 		return ""
 	}
-	rel, err := filepath.Rel(scope.root, cleaned)
+	rel, err := filepath.Rel(scope.root, filepath.Join(resolved, link))
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return ""
 	}
-	return filepath.ToSlash(rel)
+	return pathidentity.CanonicalSpelling(filepath.ToSlash(rel))
 }
 
 func cachedCleanStopPolicyResultForEvidenceAndSnapshot(

@@ -2710,6 +2710,27 @@ automation can use `schemas/v5/policy-config.schema.json`; emitted lock, policy
 report, completion report, fix-plan, and proof-bundle artifacts keep their separate public
 schemas.
 
+An error names the file and the line of the rule, the valid values, and the one
+closest to a mistyped name. A path pattern is relative to the repository root and
+separates its parts with `/`. A compile refuses a rule that could never apply: a
+pattern that matches no file, such as `./src/**`, `/src/**`, `src/`, or `!x`
+(the error states the spelling that matches), and a rule whose paths lie outside
+of its scope. It also refuses a file, evidence, or script field with a variable
+that not every `when_paths` pattern captures, and a pattern that names one
+variable twice, because either would end the evaluation of all other rules. An
+`include` entry without wildcards must name an existing file. An include pattern
+that matches nothing, `**` in one, which stands for a single directory level
+there, `when_paths` on a `deny_write` rule, and `optional` on a check other than
+`require_fresh_file` or `require_evidence` compile with a warning, because they
+add or decide nothing. The lockfile an earlier version compiled stays in force
+in any of these cases; the next refresh reports them.
+
+`scopes` holds rules for a part of the repository. Each entry has `paths`, its
+own `rules`, and an optional `id`. Such a rule is active when a read or written
+path lies in the scope, and only writes in the scope trigger it or make its
+command results out of date. Companion files of `couple_change`, script input,
+and assurance gates still see every write.
+
 The shipped v2 and current v5 policy-config schema files are embedded into the
 Go binary for offline authoring validation. Embedded bytes are digest-checked
 against the canonical schema registry in tests; schema validation is an early
@@ -2763,7 +2784,11 @@ alternatives such as `{js,ts}` remain valid. Unescaped malformed or unmatched
 braces fail at compile time; literal braces must be escaped as `\{` and `\}`.
 The same scanner drives masking, capture extraction, substitution, runtime
 matching, and compiler diagnostics, so parser and runtime cannot drift on
-hyphens, Unicode, repeated variables, or missing bindings.
+hyphens, Unicode, repeated variables, or missing bindings. A variable captures
+at least one character.
+
+On macOS an accented letter has two encodings that name the same file. Patterns,
+reported paths, and the paths Git names are compared in the composed one.
 
 Policy-controlled file paths are repository-relative contracts. Compilation
 rejects absolute, volume-qualified, empty, and parent-traversing paths in
@@ -3412,7 +3437,8 @@ Static command conflict analysis follows evaluator semantics:
 rule blocks every required alternative. A partial overlap is satisfiable and
 is not reported as a contradiction. This analysis is deliberately conservative:
 it compares exact top-level rule targets and does not recursively prove
-composite sub-checks conflict-free. Composite rules are still parsed and
+composite sub-checks conflict-free. Two rules are redundant only when their
+targets, their `when_paths`, their scope, and their command matching are equal. Composite rules are still parsed and
 evaluated normally; authors must review their cross-rule interactions.
 Conflict-relevant lists are normalized and keyed once, so clean or mostly
 unique rule sets avoid pairwise sorting. Pair output remains deterministic and
@@ -4465,10 +4491,12 @@ workspace root as an explicitly proven command scope. Selection is
 deterministic by canonical root, stack, and manifest, and overlapping roots
 choose the deepest owner. A nested command must carry an explicit module
 working directory or a literal `cd <module> && ...`/runner directory prefix;
-root-scoped command strings cannot satisfy another module. If changed Go,
-Rust, or Python source has no detected applicable module root, evaluation fails
-closed instead of silently skipping the gate. Missing, symlinked, or unreadable
-applicable manifests are likewise errors. Changed manifests that stack detection
+root-scoped command strings cannot satisfy another module. Changed Go, Rust, or
+Python source that no detected module covers, and a module file removed from a
+directory that remains, are a finding of the rule with their paths: no gate can
+judge them, and every other module is judged as usual. A module removed together
+with its directory leaves nothing to judge. Symlinked or unreadable applicable
+manifests are errors. Changed manifests that stack detection
 would never visit, including ignored dependency/build trees and paths deeper
 than six levels, are not treated as module roots.
 

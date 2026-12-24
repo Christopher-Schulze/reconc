@@ -132,10 +132,11 @@ func validateRuleKindFields(rule map[string]interface{}, kind policy.Kind, id, s
 		return nil
 	}
 	sort.Strings(unsupported)
-	return &rerrors.RuleValidationError{Message: fmt.Sprintf("rule '%s' (kind %s) in %s contains field(s) not valid for its kind: %s", id, kind, sourcePath, strings.Join(unsupported, ", "))}
+	return &rerrors.RuleValidationError{Message: fmt.Sprintf("rule '%s' (kind %s) in %s contains field(s) not valid for its kind: %s; valid are %s", id, kind, sourcePath, strings.Join(unsupported, ", "), strings.Join(RuleKindFields(kind), ", "))}
 }
 
-func validateDocumentFields(src policy.PolicySource, doc map[string]interface{}) error {
+func validateDocumentFields(src policy.PolicySource, document *parserSourceDocument) error {
+	doc := document.mapping
 	if _, present := doc["default_mode"]; present && src.Kind != policy.SourceCompilerConfig {
 		return &rerrors.RuleValidationError{Message: "default_mode is only valid in compiler configuration: " + src.Path}
 	}
@@ -156,7 +157,7 @@ func validateDocumentFields(src policy.PolicySource, doc map[string]interface{})
 		for i, item := range raw {
 			if mapping, ok := item.(map[string]interface{}); ok {
 				if err := validateRuleFields(mapping, fmt.Sprintf("%s rules[%d]", src.Path, i)); err != nil {
-					return err
+					return atRule(src, document.root, err, "rules", i)
 				}
 			}
 		}
@@ -175,7 +176,7 @@ func validateDocumentFields(src policy.PolicySource, doc map[string]interface{})
 				for j, item := range rules {
 					if rule, ok := item.(map[string]interface{}); ok {
 						if err := validateRuleFields(rule, fmt.Sprintf("%s rules[%d]", context, j)); err != nil {
-							return err
+							return atRule(src, document.root, err, "scopes", i, "rules", j)
 						}
 					}
 				}
@@ -261,7 +262,12 @@ func rejectUnknownFields(mapping map[string]interface{}, allowed map[string]stru
 		return nil
 	}
 	sort.Strings(unknown)
-	return &rerrors.RuleValidationError{Message: fmt.Sprintf("unknown field(s) in %s: %s", context, strings.Join(unknown, ", "))}
+	valid := make([]string, 0, len(allowed))
+	for field := range allowed {
+		valid = append(valid, field)
+	}
+	sort.Strings(valid)
+	return &rerrors.RuleValidationError{Message: fmt.Sprintf("unknown field(s) in %s: %s; %s", context, strings.Join(unknown, ", "), oneOf(unknown[0], valid))}
 }
 
 // lazyFieldSet builds a set on first use: a hook never parses policy sources.

@@ -187,6 +187,12 @@ func renderPolicyBundle(bundle *ingest.SourceBundle, compilerVersion string) (*C
 	if err != nil {
 		return nil, nil, err
 	}
+	if missing := bundle.MissingIncludes(); len(missing) > 0 {
+		return nil, nil, &rerrors.PolicySourceError{Message: "included policy file " + missing[0] + " does not exist; restore it or remove it from include"}
+	}
+	if err := parser.AdmitRules(parsed.Rules); err != nil {
+		return nil, nil, err
+	}
 	actions, err := compileCanonicalActions(parsed)
 	if err != nil {
 		return nil, nil, err
@@ -236,6 +242,7 @@ func renderPolicyBundle(bundle *ingest.SourceBundle, compilerVersion string) (*C
 		compiledDiscovery.Warnings = append(compiledDiscovery.Warnings, w)
 	}
 	compiledDiscovery.Warnings = append(compiledDiscovery.Warnings, braceVariableWarnings(parsed.Rules)...)
+	compiledDiscovery.Warnings = append(compiledDiscovery.Warnings, ineffectiveFieldWarnings(parsed.Rules)...)
 
 	payload := buildLockPayload(bundle, parsed, actionPlan, provenance, compilerVersion, compiledDiscovery, customRuntimes)
 	if _, present := payload["lock_digest"]; present {
@@ -1322,6 +1329,27 @@ func braceVariableWarnings(rules []policy.Rule) []string {
 						"rule '%s': %s pattern %q uses %s, but kind %s does not capture template variables; doublestar matches it as the literal text %q",
 						r.ID, field.name, pattern, match, r.Kind, strings.Trim(match, "{}")))
 				}
+			}
+		}
+	}
+	return warnings
+}
+
+// ineffectiveFieldWarnings flags fields that the published schemas admit but
+// the evaluation of the kind never reads.
+func ineffectiveFieldWarnings(rules []policy.Rule) []string {
+	warnings := []string{}
+	for _, r := range rules {
+		if r.Kind == policy.KindDenyWrite && len(r.WhenPaths) > 0 {
+			warnings = append(warnings, fmt.Sprintf(
+				"rule '%s': when_paths has no effect on deny_write, which always denies its paths; remove it, or use kind all_of with these when_paths and a deny_write check",
+				r.ID))
+		}
+		for index, check := range r.Checks {
+			if check.Optional && check.Kind != policy.KindRequireFreshFile && check.Kind != policy.KindRequireEvidence {
+				warnings = append(warnings, fmt.Sprintf(
+					"rule '%s': check %d %s is not optional; optional applies only to require_fresh_file and require_evidence",
+					r.ID, index+1, check.Kind))
 			}
 		}
 	}

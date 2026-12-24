@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/bmatcuk/doublestar/v4"
+	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/templates"
 )
@@ -78,7 +80,7 @@ type compiledTemplateMatcher struct {
 }
 
 func compileTemplateMatcher(pattern string) compiledTemplateMatcher {
-	trimmed := strings.TrimSpace(pattern)
+	trimmed := pathidentity.CanonicalSpelling(strings.TrimSpace(pattern))
 	variables, scanErr := templates.Variables(trimmed)
 	matcher := compiledTemplateMatcher{pattern: pattern, hasVars: len(variables) > 0}
 	if scanErr != nil {
@@ -90,7 +92,9 @@ func compileTemplateMatcher(pattern string) compiledTemplateMatcher {
 		matcher.literal, matcher.literalErr = CompilePathMatcher(pattern)
 		return matcher
 	}
-	maskedPattern, err := templates.MaskVariables(trimmed, "*")
+	// A variable captures at least one character, so "TASK-{id}.md" does not
+	// match "TASK-.md".
+	maskedPattern, err := templates.MaskVariables(trimmed, "?*")
 	if err != nil {
 		matcher.maskedErr = err
 		matcher.regexErr = err
@@ -151,7 +155,8 @@ func (m compiledTemplateMatcher) match(path string) (map[string]string, bool, er
 		}
 		boundBuilder.WriteString(escapeGlobLiteral(captures[part.variable]))
 	}
-	boundOK, err := MatchPath(boundBuilder.String(), path)
+	// The bound pattern holds captured names, whose spaces count.
+	boundOK, err := doublestar.Match(boundBuilder.String(), path)
 	if err != nil {
 		return nil, false, err
 	}
@@ -308,7 +313,7 @@ func compileTemplatePattern(pattern string) (*regexp.Regexp, []string, error) {
 	names := []string{}
 	seen := map[string]struct{}{}
 	var buf strings.Builder
-	buf.WriteString("^")
+	buf.WriteString("(?s)^")
 	if err := appendTemplateGlobRegex(&buf, pattern, &names, seen); err != nil {
 		return nil, nil, fmt.Errorf("compile template pattern %q: %w", pattern, err)
 	}

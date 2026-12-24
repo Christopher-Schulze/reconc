@@ -114,6 +114,21 @@ func TestRequireFreshFilePassesWhenFileExistsAndFresh(t *testing.T) {
 	}
 }
 
+func TestVeryLongAgeLimitNeverExpires(t *testing.T) {
+	for name, rule := range map[string]string{
+		"rule":  "kind: require_fresh_file\n    required_files: [{path: a.md, max_age_hours: 9999999}]",
+		"check": "kind: all_of\n    checks: [{kind: require_fresh_file, path: a.md, max_age_hours: 9999999}]",
+	} {
+		repo := makeRepoWithFiles(t, "rules:\n  - id: r\n    mode: block\n    message: m\n    when_paths: ['src/**']\n    "+rule+"\n", nil)
+		touchFile(t, repo, "a.md", 24*365)
+		inputs := Empty()
+		inputs.WritePaths = []string{"src/a.go"}
+		if report := checkRepoPolicyForTest(t, repo, inputs); report.Decision != DecisionPass {
+			t.Errorf("%s: %+v", name, report.Violations)
+		}
+	}
+}
+
 func TestRequireFreshFileBlocksWhenFileStale(t *testing.T) {
 	repo := makeRepoWithFiles(t,
 		"rules:\n  - id: r\n    kind: require_fresh_file\n    when_paths: ['docs/todo/*.md']\n    required_files:\n      - path: 'docs/fidelity/stale.json'\n        max_age_hours: 24\n    mode: block\n    message: m\n",

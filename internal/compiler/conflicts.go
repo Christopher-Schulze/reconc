@@ -125,7 +125,7 @@ func findDuplicateDenies(rules []*policy.Rule, limit int) ([]Conflict, bool) {
 			return "", false
 		}
 		excludesKey := normalizedOptionalListKey(rule.ExcludePaths)
-		return pathsKey + "exclude:" + excludesKey, true
+		return pathsKey + "exclude:" + excludesKey + triggerKey(rule), true
 	})
 	for _, group := range groups {
 		for i := 0; i < len(group); i++ {
@@ -156,8 +156,9 @@ func findDuplicateDenies(rules []*policy.Rule, limit int) ([]Conflict, bool) {
 // after sorting. A pair is only reported once (smaller id first).
 func findExactDuplicates(rules []*policy.Rule, field string, kind string, limit int) ([]Conflict, bool) {
 	var out []Conflict
-	groups := groupRulesByLists(rules, func(rule *policy.Rule) [][]string {
-		return [][]string{selectField(rule, field)}
+	groups := groupRulesByKey(rules, func(rule *policy.Rule) (string, bool) {
+		key, ok := normalizedListsKey([][]string{selectField(rule, field)})
+		return key + triggerKey(rule), ok
 	})
 	for _, group := range groups {
 		for i := 0; i < len(group); i++ {
@@ -174,7 +175,7 @@ func findExactDuplicates(rules []*policy.Rule, field string, kind string, limit 
 					Kind:        kind,
 					RuleIDA:     idA,
 					RuleIDB:     idB,
-					Description: "rules '" + idA + "' and '" + idB + "' have identical " + field + " and are redundant",
+					Description: "rules '" + idA + "' and '" + idB + "' have identical " + field + " and when_paths and are redundant",
 					Paths:       append([]string(nil), selectField(a, field)...),
 				})
 			}
@@ -189,8 +190,9 @@ func findExactDuplicates(rules []*policy.Rule, field string, kind string, limit 
 // semantically redundant.
 func findDuplicateRequireReads(rules []*policy.Rule, limit int) ([]Conflict, bool) {
 	var out []Conflict
-	groups := groupRulesByLists(rules, func(rule *policy.Rule) [][]string {
-		return [][]string{rule.Paths, rule.BeforePaths}
+	groups := groupRulesByKey(rules, func(rule *policy.Rule) (string, bool) {
+		key, ok := normalizedListsKey([][]string{rule.Paths, rule.BeforePaths})
+		return key + triggerKey(rule), ok
 	})
 	for _, group := range groups {
 		for i := 0; i < len(group); i++ {
@@ -343,16 +345,12 @@ func selectField(r *policy.Rule, field string) []string {
 	return nil
 }
 
-// slicesEqualSorted returns true when sorted copies of a and b contain
-// the same strings. Comparing sorted copies keeps the check order-
-// insensitive so ['a','b'] matches ['b','a'].
-func groupRulesByLists(
-	rules []*policy.Rule,
-	selectLists func(*policy.Rule) [][]string,
-) [][]*policy.Rule {
-	return groupRulesByKey(rules, func(rule *policy.Rule) (string, bool) {
-		return normalizedListsKey(selectLists(rule))
-	})
+// triggerKey identifies when a rule applies. Rules that ask for the same thing
+// for other paths, in another scope or with another command comparison are not
+// redundant.
+func triggerKey(rule *policy.Rule) string {
+	return "when:" + normalizedOptionalListKey(rule.WhenPaths) +
+		"scope:" + normalizedOptionalListKey(rule.ScopePaths) + "match:" + string(rule.CommandMatch)
 }
 
 func groupRulesByKey(

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -47,6 +49,7 @@ type SourceBundle struct {
 	Sources   []policy.PolicySource `json:"sources"`
 
 	policyIncludePatterns []string
+	missingIncludes       []string
 	rootIdentity          string
 	rootInfo              os.FileInfo
 }
@@ -58,6 +61,15 @@ func (b *SourceBundle) PolicyIncludePatterns() []string {
 		return nil
 	}
 	return append([]string(nil), b.policyIncludePatterns...)
+}
+
+// MissingIncludes returns the policy files that include names exactly and that
+// do not exist. Their rules are not part of the bundle.
+func (b *SourceBundle) MissingIncludes() []string {
+	if b == nil {
+		return nil
+	}
+	return slices.Clone(b.missingIncludes)
 }
 
 // RootIdentity returns the stable repository identity captured for this
@@ -187,6 +199,7 @@ func LoadPolicySourcesWithContextAndCancellation(ctx context.Context, sourceCont
 
 	// 5. .reconc.yml compiler config + extends + include.
 	includePatterns := append([]string(nil), DefaultPolicyGlobs...)
+	var configuredIncludes []string
 	presetNames := []string{}
 
 	if discovery.ConfigPath != nil {
@@ -206,6 +219,7 @@ func LoadPolicySourcesWithContextAndCancellation(ctx context.Context, sourceCont
 		if err != nil {
 			return nil, err
 		}
+		configuredIncludes = references.includes
 		includePatterns = append(includePatterns, references.includes...)
 		presetNames = references.presets
 	}
@@ -230,6 +244,8 @@ func LoadPolicySourcesWithContextAndCancellation(ctx context.Context, sourceCont
 		return nil, err
 	}
 	sources = append(sources, fragmentSources...)
+	includeWarnings, missingIncludes := inspectConfiguredIncludes(configuredIncludes, fragmentSources)
+	discovery.Warnings = append(slices.Clone(discovery.Warnings), includeWarnings...)
 
 	// 8. Declarative custom runtime manifests. They are not policy YAML, but
 	// their exact bytes participate in the same source identity.
@@ -253,6 +269,7 @@ func LoadPolicySourcesWithContextAndCancellation(ctx context.Context, sourceCont
 		Discovery:             discovery,
 		Sources:               sources,
 		policyIncludePatterns: append([]string(nil), includePatterns...),
+		missingIncludes:       missingIncludes,
 		rootIdentity:          sourceContext.rootIdentity,
 		rootInfo:              sourceContext.rootInfo,
 	}, nil
@@ -529,6 +546,29 @@ func loadIncludePatternsDocument(doc map[string]interface{}, context string) ([]
 		return nil, &rerrors.PolicySourceError{Message: err.Error()}
 	}
 	return out, nil
+}
+
+// inspectConfiguredIncludes reports every include whose rules are not part of
+// the policy. A file named exactly must exist, which a compile enforces; a
+// pattern may match nothing yet, which its author must see.
+func inspectConfiguredIncludes(includes []string, fragments []policy.PolicySource) (warnings, missing []string) {
+	for _, include := range includes {
+		if strings.Contains(include, "**") {
+			warnings = append(warnings, fmt.Sprintf("include pattern %q: \"**\" matches one directory here, not every level below it", include))
+		}
+		if slices.ContainsFunc(fragments, func(source policy.PolicySource) bool {
+			matched, err := path.Match(include, source.Path)
+			return err == nil && matched
+		}) {
+			continue
+		}
+		if !strings.ContainsAny(include, `*?[\`) {
+			missing = append(missing, include)
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("include pattern %q matches no file, so it adds no rules", include))
+	}
+	return warnings, missing
 }
 
 func loadPresetNamesDocument(doc map[string]interface{}, context string) ([]string, error) {

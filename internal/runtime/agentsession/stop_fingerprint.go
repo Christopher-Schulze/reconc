@@ -640,7 +640,7 @@ func stopPolicyReportExpiry(repoRoot string, freshFiles []stopPolicyFreshFile) i
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		candidate := info.ModTime().Add(time.Duration(fresh.MaxAgeHours) * time.Hour).Unix()
+		candidate := info.ModTime().Add(policy.AgeLimit(fresh.MaxAgeHours)).Unix()
 		if expiry == 0 || candidate < expiry {
 			expiry = candidate
 		}

@@ -40,10 +40,13 @@ func TestReadsOnDemandKeepEveryRefusal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := os.WriteFile(filepath.Join(repo, ".reconc.yml"), []byte(test.policy), 0o600); err != nil {
+			if test.policy == scoped {
+				// Only a lockfile of an earlier version holds a rule about files
+				// outside of its scope.
+				lockPolicyOfEarlierVersion(t, repo, scoped, "'generated/**'", "'src/generated/**'")
+			} else if err := os.WriteFile(filepath.Join(repo, ".reconc.yml"), []byte(test.policy), 0o600); err != nil {
 				t.Fatal(err)
-			}
-			if _, err := compiler.CompileRepoPolicy(repo, "test"); err != nil {
+			} else if _, err := compiler.CompileRepoPolicy(repo, "test"); err != nil {
 				t.Fatal(err)
 			}
 			inspected := false

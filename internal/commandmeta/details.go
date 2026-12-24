@@ -34,12 +34,21 @@ func IsHidden(name string) bool {
 // SuggestFlag returns the flag closest to a mistyped one, or "" if none is.
 func SuggestFlag(flags []Flag, name string) string {
 	name, _, _ = strings.Cut(strings.TrimSpace(name), "=")
+	names := make([]string, 0, len(flags))
+	for _, flag := range flags {
+		names = append(names, flag.Name)
+	}
+	return Closest(names, name)
+}
+
+// Closest returns the known name closest to a mistyped one, or "" if none is.
+func Closest(names []string, name string) string {
 	best := ""
 	bestDistance := 3
-	for _, flag := range flags {
-		distance := editDistance(name, flag.Name)
-		if distance < bestDistance || distance == bestDistance && best != "" && flag.Name < best {
-			best = flag.Name
+	for _, known := range names {
+		distance := editDistance(name, known)
+		if distance < bestDistance || distance == bestDistance && best != "" && known < best {
+			best = known
 			bestDistance = distance
 		}
 	}
@@ -54,13 +63,7 @@ func SuggestValue(values []string, name string) string {
 	if len(containing) == 1 {
 		return containing[0]
 	}
-	best, bestDistance := "", min(3, len(name)/2+1)
-	for _, value := range values {
-		if distance := editDistance(name, value); distance < bestDistance {
-			best, bestDistance = value, distance
-		}
-	}
-	return best
+	return Closest(values, name)
 }
 
 const evidenceExitCodes = "Exit codes: 0 = pass or warning, 1 = error, 2 = blocking violation."

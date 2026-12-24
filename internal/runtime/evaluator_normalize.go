@@ -78,7 +78,7 @@ func normalizePathWithResolver(raw, resolvedRoot string, prospective *pathidenti
 		return "", false, &rerrors.RepoBoundaryError{Path: raw, RepoRoot: resolvedRoot}
 	}
 	// Convert OS-native to POSIX
-	posix := filepath.ToSlash(rel)
+	posix := pathidentity.CanonicalSpelling(filepath.ToSlash(rel))
 	if posix == "." {
 		return "", false, nil
 	}

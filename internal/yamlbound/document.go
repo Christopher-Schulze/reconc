@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 	rerrors "reconc.dev/reconc/internal/errors"
@@ -38,7 +39,7 @@ func DecodeMapping(body []byte, context string) (*yaml.Node, map[string]interfac
 	if err := decoder.Decode(&document); err == io.EOF {
 		return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}, map[string]interface{}{}, nil
 	} else if err != nil {
-		return nil, nil, &rerrors.RuleValidationError{Message: "invalid yaml in " + context, Cause: err}
+		return nil, nil, &rerrors.RuleValidationError{Message: "invalid yaml in " + context + syntaxHint(err), Cause: err}
 	}
 	var trailing yaml.Node
 	if err := decoder.Decode(&trailing); err != io.EOF {
@@ -69,6 +70,19 @@ func DecodeMapping(body []byte, context string) (*yaml.Node, map[string]interfac
 		return nil, nil, &rerrors.RuleValidationError{Message: "expected a YAML mapping in " + context}
 	}
 	return document.Content[0], mapping, nil
+}
+
+// syntaxHint explains the three slips behind most syntax errors of a policy.
+func syntaxHint(err error) string {
+	switch text := err.Error(); {
+	case strings.Contains(text, "did not find expected alphabetic or numeric character"):
+		return ` (put a value that starts with "*" or "&" in quotes)`
+	case strings.Contains(text, "mapping values are not allowed"):
+		return ` (put a text that contains ": " in quotes)`
+	case strings.Contains(text, "found character that cannot start any token"):
+		return " (indent with spaces, not with tabs, and put a value that starts with \"@\", \"`\" or \"%\" in quotes)"
+	}
+	return ""
 }
 
 func walkRaw(node *yaml.Node, depth int, limit *bounds, context string) error {

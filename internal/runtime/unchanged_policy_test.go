@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -114,6 +117,65 @@ func TestTheStoredLockfileCountsWhileItsRulesAreCurrent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A compile refuses mistakes that earlier versions let through. A policy with
+// one of them stays enforced after an update; only the next refresh names it.
+func TestAPolicyCompiledBeforeStaysEnforcedDespiteAMistake(t *testing.T) {
+	for name, test := range map[string]struct{ config, mistaken, sound, refusal, write string }{
+		"pattern that matches no file": {
+			"rules:\n  - {id: dead, kind: deny_write, mode: block, paths: ['./x/**'], message: m}\n  - {id: r, kind: deny_write, mode: block, paths: ['gen/**'], message: m}\n",
+			"./x/**", "x/**", `write "x/**"`, "gen/a.go"},
+		"missing include": {
+			"include: ['rules/none.yml']\nrules:\n  - {id: r, kind: deny_write, mode: block, paths: ['gen/**'], message: m}\n",
+			"rules/none.yml", "rules/none*.yml", "rules/none.yml does not exist", "gen/a.go"},
+		"rule outside of its scope": {
+			"scopes:\n  - paths: ['src/**']\n    rules:\n      - {id: r, kind: deny_write, mode: block, paths: ['gen/**'], message: m}\n",
+			"'gen/**'", "'src/gen/**'", "no file in common", "gen/a.go"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withRECONCHome(t)
+			repo := t.TempDir()
+			lockPolicyOfEarlierVersion(t, repo, test.config, test.mistaken, test.sound)
+			report, err := NewEvaluator().CheckRepoPolicy(repo, ExecutionInputs{ReadPaths: []string{"src/a.go"}, WritePaths: []string{test.write}})
+			if err != nil || report.Decision != DecisionBlock {
+				t.Fatalf("the policy is not enforced: %+v %v", report, err)
+			}
+			if _, err := compiler.CompileRepoPolicy(repo, "test"); err == nil || !strings.Contains(err.Error(), test.refusal) {
+				t.Fatalf("the mistake compiles: %v", err)
+			}
+		})
+	}
+}
+
+// lockPolicyOfEarlierVersion writes a policy and the lockfile that an earlier
+// version compiled from it. This version refuses the mistaken text, so the
+// lockfile is compiled with the sound one and then changed.
+func lockPolicyOfEarlierVersion(t *testing.T, repo, config, mistaken, sound string) {
+	t.Helper()
+	writeFile(t, repo, ".reconc.yml", strings.Replace(config, mistaken, sound, 1))
+	if _, err := compiler.CompileRepoPolicy(repo, "0.13.0"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, repo, ".reconc.yml", config)
+	rewriteLockfileWithDigest(t, repo, func(p map[string]interface{}) {
+		rules, err := json.Marshal(p["rules"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		quoted := strings.NewReplacer("'", `"`)
+		rules = []byte(strings.Replace(string(rules), quoted.Replace(sound), quoted.Replace(mistaken), 1))
+		if err := json.Unmarshal(rules, new(interface{})); err != nil {
+			t.Fatal(err)
+		}
+		p["rules"] = json.RawMessage(rules)
+		for _, item := range p["sources"].([]interface{}) {
+			if source := item.(map[string]interface{}); source["path"] == ".reconc.yml" {
+				source["content_sha256"] = fmt.Sprintf("%x", sha256.Sum256([]byte(config)))
+			}
+		}
+		p["source_digest"] = serializedSourceDigest(t, p)
+	})
 }
 
 // A user preset stands before the bundled one of the same name. When it is gone,

@@ -2,6 +2,7 @@ package assurance
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"reconc.dev/reconc/internal/policy"
@@ -56,43 +57,66 @@ func newEvaluation(repoRoot string, inputs Inputs, workers int) (*Evaluation, er
 func (evaluation *Evaluation) Evaluate(gates []policy.AssuranceGate) ([]Finding, error) {
 	evaluation.state.budget = newScanBudget()
 	findings := []Finding{}
+	reported := map[string]bool{}
 	for _, gate := range gates {
-		gateFindings, err := evaluation.evaluate(gate)
+		gateFindings, unowned, err := evaluation.evaluate(gate)
 		if err != nil {
 			return nil, err
 		}
 		findings = append(findings, gateFindings...)
+		if key := strings.Join(append(unowned, gate.ApplicableIf...), "\x00"); len(unowned) > 0 && !reported[key] {
+			reported[key] = true
+			findings = append(findings, unownedSourcesFinding(gate, unowned))
+		}
 	}
 	return limitFindings(findings), nil
 }
 
-func (evaluation *Evaluation) evaluate(gate policy.AssuranceGate) ([]Finding, error) {
+// unownedSourcesFinding reports changed sources that no module owns. A gate that
+// needs a module cannot judge them, and the rule must say so instead of
+// passing.
+func unownedSourcesFinding(gate policy.AssuranceGate, unowned []string) Finding {
+	shown := unowned[:min(len(unowned), 3)]
+	names := strings.Join(shown, ", ")
+	if len(shown) < len(unowned) {
+		names += fmt.Sprintf(" and %d more", len(unowned)-len(shown))
+	}
+	manifests := strings.Join(gate.ApplicableIf, " or ")
+	return Finding{
+		GateID: gate.ID, Paths: unowned,
+		Message:     fmt.Sprintf("%s is covered by no module with %s, so no gate can judge it", names, manifests),
+		Remediation: fmt.Sprintf("Move %s into a module, or give its directory %s.", names, manifests),
+	}
+}
+
+func (evaluation *Evaluation) evaluate(gate policy.AssuranceGate) (findings []Finding, unowned []string, err error) {
 	if len(gate.ApplicableIf) > 0 && !evaluation.detected {
 		detection, err := detectModuleRoots(evaluation.root)
 		if err != nil {
-			return nil, fmt.Errorf("detect assurance module roots: %w", err)
+			return nil, nil, fmt.Errorf("detect assurance module roots: %w", err)
 		}
 		evaluation.detection, evaluation.detected = detection, true
 	}
-	scopes, moduleAware, err := selectModuleScopes(evaluation.root, evaluation.detection, gate, evaluation.inputs.ChangedPaths)
+	scopes, unowned, moduleAware, err := selectModuleScopes(evaluation.root, evaluation.detection, gate, evaluation.inputs.ChangedPaths)
 	if err != nil {
-		return nil, fmt.Errorf("assurance gate %s module scope: %w", gate.ID, err)
+		return nil, nil, fmt.Errorf("assurance gate %s module scope: %w", gate.ID, err)
 	}
 	if moduleAware {
-		return evaluation.evaluateScopes(gate, scopes)
+		findings, err := evaluation.evaluateScopes(gate, scopes)
+		return findings, unowned, err
 	}
 	applies, err := evaluation.state.applies(evaluation.root, gate.ApplicableIf)
 	if err != nil {
-		return nil, fmt.Errorf("assurance gate %s applicability: %w", gate.ID, err)
+		return nil, nil, fmt.Errorf("assurance gate %s applicability: %w", gate.ID, err)
 	}
 	if !applies {
-		return nil, nil
+		return nil, nil, nil
 	}
-	findings, err := evaluateGate(evaluation.root, gate, evaluation.inputs, evaluation.state, nil)
+	findings, err = evaluateGate(evaluation.root, gate, evaluation.inputs, evaluation.state, nil)
 	if err != nil {
-		return nil, fmt.Errorf("assurance gate %s: %w", gate.ID, err)
+		return nil, nil, fmt.Errorf("assurance gate %s: %w", gate.ID, err)
 	}
-	return findings, nil
+	return findings, nil, nil
 }
 
 func (evaluation *Evaluation) evaluateScopes(gate policy.AssuranceGate, scopes []moduleScope) ([]Finding, error) {

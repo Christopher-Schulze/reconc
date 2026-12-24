@@ -15,6 +15,7 @@ import (
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/commandproof"
 	"reconc.dev/reconc/internal/jsonhash"
+	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/tasklifecycle"
 )
@@ -318,7 +319,7 @@ func completionFreshnessStates(root string, files []stopPolicyFreshFile, now tim
 		resolved, err := resolveStopPolicyInputPath(root, fresh.Path)
 		if err == nil {
 			if info, statErr := os.Stat(resolved); statErr == nil && info.Mode().IsRegular() {
-				state.Expired = now.Sub(info.ModTime()) > time.Duration(fresh.MaxAgeHours)*time.Hour
+				state.Expired = now.Sub(info.ModTime()) > policy.AgeLimit(fresh.MaxAgeHours)
 			}
 		}
 		states = append(states, state)

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/action"
+	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -48,7 +49,7 @@ const (
 // valid patterns outside that explicit bound retain their validated source
 // and use doublestar's unchecked matcher safely.
 func CompilePathMatcher(pattern string) (CompiledPathMatcher, error) {
-	normalized := strings.TrimSpace(pattern)
+	normalized := pathidentity.CanonicalSpelling(strings.TrimSpace(pattern))
 	if !doublestar.ValidatePattern(normalized) {
 		return CompiledPathMatcher{}, doublestar.ErrBadPattern
 	}
@@ -238,7 +239,7 @@ func MatchPath(pattern, path string) (bool, error) {
 	// Patterns are configuration text, so surrounding whitespace is
 	// normalized. Path bytes are evidence and must remain verbatim: leading
 	// and trailing spaces are legal POSIX filename characters.
-	p := strings.TrimSpace(pattern)
+	p := pathidentity.CanonicalSpelling(strings.TrimSpace(pattern))
 	// doublestar.Match validates lazily and can return a plain miss before it
 	// reaches a malformed suffix. Validate the complete policy pattern first so
 	// dynamic and compiled paths reject exactly the same grammar.

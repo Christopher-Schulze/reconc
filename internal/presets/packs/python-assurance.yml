@@ -24,7 +24,7 @@ rules:
   - id: preset-python-assurance
     kind: require_assurance
     mode: warn
-    when_paths: ["**/*.py", "pyproject.toml", "requirements.txt", "setup.cfg", "setup.py"]
+    when_paths: ["**/*.py", "**/pyproject.toml", "**/requirements.txt", "**/setup.cfg", "**/setup.py"]
     message: Python changes require module-scoped current test evidence and shipped-source hygiene.
     assurance:
       - id: python-tests

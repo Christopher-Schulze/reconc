@@ -82,6 +82,10 @@ type ExecutionInputs struct {
 	// Challenges answers for rules that require a challenge. It is nil on
 	// routes that do not judge the worktree, which then do not ask.
 	Challenges ChallengeSource `json:"-"`
+
+	// everyWrite is the complete write set while WritePaths holds only the
+	// writes inside of the scope of the rule under evaluation.
+	everyWrite []string
 }
 
 // includingCommitted adds the committed writes to the judged ones.

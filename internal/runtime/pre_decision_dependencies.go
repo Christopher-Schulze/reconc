@@ -88,7 +88,7 @@ func (e *CompiledPolicyEvaluator) PreDecisionDependencies(
 	collector := newPreDecisionDependencyCollector()
 	for _, ruleIndex := range ruleIndexes {
 		rule := &plan.rules[ruleIndex]
-		scopeMatched, scopeErr := ruleScopeMatchesWithMatchers(ctx.matchers, rule, normalized.inputs)
+		scoped, scopeMatched, scopeErr := inputsInRuleScope(ctx.matchers, rule, normalized.inputs)
 		if scopeErr != nil {
 			return PreDecisionDependencyPlan{}, scopeErr
 		}
@@ -96,7 +96,7 @@ func (e *CompiledPolicyEvaluator) PreDecisionDependencies(
 			continue
 		}
 		if rule.Kind.IsComposite() {
-			if err := collectPreDecisionCompositeDependencies(ctx, rule, normalized.inputs, phase, collector); err != nil {
+			if err := collectPreDecisionCompositeDependencies(ctx, rule, scoped, phase, collector); err != nil {
 				return PreDecisionDependencyPlan{}, err
 			}
 			continue

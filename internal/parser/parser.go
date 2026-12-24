@@ -99,7 +99,7 @@ func parseRuleDocumentsWithDecoder(bundle *ingest.SourceBundle, decode sourceDoc
 		if err := validateRuleDocumentBounds(src, doc, len(rules)); err != nil {
 			return nil, err
 		}
-		if err := validateDocumentFields(src, doc); err != nil {
+		if err := validateDocumentFields(src, document); err != nil {
 			return nil, err
 		}
 
@@ -115,7 +115,7 @@ func parseRuleDocumentsWithDecoder(bundle *ingest.SourceBundle, decode sourceDoc
 				dm := policy.Mode(strings.TrimSpace(dmStr))
 				if !dm.Valid() {
 					return nil, &rerrors.RuleValidationError{
-						Message: "invalid default_mode: " + dmStr,
+						Message: "invalid default_mode '" + dmStr + "' in " + src.Path + "; valid are observe, warn, block and fix",
 					}
 				}
 				defaultMode = dm
@@ -141,7 +141,7 @@ func parseRuleDocumentsWithDecoder(bundle *ingest.SourceBundle, decode sourceDoc
 			}
 		}
 
-		coerced, err := coerceRules(src, doc, templateCache)
+		coerced, err := coerceRules(src, document, templateCache)
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +159,7 @@ func parseRuleDocumentsWithDecoder(bundle *ingest.SourceBundle, decode sourceDoc
 		// path filter. We expand them into normal rules carrying
 		// ScopePaths/ScopeID so the runtime can pre-filter by scope
 		// without a new evaluator code path.
-		scoped, err := coerceScopes(src, doc, templateCache)
+		scoped, err := coerceScopes(src, document, templateCache)
 		if err != nil {
 			return nil, err
 		}
@@ -314,10 +314,10 @@ func mcpStringList(mapping map[string]interface{}, field, context, sourcePath st
 // hold per-subtree rules without users writing per-rule path filters.
 func coerceScopes(
 	src policy.PolicySource,
-	doc map[string]interface{},
+	document *parserSourceDocument,
 	templateCache *templateSnapshot,
 ) ([]policy.Rule, error) {
-	rawScopes, ok := doc["scopes"]
+	rawScopes, ok := document.mapping["scopes"]
 	if !ok || rawScopes == nil {
 		return nil, nil
 	}
@@ -372,7 +372,7 @@ func coerceScopes(
 			}
 			rule, err := validateRuleItem(rmap, src, j, templateCache)
 			if err != nil {
-				return nil, err
+				return nil, atRule(src, document.root, err, "scopes", i, "rules", j)
 			}
 			rule.ScopePaths = append([]string(nil), paths...)
 			rule.ScopeID = scopeID
@@ -387,10 +387,10 @@ func coerceScopes(
 // source provenance attached.
 func coerceRules(
 	src policy.PolicySource,
-	doc map[string]interface{},
+	document *parserSourceDocument,
 	templateCache *templateSnapshot,
 ) ([]policy.Rule, error) {
-	rawRules, ok := doc["rules"]
+	rawRules, ok := document.mapping["rules"]
 	if !ok || rawRules == nil {
 		return nil, nil
 	}
@@ -410,7 +410,7 @@ func coerceRules(
 		}
 		rule, err := validateRuleItem(mapping, src, i, templateCache)
 		if err != nil {
-			return nil, err
+			return nil, atRule(src, document.root, err, "rules", i)
 		}
 		out = append(out, rule)
 	}
@@ -458,7 +458,7 @@ func validateRuleItem(
 	kind := policy.Kind(strings.TrimSpace(kindStr))
 	if !kind.Valid() {
 		return policy.Rule{}, &rerrors.RuleValidationError{
-			Message: "unknown rule kind: " + string(kind) + " (rule '" + id + "')",
+			Message: "unknown rule kind '" + string(kind) + "' (rule '" + id + "'); " + oneOf(string(kind), kindNames()),
 		}
 	}
 	if kind != policy.KindRequireAssurance {
@@ -492,7 +492,7 @@ func validateRuleItem(
 		mode = policy.Mode(strings.TrimSpace(mStr))
 		if !mode.Valid() {
 			return policy.Rule{}, &rerrors.RuleValidationError{
-				Message: "invalid rule mode: " + mStr + " (rule '" + id + "')",
+				Message: "invalid rule mode '" + mStr + "' (rule '" + id + "'); valid are observe, warn, block and fix",
 			}
 		}
 	}
@@ -1079,6 +1079,9 @@ func parseCheckWithSource(item map[string]interface{}, ruleID, listKey, sourcePa
 			return policy.Check{}, &rerrors.RuleValidationError{
 				Message: "rule '" + ruleID + "' field '" + listKey + "[" + strconv.Itoa(index) + "].paths' is required",
 			}
+		}
+		if err := validateGlobPatterns(paths, "rule '"+ruleID+"' field '"+listKey+"["+strconv.Itoa(index)+"].paths' in "+sourcePath); err != nil {
+			return policy.Check{}, err
 		}
 		check.Paths = paths
 

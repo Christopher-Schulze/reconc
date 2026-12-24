@@ -10,7 +10,7 @@ pack:
   stacks: ["go"]
   capabilities:
     - id: go-live-verification
-      inputs: ["**/*.go", "go.mod", "go.sum"]
+      inputs: ["**/*.go", "**/go.mod", "**/go.sum"]
       evidence: ["command-success"]
       rules: ["preset-go-assurance"]
     - id: go-network-boundary
@@ -35,7 +35,7 @@ rules:
   - id: preset-go-assurance
     kind: require_assurance
     mode: warn
-    when_paths: ["**/*.go", "go.mod", "go.sum"]
+    when_paths: ["**/*.go", "**/go.mod", "**/go.sum"]
     message: Go changes require canonical formatting, module-scoped current verification, and guarded network/process sites.
     assurance:
       - id: go-live
