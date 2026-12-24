@@ -85,11 +85,11 @@ func (e *CompiledPolicyEvaluator) ExpectsCommandSuccess(repoRoot, command string
 		}
 		expected := normalizeExpectedCommands(commands, repoRoot)
 		return successfulCommandMatchesExpected(normalized, expected, match) ||
-			successfulCommandMatchesExpected(stripped, expected, match)
+			singleCommandMatchesExpected(stripped, expected, match)
 	}
 	for _, rule := range e.plan.rules {
 		if rule.Kind == policy.KindRequireCommandSuccess && (expects(rule.Commands, rule.CommandMatch) ||
-			rule.Cover != "" && stackdetect.RunsPackageTests(stripped)) {
+			rule.Cover != "" && stackdetect.RunsPackageTests(normalized)) {
 			return true
 		}
 		for index := range rule.Checks {

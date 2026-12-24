@@ -26,7 +26,7 @@ func ProvesCommandRule(repoRoot string, rule policy.Rule, command string) bool {
 	expected := normalizeExpectedCommands(rule.Commands, repoRoot)
 	normalized := normalizeCommandSemantics(command, repoRoot)
 	return normalized != "" && (successfulCommandMatchesExpected(normalized, expected, rule.CommandMatch) ||
-		successfulCommandMatchesExpected(stripTrailingRedirects(normalized), expected, rule.CommandMatch))
+		singleCommandMatchesExpected(stripTrailingRedirects(normalized), expected, rule.CommandMatch))
 }
 
 // WorkspaceTestCommand returns the command that tests the workspace packages

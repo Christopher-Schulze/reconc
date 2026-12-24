@@ -16,6 +16,13 @@ type Call struct {
 	// Text is the call as written, with its redirects and without the
 	// variables in front of it.
 	Text string
+	// Alone means that no other step of the command line can have failed.
+	Alone bool
+	// Enclosed means that steps before and after the call may exchange files,
+	// as in `git stash && go test && git stash pop`. Then neither the content
+	// before the command line nor the one after it is what the call saw.
+	Enclosed bool
+	step     int
 }
 
 // testEnvironment names variables that tests commonly get and that do not
@@ -43,29 +50,35 @@ func SuccessfulCalls(command string) []Call {
 	}
 	walk := callWalk{source: command, directory: "."}
 	walk.statements(file.Stmts)
+	if walk.lost {
+		walk.steps = append(walk.steps, false)
+	}
+	for index := range walk.calls {
+		call := &walk.calls[index]
+		call.Alone = len(walk.steps) == 1
+		call.Enclosed = slices.Contains(walk.steps[:call.step], false) && slices.Contains(walk.steps[call.step+1:], false)
+	}
 	return walk.calls
 }
 
-// SuccessfulCommands returns each call that must have succeeded when the whole
-// command line did, as the command line it would be alone.
-func SuccessfulCommands(command string) []string {
-	calls := SuccessfulCalls(command)
-	commands := make([]string, 0, len(calls))
-	for _, call := range calls {
-		if call.Directory == "." {
-			commands = append(commands, call.Text)
-			continue
-		}
-		if directory, err := syntax.Quote(call.Directory, syntax.LangPOSIX); err == nil {
-			commands = append(commands, "cd "+directory+" && "+call.Text)
-		}
+// CommandLine spells the call as the command line it would be alone.
+func (call Call) CommandLine() string {
+	if call.Directory == "." {
+		return call.Text
 	}
-	return commands
+	directory, err := syntax.Quote(call.Directory, syntax.LangPOSIX)
+	if err != nil {
+		return ""
+	}
+	return "cd " + directory + " && " + call.Text
 }
 
 type callWalk struct {
-	source    string
-	calls     []Call
+	source string
+	calls  []Call
+	// steps says for each step in order whether it is known not to exchange
+	// files. A change of the directory is no step.
+	steps     []bool
 	directory string
 	// lost is true after a step whose directory or outcome is unknown.
 	lost bool
@@ -94,13 +107,21 @@ func (walk *callWalk) statement(statement *syntax.Stmt) {
 		// The parts of a pipeline cannot change the directory. After || it is
 		// unknown which side ran.
 		walk.lost = command.Op != syntax.Pipe && command.Op != syntax.PipeAll
+		walk.steps = append(walk.steps, steady(statement))
 	case *syntax.Subshell:
-		inner := callWalk{source: walk.source, directory: walk.directory}
+		inner := callWalk{source: walk.source, directory: walk.directory, steps: walk.steps}
 		inner.statements(command.Stmts)
-		walk.calls = append(walk.calls, inner.calls...)
+		walk.calls, walk.steps = append(walk.calls, inner.calls...), inner.steps
+		if inner.lost || slices.ContainsFunc(statement.Redirs, unsteadyRedirect) {
+			walk.steps = append(walk.steps, false)
+		}
 	case *syntax.Block:
 		walk.statements(command.Stmts)
+		if slices.ContainsFunc(statement.Redirs, unsteadyRedirect) {
+			walk.steps = append(walk.steps, false)
+		}
 	case *syntax.CallExpr:
+		walk.steps = append(walk.steps, steady(statement))
 		walk.call(command, statement.End().Offset())
 	default:
 		walk.lost = true
@@ -124,6 +145,7 @@ func (walk *callWalk) call(call *syntax.CallExpr, end uint) {
 		return
 	}
 	if activatesEnvironment(words) && len(call.Assigns) == 0 {
+		walk.steps = walk.steps[:len(walk.steps)-1]
 		return
 	}
 	if changesShellState(words) {
@@ -136,6 +158,7 @@ func (walk *callWalk) call(call *syntax.CallExpr, end uint) {
 			return
 		}
 		walk.directory = path.Join(walk.directory, words[1])
+		walk.steps = walk.steps[:len(walk.steps)-1]
 		return
 	}
 	for _, assignment := range call.Assigns {
@@ -144,7 +167,7 @@ func (walk *callWalk) call(call *syntax.CallExpr, end uint) {
 		}
 	}
 	text := walk.source[call.Args[0].Pos().Offset():end]
-	walk.calls = append(walk.calls, Call{Directory: walk.directory, Words: words, Text: text})
+	walk.calls = append(walk.calls, Call{Directory: walk.directory, Words: words, Text: text, step: len(walk.steps) - 1})
 }
 
 // activatesEnvironment recognizes the activation of a Python environment in the

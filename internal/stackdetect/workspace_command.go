@@ -20,22 +20,23 @@ func RunsPackageTests(command string) bool {
 
 // Covered returns the packages whose whole test suite ran if the command
 // succeeded. known is false when no part of the command has a known meaning; a
-// custom script can test everything or nothing.
-func (workspace Workspace) Covered(command string) (covered PackageSet, known bool) {
-	covered = PackageSet{}
+// custom script can test everything or nothing. alone is false when another
+// step of the command line can have failed instead.
+func (workspace Workspace) Covered(command string) (covered PackageSet, known, alone bool) {
+	covered, alone = PackageSet{}, true
 	for _, call := range shellcommand.SuccessfulCalls(command) {
 		selection, understood := parseTestCall(call)
-		if !understood {
+		if !understood || call.Enclosed {
 			continue
 		}
-		known = true
+		known, alone = true, alone && call.Alone
 		for number, one := range workspace.Packages {
 			if one.Stack == selection.stack && workspace.selects(selection, one) {
 				covered[number] = true
 			}
 		}
 	}
-	return covered, known
+	return covered, known, alone
 }
 
 // testCall is what one test command selects.

@@ -123,10 +123,13 @@ func coveredPackages(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs
 		result := &evidence.results[index]
 		stripped := stripTrailingRedirects(result.normalized)
 		own := successfulCommandMatchesExpected(result.normalized, expected, rule.CommandMatch) ||
-			successfulCommandMatchesExpected(stripped, expected, rule.CommandMatch)
-		covered, known := graph.Covered(stripped)
-		if !known && !own {
+			singleCommandMatchesExpected(stripped, expected, rule.CommandMatch)
+		covered, known, alone := graph.Covered(result.normalized)
+		switch {
+		case !known && !own:
 			continue
+		case !known:
+			_, alone = provenTests(result.normalized, stripped, expected)
 		}
 		stale := stackdetect.PackageSet{}
 		if result.content == nil {
@@ -148,7 +151,8 @@ func coveredPackages(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs
 			}
 		}
 		passed := result.outcome == CommandOutcomeSuccess
-		if own && len(stale) == 0 {
+		// The failure of a chain does not say that its tests failed.
+		if own && len(stale) == 0 && (passed || alone) {
 			runs.whole = passed
 		}
 		for number := range graph.Packages {
@@ -160,7 +164,9 @@ func coveredPackages(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs
 				runs.passed[number] = true
 				delete(runs.failed, number)
 			} else {
-				delete(runs.passed, number)
+				if alone {
+					delete(runs.passed, number)
+				}
 				runs.failed[number] = result.raw
 			}
 		}

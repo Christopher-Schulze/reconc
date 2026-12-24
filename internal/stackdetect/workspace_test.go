@@ -162,12 +162,14 @@ func TestWorkspaceCommandCoverage(t *testing.T) {
 		{goWorkspaceFiles, "go test ./core", ""},
 		{goWorkspaceFiles, "cd core && go test ./...", "example.com/core"},
 		{goWorkspaceFiles, "cd core && go test -run One ./...", "?"},
+		{goWorkspaceFiles, "go vet work && go test work && git push", everything},
+		{goWorkspaceFiles, "git stash && go test work", everything},
 	} {
 		graph, err := LoadWorkspace(writeWorkspace(t, test.files), ".", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		covered, known := graph.Covered(test.command)
+		covered, known, _ := graph.Covered(test.command)
 		got := strings.Join(graph.Names(covered), " ")
 		if len(covered) == len(graph.Packages) {
 			got = everything
@@ -180,6 +182,18 @@ func TestWorkspaceCommandCoverage(t *testing.T) {
 		}
 		if RunsPackageTests(test.command) != known {
 			t.Errorf("%s: the hook and the evaluation disagree", test.command)
+		}
+	}
+	graph, err := LoadWorkspace(writeWorkspace(t, goWorkspaceFiles), ".", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if covered, known, _ := graph.Covered("git stash && go test work && git stash pop"); known || len(covered) > 0 {
+		t.Errorf("tests of other content cover %v", graph.Names(covered))
+	}
+	for command, want := range map[string]bool{"go test work": true, "cd core && go test ./...": true, "go test work && git push": false} {
+		if _, _, alone := graph.Covered(command); alone != want {
+			t.Errorf("%s alone = %t, want %t", command, alone, want)
 		}
 	}
 }
@@ -213,7 +227,7 @@ func TestWorkspaceTestCommandCoversWhatItNames(t *testing.T) {
 		}
 		affected, _ := graph.Affected(test.paths)
 		command := graph.TestCommand(affected)
-		covered, known := graph.Covered(command)
+		covered, known, _ := graph.Covered(command)
 		if command != test.want || !known || !slices.Equal(graph.Names(covered), graph.Names(affected)) {
 			t.Errorf("command = %q covering %v, want %q covering %v", command, graph.Names(covered), test.want, graph.Names(affected))
 		}

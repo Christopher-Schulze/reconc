@@ -181,7 +181,7 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 		proves := result.normalized
 		if !successfulCommandMatchesExpected(proves, normalizedExpected, match) {
 			proves = result.stripped
-			if !successfulCommandMatchesExpected(proves, normalizedExpected, match) {
+			if !singleCommandMatchesExpected(proves, normalizedExpected, match) {
 				continue
 			}
 		}
@@ -355,7 +355,7 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 	normalizedExpected := ctx.commandCache.normalizedExpectedCommands(expected, ctx.repoRoot)
 	matches := func(command string) bool {
 		return successfulCommandMatchesExpected(command, normalizedExpected, match) ||
-			successfulCommandMatchesExpected(stripTrailingRedirects(command), normalizedExpected, match)
+			singleCommandMatchesExpected(stripTrailingRedirects(command), normalizedExpected, match)
 	}
 	for _, command := range inputs.UnfinishedCommands {
 		if matches(normalizeCommandSemantics(command, ctx.repoRoot)) {
@@ -371,6 +371,11 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 			}
 			if tested, _, piped := strings.Cut(result.normalized, " | "); piped && result.epoch >= minimumEpoch && matches(tested) {
 				return fmt.Sprintf("%s ran, but the pipe hides whether it passed.", quote(result.raw)), nil
+			}
+			if result.outcome == CommandOutcomeSuccess && result.epoch >= minimumEpoch && slices.ContainsFunc(chainParts(result.normalized), func(part chainPart) bool {
+				return part.enclosed && singleCommandMatchesExpected(part.command, normalizedExpected, match)
+			}) {
+				return fmt.Sprintf("%s passed, but the steps around the tests may have exchanged files, so nobody knows which content passed.", quote(result.raw)), nil
 			}
 			continue
 		}
@@ -432,40 +437,51 @@ func provenTests(command, text string, expected []string) (tests string, attribu
 	if tests = runs(command); tests != "" {
 		return tests, true
 	}
-	parts := chainParts(command)
-	for _, part := range parts {
-		if tests = runs(part); tests != "" {
-			return tests, len(parts) == 1
+	for _, part := range chainParts(command) {
+		if tests = runs(part.command); tests != "" && !part.enclosed {
+			return tests, part.alone
 		}
 	}
 	return text, true
 }
 
+// chainPart is one command of a command line.
+type chainPart struct {
+	command string
+	// alone and enclosed are what shellcommand.Call says about it.
+	alone, enclosed bool
+}
+
 // chainParts returns the commands that succeeded when command did, if it is more
 // than one plain command.
-func chainParts(command string) []string {
+func chainParts(command string) []chainPart {
 	if !strings.ContainsAny(command, "&=") {
 		return nil
 	}
-	parts := shellcommand.SuccessfulCommands(command)
-	for index, part := range parts {
-		parts[index] = stripTrailingRedirects(part)
+	calls := shellcommand.SuccessfulCalls(command)
+	parts := make([]chainPart, len(calls))
+	for index, call := range calls {
+		parts[index] = chainPart{command: stripTrailingRedirects(call.CommandLine()), alone: call.Alone, enclosed: call.Enclosed}
 	}
 	return parts
 }
 
 // successfulCommandMatchesExpected reports whether a success of command is one
 // of an expected command. A chain joined by && succeeds only when each of its
-// commands did, and a variable such as CI in front of one selects no test.
+// commands did, and a variable such as CI in front of one selects no test. What
+// passed between steps that may exchange files proves no content.
 func successfulCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {
 	if singleCommandMatchesExpected(command, expected, match) {
 		return true
 	}
-	return slices.ContainsFunc(chainParts(command), func(part string) bool {
-		return singleCommandMatchesExpected(part, expected, match)
+	return slices.ContainsFunc(chainParts(command), func(part chainPart) bool {
+		return !part.enclosed && singleCommandMatchesExpected(part.command, expected, match)
 	})
 }
 
+// singleCommandMatchesExpected is the same for one command. Only its text may
+// come without the redirects at its end: in a chain they tell what the last
+// step writes.
 func singleCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {
 	for _, candidate := range expected {
 		if command == candidate || shellcommand.RunsSameTests(command, candidate) ||

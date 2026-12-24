@@ -33,6 +33,25 @@ func TestASuccessfulChainProvesEachOfItsCalls(t *testing.T) {
 		{"source ./env.sh && pytest", "pytest", false},
 		{"PATH=/tmp npm test", "npm test", false},
 		{"echo 'a && npm test'", "npm test", false},
+		// The steps before the tests, or those after them, leave the files alone.
+		{"git stash && npm test", "npm test", true},
+		{"npm test && git stash pop", "npm test", true},
+		{"./gen.sh && npm test && git add -A && git commit -m \"$(cat <<'EOF'\nwork\nEOF\n)\"", "npm test", true},
+		{"npx tsc --noEmit && npm test && npx eslint .", "npm test", true},
+		{"docker compose up -d && npm test && docker compose down", "npm test", true},
+		{"npm run build > /tmp/build.log 2>&1 && npm test && rm out.txt", "npm test", true},
+		{"./gen.sh > /tmp/gen.log && npm test && npm run lint 2>&1 | tail -5", "npm test", true},
+		{"./gen.sh && npm test && npm run lint | tee a.js", "npm test", false},
+		// Otherwise nobody observed the content that passed.
+		{"git stash && npm test && git stash pop", "npm test", false},
+		{"git -C . stash -q && npm run lint && npm test && git stash pop -q", "npm test", false},
+		{"(git stash) && npm test && (git stash pop)", "npm test", false},
+		{"cp a.js /tmp/x && git checkout -q a.js && npm test && cp /tmp/x a.js", "npm test", false},
+		{"cat old.js > a.js && npm test && cat new.js > a.js", "npm test", false},
+		{"git stash && npm test && echo $(git stash pop)", "npm test", false},
+		{"git stash | cat && npm test && git stash pop | cat", "npm test", false},
+		{"git stash && npm test && trap 'git stash pop' EXIT", "npm test", false},
+		{"python swap.py && npm test && python swap.py", "npm test", false},
 	} {
 		results := []CommandResult{{Command: test.command, Outcome: CommandOutcomeSuccess}}
 		if got := len(matchingCommandResults(results, []string{test.expected}, CommandOutcomeSuccess, repo)) == 1; got != test.want {
