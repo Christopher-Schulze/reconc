@@ -88,6 +88,29 @@ func TestInitKeepsAnInstalledCLIWhoseReceiptItCannotSee(t *testing.T) {
 	}
 }
 
+// The running build can be callable already, for example from a build directory
+// on PATH. Nothing else is installed, so init installs it as usual.
+func TestInitInstallsARunningBuildThatPATHAlreadyFinds(t *testing.T) {
+	running, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	installDir, linkDir := t.TempDir(), t.TempDir()
+	if err := os.Symlink(running, filepath.Join(linkDir, "reconc")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	t.Setenv("RECONC_INSTALL_DIR", installDir)
+	t.Setenv("RECONC_HOME", t.TempDir())
+	t.Setenv("PATH", installDir+string(os.PathListSeparator)+linkDir)
+	state, err := ensureCurrentUserCLI("init", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(installDir, "reconc")); err != nil || !strings.Contains(state.Notice, "Installed this build") {
+		t.Fatalf("state %+v, installed: %v", state, err)
+	}
+}
+
 // A direct release install keeps its owner: bootstrap never replaces it with
 // the running build implicitly and names the explicit commands instead.
 func TestImplicitReplacementOfADirectInstallIsRefused(t *testing.T) {

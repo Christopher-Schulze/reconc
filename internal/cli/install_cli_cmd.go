@@ -107,7 +107,12 @@ func ensureCurrentUserCLI(command string, version string) (userCLIState, error) 
 		return userCLIState{}, userCLICommandError(command, "inspect user CLI: "+err.Error())
 	}
 	if !status.Current && diagnostic.ResolvedPath != nil {
-		return keptUserCLI(diagnostic), nil
+		if !sameBinary(*diagnostic.ResolvedPath, status.SourcePath) {
+			return keptUserCLI(diagnostic), nil
+		}
+		if status.Installed {
+			return userCLIState{Detail: "the running build is directly callable as reconc; " + status.TargetPath + " is another one and stays unchanged"}, nil
+		}
 	}
 	if !status.Current && status.Installed {
 		return userCLIState{}, userCLICommandError(command, status.TargetPath+" is another Reconc build that PATH does not resolve; it is unchanged. "+
@@ -125,6 +130,13 @@ func ensureCurrentUserCLI(command string, version string) (userCLIState, error) 
 		return userCLIState{Detail: detail}, nil
 	}
 	return userCLIState{}, userCLICommandError(command, "the running Reconc build was installed but is not directly callable from PATH; "+report.Status.NextAction)
+}
+
+// sameBinary reports whether two paths lead to one file.
+func sameBinary(first, second string) bool {
+	one, oneErr := os.Stat(first)
+	other, otherErr := os.Stat(second)
+	return oneErr == nil && otherErr == nil && os.SameFile(one, other)
 }
 
 // userCLIState describes the global CLI that a command found or installed.
