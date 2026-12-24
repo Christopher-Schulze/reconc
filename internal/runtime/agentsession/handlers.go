@@ -144,7 +144,7 @@ func runSessionStartResolved(root string, payloadBytes []byte, runtimeName strin
 	if warning != "" {
 		warnings = append(warnings, warning)
 	}
-	if warning := retentionWarning(retention.RunIfDue(retention.Options{RepoRoot: root, StateRoot: stateRoot(), ActiveSession: payload.SessionID})); warning != "" {
+	if warning := retentionWarning(routineRetention(root, payload.SessionID)); warning != "" {
 		warnings = append(warnings, warning)
 	}
 	return Result{ExitCode: 0, Stderr: strings.Join(warnings, "; ")}
@@ -698,10 +698,20 @@ func runSessionEndResolved(root string, payloadBytes []byte) Result {
 	if err := cleanupSessionStateResolved(root, payload.SessionID); err != nil {
 		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (end, warn): %s", err)}
 	}
-	if warning := retentionWarning(retention.RunIfDue(retention.Options{RepoRoot: root, StateRoot: stateRoot()})); warning != "" {
+	if warning := retentionWarning(routineRetention(root, "")); warning != "" {
 		return Result{ExitCode: 0, Stderr: warning}
 	}
 	return Result{ExitCode: 0}
+}
+
+// routineRetentionLimit is the time a session start or end gives to cleaning
+// up. The next one goes on with what is left.
+const routineRetentionLimit = time.Second
+
+func routineRetention(root, sessionID string) retention.Report {
+	ctx, cancel := context.WithTimeout(hookRequestContext(), routineRetentionLimit)
+	defer cancel()
+	return retention.RunIfDueContext(ctx, retention.Options{RepoRoot: root, StateRoot: stateRoot(), ActiveSession: sessionID})
 }
 
 func retentionWarning(report retention.Report) string {

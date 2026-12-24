@@ -71,7 +71,7 @@ func RunContext(ctx context.Context, options Options) Report {
 	if options.DryRun {
 		return runLockedContext(ctx, options, true)
 	}
-	return withPruneLockContext(ctx, options, func() Report {
+	return withPruneLockContext(ctx, options, true, func() Report {
 		return recordRetentionCompletion(options, runLockedContext(ctx, options, true))
 	})
 }
@@ -82,7 +82,8 @@ func RunIfDue(options Options) Report {
 	return RunIfDueContext(context.Background(), options)
 }
 
-// RunIfDueContext executes a due retention pass under the caller lifecycle.
+// RunIfDueContext executes a due retention pass under the caller lifecycle. A
+// pass that another process is running already is not waited for.
 func RunIfDueContext(ctx context.Context, options Options) Report {
 	options = normalizeOptions(options)
 	if ctx == nil {
@@ -101,11 +102,17 @@ func RunIfDueContext(ctx context.Context, options Options) Report {
 	if options.DryRun {
 		return runLockedContext(ctx, options, false)
 	}
-	return withPruneLockContext(ctx, options, func() Report {
+	return withPruneLockContext(ctx, options, false, func() Report {
 		if !retentionDue(marker, options.Now, options.Policy.Interval) {
 			return emptyReport(options, options.DryRun)
 		}
-		return recordRetentionCompletion(options, runLockedContext(ctx, options, false))
+		report := runLockedContext(ctx, options, false)
+		if ctx.Err() != nil {
+			// Without a completion marker the next pass goes on from here.
+			report.Errors = nil
+			return report
+		}
+		return recordRetentionCompletion(options, report)
 	})
 }
 
@@ -114,7 +121,7 @@ func recordRetentionCompletion(options Options, report Report) Report {
 		return report
 	}
 	marker := retentionMarkerPath(options)
-	if current, ok := readRetentionCompletion(marker); ok && current.After(options.Now) {
+	if current, ok := readRetentionCompletion(marker); ok && current.After(options.Now) && !current.After(time.Now()) {
 		return report
 	}
 	if err := publishRetentionMarker(marker, options.Now); err != nil {
@@ -127,9 +134,11 @@ func retentionMarkerPath(options Options) string {
 	return filepath.Join(ProjectDir(options.StateRoot, options.RepoRoot), retentionMarkerName)
 }
 
+// retentionDue ignores a completion the clock has not reached. It was written
+// while the clock was ahead and would keep retention off until that time.
 func retentionDue(marker string, now time.Time, interval time.Duration) bool {
 	completedAt, ok := readRetentionCompletion(marker)
-	if !ok {
+	if !ok || completedAt.After(time.Now()) {
 		return true
 	}
 	return !now.Before(completedAt) && now.Sub(completedAt) >= interval
@@ -327,6 +336,27 @@ func retentionContextError(options Options, err error) Report {
 	return report
 }
 
+// markerFresh reports whether a pass completed within the interval. A time the
+// clock has not reached yet says nothing.
+func markerFresh(marker string, options Options) bool {
+	info, err := os.Stat(marker)
+	return err == nil && options.Now.Sub(info.ModTime()) < options.Policy.Interval && !info.ModTime().After(time.Now())
+}
+
+// lockPass locks one retention pass. A routine pass does not wait for a pass
+// that another process is running already.
+func lockPass(ctx context.Context, lock *os.File, wait bool) (unlock func() error, busy bool, err error) {
+	if wait {
+		unlock, err = filelock.LockContext(ctx, lock, filelock.DefaultTimeout)
+		return unlock, false, err
+	}
+	unlock, err = filelock.TryLock(lock)
+	if err != nil && filelock.IsContended(err) {
+		return nil, true, nil
+	}
+	return unlock, false, err
+}
+
 func pruneProjectRootsIntervalContext(ctx context.Context, options Options, force bool, report *Report) (ClassReport, bool) {
 	class := ClassReport{Name: "project-state-roots"}
 	if err := ctx.Err(); err != nil {
@@ -334,7 +364,7 @@ func pruneProjectRootsIntervalContext(ctx context.Context, options Options, forc
 		return class, false
 	}
 	if options.DryRun {
-		return pruneProjectRoots(options, report, !force), true
+		return pruneProjectRoots(ctx, options, report, !force), true
 	}
 	if err := privatefs.RepairDirectory(options.StateRoot); err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("create project retention dir: %v", err))
@@ -347,9 +377,11 @@ func pruneProjectRootsIntervalContext(ctx context.Context, options Options, forc
 		return class, false
 	}
 	defer lock.Close()
-	unlock, err := filelock.LockContext(ctx, lock, filelock.DefaultTimeout)
+	unlock, busy, err := lockPass(ctx, lock, force)
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("lock project retention: %v", err))
+	}
+	if err != nil || busy {
 		return class, false
 	}
 	defer func() {
@@ -359,11 +391,15 @@ func pruneProjectRootsIntervalContext(ctx context.Context, options Options, forc
 	}()
 	marker := filepath.Join(options.StateRoot, ".last-project-root-retention")
 	if !force {
-		if info, err := os.Stat(marker); err == nil && options.Now.Sub(info.ModTime()) < options.Policy.Interval {
+		if markerFresh(marker, options) {
 			return class, false
 		}
 	}
-	class = pruneProjectRoots(options, report, !force)
+	class = pruneProjectRoots(ctx, options, report, !force)
+	if ctx.Err() != nil {
+		// Without the marker the next pass goes on from here.
+		return class, true
+	}
 	body := []byte(options.Now.UTC().Format(time.RFC3339Nano) + "\n")
 	if _, err := privatefs.WritePrivateIfChanged(marker, body, 0o600); err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("write project retention marker: %v", err))
@@ -371,7 +407,7 @@ func pruneProjectRootsIntervalContext(ctx context.Context, options Options, forc
 	return class, true
 }
 
-func pruneProjectRoots(options Options, report *Report, preserveRecent bool) ClassReport {
+func pruneProjectRoots(ctx context.Context, options Options, report *Report, preserveRecent bool) ClassReport {
 	class := ClassReport{Name: "project-state-roots"}
 	projects := filepath.Join(options.StateRoot, "projects")
 	entries, err := boundedio.ReadDirNoSymlink(projects, maxRetentionDirectoryEntries)
@@ -388,6 +424,9 @@ func pruneProjectRoots(options Options, report *Report, preserveRecent bool) Cla
 	for _, entry := range entries {
 		if !entry.IsDir() || !isProjectKey(entry.Name()) {
 			continue
+		}
+		if ctx.Err() != nil {
+			return class
 		}
 		path := filepath.Join(projects, entry.Name())
 		info, infoErr := entry.Info()
@@ -444,7 +483,7 @@ func pruneProjectRoots(options Options, report *Report, preserveRecent bool) Cla
 	for _, item := range removable {
 		expired := policy.MaxAge > 0 && options.Now.Sub(item.mtime) > policy.MaxAge
 		exceeds := policy.MaxFiles >= 0 && class.FilesKept >= policy.MaxFiles || policy.MaxBytes >= 0 && class.BytesAfter+item.size > policy.MaxBytes
-		if expired || exceeds {
+		if (expired || exceeds) && ctx.Err() == nil {
 			if removeCandidate(item, options.DryRun, report) {
 				class.FilesDeleted++
 				class.BytesFreed += item.size
@@ -537,9 +576,11 @@ func pruneOwnedTempRootsIntervalContext(ctx context.Context, options Options, fo
 		return class, false
 	}
 	defer lock.Close()
-	unlock, err := filelock.LockContext(ctx, lock, filelock.DefaultTimeout)
+	unlock, busy, err := lockPass(ctx, lock, force)
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("lock global retention: %v", err))
+	}
+	if err != nil || busy {
 		return class, false
 	}
 	defer func() {
@@ -549,7 +590,7 @@ func pruneOwnedTempRootsIntervalContext(ctx context.Context, options Options, fo
 	}()
 	marker := filepath.Join(options.StateRoot, ".last-owned-temp-retention")
 	if !force {
-		if info, err := os.Stat(marker); err == nil && options.Now.Sub(info.ModTime()) < options.Policy.Interval {
+		if markerFresh(marker, options) {
 			return class, false
 		}
 	}
@@ -584,7 +625,7 @@ func normalizeOptions(options Options) Options {
 	return options
 }
 
-func withPruneLockContext(ctx context.Context, options Options, run func() Report) Report {
+func withPruneLockContext(ctx context.Context, options Options, wait bool, run func() Report) Report {
 	if ctx == nil {
 		return retentionContextError(options, errors.New("retention context is required"))
 	}
@@ -598,9 +639,12 @@ func withPruneLockContext(ctx context.Context, options Options, run func() Repor
 		return Report{Errors: []string{fmt.Sprintf("open retention lock: %v", err)}}
 	}
 	defer lock.Close()
-	unlock, err := filelock.LockContext(ctx, lock, filelock.DefaultTimeout)
+	unlock, busy, err := lockPass(ctx, lock, wait)
 	if err != nil {
 		return Report{Errors: []string{fmt.Sprintf("lock retention: %v", err)}}
+	}
+	if busy {
+		return emptyReport(options, options.DryRun)
 	}
 	report := run()
 	if err := unlock(); err != nil {

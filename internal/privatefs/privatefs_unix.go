@@ -51,9 +51,14 @@ func openDirectoryDescriptor(path string) (*os.File, error) {
 }
 
 func validateCurrentUserOwner(info os.FileInfo) error {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat == nil || uint64(stat.Uid) != uint64(os.Geteuid()) {
+	if !OwnedByCurrentUser(info) {
 		return fmt.Errorf("private filesystem object must be owned by the current user")
 	}
 	return nil
+}
+
+// OwnedByCurrentUser reports whether the file belongs to the effective user.
+func OwnedByCurrentUser(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat != nil && uint64(stat.Uid) == uint64(os.Geteuid())
 }

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime"
 )
 
@@ -34,7 +33,7 @@ func runAntigravityPreInvocationResolved(root string, payloadBytes []byte) Resul
 	}); err != nil {
 		return antigravityResult(Result{ExitCode: 0, Stderr: err.Error()}, map[string]interface{}{"injectSteps": []interface{}{}})
 	}
-	retentionStderr := retentionWarning(retention.RunIfDue(retention.Options{RepoRoot: root, StateRoot: stateRoot(), ActiveSession: parsed.SessionID}))
+	retentionStderr := retentionWarning(routineRetention(root, parsed.SessionID))
 	return antigravityResult(Result{ExitCode: 0, Stderr: retentionStderr}, map[string]interface{}{"injectSteps": []interface{}{}})
 }
 

@@ -222,6 +222,10 @@ func validateWindowsSecurityHandleIdentity(file *os.File, securityHandle windows
 	return nil
 }
 
+// OwnedByCurrentUser answers yes, because the information of a file does not
+// name its owner here and every user has a temporary directory of their own.
+func OwnedByCurrentUser(os.FileInfo) bool { return true }
+
 func secureDirectoryDescriptor(file *os.File) error { return secureWindowsHandle(file, true) }
 func secureFileDescriptor(file *os.File) error      { return secureWindowsHandle(file, false) }
 

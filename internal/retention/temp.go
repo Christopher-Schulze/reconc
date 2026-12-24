@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/jsonl"
+	"reconc.dev/reconc/internal/privatefs"
 	"reconc.dev/reconc/internal/repositorycontrol"
 )
 
@@ -188,9 +190,23 @@ func enforceStateTotal(
 	return class
 }
 
+// pruneRepoTemps removes the temporary files that killed processes left in the
+// runtime directory of the repository and in its private state directory.
 func pruneRepoTemps(options Options, report *Report) ClassReport {
 	class := ClassReport{Name: "abandoned-repo-temp"}
-	root := filepath.Join(options.RepoRoot, ".reconc")
+	var candidates []candidate
+	for _, root := range []string{filepath.Join(options.RepoRoot, ".reconc"), ProjectDir(options.StateRoot, options.RepoRoot)} {
+		found, err := abandonedTemps(root)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			report.Errors = append(report.Errors, fmt.Sprintf("walk repo temp root %s: %v", root, err))
+			return class
+		}
+		candidates = append(candidates, found...)
+	}
+	return pruneExpiredCandidates(class, candidates, options.Now, options.Policy.AbandonedTempAge, options.DryRun, report)
+}
+
+func abandonedTemps(root string) ([]candidate, error) {
 	var candidates []candidate
 	visited := 0
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -230,11 +246,7 @@ func pruneRepoTemps(options Options, report *Report) ClassReport {
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		report.Errors = append(report.Errors, fmt.Sprintf("walk repo temp root %s: %v", root, err))
-		return class
-	}
-	return pruneExpiredCandidates(class, candidates, options.Now, options.Policy.AbandonedTempAge, options.DryRun, report)
+	return candidates, err
 }
 
 func pruneOwnedTempRoots(options Options, report *Report) ClassReport {
@@ -255,6 +267,10 @@ func pruneOwnedTempRoots(options Options, report *Report) ClassReport {
 		if err != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("stat owned temp %s: %v", filepath.Join(options.TempRoot, entry.Name()), err))
 			return class
+		}
+		if !ownedByCurrentUser(info) {
+			// Several people can share the temporary directory of a server.
+			continue
 		}
 		size, latest, err := treeSizeAndLatest(filepath.Join(options.TempRoot, entry.Name()), info.ModTime())
 		if err != nil {
@@ -431,8 +447,17 @@ func isOwnedTempName(name string) bool {
 	return strings.HasSuffix(name, ".tmp") || strings.Contains(name, ".tmp.") || strings.HasPrefix(name, ".audit-jsonl-")
 }
 
+// ownedTempRoots are the directories that Reconc and its templates create below
+// the shared temporary directory. A killed process leaves them behind.
+var ownedTempRoots = []string{
+	"reconc-proof-neg-", "reconc-proof-gocache-",
+	"reconc-script-", "reconc-demo-", "reconc-hook-merge-", "reconc-sync-git-objects-",
+}
+
+var ownedByCurrentUser = privatefs.OwnedByCurrentUser
+
 func isOwnedTempRoot(name string) bool {
-	return strings.HasPrefix(name, "reconc-proof-neg-") || strings.HasPrefix(name, "reconc-proof-neg-copy-") || strings.HasPrefix(name, "reconc-proof-gocache-")
+	return slices.ContainsFunc(ownedTempRoots, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
 }
 
 func treeSizeAndLatest(root string, initial time.Time) (int64, time.Time, error) {
