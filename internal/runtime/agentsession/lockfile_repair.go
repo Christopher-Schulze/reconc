@@ -23,9 +23,9 @@ var lockfileRepairSubcommands = map[string]bool{
 	"compile": true,
 }
 
-// The remediation the gate prints must be a command the gate admits. This is
-// the exact invocation form named in that message.
-const lockfileRepairHint = "Run `reconc refresh .` on its own; this gate admits it now, but not piped or chained with other work. Edits of the policy files themselves stay possible"
+// lockfileRepairHint follows an error that asks for the refresh. What the gate
+// prescribes must be what it admits.
+const lockfileRepairHint = "Commands and other edits stay blocked until then: this gate admits `reconc refresh .` on its own, not piped or chained with other work, and edits of the policy files themselves."
 
 // isLockfileError reports whether the failure is the lockfile contract itself
 // rather than a policy violation, so callers can distinguish "policy says no"
@@ -85,7 +85,7 @@ func entersRepositoryRoot(repoRoot string, words []string) bool {
 }
 
 func isLockfileRepairInvocation(repoRoot string, words []string) bool {
-	if len(words) < 2 || !isReconcExecutable(words[0]) || !isVouchedReconcBinary(repoRoot, words[0]) {
+	if len(words) < 2 || !shellcommand.IsReconcExecutable(words[0]) || !isVouchedReconcBinary(repoRoot, words[0]) {
 		return false
 	}
 	for _, word := range words[1:] {
@@ -95,40 +95,6 @@ func isLockfileRepairInvocation(repoRoot string, words []string) bool {
 		return lockfileRepairSubcommands[word]
 	}
 	return false
-}
-
-// isReconcExecutable matches the Reconc CLI under every invocation form the
-// project documents: a bare `reconc` from PATH, a path-qualified wrapper, and
-// the versioned release artifact such as `reconc-0.9.0-darwin-arm64`. Matching
-// the command word alone is not enough, which the reproduction proved when a
-// bare `reconc refresh` was refused identically to a path-qualified binary.
-func isReconcExecutable(token string) bool {
-	base := filepath.Base(strings.TrimSpace(strings.Trim(token, `"'`)))
-	if base == "reconc" || strings.EqualFold(base, "reconc.exe") {
-		return true
-	}
-	if !strings.HasPrefix(base, "reconc-") {
-		return false
-	}
-	// Versioned artifacts are reconc-<version>-<goos>-<goarch>[.exe]; require
-	// the version segment so an arbitrary reconc-prefixed binary does not
-	// inherit the exemption.
-	rest := strings.TrimSuffix(strings.TrimPrefix(base, "reconc-"), ".exe")
-	version, _, found := strings.Cut(rest, "-")
-	if !found || version == "" {
-		return false
-	}
-	for _, part := range strings.Split(version, ".") {
-		if part == "" {
-			return false
-		}
-		for _, r := range part {
-			if r < '0' || r > '9' {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // isVouchedReconcBinary decides whether the executable behind a repair
@@ -195,5 +161,5 @@ func lockfileBlockMessage(surface string, err error) string {
 	if stderrors.Is(err, compiler.ErrNewerLockfile) {
 		return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". Commands and edits stay blocked until the person who runs this session updates Reconc."
 	}
-	return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". Commands and edits stay blocked until then. " + lockfileRepairHint + "."
+	return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". " + lockfileRepairHint
 }

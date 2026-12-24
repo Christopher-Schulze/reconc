@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,11 +73,7 @@ func forbiddenGitInvocationReason(repoRoot string, invocation shellcommand.Invoc
 			return "reconc blocked destructive git clean before execution. Use a dry-run (`git clean -nd`) and get explicit user approval before deleting untracked files."
 		}
 	case "reset":
-		if end := slices.Index(args, "--"); end >= 0 {
-			// Only paths follow, however they are spelled.
-			dynamicArgs = dynamicArgs[:end]
-		}
-		if hasGitHardReset(args) || anyDynamicWord(dynamicArgs) {
+		if hasGitHardReset(args) || couldBeGitHardReset(invocation, subcommandIndex+1) {
 			return "reconc blocked git reset --hard or dynamically configured git reset before execution. Preserve user work and use literal non-destructive reset arguments, or ask for explicit approval before hard-resetting tracked changes."
 		}
 	case "config":
@@ -357,15 +352,6 @@ func wordIsDynamic(invocation shellcommand.Invocation, index int) bool {
 	return index >= 0 && index < len(invocation.DynamicWords) && invocation.DynamicWords[index]
 }
 
-func anyDynamicWord(words []bool) bool {
-	for _, dynamic := range words {
-		if dynamic {
-			return true
-		}
-	}
-	return false
-}
-
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
@@ -449,6 +435,25 @@ func hasGitCleanDryRun(args []string) bool {
 		}
 	}
 	return dryRun
+}
+
+// couldBeGitHardReset reports a dynamic argument in front of `--` that can turn
+// out to be --hard, also as a part of several words.
+func couldBeGitHardReset(invocation shellcommand.Invocation, from int) bool {
+	for index := from; index < len(invocation.Words) && invocation.Words[index] != "--"; index++ {
+		if !wordIsDynamic(invocation, index) {
+			continue
+		}
+		if index >= len(invocation.KnownParts) || !invocation.KnownParts[index].Unsplit {
+			return true
+		}
+		for end := len("--h"); end <= len("--hard"); end++ {
+			if invocation.CouldBe(index, "--hard"[:end]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hasGitHardReset accepts every spelling Git completes to --hard.

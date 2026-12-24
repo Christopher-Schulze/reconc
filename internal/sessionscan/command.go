@@ -80,14 +80,8 @@ var (
 func analyzeCommand(command string) commandEffect {
 	effect := commandEffect{}
 	targets := shellcommand.LiteralWriteTargets(command, maxShellDepth)
-	for _, target := range targets.Paths {
-		// After a `cd` a relative target names an unknown directory.
-		if !targets.ChangesDirectory || path.IsAbs(target) {
-			effect.writes = append(effect.writes, target)
-		} else {
-			effect.mayChange = true
-		}
-	}
+	effect.writes = append(effect.writes, targets.Paths...)
+	effect.mayChange = targets.Unplaced
 	if !targets.Complete {
 		effect.mayChange = dynamicWrite().MatchString(command)
 	}
@@ -97,6 +91,7 @@ func analyzeCommand(command string) commandEffect {
 		}
 	}
 	invocations, complete := shellcommand.Invocations(command, maxShellDepth)
+	invocations = shellcommand.DirectInvocations(invocations)
 	effect.chained = len(invocations) > 1
 	if !complete {
 		effect.mayChange, effect.mayTest = true, effect.mayTest || testLike().MatchString(command)

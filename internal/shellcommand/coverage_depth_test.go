@@ -243,10 +243,12 @@ func TestInvocationsRejectsIncompleteLauncherShapes(t *testing.T) {
 
 func TestFindLauncherRejectsDynamicExpressionArguments(t *testing.T) {
 	for _, command := range []string{
-		`find "$ROOT" -exec git clean -fd \;`,
+		`find $ROOT -exec git clean -fd \;`,
 		`find . $(printf -- -name) '*.go' -exec git clean -fd \;`,
-		`find . -exec git "$ACTION" \;`,
-		`find . -exec git clean -fd \; "$AFTER"`,
+		`find . -exec git $ACTION \;`,
+		`find "$FIRST" git clean -fd \;`,
+		`find . -type f "$EXEC" git clean "$END"`,
+		`find . -exec grep "$X" -exec git clean \;`,
 		`find . -exec git clean -fd \; $(printf -- -name) '*.go'`,
 	} {
 		t.Run(command, func(t *testing.T) {

@@ -19,7 +19,7 @@ func TestAnAgentCanRepairThePolicyItBroke(t *testing.T) {
 	}{
 		"invalid YAML":      {valid + "rules: [\n", "Correct that file with your edit tool"},
 		"unknown rule kind": {valid + "  - id: x\n    kind: deny_writ\n    paths: ['a']\n", "deny_writ"},
-		"not compiled yet":  {valid + "  - id: x\n    kind: deny_write\n    paths: ['a']\n    message: m\n", "Edits of the policy files themselves stay possible"},
+		"not compiled yet":  {valid + "  - id: x\n    kind: deny_write\n    paths: ['a']\n    message: m\n", "edits of the policy files themselves"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := setupPolicyRepo(t)

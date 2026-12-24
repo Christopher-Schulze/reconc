@@ -50,10 +50,59 @@ type Invocation struct {
 	Source       string
 	Words        []string
 	DynamicWords []bool
+	// KnownParts says what is certain of the dynamic words. It is nil without
+	// a dynamic word and otherwise has one entry per word.
+	KnownParts []KnownPart
+	// Forwarded marks a command that `reconc exec` or a package runner starts.
+	// The invocation of that program in front of it stands for the same run.
+	Forwarded bool
 	// EnvironmentChanged reports an assignment prefix (`VAR=x cmd`) or an
 	// `env` wrapper: either can redirect what an otherwise read-only program
 	// executes (GIT_EXTERNAL_DIFF, LD_PRELOAD, RIPGREP_CONFIG_PATH, ...).
 	EnvironmentChanged bool
+}
+
+// KnownPart is what is certain of a dynamic word before the shell expands it.
+type KnownPart struct {
+	// Prefix starts the word, or its first field if it splits.
+	Prefix string
+	// Unsplit is true for a word that never becomes several arguments, but
+	// perhaps none. Single is true if it is exactly one. Only an unsplit word
+	// ends with Suffix.
+	Unsplit, Single bool
+	Suffix          string
+	// Path is true for a path or a file name, which is never an option.
+	Path bool
+}
+
+func (known KnownPart) couldBe(word string) bool {
+	switch {
+	case !strings.HasPrefix(word, known.Prefix) || known.Path && strings.HasPrefix(word, "-"):
+		return false
+	case known.Unsplit:
+		return strings.HasSuffix(word, known.Suffix) && len(word) >= len(known.Prefix)+len(known.Suffix)
+	}
+	return true
+}
+
+// Dynamic reports a word that only the shell knows.
+func (invocation Invocation) Dynamic(index int) bool {
+	return index >= 0 && index < len(invocation.DynamicWords) && invocation.DynamicWords[index]
+}
+
+func (invocation Invocation) known(index int) KnownPart {
+	if index < len(invocation.KnownParts) {
+		return invocation.KnownParts[index]
+	}
+	return KnownPart{}
+}
+
+// CouldBe reports whether the word at index can be word when the command runs.
+func (invocation Invocation) CouldBe(index int, word string) bool {
+	if !invocation.Dynamic(index) {
+		return invocation.Words[index] == word
+	}
+	return invocation.known(index).couldBe(word)
 }
 
 // CompiledExpectation is an immutable parse of one expected command. The
@@ -65,6 +114,10 @@ type CompiledExpectation struct {
 	// gitSubcommand marks a `git <subcommand> ...` target, whose Git global
 	// options the deny direction skips; it is decided once at compile time.
 	gitSubcommand bool
+	// operands and options are the words of a rule with options, whose place the
+	// deny direction leaves open: `git push origin main --force`.
+	operands Invocation
+	options  []string
 }
 
 // parserState owns one non-concurrent mvdan parser for one bounded analysis.
@@ -78,10 +131,14 @@ type parserState struct {
 }
 
 func newParserState() parserState {
-	return parserState{parser: syntax.NewParser(syntax.Variant(syntax.LangBash))}
+	return parserState{}
 }
 
 var parseShellCommand = func(state *parserState, command, name string) (*syntax.File, error) {
+	if state.parser == nil {
+		// Most analyses find their text in recentParses.
+		state.parser = syntax.NewParser(syntax.Variant(syntax.LangBash))
+	}
 	return state.parser.Parse(strings.NewReader(command), name)
 }
 
@@ -155,12 +212,20 @@ func (cache *parseCache) store(parsed parsedCommand) {
 // fail-closed result without reparsing it.
 func CompileExpectation(command string, maxDepth int) CompiledExpectation {
 	invocations, reason := InvocationsWithReason(command, maxDepth)
+	// A rule that names a runner means the runner.
+	invocations = DirectInvocations(invocations)
 	compiled := CompiledExpectation{invocations: invocations, complete: reason == IncompleteNone}
 	if len(invocations) == 1 {
 		words := invocations[0].Words
 		compiled.gitSubcommand = len(words) > 1 && !strings.HasPrefix(words[1], "-") && baseName(words[0]) == "git"
+		compiled.operands, compiled.options = splitOptions(invocations[0])
 	}
 	return compiled
+}
+
+// DirectInvocations leaves out the forwarded commands.
+func DirectInvocations(invocations []Invocation) []Invocation {
+	return slices.DeleteFunc(invocations, func(invocation Invocation) bool { return invocation.Forwarded })
 }
 
 // Match compares one observed invocation against this precompiled expected
@@ -170,10 +235,81 @@ func (e CompiledExpectation) Match(invocation Invocation, prefix, foldExecutable
 	if !e.complete || len(e.invocations) != 1 {
 		return false, true
 	}
-	return matchInvocation(invocation, e.invocations[0], prefix, foldExecutable, e.gitSubcommand)
+	matched, uncertain = matchInvocation(invocation, e.invocations[0], prefix, foldExecutable, e.gitSubcommand, false)
+	if matched || uncertain || !prefix || !foldExecutable || len(e.options) == 0 {
+		return matched, uncertain
+	}
+	matched, uncertain = matchInvocation(invocation, e.operands, prefix, foldExecutable, e.gitSubcommand, true)
+	if (matched || uncertain) && !hasOptions(invocation, baseName(e.operands.Words[0]), e.options) {
+		return false, false
+	}
+	return matched, uncertain
 }
 
-func matchInvocation(invocation, target Invocation, prefix, foldExecutable, gitSubcommand bool) (matched, uncertain bool) {
+// splitOptions separates the options of an expected command from the rest.
+func splitOptions(target Invocation) (operands Invocation, options []string) {
+	if !slices.ContainsFunc(target.Words[min(1, len(target.Words)):], isOption) || slices.Contains(target.Words, "--") {
+		return target, nil
+	}
+	operands = Invocation{Words: target.Words[:1:1]}
+	for _, word := range target.Words[1:] {
+		if isOption(word) {
+			options = append(options, word)
+		} else {
+			operands.Words = append(operands.Words, word)
+		}
+	}
+	return operands, options
+}
+
+func isOption(word string) bool {
+	return len(word) > 1 && word[0] == '-'
+}
+
+// hasOptions reports whether every expected option certainly stands in the
+// invocation. The options of rm also count one by one and in their long form.
+func hasOptions(invocation Invocation, program string, options []string) bool {
+	var given []string
+	letters := ""
+	for index := 1; index < len(invocation.Words); index++ {
+		word := invocation.Words[index]
+		if word == "--" {
+			break
+		}
+		if !invocation.Dynamic(index) && isOption(word) {
+			name, _, _ := strings.Cut(word, "=")
+			given = append(given, word, name)
+			letters += rmLetters(word)
+		}
+	}
+	for _, option := range options {
+		if slices.Contains(given, option) {
+			continue
+		}
+		wanted := rmLetters(option)
+		if program != "rm" || wanted == "" || strings.Trim(wanted, letters) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func rmLetters(option string) string {
+	switch option {
+	case "--recursive":
+		return "r"
+	case "--force":
+		return "f"
+	}
+	if strings.HasPrefix(option, "--") {
+		return ""
+	}
+	return strings.ReplaceAll(option[1:], "R", "r")
+}
+
+// matchInvocation compares the words in their order. anyOptions leaves out
+// options of the invocation that the target does not name.
+func matchInvocation(invocation, target Invocation, prefix, foldExecutable, gitSubcommand, anyOptions bool) (matched, uncertain bool) {
 	if anyDynamic(target.DynamicWords) || len(target.Words) == 0 || len(invocation.Words) == 0 {
 		return false, true
 	}
@@ -189,93 +325,148 @@ func matchInvocation(invocation, target Invocation, prefix, foldExecutable, gitS
 	if !executableWordMatches(invocation.Words[0], target.Words[0], foldExecutable) && invocation.Words[0] != target.Words[0] {
 		return false, false
 	}
-	// Deny direction only: Git's global options precede the subcommand, so a
-	// rule forbidding "git clean" must also see "git -C dir clean". Evidence
-	// matching stays literal and never credits a command run elsewhere.
-	if foldExecutable && gitSubcommand {
-		var resolved bool
-		invocation, resolved = gitSubcommandInvocation(invocation)
-		if !resolved {
-			return false, true
-		}
-	}
-	for index := 1; index < len(target.Words); index++ {
-		if index >= len(invocation.Words) {
-			return false, false
-		}
-		if index < len(invocation.DynamicWords) && invocation.DynamicWords[index] {
-			return false, true
-		}
-		if invocation.Words[index] != target.Words[index] {
-			return false, false
-		}
-	}
-	if prefix || len(invocation.Words) == len(target.Words) {
-		return true, false
-	}
-	if anyDynamic(invocation.DynamicWords[len(target.Words):]) {
-		return false, true
-	}
-	return false, false
-}
-
-// gitSubcommandInvocation drops Git's global options and their values so the
-// subcommand occupies the position a policy names. It reports false when a
-// global option or its value is dynamic or malformed, which callers treat as
-// uncertain and therefore fail closed in the deny direction.
-func gitSubcommandInvocation(invocation Invocation) (Invocation, bool) {
+	// Deny direction only: options precede the subcommand, so a rule forbidding
+	// "git clean" must also see "git -C dir clean", and one forbidding "kubectl
+	// delete" "kubectl -n prod delete". Evidence matching stays literal and never
+	// credits a command run elsewhere.
 	index := 1
-	for index < len(invocation.Words) {
-		if index < len(invocation.DynamicWords) && invocation.DynamicWords[index] {
-			return invocation, false
+	var skipped []string
+	if anyOptions {
+		skipped = []string{}
+	}
+	if foldExecutable && len(target.Words) > 1 && !strings.HasPrefix(target.Words[1], "-") {
+		if gitSubcommand {
+			var resolved bool
+			if index, resolved = gitSubcommandIndex(invocation); !resolved {
+				return false, true
+			}
+		} else if options, known := subcommandValueOptions[strings.ToLower(baseName(target.Words[0]))]; known {
+			skipped = options
 		}
-		word := invocation.Words[index]
-		if !strings.HasPrefix(word, "-") {
-			if index == 1 {
-				// No global options: the subcommand already sits in place.
-				return invocation, true
-			}
-			words := append([]string{invocation.Words[0]}, invocation.Words[index:]...)
-			dynamic := make([]bool, len(words))
-			if len(invocation.DynamicWords) > 0 {
-				dynamic[0] = invocation.DynamicWords[0]
-			}
-			if index < len(invocation.DynamicWords) {
-				copy(dynamic[1:], invocation.DynamicWords[index:])
-			}
-			invocation.Words, invocation.DynamicWords = words, dynamic
-			return invocation, true
+	}
+	for _, expected := range target.Words[1:] {
+		if skipped != nil && !strings.HasPrefix(expected, "-") {
+			index = skipOptions(invocation, index, skipped)
 		}
-		option, _, joined := strings.Cut(word, "=")
-		switch option {
-		case "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env":
-			if !joined {
-				index++
-				if index >= len(invocation.Words) || index < len(invocation.DynamicWords) && invocation.DynamicWords[index] {
-					return invocation, false
-				}
-			}
-		case "-p", "--paginate", "-P", "--no-pager", "--no-replace-objects", "--bare", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--no-optional-locks", "--no-lazy-fetch", "--no-advice":
-			if joined {
-				return invocation, false
-			}
-		case "--exec-path":
-			if !joined {
-				invocation.Words, invocation.DynamicWords = invocation.Words[:1], invocation.DynamicWords[:min(1, len(invocation.DynamicWords))]
-				return invocation, true
-			}
-		case "-v", "--version", "-h", "--help", "--html-path", "--man-path", "--info-path":
-			invocation.Words, invocation.DynamicWords = invocation.Words[:1], invocation.DynamicWords[:min(1, len(invocation.DynamicWords))]
-			return invocation, true
-		default:
-			// Joined short forms such as -Cdir or -ckey=value carry their value.
-			if !strings.HasPrefix(word, "-C") && !strings.HasPrefix(word, "-c") {
-				return invocation, false
+		if index >= len(invocation.Words) || !invocation.CouldBe(index, expected) {
+			return false, false
+		}
+		if invocation.Dynamic(index) {
+			if uncertain = true; !invocation.known(index).Single {
+				return false, true
 			}
 		}
 		index++
 	}
-	return invocation, true
+	if !prefix {
+		// Only a word that can vanish leaves an exact match possible.
+		for ; index < len(invocation.Words); index++ {
+			if !invocation.Dynamic(index) || invocation.known(index).Single {
+				return false, false
+			}
+			uncertain = true
+		}
+	}
+	return !uncertain, uncertain
+}
+
+// skipOptions returns the index of the first word from index on that is neither
+// an option nor the value of one.
+func skipOptions(invocation Invocation, index int, valueOptions []string) int {
+	for index < len(invocation.Words) {
+		word := invocation.Words[index]
+		if invocation.Dynamic(index) {
+			word = invocation.known(index).Prefix
+		}
+		// `cargo +nightly` and `make NAME=value` precede the subcommand as well.
+		if !strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "+") && !isAssignment(word) || word == "--" {
+			return index
+		}
+		if slices.Contains(valueOptions, word) {
+			index++
+		}
+		index++
+	}
+	return index
+}
+
+// subcommandValueOptions names, for programs that take options in front of a
+// subcommand, the ones whose value is the next word.
+var subcommandValueOptions = func() map[string][]string {
+	options := map[string][]string{}
+	for programs, values := range map[string]string{
+		"kubectl oc":              "-n --namespace --context --cluster --user --kubeconfig -s --server --token --as --as-group --cache-dir --certificate-authority --client-certificate --client-key --request-timeout --tls-server-name",
+		"helm":                    "-n --namespace --kube-context --kubeconfig --kube-token --registry-config --repository-cache --repository-config",
+		"docker podman nerdctl":   "-c --context -H --host -l --log-level --config --tlscacert --tlscert --tlskey -f --file -p --project-name --project-directory --profile --env-file --ansi --progress --parallel",
+		"docker-compose":          "-c --context -H --host --log-level -f --file -p --project-name --project-directory --profile --env-file --ansi --progress --parallel",
+		"npm pnpm yarn bun":       "-C --prefix --dir --cwd -w --workspace -F --filter --filter-prod --registry --userconfig --cache --loglevel --reporter",
+		"terraform tofu":          "",
+		"gh":                      "-R --repo",
+		"aws":                     "--profile --region --output --endpoint-url --query --color --ca-bundle --cli-read-timeout --cli-connect-timeout --cli-binary-format",
+		"gcloud":                  "--project --account --configuration --format --verbosity --billing-project --impersonate-service-account",
+		"make gmake":              "-C --directory -f --file --makefile -I --include-dir -o --old-file -W --what-if",
+		"pip pip3":                "--python --log --proxy --retries --timeout --exists-action --trusted-host --cert --client-cert --cache-dir",
+		"cargo":                   "-C -Z --config --color",
+		"go":                      "-C",
+		"systemctl":               "-H --host -M --machine -t --type -p --property -n --lines -o --output -s --signal --state --root",
+		"vercel netlify supabase": "--cwd -t --token --auth --scope -S --workdir --profile",
+	} {
+		for _, program := range strings.Fields(programs) {
+			options[program] = strings.Fields(values)
+		}
+	}
+	return options
+}()
+
+// gitSubcommandIndex returns the position behind Git's global options and their
+// values. It reports false when an option is unknown or one of these words can
+// change where the subcommand stands, which callers treat as uncertain and
+// therefore fail closed in the deny direction.
+func gitSubcommandIndex(invocation Invocation) (int, bool) {
+	index := 1
+	for index < len(invocation.Words) {
+		word, joinedValue := invocation.Words[index], false
+		if invocation.Dynamic(index) {
+			known := invocation.known(index)
+			if word = known.Prefix; !known.Single || !strings.HasPrefix(word, "-") {
+				return index, false
+			}
+			joinedValue = strings.Contains(word, "=") || len(word) > 2 && (word[1] == 'C' || word[1] == 'c')
+			if !joinedValue {
+				return index, false
+			}
+		}
+		if !strings.HasPrefix(word, "-") {
+			return index, true
+		}
+		option, _, joined := strings.Cut(word, "=")
+		switch option {
+		case "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source":
+			if !joined {
+				index++
+				if index >= len(invocation.Words) || invocation.Dynamic(index) && !invocation.known(index).Unsplit {
+					return index, false
+				}
+			}
+		case "-p", "--paginate", "-P", "--no-pager", "--no-replace-objects", "--bare", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--no-optional-locks", "--no-lazy-fetch", "--no-advice":
+			if joined {
+				return index, false
+			}
+		case "--exec-path":
+			if !joined {
+				return len(invocation.Words), true
+			}
+		case "-v", "--version", "-h", "--help", "--html-path", "--man-path", "--info-path":
+			return len(invocation.Words), true
+		default:
+			// Joined short forms such as -Cdir or -ckey=value carry their value.
+			if !strings.HasPrefix(word, "-C") && !strings.HasPrefix(word, "-c") {
+				return index, false
+			}
+		}
+		index++
+	}
+	return index, true
 }
 
 func executableWordMatches(actual, expected string, fold bool) bool {
@@ -371,16 +562,17 @@ func StripTrailingRedirects(command string) (string, bool) {
 		if candidateStart < 0 {
 			break
 		}
-		end = candidateStart
-		for end > 0 && (command[end-1] == ' ' || command[end-1] == '\t' || command[end-1] == '\r' || command[end-1] == '\n') {
-			end--
+		text := strings.TrimRight(command[:candidateStart], " \t\r\n")
+		if escapes := len(text) - len(strings.TrimRight(text, `\`)); escapes%2 == 1 {
+			text = command[:min(len(text)+1, candidateStart)] // The blank belongs to the word.
 		}
+		end = len(text)
 		stripped = true
 	}
 	if !stripped {
 		return command, true
 	}
-	result := strings.TrimSpace(command[:end])
+	result := command[:end]
 	if result == "" {
 		return command, true
 	}
@@ -480,6 +672,61 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 			incomplete = reason
 		}
 	}
+	forwarded := func(from int) {
+		for index := from; index < len(result); index++ {
+			result[index].Forwarded = true
+		}
+	}
+	// inspect records the command that words start and, within the depth budget,
+	// every command that this one starts in turn.
+	var inspect func(words []commandWord, nesting int, environment bool, input string)
+	inspect = func(words []commandWord, nesting int, environment bool, input string) {
+		if nesting > maxDepth {
+			note(IncompleteNestingDepth)
+			return
+		}
+		effective, wrapped, resolved := effectiveWords(words)
+		if !resolved || len(effective) == 0 || effective[0].dynamic {
+			note(IncompleteDynamicCommand)
+			return
+		}
+		invocation := invocationFromWords(effective)
+		if !wrapped {
+			invocation.Source = wordsSource(words)
+		}
+		invocation.EnvironmentChanged = environment || changesEnvironment(words[:len(words)-len(effective)])
+		result = append(result, invocation)
+
+		nestedCommand, nestedResolved := nestedCommandString(effective)
+		if nestedCommand == "" && nestedResolved && input != "" && readsShellInput(effective) {
+			nestedCommand = input
+		}
+		if !nestedResolved {
+			note(IncompleteDynamicCommand)
+		} else if nestedCommand != "" {
+			nestedInvocations, nestedReason := invocationsAt(state, nestedCommand, maxDepth, nesting+1)
+			result = append(result, nestedInvocations...)
+			note(nestedReason)
+		}
+		launchedCommands, launchersResolved := launcherCommands(effective)
+		if !launchersResolved {
+			note(IncompleteDynamicCommand)
+		}
+		launchedAt := len(result)
+		for _, launched := range launchedCommands {
+			inspect(launched, nesting+1, environment, "")
+		}
+		if IsReconcExecutable(strings.ToLower(effective[0].value)) {
+			forwarded(launchedAt)
+		}
+		if command := runnerCommand(effective); len(command) > 0 {
+			reached, started := incomplete, len(result)
+			inspect(command, nesting+1, environment, "")
+			// The runner itself decides what an unknown command means.
+			incomplete = reached
+			forwarded(started)
+		}
+	}
 	nestingDepth := depth
 	stack := make([]bool, 0, 32)
 	syntax.Walk(file, func(node syntax.Node) bool {
@@ -516,57 +763,8 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 		if !ok || nestingDepth > maxDepth || len(call.Args) == 0 {
 			return true
 		}
-		words := commandWords(call.Args, known.at(call))
-		effective, wrapped, resolved := effectiveWords(words)
-		if !resolved || len(effective) == 0 || effective[0].dynamic {
-			note(IncompleteDynamicCommand)
-			return true
-		}
-		invocation := invocationFromWords(effective)
-		if !wrapped {
-			invocation.Source = wordsSource(words)
-		}
-		invocation.EnvironmentChanged = environmentChanged || len(call.Assigns) > 0 || wrapperWordsInclude(words[:len(words)-len(effective)], "env")
-		result = append(result, invocation)
-
-		nestedCommand, nestedResolved := nestedCommandString(effective)
-		if !nestedResolved {
-			note(IncompleteDynamicCommand)
-		} else if nestedCommand != "" {
-			nestedInvocations, nestedReason := invocationsAt(state, nestedCommand, maxDepth, nestingDepth+1)
-			result = append(result, nestedInvocations...)
-			note(nestedReason)
-		} else if body := bodies[call]; body != "" && readsShellInput(effective) {
-			nestedInvocations, nestedReason := invocationsAt(state, body, maxDepth, nestingDepth+1)
-			result = append(result, nestedInvocations...)
-			note(nestedReason)
-		}
-		launchedCommands, launchersResolved := launcherCommands(effective)
-		if !launchersResolved {
-			note(IncompleteDynamicCommand)
-		}
-		for _, launchedWords := range launchedCommands {
-			launched, launchedWrapped, launchedResolved := effectiveWords(launchedWords)
-			if !launchedResolved || len(launched) == 0 || launched[0].dynamic {
-				note(IncompleteDynamicCommand)
-				continue
-			}
-			launchedInvocation := invocationFromWords(launched)
-			if !launchedWrapped {
-				launchedInvocation.Source = wordsSource(launchedWords)
-			}
-			result = append(result, launchedInvocation)
-			launchedNested, launchedNestedResolved := nestedCommandString(launched)
-			if !launchedNestedResolved {
-				note(IncompleteDynamicCommand)
-				continue
-			}
-			if launchedNested == "" {
-				continue
-			}
-			nestedInvocations, nestedReason := invocationsAt(state, launchedNested, maxDepth, nestingDepth+1)
-			result = append(result, nestedInvocations...)
-			note(nestedReason)
+		for _, scope := range known.at(call, call.Args) {
+			inspect(commandWords(call.Args, scope), nestingDepth, environmentChanged || len(call.Assigns) > 0, bodies[call])
 		}
 		return true
 	})
@@ -582,10 +780,12 @@ type commandWord struct {
 	// glob is true when unquoted pattern characters let the shell put file
 	// names in place of the word.
 	glob bool
-	// For a dynamic word: single is true if it cannot split, path if it is a
-	// path, and program is the certain name at the end of that path.
-	single, path bool
-	program      string
+	// known and program describe a dynamic word. program is the certain name at
+	// the end of its path.
+	known   KnownPart
+	program string
+	source  *syntax.Word
+	scope   *wordScope
 }
 
 func shellNestingNode(node syntax.Node) bool {
@@ -609,7 +809,8 @@ func commandWords(words []*syntax.Word, scope wordScope) []commandWord {
 			if !static || !bounded {
 				resolved.value, resolved.dynamic = renderedWord(word), true
 				if bounded {
-					resolved.single, resolved.path, resolved.program = pathShape(word, scope.directories)
+					resolved.known, resolved.program = pathShape(word, scope)
+					resolved.source, resolved.scope = word, &scope
 				}
 			}
 			result = append(result, resolved)
@@ -678,7 +879,7 @@ func staticWordParts(parts []syntax.WordPart) (string, bool) {
 // escape is the documented way to bypass an alias, agents emit it, and a
 // matcher that compares the unresolved text would let it through a
 // forbid_command rule.
-func staticWordPartsIn(parts []syntax.WordPart, insideDoubleQuotes bool, values map[string]string) (string, bool) {
+func staticWordPartsIn(parts []syntax.WordPart, insideDoubleQuotes bool, values map[string]assignedValue) (string, bool) {
 	var value strings.Builder
 	for _, part := range parts {
 		switch typed := part.(type) {
@@ -743,21 +944,24 @@ func unescapeShellLiteral(value string, insideDoubleQuotes bool) string {
 	return out.String()
 }
 
+var wordPrinters = sync.Pool{New: func() any { return syntax.NewPrinter() }}
+
 func renderedWord(word *syntax.Word) string {
 	var rendered strings.Builder
-	if err := syntax.NewPrinter().Print(&rendered, word); err != nil {
+	printer := wordPrinters.Get().(*syntax.Printer)
+	defer wordPrinters.Put(printer)
+	if err := printer.Print(&rendered, word); err != nil {
 		return "<dynamic>"
 	}
 	return rendered.String()
 }
 
-func wrapperWordsInclude(wrappers []commandWord, name string) bool {
-	for _, word := range wrappers {
-		if baseName(word.value) == name {
-			return true
-		}
-	}
-	return false
+// changesEnvironment reports an env, or variables set for the command behind
+// another wrapper.
+func changesEnvironment(wrappers []commandWord) bool {
+	return slices.ContainsFunc(wrappers, func(word commandWord) bool {
+		return strings.TrimPrefix(baseName(word.value), "g") == "env" || dynamicAssignment(word)
+	})
 }
 
 func invocationFromWords(words []commandWord) Invocation {
@@ -769,6 +973,12 @@ func invocationFromWords(words []commandWord) Invocation {
 	for index, word := range words {
 		invocation.Words[index] = word.value
 		invocation.DynamicWords[index] = word.dynamic
+		if word.dynamic {
+			if invocation.KnownParts == nil {
+				invocation.KnownParts = make([]KnownPart, len(words))
+			}
+			invocation.KnownParts[index] = word.known
+		}
 	}
 	return invocation
 }
@@ -790,6 +1000,8 @@ func nestedCommandString(words []commandWord) (string, bool) {
 		return shellCommandArgument(words[1:])
 	case baseName(words[0].value) == "eval":
 		return evalCommandArgument(words[1:])
+	case words[0].value == "trap":
+		return trapAction(words[1:])
 	case isPowerShellHost(words[0].value):
 		return powerShellHostArgument(words[1:])
 	case isCmdHost(words[0].value):
@@ -806,12 +1018,71 @@ func nestedCommandString(words []commandWord) (string, bool) {
 // quote or backslash bytes that survive in commandWord.value remain available
 // to the nested parse. Any expansion we cannot resolve stays fail-closed.
 func evalCommandArgument(words []commandWord) (string, bool) {
-	for _, word := range words {
-		if word.dynamic {
+	texts := make([]string, len(words))
+	for index, word := range words {
+		text, known := word.shellText()
+		if !known {
 			return "", false
 		}
+		texts[index] = text
 	}
-	return wordsSource(words), true
+	return strings.Join(texts, " "), true
+}
+
+// trapAction returns what `trap ACTION SIGNAL` runs later. What only the shell
+// knows stays an expansion in it.
+func trapAction(words []commandWord) (string, bool) {
+	if len(words) > 0 && words[0].value == "--" {
+		words = words[1:]
+	}
+	if len(words) < 2 || words[0].value == "-" || words[0].value == "-p" {
+		return "", true
+	}
+	text, _ := words[0].shellText()
+	return text, true
+}
+
+// shellText returns the text that a shell parses if it gets this word as its
+// program. Expansions stay as they are written. The result is only known if all
+// of them are paths, which add no command.
+func (word commandWord) shellText() (string, bool) {
+	if !word.dynamic {
+		return word.value, true
+	}
+	if word.source == nil {
+		return word.value, false
+	}
+	var text strings.Builder
+	known := true
+	var write func(parts []syntax.WordPart, quoted bool)
+	write = func(parts []syntax.WordPart, quoted bool) {
+		for _, part := range parts {
+			switch part := part.(type) {
+			case *syntax.Lit:
+				text.WriteString(unescapeShellLiteral(part.Value, quoted))
+			case *syntax.SglQuoted:
+				known = known && !part.Dollar
+				text.WriteString(part.Value)
+			case *syntax.DblQuoted:
+				write(part.Parts, true)
+			case *syntax.ParamExp:
+				if value, literal := literalParameter(part, word.scope.values); literal {
+					text.WriteString(value)
+					continue
+				}
+				known = known && plainParameter(part) && word.scope.directories.kind(part.Param.Value) == plainPath
+				text.WriteString(renderedWord(&syntax.Word{Parts: []syntax.WordPart{part}}))
+			case *syntax.CmdSubst:
+				known = known && printsOnePath(part.Stmts)
+				text.WriteString(renderedWord(&syntax.Word{Parts: []syntax.WordPart{part}}))
+			default:
+				known = false
+				text.WriteString(renderedWord(&syntax.Word{Parts: []syntax.WordPart{part}}))
+			}
+		}
+	}
+	write(word.source.Parts, false)
+	return text.String(), known
 }
 
 // StripLineContinuations applies shell backslash-newline folding everywhere
@@ -866,9 +1137,10 @@ func StripLineContinuations(command string) string {
 // effectiveWords strips the supported wrappers and returns the words of the
 // command they launch. A chain that ends in `env` without a command launches no
 // other program: env then only prints the environment, so it is the complete
-// invocation of that env with its options. Every other wrapper without a
-// command stays unresolved, because several of them start a shell (unshare,
-// chroot, nsenter, pkexec, sudo -i) whose commands could arrive on stdin.
+// invocation of that env with its options, as are `sudo -l` and `timeout
+// --help`. Every other wrapper without a command stays unresolved, because
+// several of them start a shell (unshare, chroot, nsenter, pkexec, sudo -i) whose
+// commands could arrive on stdin.
 func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 	index := 0
 	wrapped := false
@@ -882,170 +1154,39 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 			return nil, wrapped, false
 		}
 		last = index
-		switch baseName(words[index].value) {
-		case "command":
+		name := baseName(words[index].value)
+		skip, isDispatcher := dispatchers[name]
+		options, isWrapper := wrappers[name]
+		switch {
+		case name == "command":
 			index++
-			wrapped = true
 			if index < len(words) && (words[index].value == "-v" || words[index].value == "-V") {
 				return words[index-1:], false, true
 			}
 			for index < len(words) && (words[index].value == "-p" || words[index].value == "--") {
 				index++
 			}
-		case "builtin":
-			index++
-			wrapped = true
-		case "exec":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipExecOptions(words, index)
+		case name == "rtk":
+			index = skipRTK(words, index+1)
+		case isWrapper:
+			next, query, resolved := options.skip(words, index+1)
 			if !resolved {
-				return nil, wrapped, false
+				return nil, true, false
 			}
-		case "env":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipEnvOptions(words, index)
+			if query && next == len(words) {
+				return words[index:], wrapped, true
+			}
+			index = next
+		case isDispatcher:
+			next, resolved := skip(words, index+1)
 			if !resolved {
-				return nil, wrapped, false
+				return nil, true, false
 			}
-		case "sudo", "doas":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipPrivilegeOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "nohup":
-			index++
-			wrapped = true
-			if index < len(words) && words[index].value == "--" {
-				index++
-			} else if index < len(words) && strings.HasPrefix(words[index].value, "-") {
-				return nil, wrapped, false
-			}
-		case "rtk":
-			index++
-			wrapped = true
-		case "nice", "gnice":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipNiceOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "timeout", "gtimeout":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipTimeoutOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "setsid":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipNoArgumentOptions(words, index, "-c", "--ctty", "-f", "--fork", "-w", "--wait")
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "stdbuf", "gstdbuf":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipStdbufOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "time":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipTimeOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "caffeinate", "ionice", "arch":
-			classify := map[string]func(string) (int, bool){"caffeinate": classifyCaffeinateOption, "ionice": classifyIoniceOption, "arch": classifyArchOption}[baseName(words[index].value)]
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipDispatcherOptions(words, index, classify)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "chroot":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipChrootOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "taskset":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipTasksetOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "bwrap":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipBwrapOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "unshare":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipUnshareOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "nsenter":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipNsenterOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "pkexec":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipPkexecOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "busybox":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipBusyboxApplet(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
-		case "systemd-run":
-			index++
-			wrapped = true
-			var resolved bool
-			index, resolved = skipSystemdRunOptions(words, index)
-			if !resolved {
-				return nil, wrapped, false
-			}
+			index = next
 		default:
 			return words[index:], wrapped, true
 		}
+		wrapped = true
 	}
 	if last >= 0 && (baseName(words[last].value) == "env" || last == len(words)-1 && slices.Contains([]string{"exec", "arch", "caffeinate"}, words[last].value)) {
 		// `exec >log` only moves the output of the shell itself, and `arch`
@@ -1055,39 +1196,133 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 	return nil, wrapped, true
 }
 
-func skipEnvOptions(words []commandWord, index int) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic && !dynamicAssignment(words[index]) {
-			return index, false
-		}
-		word := words[index].value
-		if isAssignment(word) {
-			index++
-			continue
-		}
-		if word == "--" {
-			return index + 1, true
-		}
-		if word == "-S" || word == "--split-string" || strings.HasPrefix(word, "--split-string=") {
-			return index, false
-		}
-		if word == "-u" || word == "--unset" || word == "-C" || word == "--chdir" {
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-			continue
-		}
-		if strings.HasPrefix(word, "--unset=") || strings.HasPrefix(word, "--chdir=") || word == "-i" || word == "--ignore-environment" || word == "-0" || word == "--null" || word == "-v" || word == "--debug" {
-			index++
-			continue
-		}
-		if strings.HasPrefix(word, "-") {
-			return index, false
-		}
-		break
+// wrapperOptions is the option grammar of a program that starts another one.
+type wrapperOptions struct {
+	// flags are the short options without a value, which can stand together.
+	// values are the ones with a value, joined or as the next word.
+	flags, values         string
+	longFlags, longValues string
+	// queries are the flags with which the program itself does all the work.
+	queries string
+	// assignments allows NAME=value words, number an option like -10, and
+	// duration asks for one more word in front of the command.
+	assignments, number, duration bool
+	// directory asks for one more literal word and a command.
+	directory bool
+}
+
+var wrappers = func() map[string]wrapperOptions {
+	options := map[string]wrapperOptions{
+		"builtin":    {},
+		"nohup":      {},
+		"exec":       {flags: "cl", values: "a", longValues: "argv0"},
+		"env":        {flags: "i0v", values: "uC", longFlags: "ignore-environment null debug", longValues: "unset chdir", assignments: true},
+		"doas":       {flags: "nsL", values: "uCa"},
+		"setsid":     {flags: "cfw", longFlags: "ctty fork wait"},
+		"nice":       {values: "n", longValues: "adjustment", number: true},
+		"timeout":    {flags: "fpv", values: "ks", longFlags: "foreground preserve-status verbose", longValues: "kill-after signal", duration: true},
+		"stdbuf":     {values: "ioe", longValues: "input output error"},
+		"time":       {flags: "ahlpqvV", values: "of", longFlags: "append portability quiet verbose", longValues: "output format"},
+		"ionice":     {flags: "t", values: "cn", longFlags: "ignore", longValues: "class classdata"},
+		"caffeinate": {flags: "dimsu", values: "tw"},
+		"chroot":     {flags: "n", values: "ugG", longFlags: "skip-chdir", longValues: "userspec groups", directory: true},
+		"sudo": {flags: "AbBEHiKklNnPSsVv", values: "CDghpRrTtUu", queries: "KklVv", assignments: true,
+			longFlags:  "askpass background bell login list non-interactive no-update preserve-env preserve-groups remove-timestamp reset-timestamp set-home shell stdin validate",
+			longValues: "chdir chroot close-from command-timeout group host other-user prompt role type user"},
 	}
-	return index, true
+	for _, name := range []string{"chroot", "env", "nice", "nohup", "stdbuf", "time", "timeout"} {
+		// GNU coreutils on macOS.
+		options["g"+name] = options[name]
+	}
+	return options
+}()
+
+// dispatchers holds the wrappers with a grammar of their own.
+var dispatchers = map[string]func(words []commandWord, index int) (int, bool){
+	"arch": func(words []commandWord, index int) (int, bool) {
+		return skipDispatcherOptions(words, index, classifyArchOption)
+	},
+	"taskset":     skipTasksetOptions,
+	"bwrap":       skipBwrapOptions,
+	"unshare":     skipUnshareOptions,
+	"nsenter":     skipNsenterOptions,
+	"pkexec":      skipPkexecOptions,
+	"busybox":     skipBusyboxApplet,
+	"systemd-run": skipSystemdRunOptions,
+}
+
+// skip returns the index of the command behind the options. query reports an
+// option after which the program needs no command.
+func (options wrapperOptions) skip(words []commandWord, index int) (next int, query, resolved bool) {
+	for ; index < len(words); index++ {
+		word := words[index]
+		if options.assignments && dynamicAssignment(word) {
+			continue
+		}
+		if word.dynamic {
+			if options.duration {
+				break
+			}
+			return index, query, false
+		}
+		text, consumes := word.value, false
+		if text == "--" {
+			index++
+			break
+		}
+		if len(text) < 2 || text[0] != '-' {
+			if options.assignments && text == "-" {
+				continue // `env -` starts from an empty environment.
+			}
+			break
+		}
+		switch long, isLong := strings.CutPrefix(text, "--"); {
+		case isLong:
+			name, _, joined := strings.Cut(long, "=")
+			switch {
+			case name == "help" || name == "version":
+				query = true
+			case slices.Contains(strings.Fields(options.longValues), name):
+				consumes = !joined
+			case !slices.Contains(strings.Fields(options.longFlags), name):
+				return index, query, false
+			case name == "list" || name == "validate":
+				query = true
+			}
+		case options.number && strings.Trim(text[1:], "0123456789") == "":
+		default:
+			for position := 1; position < len(text) && !consumes; position++ {
+				if strings.IndexByte(options.values, text[position]) >= 0 {
+					if consumes = position == len(text)-1; !consumes {
+						break // The rest of the word is the value.
+					}
+				} else if strings.IndexByte(options.flags, text[position]) < 0 {
+					return index, query, false
+				}
+				query = query || strings.IndexByte(options.queries, text[position]) >= 0
+			}
+		}
+		if consumes {
+			// A quoted value stays the value of its option.
+			if index++; index >= len(words) || words[index].dynamic && !words[index].known.Single {
+				return index, query, false
+			}
+		}
+	}
+	if query && index == len(words) || !options.duration && !options.directory {
+		return index, query, true
+	}
+	if index+1 >= len(words) {
+		return index, query, false
+	}
+	if operand := words[index]; operand.dynamic {
+		// With any other value than a duration, `timeout "$T" npm test` fails.
+		command := words[index+1]
+		if options.directory || !operand.known.Single || command.dynamic || command.value == "" || strings.ContainsAny(command.value[:1], "-.0123456789") {
+			return index, query, false
+		}
+	}
+	return index + 1, query, true
 }
 
 func dynamicAssignment(word commandWord) bool {
@@ -1098,248 +1333,16 @@ func dynamicAssignment(word commandWord) bool {
 	return separator > 0 && isAssignment(word.value[:separator]+"=x")
 }
 
-func skipPrivilegeOptions(words []commandWord, index int) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		if isAssignment(word) {
-			index++
-			continue
-		}
-		if word == "--" {
-			return index + 1, true
-		}
-		if word == "-u" || word == "-g" || word == "-h" || word == "-p" || word == "-r" || word == "-t" || word == "-C" || word == "-D" || word == "--user" || word == "--group" || word == "--host" || word == "--prompt" || word == "--role" || word == "--type" || word == "--chdir" {
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-			continue
-		}
-		if strings.HasPrefix(word, "--user=") || strings.HasPrefix(word, "--group=") || strings.HasPrefix(word, "--host=") || strings.HasPrefix(word, "--prompt=") || strings.HasPrefix(word, "--role=") || strings.HasPrefix(word, "--type=") || strings.HasPrefix(word, "--chdir=") || word == "-A" || word == "--askpass" || word == "-E" || word == "--preserve-env" || word == "-H" || word == "--set-home" || word == "-n" || word == "--non-interactive" || word == "-S" || word == "--stdin" || word == "-i" || word == "--login" {
-			index++
-			continue
-		}
-		if strings.HasPrefix(word, "-") {
-			return index, false
-		}
-		break
-	}
-	return index, true
-}
-
-func skipExecOptions(words []commandWord, index int) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		switch {
-		case word == "--":
-			return index + 1, true
-		case word == "-a" || word == "--argv0":
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-		case strings.HasPrefix(word, "--argv0=") || word == "-c" || word == "-l" || word == "-cl" || word == "-lc":
-			index++
-		case strings.HasPrefix(word, "-"):
-			return index, false
-		default:
-			return index, true
-		}
-	}
-	return index, true
-}
-
-func skipNiceOptions(words []commandWord, index int) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		switch {
-		case word == "--":
-			return index + 1, true
-		case word == "-n" || word == "--adjustment":
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-		case strings.HasPrefix(word, "--adjustment=") || negativeDecimal(word):
-			index++
-		case strings.HasPrefix(word, "-"):
-			return index, false
-		default:
-			return index, true
-		}
-	}
-	return index, true
-}
-
-func negativeDecimal(word string) bool {
-	if len(word) < 2 || word[0] != '-' {
-		return false
-	}
-	for _, character := range word[1:] {
-		if character < '0' || character > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func skipTimeoutOptions(words []commandWord, index int) (int, bool) {
-	afterOptions := false
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		if afterOptions || !strings.HasPrefix(word, "-") || word == "-" {
-			if index+1 >= len(words) {
-				return index, false
-			}
-			return index + 1, true
-		}
-		switch {
-		case word == "--":
-			afterOptions = true
-			index++
-		case word == "-k" || word == "--kill-after" || word == "-s" || word == "--signal":
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-		case strings.HasPrefix(word, "--kill-after=") || strings.HasPrefix(word, "--signal=") || word == "--foreground" || word == "--preserve-status" || word == "--verbose":
-			index++
-		default:
-			return index, false
-		}
-	}
-	return index, false
-}
-
-func skipNoArgumentOptions(words []commandWord, index int, allowed ...string) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		if word == "--" {
-			return index + 1, true
-		}
-		if !strings.HasPrefix(word, "-") {
-			return index, true
-		}
-		recognized := false
-		for _, option := range allowed {
-			if word == option {
-				recognized = true
-				break
-			}
-		}
-		if !recognized {
-			return index, false
-		}
+// skipRTK returns the index of the command behind the token filter rtk, which
+// runs it as it is or behind the name of a filter.
+func skipRTK(words []commandWord, index int) int {
+	for index < len(words) && !words[index].dynamic && strings.HasPrefix(words[index].value, "-") {
 		index++
 	}
-	return index, true
-}
-
-func skipStdbufOptions(words []commandWord, index int) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		if word == "--" {
-			return index + 1, true
-		}
-		if word == "-i" || word == "-o" || word == "-e" || word == "--input" || word == "--output" || word == "--error" {
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-			continue
-		}
-		if strings.HasPrefix(word, "-i") || strings.HasPrefix(word, "-o") || strings.HasPrefix(word, "-e") || strings.HasPrefix(word, "--input=") || strings.HasPrefix(word, "--output=") || strings.HasPrefix(word, "--error=") {
-			index++
-			continue
-		}
-		if strings.HasPrefix(word, "-") {
-			return index, false
-		}
-		return index, true
+	if index+1 < len(words) && slices.Contains([]string{"proxy", "err", "test", "summary"}, words[index].value) {
+		index++
 	}
-	return index, true
-}
-
-func skipTimeOptions(words []commandWord, index int) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		if word == "--" {
-			return index + 1, true
-		}
-		if word == "-o" || word == "--output" || word == "-f" || word == "--format" {
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-			continue
-		}
-		if strings.HasPrefix(word, "--output=") || strings.HasPrefix(word, "--format=") || word == "-a" || word == "--append" || word == "-p" || word == "--portability" || word == "-l" || word == "-h" || word == "-lp" || word == "-v" || word == "--verbose" || word == "-q" || word == "--quiet" {
-			index++
-			continue
-		}
-		if strings.HasPrefix(word, "-") {
-			return index, false
-		}
-		return index, true
-	}
-	return index, true
-}
-
-func skipChrootOptions(words []commandWord, index int) (int, bool) {
-	for index < len(words) {
-		if words[index].dynamic {
-			return index, false
-		}
-		word := words[index].value
-		if word == "--" {
-			index++
-			break
-		}
-		if word == "--userspec" || word == "--groups" || word == "--skip-chdir" {
-			if word == "--skip-chdir" {
-				index++
-				continue
-			}
-			if index+1 >= len(words) || words[index+1].dynamic {
-				return index, false
-			}
-			index += 2
-			continue
-		}
-		if strings.HasPrefix(word, "--userspec=") || strings.HasPrefix(word, "--groups=") {
-			index++
-			continue
-		}
-		if strings.HasPrefix(word, "-") {
-			return index, false
-		}
-		break
-	}
-	if index >= len(words) || words[index].dynamic || index+1 >= len(words) {
-		return index, false
-	}
-	return index + 1, true
+	return index
 }
 
 // shellCommandArgument returns the program text of a shell's -c option. The
@@ -1353,7 +1356,7 @@ func shellCommandArgument(words []commandWord) (string, bool) {
 	case index >= len(words):
 		return "", !isCommand
 	case isCommand && words[index].dynamic:
-		return "", false
+		return words[index].shellText()
 	case isCommand:
 		return words[index].value, true
 	}
@@ -1366,7 +1369,7 @@ func skipShellOptions(words []commandWord) (index int, isCommand, known bool) {
 		if word.dynamic {
 			// After -c it is the program text. Before it a path is the script
 			// file, and any other word perhaps an option.
-			return index, isCommand, isCommand || word.path
+			return index, isCommand, isCommand || word.known.Path
 		}
 		switch text := word.value; {
 		case text == "--" || text == "-":
@@ -1446,48 +1449,60 @@ func shellInput(file *syntax.File) map[*syntax.CallExpr]string {
 }
 
 // findOperandTests are the tests of find that take exactly one operand.
-var findOperandTests = []string{"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex", "-newer", "-anewer", "-cnewer", "-samefile",
+var findOperandTests = []string{"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex", "-newer", "-anewer", "-cnewer", "-newermt", "-samefile",
 	"-maxdepth", "-mindepth", "-mtime", "-mmin", "-size", "-type", "-user", "-group", "-perm"}
+
+var findActions = []string{"-exec", "-execdir", "-ok", "-okdir"}
+
+// findCommands returns the commands that find starts.
+func findCommands(words []commandWord) ([][]commandWord, bool) {
+	var commands [][]commandWord
+	complete := true
+	expression := false
+	endsAction := func(word commandWord) bool {
+		return word.dynamic || word.value == ";" || word.value == `\;` || word.value == "+"
+	}
+	for index := 1; index < len(words); index++ {
+		word := words[index]
+		if word.dynamic {
+			// One word can become -exec, but then it runs the word behind it, and
+			// only if something ends the action. An option there is no program.
+			operand := slices.Contains(findOperandTests, words[index-1].value)
+			path := !expression && word.known.Path
+			harmless := index+1 == len(words) || !words[index+1].dynamic && strings.HasPrefix(words[index+1].value, "-") ||
+				!slices.ContainsFunc(words[index+2:], endsAction)
+			complete = complete && (path && word.known.Unsplit || word.known.Single && (operand || harmless))
+			continue
+		}
+		expression = expression || strings.HasPrefix(word.value, "-") || word.value == "(" || word.value == "!"
+		if !slices.Contains(findActions, word.value) {
+			continue
+		}
+		start := index + 1
+		end := start
+		for end < len(words) && (words[end].dynamic || !endsAction(words[end])) {
+			// A quoted argument can at most end the action early.
+			complete = complete && (!words[end].dynamic || words[end].known.Single) && !slices.Contains(findActions, words[end].value)
+			end++
+		}
+		if start < end {
+			commands = append(commands, words[start:end])
+		} else {
+			complete = false
+		}
+		index = end
+	}
+	return commands, complete
+}
 
 func launcherCommands(words []commandWord) ([][]commandWord, bool) {
 	if len(words) == 0 {
 		return nil, true
 	}
 	switch baseName(words[0].value) {
-	case "find":
-		var commands [][]commandWord
-		complete := true
-		expression := false
-		for index := 1; index < len(words); index++ {
-			if words[index].dynamic {
-				// A dynamic find argument can become a path, predicate,
-				// expression operator, or launcher at runtime. Only a path in
-				// front of the expression and the one operand of a test cannot.
-				operand := slices.Contains(findOperandTests, words[index-1].value) && words[index].single
-				complete = complete && (operand || !expression && words[index].path)
-				continue
-			}
-			expression = expression || strings.HasPrefix(words[index].value, "-") || words[index].value == "(" || words[index].value == "!"
-			if words[index].value != "-exec" && words[index].value != "-execdir" && words[index].value != "-ok" && words[index].value != "-okdir" {
-				continue
-			}
-			start := index + 1
-			end := start
-			for end < len(words) && (words[end].dynamic || words[end].value != ";" && words[end].value != `\;` && words[end].value != "+") {
-				end++
-			}
-			if start < end {
-				commands = append(commands, words[start:end])
-				for _, word := range words[start:end] {
-					complete = complete && !word.dynamic
-				}
-			} else {
-				complete = false
-			}
-			index = end
-		}
-		return commands, complete
-	case "xargs":
+	case "find", "gfind":
+		return findCommands(words)
+	case "xargs", "gxargs":
 		command, complete := xargsCommand(words[1:])
 		if len(command) > 0 {
 			if !xargsReplaces(words[1 : len(words)-len(command)]) {
@@ -1501,6 +1516,10 @@ func launcherCommands(words []commandWord) ([][]commandWord, bool) {
 		return scriptCommand(words[1:])
 	case "git", "git.exe":
 		return gitLaunchedCommands(words)
+	default:
+		if IsReconcExecutable(strings.ToLower(words[0].value)) {
+			return reconcLaunchedCommand(words[1:])
+		}
 	case "flock":
 		command, complete := flockCommand(words[1:])
 		if len(command) > 0 {
@@ -1527,7 +1546,7 @@ func flockCommand(words []commandWord) ([]commandWord, bool) {
 	index := 0
 	for index < len(words) {
 		if words[index].dynamic {
-			return nil, false
+			goto lockTarget
 		}
 		word := words[index].value
 		switch {
@@ -1551,15 +1570,12 @@ func flockCommand(words []commandWord) ([]commandWord, bool) {
 	}
 
 lockTarget:
-	if index >= len(words) || words[index].dynamic {
+	if index >= len(words) || words[index].dynamic && !(words[index].known.Single && words[index].known.Path) {
 		return nil, false
 	}
 	index++ // lock file, directory, or descriptor
 	if index >= len(words) {
 		return nil, true
-	}
-	if words[index].dynamic {
-		return nil, false
 	}
 	if words[index].value == "-c" || words[index].value == "--command" {
 		if index+1 >= len(words) || words[index+1].dynamic {
@@ -1567,20 +1583,28 @@ lockTarget:
 		}
 		return []commandWord{{value: "sh"}, {value: "-c"}, words[index+1]}, true
 	}
-	return words[index:], allStatic(words[index:])
+	return words[index:], true
 }
 
 func watchCommand(words []commandWord) ([]commandWord, bool) {
+	direct := false
+	launched := func(command []commandWord) ([]commandWord, bool) {
+		if direct || !slices.ContainsFunc(command, func(word commandWord) bool { return strings.ContainsAny(word.value, splittingCharacters) }) {
+			return command, true
+		}
+		// Without --exec the words are one text for a shell.
+		return []commandWord{{value: "sh"}, {value: "-c"}, {value: wordsSource(command)}}, allStatic(command)
+	}
 	for index := 0; index < len(words); index++ {
 		if words[index].dynamic {
 			return nil, false
 		}
 		word := words[index].value
 		if word == "--" {
-			return words[index+1:], allStatic(words[index+1:])
+			return launched(words[index+1:])
 		}
 		if word == "-n" || word == "--interval" || word == "-q" || word == "--equexit" || word == "--shotsdir" {
-			if index+1 >= len(words) || words[index+1].dynamic {
+			if index+1 >= len(words) || words[index+1].dynamic && !words[index+1].known.Single {
 				return nil, false
 			}
 			index++
@@ -1589,13 +1613,14 @@ func watchCommand(words []commandWord) ([]commandWord, bool) {
 		if strings.HasPrefix(word, "--interval=") || strings.HasPrefix(word, "--equexit=") || strings.HasPrefix(word, "--shotsdir=") || strings.HasPrefix(word, "-n") && len(word) > 2 || strings.HasPrefix(word, "-q") && len(word) > 2 {
 			continue
 		}
+		direct = direct || word == "-x" || word == "--exec"
 		if word == "-b" || word == "--beep" || word == "-c" || word == "--color" || word == "-d" || word == "--differences" || word == "-e" || word == "--errexit" || word == "-g" || word == "--chgexit" || word == "-p" || word == "--precise" || word == "-t" || word == "--no-title" || word == "-w" || word == "--no-wrap" || word == "-x" || word == "--exec" {
 			continue
 		}
 		if strings.HasPrefix(word, "-") {
 			return nil, false
 		}
-		return words[index:], allStatic(words[index:])
+		return launched(words[index:])
 	}
 	return nil, true
 }
@@ -1611,7 +1636,7 @@ func xargsCommand(words []commandWord) ([]commandWord, bool) {
 		word := words[index].value
 		switch {
 		case word == "--":
-			return words[index+1:], allStatic(words[index+1:])
+			return words[index+1:], true
 		case strings.HasPrefix(word, "--"):
 			name, _, joined := strings.Cut(word, "=")
 			takesValue, known := xargsLongOptions[name]
@@ -1620,7 +1645,7 @@ func xargsCommand(words []commandWord) ([]commandWord, bool) {
 			}
 			if takesValue && !joined {
 				index++
-				if index >= len(words) || words[index].dynamic {
+				if index >= len(words) || words[index].dynamic && !words[index].known.Single {
 					return nil, false
 				}
 			}
@@ -1631,12 +1656,12 @@ func xargsCommand(words []commandWord) ([]commandWord, bool) {
 			}
 			if consumed {
 				index++
-				if index >= len(words) || words[index].dynamic {
+				if index >= len(words) || words[index].dynamic && !words[index].known.Single {
 					return nil, false
 				}
 			}
 		default:
-			return words[index:], allStatic(words[index:])
+			return words[index:], true
 		}
 	}
 	return nil, true
@@ -1717,6 +1742,9 @@ func baseName(word string) string {
 }
 
 func dedupe(invocations []Invocation) []Invocation {
+	if len(invocations) < 2 {
+		return invocations
+	}
 	seen := make(map[string]struct{}, len(invocations))
 	result := make([]Invocation, 0, len(invocations))
 	for _, invocation := range invocations {
@@ -1728,7 +1756,7 @@ func dedupe(invocations []Invocation) []Invocation {
 				dynamicKey.WriteByte('0')
 			}
 		}
-		key := strconv.FormatBool(invocation.EnvironmentChanged) + invocation.Source + "\x00" + strings.Join(invocation.Words, "\x00") + "\x00" + dynamicKey.String()
+		key := strconv.FormatBool(invocation.EnvironmentChanged) + strconv.FormatBool(invocation.Forwarded) + invocation.Source + "\x00" + strings.Join(invocation.Words, "\x00") + "\x00" + dynamicKey.String()
 		if _, ok := seen[key]; ok {
 			continue
 		}

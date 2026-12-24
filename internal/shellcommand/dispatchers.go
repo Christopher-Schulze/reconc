@@ -1,6 +1,7 @@
 package shellcommand
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -339,31 +340,6 @@ func joinedParallelJobs(word string) bool {
 	return true
 }
 
-// joinedDispatcherValue accepts a short option with its value in one word.
-func joinedDispatcherValue(word, options string) bool {
-	return len(word) > 2 && word[0] == '-' && strings.IndexByte(options, word[1]) >= 0
-}
-
-func classifyCaffeinateOption(word string) (int, bool) {
-	switch {
-	case word == "-t" || word == "-w":
-		return 1, true
-	case joinedDispatcherValue(word, "tw"):
-		return 0, true
-	}
-	return 0, len(word) > 1 && strings.Trim(word[1:], "dimsu") == ""
-}
-
-func classifyIoniceOption(word string) (int, bool) {
-	switch word {
-	case "-c", "--class", "-n", "--classdata":
-		return 1, true
-	case "-t", "--ignore":
-		return 0, true
-	}
-	return 0, joinedDispatcherValue(word, "cn")
-}
-
 func classifyArchOption(word string) (int, bool) {
 	switch word {
 	case "-arch", "-d", "-e":
@@ -408,56 +384,150 @@ func scriptCommand(words []commandWord) ([][]commandWord, bool) {
 		return nil, true
 	}
 	// The word at index is the output file.
-	return [][]commandWord{words[index+1:]}, allStatic(words[index+1:])
+	return [][]commandWord{words[index+1:]}, true
 }
 
 // gitLaunchedCommands returns the commands that Git itself hands to a shell.
 func gitLaunchedCommands(words []commandWord) ([][]commandWord, bool) {
-	invocation, resolved := gitSubcommandInvocation(invocationFromWords(words))
-	if !resolved || len(invocation.Words) < 3 {
+	subcommand, resolved := gitSubcommandIndex(invocationFromWords(words))
+	if !resolved || subcommand+1 >= len(words) {
 		return nil, true
 	}
-	arguments := invocation.Words[2:]
-	dynamic := invocation.DynamicWords[2:]
+	arguments := words[subcommand+1:]
 	var commands [][]commandWord
 	complete := true
-	text := func(index int, value string) {
-		complete = complete && !dynamic[index]
+	text := func(word commandWord, value string) {
+		complete = complete && !word.dynamic
 		commands = append(commands, []commandWord{{value: "sh"}, {value: "-c"}, {value: value}})
 	}
-	direct := func(from int) {
-		var command []commandWord
-		for index := from; index < len(arguments); index++ {
-			command = append(command, commandWord{value: arguments[index], dynamic: dynamic[index]})
-		}
+	direct := func(command []commandWord) {
 		if len(command) > 0 {
 			commands = append(commands, command)
 		}
 	}
-	switch invocation.Words[1] {
+	switch words[subcommand].value {
 	case "submodule":
-		if at := slices.Index(arguments, "foreach"); at >= 0 {
-			for at++; at < len(arguments) && strings.HasPrefix(arguments[at], "-"); at++ {
+		if at := slices.IndexFunc(arguments, func(word commandWord) bool { return word.value == "foreach" }); at >= 0 {
+			for at++; at < len(arguments) && strings.HasPrefix(arguments[at].value, "-"); at++ {
 			}
 			// One word is a shell text, several are a command with arguments.
 			if at == len(arguments)-1 {
-				text(at, arguments[at])
+				text(arguments[at], arguments[at].value)
 			} else {
-				direct(at)
+				direct(arguments[min(at, len(arguments)):])
 			}
 		}
 	case "bisect":
-		if arguments[0] == "run" {
-			direct(1)
+		if arguments[0].value == "run" {
+			direct(arguments[1:])
 		}
 	case "rebase":
 		for index, argument := range arguments {
-			if value, joined := strings.CutPrefix(argument, "--exec="); joined {
-				text(index, value)
-			} else if (argument == "-x" || argument == "--exec") && index+1 < len(arguments) {
-				text(index+1, arguments[index+1])
+			if value, joined := strings.CutPrefix(argument.value, "--exec="); joined {
+				text(argument, value)
+			} else if (argument.value == "-x" || argument.value == "--exec") && index+1 < len(arguments) {
+				text(arguments[index+1], arguments[index+1].value)
 			}
 		}
 	}
 	return commands, complete
+}
+
+// runners start a program of the project, a package or an environment. The value
+// names the words that introduce it, or is empty if the program follows at once.
+var runners = map[string]string{
+	"npx": "", "bunx": "", "pnpx": "", "uvx": "", "corepack": "", "dotenv": "", "unbuffer": "",
+	"npm": "exec x", "pnpm": "exec dlx", "yarn": "exec dlx", "bun": "x", "uv": "run", "poetry": "run", "pipenv": "run", "pdm": "run", "hatch": "run",
+	"bundle": "exec", "mise": "exec x", "doppler": "run", "op": "run", "dotenvx": "run", "aws-vault": "exec",
+}
+
+// runnerValueOptions are the options of runners whose value is the next word.
+var runnerValueOptions = strings.Fields("-p --package --python --with --with-editable --with-requirements --env-file -e -f --project --directory --extra --group --config --env -C --dir --cwd --prefix -w --workspace --filter -F")
+
+// runnerCommand returns the program that a runner starts. It is a further
+// reading of the command and stays empty when it is not certain.
+func runnerCommand(words []commandWord) []commandWord {
+	introduction, isRunner := runners[baseName(words[0].value)]
+	if !isRunner {
+		return nil
+	}
+	operand := func(from int) int {
+		for index := from; index < len(words); index++ {
+			switch word := words[index]; {
+			case word.dynamic:
+				return len(words)
+			case slices.Contains(runnerValueOptions, word.value):
+				index++
+			case !strings.HasPrefix(word.value, "-"):
+				return index
+			}
+		}
+		return len(words)
+	}
+	start := operand(1)
+	if introduction != "" {
+		if start == len(words) || !slices.Contains(strings.Fields(introduction), words[start].value) {
+			return nil
+		}
+		start = operand(start + 1)
+	}
+	if separator := slices.IndexFunc(words, func(word commandWord) bool { return !word.dynamic && word.value == "--" }); separator >= 0 && separator < len(words) {
+		start = separator + 1
+	}
+	if start >= len(words) || words[start].dynamic {
+		return nil
+	}
+	return words[start:]
+}
+
+// reconcLaunchedCommand returns what `reconc exec [repo] [options] -- COMMAND`
+// runs: the words after the separator, or the shell text of --shell.
+func reconcLaunchedCommand(words []commandWord) ([][]commandWord, bool) {
+	isCommand := func(word commandWord) bool { return !word.dynamic && !strings.HasPrefix(word.value, "-") }
+	if first := slices.IndexFunc(words, isCommand); first < 0 || words[first].value != "exec" {
+		return nil, true
+	}
+	separator := slices.IndexFunc(words, func(word commandWord) bool { return !word.dynamic && word.value == "--" })
+	if separator < 0 || separator == len(words)-1 {
+		return nil, true
+	}
+	command := words[separator+1:]
+	if slices.ContainsFunc(words[:separator], func(word commandWord) bool { return word.value == "--shell" }) {
+		return [][]commandWord{append([]commandWord{{value: "sh"}, {value: "-c"}}, command[0])}, !command[0].dynamic
+	}
+	return [][]commandWord{command}, true
+}
+
+// IsReconcExecutable matches the Reconc CLI under every invocation form the
+// project documents: a bare `reconc` from PATH, a path-qualified wrapper, and
+// the versioned release artifact such as `reconc-0.9.0-darwin-arm64`. Matching
+// the command word alone is not enough, which the reproduction proved when a
+// bare `reconc refresh` was refused identically to a path-qualified binary.
+func IsReconcExecutable(token string) bool {
+	base := filepath.Base(strings.TrimSpace(strings.Trim(token, `"'`)))
+	if base == "reconc" || strings.EqualFold(base, "reconc.exe") {
+		return true
+	}
+	if !strings.HasPrefix(base, "reconc-") {
+		return false
+	}
+	// Versioned artifacts are reconc-<version>-<goos>-<goarch>[.exe]; require
+	// the version segment so an arbitrary reconc-prefixed binary does not
+	// inherit the exemption.
+	rest := strings.TrimSuffix(strings.TrimPrefix(base, "reconc-"), ".exe")
+	version, _, found := strings.Cut(rest, "-")
+	if !found || version == "" {
+		return false
+	}
+	for _, part := range strings.Split(version, ".") {
+		if part == "" {
+			return false
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+	}
+	return true
 }

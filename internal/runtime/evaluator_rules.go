@@ -809,12 +809,23 @@ func evalForbidCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.M
 			return nil, nil
 		}
 	}
-	required := stringListField(rule, "commands")
-	forbidden := matchingForbiddenCommandsWithCache(ctx.commandCache, commandsForShellAnalysis(ctx, inputs.Commands), required, ctxRepoRoot(ctx), ruleCommandMatchMode(rule))
-	if len(forbidden) == 0 {
+	hits, _ := findForbiddenCommands(ctx.commandCache, commandsForShellAnalysis(ctx, inputs.Commands), rule.Commands, ctxRepoRoot(ctx), ruleCommandMatchMode(rule))
+	if len(hits) == 0 {
 		return nil, nil
 	}
-	return buildViolation(rule, defaultMode, triggered, forbidden, nil, nil, nil, nil), nil
+	forbidden := make([]string, len(hits))
+	for index, hit := range hits {
+		forbidden[index] = hit.command
+	}
+	violation := buildViolation(rule, defaultMode, triggered, forbidden, nil, nil, nil, nil)
+	where := " in this repository"
+	if len(triggered) > 0 {
+		where = " when touching paths matching " + joinForHumans(whenPatterns)
+	}
+	if advice := hits[0].advice(where); advice != "" {
+		violation.RecommendedAction = advice
+	}
+	return boundViolationText(violation), nil
 }
 
 func commandsForShellAnalysis(ctx *evalContext, fallback []string) []string {

@@ -60,9 +60,10 @@ func TestForbiddenShellCommandReasonKeepsDestructiveBlocks(t *testing.T) {
 
 func TestForbiddenShellCommandReasonRejectsDynamicFindExpressions(t *testing.T) {
 	for _, command := range []string{
-		`find "$ROOT" -exec git clean -fd \;`,
-		`find . -exec git "$ACTION" \;`,
-		`find . -exec git clean -fd \; "$AFTER"`,
+		`find $ROOT -exec ls \;`,
+		`find . -exec "$ACTION" clean \;`,
+		`find "$FIRST" git clean -fd \;`,
+		`find . -exec git $ACTION \;`,
 	} {
 		reason := forbiddenShellCommandReason(command)
 		if reason == "" {
@@ -166,7 +167,7 @@ func TestForbiddenShellCommandReasonExplainsUnanalyzableCommands(t *testing.T) {
 	}{
 		{
 			name:        "variable command word names the dynamic executable and the literal fix",
-			command:     `B=$(which echo); $B hello`,
+			command:     `B=$(cat tool.txt); $B hello`,
 			wantPhrases: []string{"executable", "expansion", "literal"},
 		},
 		{
@@ -280,7 +281,8 @@ func TestGitGuardReadsOptionsLikeGit(t *testing.T) {
 		"\"$ANY/git\" reset --hard":                      true,
 		"$ANY/x":                                         true,
 		"find $HOME/a -name x -delete":                   false,
-		"find \"$X\" -name x":                            true,
+		"find \"$X\" -name x":                            false,
+		"find $X -name x":                                true,
 		"find . -name \"$X\"":                            false,
 		"find . $X":                                      true,
 	} {

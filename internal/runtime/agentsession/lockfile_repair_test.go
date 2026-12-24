@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	rerrors "reconc.dev/reconc/internal/errors"
+	"reconc.dev/reconc/internal/shellcommand"
 )
 
 // staleLockfileRepo returns a policy repo whose compiled lockfile no longer
@@ -174,8 +175,8 @@ func TestIsReconcExecutableRequiresANumericVersionSegment(t *testing.T) {
 		{token: "notreconc", want: false},
 	}
 	for _, test := range tests {
-		if got := isReconcExecutable(test.token); got != test.want {
-			t.Fatalf("isReconcExecutable(%q) = %t, want %t", test.token, got, test.want)
+		if got := shellcommand.IsReconcExecutable(test.token); got != test.want {
+			t.Fatalf("shellcommand.IsReconcExecutable(%q) = %t, want %t", test.token, got, test.want)
 		}
 	}
 }

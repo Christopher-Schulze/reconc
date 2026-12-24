@@ -78,6 +78,44 @@ func matchingForbiddenCommandsWithCache(cache *commandInvocationCache, commands,
 }
 
 func analyzeForbiddenCommands(cache *commandInvocationCache, commands, expected []string, repoRoot string, match policy.CommandMatch) (hits []string, complete bool) {
+	found, complete := findForbiddenCommands(cache, commands, expected, repoRoot, match)
+	hits = make([]string, len(found))
+	for index, hit := range found {
+		hits[index] = hit.command
+	}
+	return hits, complete
+}
+
+// forbiddenHit is one command that a rule forbids.
+type forbiddenHit struct {
+	command string
+	// part is the forbidden invocation in it and expected the command of the
+	// rule. They are empty when the command could not be analyzed.
+	part, expected string
+	// uncertain means that part only may be the forbidden command.
+	uncertain bool
+}
+
+// advice says what to do about the hit, or "" for the general text.
+func (hit forbiddenHit) advice(where string) string {
+	switch {
+	case hit.part == "":
+		return ""
+	case hit.uncertain:
+		part := hit.part
+		if len(part) > maxNamedInvocationBytes {
+			part = truncateViolationUTF8(part, maxNamedInvocationBytes) + "..."
+		}
+		return fmt.Sprintf("%s may be %s, which is forbidden%s: an expansion in it is known only when it runs. Write the value, or quote a variable that holds one argument.",
+			quote(part), quote(hit.expected), where)
+	}
+	return fmt.Sprintf("Do not run %s%s; revert or replace the invocation with an allowed alternative.", quote(hit.expected), where)
+}
+
+// maxNamedInvocationBytes bounds the invocation that an advice repeats.
+const maxNamedInvocationBytes = 160
+
+func findForbiddenCommands(cache *commandInvocationCache, commands, expected []string, repoRoot string, match policy.CommandMatch) (hits []forbiddenHit, complete bool) {
 	complete = true
 	normalizedExpected := cache.normalizedExpectedCommands(expected, repoRoot)
 	if len(normalizedExpected) == 0 {
@@ -87,35 +125,34 @@ func analyzeForbiddenCommands(cache *commandInvocationCache, commands, expected 
 	for _, expectedCommand := range normalizedExpected {
 		compiledExpected = append(compiledExpected, cache.expectedMatcher(expectedCommand))
 	}
-	out := []string{}
 	for _, command := range commands {
 		observed := cache.observedInvocations(command)
 		if !observed.complete {
 			complete = false
-			out = append(out, command)
+			hits = append(hits, forbiddenHit{command: command})
 			continue
 		}
-		commandMatched := false
+		hit := forbiddenHit{command: command, uncertain: true}
 		for _, invocation := range observed.segments {
-			for _, compiled := range compiledExpected {
+			for index, compiled := range compiledExpected {
 				// Deny direction: fold the program name so a forbidden command
 				// cannot be smuggled past the gate by changing its case on a
 				// case-insensitive filesystem.
+				// A certain match says more than one that is only possible.
 				matched, uncertain := compiled.Match(invocation, match == policy.CommandMatchPrefix, true)
-				if matched || uncertain {
-					commandMatched = true
-					break
+				if matched && hit.uncertain || uncertain && hit.part == "" {
+					hit.part, hit.expected, hit.uncertain = strings.Join(invocation.Words, " "), normalizedExpected[index], !matched
 				}
 			}
-			if commandMatched {
+			if !hit.uncertain {
 				break
 			}
 		}
-		if commandMatched {
-			out = append(out, command)
+		if hit.part != "" {
+			hits = append(hits, hit)
 		}
 	}
-	return out, complete
+	return hits, complete
 }
 
 func observedCommandsComplete(cache *commandInvocationCache, commands []string) bool {

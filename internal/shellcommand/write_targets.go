@@ -1,6 +1,7 @@
 package shellcommand
 
 import (
+	"path"
 	"slices"
 	"strings"
 
@@ -16,17 +17,50 @@ import (
 // cannot be analyzed; callers keep enforcing those writes after execution.
 // DirectoryEntries lists the writes that only happen when a destination turns
 // out to be a directory, which the caller decides from the filesystem.
-// ChangesDirectory reports a `cd`, `pushd` or `popd`, after which a relative
-// target no longer names a path relative to the starting directory.
+// Relative targets name a path from the starting directory, also after a `cd`
+// to a literal directory. Unplaced reports relative targets that were left out
+// because the shell writes them in a directory only it knows. A target that
+// starts with `~/` lies in the home directory.
+//
+// Trees repeats the paths and patterns of `rm -r` and of the sources of `mv`.
+// If one is a directory, everything below it disappears as well.
 //
 // Patterns are targets with unquoted `*`, `?`, or `[...]`, which name every file
 // that matches.
 type WriteTargets struct {
 	Paths            []string
 	Patterns         []string
+	Trees            []string
 	DirectoryEntries []DirectoryEntry
 	Complete         bool
-	ChangesDirectory bool
+	Unplaced         bool
+}
+
+// add takes over the targets of one command that ran in directory.
+func (targets *WriteTargets) add(found WriteTargets, directory workingDirectory) {
+	place := func(target string) (string, bool) {
+		placed, known := directory.place(target)
+		targets.Unplaced = targets.Unplaced || !known
+		return placed, known
+	}
+	placeAll := func(names []string, into []string) []string {
+		for _, name := range names {
+			if placed, known := place(name); known {
+				into = append(into, placed)
+			}
+		}
+		return into
+	}
+	targets.Paths = placeAll(found.Paths, targets.Paths)
+	targets.Patterns = placeAll(found.Patterns, targets.Patterns)
+	targets.Trees = placeAll(found.Trees, targets.Trees)
+	for _, entry := range found.DirectoryEntries {
+		if placed, known := place(entry.Directory); known {
+			inside, _ := place(entry.Path)
+			targets.DirectoryEntries = append(targets.DirectoryEntries, DirectoryEntry{Directory: placed, Path: inside})
+		}
+	}
+	targets.Complete = targets.Complete && found.Complete
 }
 
 // DirectoryEntry is the write `cp source destination` makes inside destination
@@ -44,14 +78,15 @@ func LiteralWriteTargets(command string, maxDepth int) WriteTargets {
 		return targets
 	}
 	state := newParserState()
-	collectWriteTargets(&state, command, maxDepth, &targets)
+	collectWriteTargets(&state, command, maxDepth, startDirectory, &targets)
 	targets.Paths = dedupeStrings(targets.Paths)
 	targets.Patterns = dedupeStrings(targets.Patterns)
+	targets.Trees = dedupeStrings(targets.Trees)
 	targets.DirectoryEntries = dedupeDirectoryEntries(targets.DirectoryEntries)
 	return targets
 }
 
-func collectWriteTargets(state *parserState, command string, depth int, targets *WriteTargets) {
+func collectWriteTargets(state *parserState, command string, depth int, start workingDirectory, targets *WriteTargets) {
 	if depth < 0 {
 		targets.Complete = false
 		return
@@ -63,34 +98,58 @@ func collectWriteTargets(state *parserState, command string, depth int, targets 
 	}
 	known := literalVariables(file)
 	bodies := shellInput(file)
-	collect := func(words []commandWord, input string, starts bool) [][]commandWord {
+	directories := followDirectories(file, known, start)
+	var collect func(words []commandWord, input string, depth int, directory workingDirectory)
+	collect = func(words []commandWord, input string, depth int, directory workingDirectory) {
+		if depth < 0 {
+			targets.Complete = false
+			return
+		}
 		effective, _, resolved := effectiveWords(words)
 		if !resolved || len(effective) == 0 || effective[0].dynamic {
-			return nil
+			return
 		}
-		collectWriterOperands(effective, targets)
+		found := WriteTargets{Complete: true}
+		collectWriterOperands(effective, &found)
+		targets.add(found, directory)
+		if effective[0].value == "trap" && len(directories.changes) > 1 {
+			directory = "" // The action runs wherever the shell then is.
+		}
 		if nested, ok := nestedCommandString(effective); !ok {
 			targets.Complete = false
 		} else if nested != "" {
-			collectWriteTargets(state, nested, depth-1, targets)
+			collectWriteTargets(state, nested, depth-1, directory, targets)
 		} else if input != "" && readsShellInput(effective) {
-			collectWriteTargets(state, input, depth-1, targets)
-		}
-		if !starts {
-			return nil
+			collectWriteTargets(state, input, depth-1, directory, targets)
 		}
 		launched, complete := launcherCommands(effective)
 		targets.Complete = targets.Complete && complete
-		return launched
+		if command := runnerCommand(effective); len(command) > 0 {
+			launched = append(launched, command)
+		}
+		for _, words := range launched {
+			collect(words, "", depth-1, directory)
+		}
 	}
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch typed := node.(type) {
 		case *syntax.Redirect:
-			collectRedirectTarget(typed, known.at(typed).values, targets)
+			if !redirectWritesFile(typed) {
+				return true
+			}
+			found := WriteTargets{Complete: true}
+			for _, scope := range known.at(typed, []*syntax.Word{typed.Word}) {
+				if target, static := staticWordPartsIn(typed.Word.Parts, false, scope.values); static && target != "" {
+					found.Paths = append(found.Paths, target)
+				} else {
+					found.Complete = false
+				}
+			}
+			targets.add(found, directories.at(typed))
 		case *syntax.CallExpr:
 			if len(typed.Args) > 0 {
-				for _, launched := range collect(commandWords(typed.Args, known.at(typed)), bodies[typed], true) {
-					collect(launched, "", false)
+				for _, scope := range known.at(typed, typed.Args) {
+					collect(commandWords(typed.Args, scope), bodies[typed], depth, directories.at(typed))
 				}
 			}
 		}
@@ -98,26 +157,21 @@ func collectWriteTargets(state *parserState, command string, depth int, targets 
 	})
 }
 
-func collectRedirectTarget(redirect *syntax.Redirect, values map[string]string, targets *WriteTargets) {
-	if !redirectWritesFile(redirect) {
-		return
-	}
-	target, static := "", false
-	if redirect.Word != nil {
-		target, static = staticWordPartsIn(redirect.Word.Parts, false, values)
-	}
-	if !static || target == "" {
-		targets.Complete = false
-		return
-	}
-	targets.Paths = append(targets.Paths, target)
-}
+// coreutils are the tools that macOS package managers install as gcp or gsed.
+var coreutils = []string{"cp", "dd", "install", "ln", "mv", "rm", "rmdir", "sed", "shred", "tee", "touch", "truncate", "unlink"}
 
 func collectWriterOperands(words []commandWord, targets *WriteTargets) {
-	switch baseName(words[0].value) {
-	case "cd", "pushd", "popd":
-		targets.ChangesDirectory = true
-	case "tee", "touch", "truncate", "rm", "rmdir", "unlink", "shred":
+	name := baseName(words[0].value)
+	if original, isGNU := strings.CutPrefix(name, "g"); isGNU && slices.Contains(coreutils, original) {
+		name = original
+	}
+	switch name {
+	case "rm":
+		addOperands(operandWords(words[1:]), targets)
+		if recursiveRemoval(words[1:]) {
+			targets.Trees = slices.Concat(targets.Trees, targets.Paths, targets.Patterns)
+		}
+	case "tee", "touch", "truncate", "rmdir", "unlink", "shred":
 		addOperands(operandWords(words[1:]), targets)
 	case "dd":
 		for _, word := range words[1:] {
@@ -130,11 +184,19 @@ func collectWriterOperands(words []commandWord, targets *WriteTargets) {
 	case "cp", "install", "ln":
 		addDestinations(words[1:], targets)
 	case "mv":
-		operands := addDestinations(words[1:], targets)
-		addOperands(operands, targets)
+		moved := WriteTargets{Complete: true}
+		addOperands(addDestinations(words[1:], targets), &moved)
+		moved.Trees = slices.Concat(moved.Paths, moved.Patterns)
+		targets.add(moved, startDirectory)
 	case "sed":
 		collectSedInPlaceFiles(words[1:], targets)
 	}
+}
+
+func recursiveRemoval(words []commandWord) bool {
+	return slices.ContainsFunc(words, func(word commandWord) bool {
+		return isOption(word.value) && strings.Contains(rmLetters(word.value), "r")
+	})
 }
 
 // operandWords drops options; after `--` every word is an operand.
@@ -172,17 +234,36 @@ func addOperands(operands []commandWord, targets *WriteTargets) {
 
 // collectGitTargets records what `git rm` and `git mv` do in the worktree.
 func collectGitTargets(words []commandWord, targets *WriteTargets) {
-	if len(words) < 3 || words[1].dynamic || words[2].dynamic {
+	index, resolved := gitSubcommandIndex(invocationFromWords(words))
+	if !resolved || index+1 >= len(words) || words[index].value != "rm" && words[index].value != "mv" {
 		return
 	}
-	switch words[1].value {
-	case "rm":
-		if !slices.ContainsFunc(words, func(word commandWord) bool { return word.value == "--cached" }) {
-			addOperands(operandWords(words[2:]), targets)
+	directory, operands := startDirectory, words[index+1:]
+	for option := 1; option < index; option++ {
+		target, isDirectory := strings.CutPrefix(words[option].value, "-C")
+		if !isDirectory || words[option].dynamic {
+			if strings.HasPrefix(words[option].value, "--git-dir") || strings.HasPrefix(words[option].value, "--work-tree") {
+				return
+			}
+			continue
 		}
-	case "mv":
-		addOperands(addDestinations(words[2:], targets), targets)
+		if target == "" {
+			option++
+			if target = words[option].value; words[option].dynamic {
+				target = ""
+			}
+		}
+		if placed, known := directory.place(target); known && target != "" {
+			directory = workingDirectory(path.Clean(placed))
+		} else {
+			directory = ""
+		}
 	}
+	found := WriteTargets{Complete: true}
+	if words[index].value == "mv" || !slices.ContainsFunc(operands, func(word commandWord) bool { return word.value == "--cached" }) {
+		collectWriterOperands(append([]commandWord{words[index]}, operands...), &found)
+	}
+	targets.add(found, directory)
 }
 
 // addDestinations records the destination of a copy-like command: the

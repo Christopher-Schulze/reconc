@@ -91,11 +91,11 @@ func steadyCall(call *syntax.CallExpr) bool {
 		for index, word := range words {
 			dynamic[index] = word == computed
 		}
-		direct, resolved := gitSubcommandInvocation(Invocation{Words: words, DynamicWords: dynamic})
-		if !resolved || len(direct.Words) < 2 {
+		index, resolved := gitSubcommandIndex(Invocation{Words: words, DynamicWords: dynamic})
+		if !resolved || index >= len(words) {
 			return resolved
 		}
-		_, known := steadyGitCommands()[direct.Words[1]]
+		_, known := steadyGitCommands()[words[index]]
 		return known
 	}
 	if _, known := steadyPrograms()[name]; !known {

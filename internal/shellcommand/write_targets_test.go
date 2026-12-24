@@ -10,7 +10,7 @@ func TestLiteralWriteTargetsFindsStaticWriters(t *testing.T) {
 		command  string
 		want     []string
 		complete bool
-		moves    bool
+		unplaced bool
 	}{
 		{"printf '' >> AGENTS.md", []string{"AGENTS.md"}, true, false},
 		{"echo x > AGENTS.md 2>&1", []string{"AGENTS.md"}, true, false},
@@ -27,7 +27,29 @@ func TestLiteralWriteTargetsFindsStaticWriters(t *testing.T) {
 		{"echo \"$(touch AGENTS.md)\"", []string{"AGENTS.md"}, true, false},
 		{"echo x > \"$TARGET\"", nil, false, false},
 		{"cp a \"$DEST\"", nil, false, false},
-		{"cd docs && echo x > notes.md", []string{"notes.md"}, true, true},
+		{"cd docs && echo x > notes.md", []string{"docs/notes.md"}, true, false},
+		{"cd docs; echo x > notes.md", []string{"docs/notes.md"}, true, false},
+		{"set -e\ncd docs\necho x > ../AGENTS.md", []string{"AGENTS.md"}, true, false},
+		{"cd docs || exit 1; cd sub; touch a /tmp/b ~/c", []string{"docs/sub/a", "/tmp/b", "~/c"}, true, false},
+		{"echo x > AGENTS.md; cd docs", []string{"AGENTS.md"}, true, false},
+		{"echo x > AGENTS.md && cd \"$X\" && touch a", []string{"AGENTS.md"}, true, true},
+		{"cd \"$X\"; touch a; cd /tmp; touch b", []string{"/tmp/b"}, true, true},
+		{"(cd docs; touch a); touch b", []string{"docs/a", "b"}, true, false},
+		{"(cd docs && touch a) && touch b", []string{"docs/a", "b"}, true, false},
+		{"D=$(cd docs && touch a && pwd); touch b", []string{"docs/a", "b"}, true, false},
+		{"pushd docs && touch a && popd && touch b", []string{"docs/a", "b"}, true, false},
+		{"cd docs && cd - && touch b", []string{"b"}, true, false},
+		{"cd docs | touch a; cd docs & touch b", []string{"a", "b"}, true, false},
+		{"if true; then cd docs; touch a; fi; touch b", []string{"docs/a"}, true, true},
+		{"for i in 1 2; do (cd docs; touch a); done; touch b", []string{"docs/a", "b"}, true, false},
+		{"{ cd docs; touch a; } > log; touch b", []string{"docs/a", "log", "docs/b"}, true, false},
+		{"cd docs && bash -c 'touch a; cd sub; touch b'; touch c", []string{"docs/a", "docs/sub/b", "docs/c"}, true, false},
+		{"eval 'cd docs'; touch a", nil, true, true},
+		{"f() { touch a; }; f", []string{"a"}, true, false},
+		{"f() { touch a; }; cd docs; f", nil, true, true},
+		{"cat > a <<EOF && cd docs\nx\nEOF\ntouch b", []string{"a", "docs/b"}, true, false},
+		{"cd ~/x && touch a", []string{"~/x/a"}, true, false},
+		{"cd && touch a", nil, true, true},
 		{"cat AGENTS.md; grep x AGENTS.md; ls 2>&1", nil, true, false},
 		{"sed 's/a/b/' AGENTS.md > out.md", []string{"out.md"}, true, false},
 		{"sed -Ei s/x/y/ p", []string{"p"}, true, false},
@@ -49,8 +71,8 @@ func TestLiteralWriteTargetsFindsStaticWriters(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.command, func(t *testing.T) {
 			got := LiteralWriteTargets(test.command, 16)
-			if !slices.Equal(sortedStrings(got.Paths), sortedStrings(test.want)) || got.Complete != test.complete || got.ChangesDirectory != test.moves {
-				t.Fatalf("LiteralWriteTargets = %+v, want paths %v complete %v moves %v", got, test.want, test.complete, test.moves)
+			if !slices.Equal(sortedStrings(got.Paths), sortedStrings(test.want)) || got.Complete != test.complete || got.Unplaced != test.unplaced {
+				t.Fatalf("LiteralWriteTargets = %+v, want paths %v complete %v unplaced %v", got, test.want, test.complete, test.unplaced)
 			}
 		})
 	}
@@ -113,4 +135,23 @@ func sortedStrings(values []string) []string {
 	copied := append([]string{}, values...)
 	slices.Sort(copied)
 	return copied
+}
+
+func TestTreesNameWhatDisappears(t *testing.T) {
+	for command, want := range map[string][]string{
+		"rm -r a b/*":              {"a", "b/*"},
+		"rm -fR a":                 {"a"},
+		"rm --recursive -- a":      {"a"},
+		"rm -f a":                  {},
+		"cd d && rm -rf a":         {"d/a"},
+		"mv a b":                   {"a"},
+		"git rm -r a":              {"a"},
+		"git -C d mv a b":          {"d/a"},
+		"find . -exec rm -r a \\;": {"a"},
+		"cp -r a b":                {},
+	} {
+		if got := LiteralWriteTargets(command, 8).Trees; !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", command, got, want)
+		}
+	}
 }

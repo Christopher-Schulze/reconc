@@ -250,7 +250,7 @@ func operatorOnlyCommandReason(command string) string {
 	}
 	for _, invocation := range invocations {
 		words := invocation.Words
-		if len(words) < 3 || !isReconcExecutable(words[0]) {
+		if len(words) < 3 || !shellcommand.IsReconcExecutable(strings.ToLower(words[0])) {
 			continue
 		}
 		command, commandIndex := nextOperand(words, 1)
@@ -392,7 +392,7 @@ func isSelfAdministrationCommand(repoRoot, command string) bool {
 
 func isSelfAdministrationInvocation(repoRoot string, invocation shellcommand.Invocation) bool {
 	words := invocation.Words
-	if len(words) < 2 || !isReconcExecutable(words[0]) || !isVouchedReconcBinary(repoRoot, words[0]) {
+	if len(words) < 2 || !shellcommand.IsReconcExecutable(words[0]) || !isVouchedReconcBinary(repoRoot, words[0]) {
 		return false
 	}
 	for _, dynamic := range invocation.DynamicWords {

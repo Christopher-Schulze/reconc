@@ -14,6 +14,8 @@ func TestStripTrailingRedirectsUsesShellSyntax(t *testing.T) {
 		{`go test ./... '> out.log'`, `go test ./... '> out.log'`},
 		{`go test ./... \> out.log`, `go test ./... \> out.log`},
 		{`go test ./... "literal > out.log"`, `go test ./... "literal > out.log"`},
+		{`go test a\ > out.log`, `go test a\ `},
+		{`go test a\\ > out.log`, `go test a\\`},
 	}
 	for _, test := range tests {
 		got, complete := StripTrailingRedirects(test.command)
@@ -48,6 +50,7 @@ func FuzzStripTrailingRedirectsIsIdempotent(f *testing.F) {
 		"go test ./... | tail",
 		"0>0",
 		"!>0",
+		`a>\ >0`,
 	} {
 		f.Add(seed)
 	}

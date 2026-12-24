@@ -2520,13 +2520,19 @@ and `eval` bodies and command substitutions: output redirections (`>`, `>>`,
 and `ln` destinations (also joined with each source name unless the destination
 exists and is not a directory, following symlinks, and
 `-t`/`--target-directory`), `mv` destinations and sources, and the files
-`sed -i` rewrites. A relative target is resolved
+`sed -i` rewrites. `rm -r` and `mv` of a directory also count for the files in
+it, up to 1,024 entries from the top down. A relative target is resolved
 against the call's working directory (the tool input's `workdir` or `cwd`,
-else the payload `cwd`, else the policy root), also after a leading literal
-`cd DIR &&`; after any other `cd`, `pushd`, or `popd` in the same command only
-absolute targets are judged. Braces are expanded, and an unquoted pattern such
+else the payload `cwd`, else the policy root) and follows every `cd`, `pushd`,
+and `popd` to a literal directory in front of it; such a change counts as
+successful, and one in a subshell, pipeline, or background job ends with it.
+Behind a change to a directory that only the shell knows, or one that a
+condition, loop, or function may make, only absolute targets are judged. Braces
+are expanded, a variable of a loop over literal words stands for each of them,
+`~/` is the home directory, and an unquoted pattern such
 as `rm *.lock` stands for the files it matches at that moment. Commands started
-by `find -exec`, `xargs`, `flock`, or `git submodule foreach` count as well.
+by `find -exec`, `xargs`, `flock`, `git submodule foreach`, `trap`, a package
+runner such as `npx`, or `reconc exec` count as well.
 Targets outside
 the repository, targets built from expansions, and writes by other programs
 are judged only after execution, from the recorded evidence and the Git status
@@ -4065,12 +4071,17 @@ remain executable, leading redirections are skipped, and unquoted backslash-
 newline continuations are folded before matching. Common
 `env`/`sudo`/`doas`/`command`/`exec`/`nohup`/`nice`/`ionice`/`timeout`/`setsid`/`stdbuf`/`time`/`chroot`/`taskset`/`caffeinate`/`arch`/`bwrap`/`unshare`/`nsenter`/`pkexec`/`busybox`/`systemd-run`
 wrappers plus `find -exec`/`-ok`/`-execdir`/`-okdir`, `xargs`, `flock`,
-`watch`, `script`, GNU `parallel`, `git submodule foreach`, `git bisect run`, and
-`git rebase --exec` command launchers are resolved when their option
-grammar is statically known. An `env` that ends a wrapper chain without a
+`watch`, `script`, GNU `parallel`, `git submodule foreach`, `git bisect run`,
+`git rebase --exec`, `trap`, and `reconc exec` command launchers are resolved
+when their option grammar is statically known. A quoted option value or operand
+may be dynamic where it cannot become a command. Package and environment
+runners (`npx`, `npm exec`, `pnpm exec`, `yarn exec`, `bunx`, `uv run`,
+`poetry run`, `bundle exec`, `mise exec`, and similar ones) are commands
+themselves; what they start is judged in addition when it is literal. An `env` that ends a wrapper chain without a
 command only prints the environment and is analyzed as its own complete
 invocation; every other wrapper without a command stays incomplete, because
-`unshare`, `chroot`, `nsenter`, `pkexec` and `sudo -i` start a shell. Option
+`unshare`, `chroot`, `nsenter`, `pkexec` and `sudo -i` start a shell. Queries
+such as `sudo -l` and `timeout --help` run nothing else. Option
 operands, `--` terminators, assignments, absolute executable paths, and quoted
 static values are not treated as commands. Dispatcher modes whose executable
 cannot be identified, including `taskset -p`, `systemd-run --shell`,
@@ -4083,8 +4094,10 @@ arguments and may be dynamic. A here-document or here-string for a shell is
 analyzed as its program. Text that a pipe sends to a shell (`... | sh`) and the
 content of script files are not visible before the command runs.
 
-An executable word may use a variable that the same command assigned before with
-a literal value: `S=tools; $S/check` is analyzed as `tools/check`. The value
+An executable word may use a variable that the same command assigned or exported
+before with a literal value: `S=tools; $S/check` is analyzed as `tools/check`. A
+loop over literal words is analyzed once per word, so `for c in status clean; do
+git $c; done` contains `git clean`. The value
 counts only where it is certain. An assignment inside a condition, loop,
 subshell, or background job, after a command other than a literal `cd` that can
 fail, or as a prefix (`S=x $S`), a later `read`, `unset`, `eval`, `source`, or
@@ -4094,10 +4107,16 @@ does `$(which go)`. Brace expansion runs first, so `{git,clean,-fdx}` is
 
 A path keeps its last name even if its directory is unknown: `"$DIR/git" clean`,
 `$HOME/bin/git clean`, and `$S/git clean` are judged as `git clean`. Without quotes
-this needs a variable that holds one path: `HOME`, `PWD`, `TMPDIR`, and similar
-ones, or one that the command assigns only plain paths. A rule that names a path
+this needs a variable that holds one path: `HOME`, `PWD`, `TMPDIR`, names that end
+in `_HOME`, `_DIR`, `_ROOT`, or `_PREFIX`, or one that the command assigns only
+plain paths, also from `pwd`, `mktemp`, `dirname`, `realpath`, `go env NAME`,
+`brew --prefix`, or `git rev-parse --show-toplevel`. A rule that names a path
 stays undecided for such a program and refuses it, and it never proves a success.
-A script file behind a shell may have an unknown directory as well.
+A script file behind a shell may have an unknown directory as well, and `sh -c`
+text may hold such path variables.
+
+What is certain of a dynamic argument counts: `"$DIR/x"` is never `-rf`, and the
+quoted value in `git -C "$DIR" status` leaves the subcommand certain.
 
 GNU
 Parallel's static command template is reparsed through the bounded shell
@@ -4113,9 +4132,10 @@ arguments such as `echo git clean` never become executable-command matches.
 An unqualified rule executable matches the basename of an absolute executable
 path; explicitly path-qualified rules remain exact.
 A dynamic `find` argument is allowed where it cannot become an operator: a path in
-front of the expression, and the quoted operand of a test such as `-name`. Every
-other one is structurally unknown and fails closed, also inside or after a
-command-running action.
+front of the expression, and the quoted operand of a test such as `-name`. A quoted
+one is also allowed where it cannot start a command: before an option, or without
+an end of an action behind it. Every other one is structurally unknown and fails
+closed.
 During shell PreToolUse, a positive composite violation blocks only when the
 current command itself hits a direct `forbid_command`, so historical results
 and unrelated failing subchecks cannot poison later safe commands.
@@ -4139,7 +4159,7 @@ per-alias inspection. Dynamic alias definitions, excessive
 alias recursion, inspection failures, and unknown Git subcommands fail closed
 instead of bypassing the destructive-command guard.
 
-Pre-decision cache version 6 derives one deterministic dependency plan from the
+Pre-decision cache version 7 derives one deterministic dependency plan from the
 exact immutable runtime-plan index, normalized inputs, scope, trigger, template
 captures, and pre-command or pre-write phase used by the live evaluation. A
 route with no indexed rules still validates all read/write paths, write epochs,
@@ -7538,7 +7558,12 @@ Security posture:
   folds the program name's case and skips Git global options before a Git
   subcommand, so a rule forbidding `git clean` also matches
   `git -C dir clean -n` or `git -c key=value clean`; a dynamic or unknown
-  global option is uncertain and fails closed. Evidence matching does neither,
+  global option is uncertain and fails closed; a quoted value is neither. The
+  same holds for the options that `kubectl`, `helm`, `docker`, `npm`, `pnpm`,
+  `terraform`, `gh`, `aws`, `make`, `pip`, and similar programs take in front of
+  a subcommand. A prefix rule finds its own options anywhere in the command, so
+  `git push --force` also matches `git push origin main --force`, and `rm -rf`
+  matches `rm -r -f` and `rm -fr`. Evidence matching does neither,
   so a command run in another directory never earns credit.
 - Literal `eval` arguments are joined with one space after the outer quote-
   removal pass and parsed again, matching POSIX shell behavior. Quotes are

@@ -3,6 +3,7 @@ package agentsession
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,9 +16,9 @@ const maxCommandWriteTargetDepth = 16
 // literalCommandWritePaths returns the repository files a shell command
 // writes through literal targets, as absolute paths, so write policy judges
 // them before the command runs. A relative target is resolved against the
-// call's working directory, also after a leading literal `cd DIR &&`, and
-// dropped after any other `cd`; a pattern names the files it matches now;
-// targets outside the
+// call's working directory and every literal `cd` in front of it, and dropped
+// after a `cd` to an unknown directory; a pattern names the files it matches
+// now; targets outside the
 // repository and dynamic targets keep their after-execution enforcement. A
 // copy-like write inside a destination counts unless that destination exists
 // and is not a directory: a regular file destination is written itself, and no
@@ -26,51 +27,43 @@ func literalCommandWritePaths(root string, payload *HookPayload) []string {
 	if payload == nil || !payload.IsCommandTool() {
 		return nil
 	}
-	base, command := commandWorkingDirectory(root, payload), payload.Command()
-	for {
-		directory, rest, moved := cutLeadingDirectory(strings.TrimSpace(command))
-		if !moved {
-			break
+	base := commandWorkingDirectory(root, payload)
+	targets := shellcommand.LiteralWriteTargets(payload.Command(), maxCommandWriteTargetDepth)
+	absolute := func(target string) string {
+		if rest, inHome := strings.CutPrefix(target, "~"); inHome && (rest == "" || rest[0] == '/') {
+			if home, err := os.UserHomeDir(); err == nil {
+				return filepath.Join(home, rest)
+			}
 		}
-		if !filepath.IsAbs(directory) {
-			directory = filepath.Join(base, directory)
-		}
-		base, command = directory, rest
-	}
-	targets := shellcommand.LiteralWriteTargets(command, maxCommandWriteTargetDepth)
-	absolute := func(target string) (string, bool) {
 		if filepath.IsAbs(target) {
-			return target, true
+			return target
 		}
-		return filepath.Join(base, target), !targets.ChangesDirectory
+		return filepath.Join(base, target)
 	}
 	candidates := make([]string, 0, len(targets.Paths)+len(targets.DirectoryEntries))
 	for _, target := range targets.Paths {
-		if path, ok := absolute(target); ok {
-			candidates = append(candidates, path)
-		}
+		candidates = append(candidates, absolute(target))
 	}
 	for _, pattern := range targets.Patterns {
-		path, ok := absolute(pattern)
-		if !ok {
-			continue
-		}
 		// The shell passes a pattern without a match on as it is.
-		if matches, err := filepath.Glob(path); err == nil && len(matches) > 0 {
+		if matches, err := filepath.Glob(absolute(pattern)); err == nil && len(matches) > 0 {
 			candidates = append(candidates, matches...)
 		}
 	}
+	for _, tree := range targets.Trees {
+		roots := []string{absolute(tree)}
+		if slices.Contains(targets.Patterns, tree) {
+			roots, _ = filepath.Glob(absolute(tree))
+		}
+		for _, tree := range roots {
+			candidates = append(candidates, filesBelow(tree)...)
+		}
+	}
 	for _, entry := range targets.DirectoryEntries {
-		directory, ok := absolute(entry.Directory)
-		if !ok {
+		if info, err := os.Stat(absolute(entry.Directory)); err == nil && !info.IsDir() {
 			continue
 		}
-		if info, err := os.Stat(directory); err == nil && !info.IsDir() {
-			continue
-		}
-		if path, ok := absolute(entry.Path); ok {
-			candidates = append(candidates, path)
-		}
+		candidates = append(candidates, absolute(entry.Path))
 	}
 	paths := make([]string, 0, len(candidates))
 	for _, target := range candidates {
@@ -83,6 +76,34 @@ func literalCommandWritePaths(root string, payload *HookPayload) []string {
 	}
 	sort.Strings(paths)
 	return paths
+}
+
+// maxFilesBelow bounds the files that one removed directory adds. The ones near
+// its top come first; the rest is judged after the command.
+const maxFilesBelow = 1024
+
+// filesBelow lists the files that disappear with a directory.
+func filesBelow(directory string) []string {
+	var files []string
+	if info, err := os.Lstat(directory); err != nil || !info.IsDir() {
+		return nil
+	}
+	for pending, seen := []string{directory}, 0; len(pending) > 0 && seen < maxFilesBelow; pending = pending[1:] {
+		entries, err := os.ReadDir(pending[0])
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries[:min(len(entries), maxFilesBelow-seen)] {
+			seen++
+			path := filepath.Join(pending[0], entry.Name())
+			if entry.IsDir() {
+				pending = append(pending, path)
+			} else {
+				files = append(files, path)
+			}
+		}
+	}
+	return files
 }
 
 // commandWorkingDirectory is the absolute directory a command call names

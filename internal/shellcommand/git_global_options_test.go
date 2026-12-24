@@ -16,7 +16,12 @@ func TestDenyMatchSeesThroughGitGlobalOptions(t *testing.T) {
 		{command: "git clean -n", matched: true},
 		{command: "git -C other status", matched: false},
 		{command: "git --version", matched: false},
-		{command: `git -C "$DIR" clean -n`, uncertain: true},
+		{command: `git -C "$DIR" clean -n`, matched: true},
+		{command: `git -C "$DIR" status`, matched: false},
+		{command: `git --git-dir="$DIR" -C "$X" status`, matched: false},
+		{command: `git -C $DIR clean -n`, uncertain: true},
+		{command: `git -C $DIR status`, uncertain: true},
+		{command: `git -C"$DIR" status`, uncertain: true},
 		{command: "git --unknown-global clean", uncertain: true},
 	}
 	for _, testCase := range cases {

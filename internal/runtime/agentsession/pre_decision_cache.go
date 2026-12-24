@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	preDecisionCacheVersion       = "pre-decision-v6"
+	preDecisionCacheVersion       = "pre-decision-v7"
 	maxPreDecisionCacheBytes      = 16 * 1024
 	maxPreDecisionDiagnostic      = 8 * 1024
 	maxPreDecisionIdentityFile    = 8 * 1024 * 1024

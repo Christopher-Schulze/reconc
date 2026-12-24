@@ -373,6 +373,7 @@ func describeCommand(command string) commandDescription {
 	if reason != shellcommand.IncompleteNone {
 		return uncertainCommand(string(reason))
 	}
+	invocations = shellcommand.DirectInvocations(invocations)
 	if len(invocations) == 0 {
 		return uncertainCommand("no_executable")
 	}
