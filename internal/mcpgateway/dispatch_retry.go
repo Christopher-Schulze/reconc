@@ -9,33 +9,36 @@ import (
 	"reconc.dev/reconc/internal/actionstate"
 )
 
-// markDispatchWithRetry never retries downstream IO. Only a typed CAS conflict
-// on an unused, approval-free reservation can refresh its state-bound decision.
+// markDispatchWithRetry never retries downstream IO. When another call moved
+// the state on, an unused, approval-free reservation has its state-bound
+// decision confirmed again in the transaction that dispatches it. That
+// transaction cannot conflict, so parallel calls never refuse each other.
 func (g *Gateway) markDispatchWithRetry(ctx context.Context, call *gatewayCall) (string, error) {
-	for retries := 0; ; retries++ {
+	resample := func() error {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return err
 		}
-		if retries > 0 {
-			if err := g.refreshDispatchState(ctx, call); err != nil {
-				if errors.Is(err, actionstate.ErrStateVersionChanged) && retries < MaxReservationConflictRetries {
-					continue
-				}
-				return "", err
-			}
-		}
-		if err := g.resampleCallBoundary(ctx, call.snapshot, call.contract, call.generation, call.repositoryPaths); err != nil {
-			return "", err
-		}
-		if call.reservation == nil {
-			return call.stateVersion, nil
-		}
-		version, err := g.state.MarkDispatched(ctx, call.reservation.Identity, call.stateVersion)
-		if err == nil || !errors.Is(err, actionstate.ErrStateVersionChanged) ||
-			retries >= MaxReservationConflictRetries || !approvalFreeDispatch(call) {
-			return version, err
-		}
+		return g.resampleCallBoundary(ctx, call.snapshot, call.contract, call.generation, call.repositoryPaths)
 	}
+	if err := resample(); err != nil {
+		return "", err
+	}
+	if call.reservation == nil {
+		return call.stateVersion, nil
+	}
+	version, err := g.state.MarkDispatched(ctx, call.reservation.Identity, call.stateVersion)
+	if err == nil || !errors.Is(err, actionstate.ErrStateVersionChanged) || !approvalFreeDispatch(call) {
+		return version, err
+	}
+	if err := resample(); err != nil {
+		return "", err
+	}
+	return g.state.ConfirmDispatch(ctx, actionstate.ReserveRequest{
+		Plan: call.snapshot.Plan, Request: call.preRequest, Context: g.boundContext,
+		Authority: g.config.PolicyAuthority, Server: g.server,
+	}, func(reserved actionstate.ReserveResult) error {
+		return g.confirmDispatchState(ctx, call, reserved)
+	})
 }
 
 func approvalFreeDispatch(call *gatewayCall) bool {
@@ -44,23 +47,15 @@ func approvalFreeDispatch(call *gatewayCall) bool {
 		(call.decision.Decision == action.DecisionAllow || call.decision.Decision == action.DecisionWarn)
 }
 
-func (g *Gateway) refreshDispatchState(ctx context.Context, call *gatewayCall) error {
-	version, err := g.state.CurrentStateVersion(ctx)
-	if err != nil {
-		return err
-	}
-	request := call.preRequest
-	request.StateVersion = version
-	reserved, err := g.state.Reserve(ctx, actionstate.ReserveRequest{
-		Plan: call.snapshot.Plan, Request: request, Context: g.boundContext,
-		Authority: g.config.PolicyAuthority, Server: g.server,
-	})
-	if err != nil {
-		return err
-	}
+func (g *Gateway) confirmDispatchState(
+	ctx context.Context,
+	call *gatewayCall,
+	reserved actionstate.ReserveResult,
+) error {
 	if reserved.Reservation == nil || reserved.Reservation.Identity != call.reservation.Identity {
 		return fmt.Errorf("dispatch retry lost its exact reservation")
 	}
+	request := call.preRequest
 	request.StateVersion = reserved.Snapshot.StateVersion
 	input := call.evaluation
 	input.Request, input.Budget = request, reserved.Snapshot

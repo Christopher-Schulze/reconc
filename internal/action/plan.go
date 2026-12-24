@@ -755,6 +755,19 @@ func (p *CompiledPlan) Plan() Plan {
 	return clonePlan(p.plan)
 }
 
+// RuleMessage returns the policy author's text for one rule.
+func (p *CompiledPlan) RuleMessage(id string) string {
+	if p == nil {
+		return ""
+	}
+	for index := range p.plan.Rules {
+		if p.plan.Rules[index].ID == id {
+			return p.plan.Rules[index].Message
+		}
+	}
+	return ""
+}
+
 func (p *CompiledPlan) Rules() []CompiledRule {
 	if p == nil {
 		return nil

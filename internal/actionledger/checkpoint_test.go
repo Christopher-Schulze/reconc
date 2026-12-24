@@ -297,7 +297,7 @@ func (s *Store) validateCheckpointPayload(payload ledgerCheckpointPayload) error
 			index > 0 && payload.ActiveRecords[index-1].Sequence >= record.Sequence {
 			return fmt.Errorf("action ledger checkpoint active record binding is invalid")
 		}
-		if err := s.validateRecordKeyGeneration(record); err != nil {
+		if err := s.validateRecordKeyGeneration([]Record{record}); err != nil {
 			return fmt.Errorf("action ledger checkpoint identity generation is invalid: %w", err)
 		}
 	}

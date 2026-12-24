@@ -26,10 +26,7 @@ const (
 	MaxIconURIBytes         = 64 << 10
 	MaxIconPayloadBytes     = 48 << 10
 	MaxConcurrentCalls      = 4
-	// MaxReservationConflictRetries bounds optimistic action-state retries
-	// independently of the number of calls admitted by the gateway.
-	MaxReservationConflictRetries = 8
-	MaxPendingApprovals           = actionstate.MaxPendingApprovals
+	MaxPendingApprovals     = actionstate.MaxPendingApprovals
 	// ApprovalExpirySweepInterval bounds how long an abandoned approval can
 	// retain gateway-owned buffers without a new admission attempt.
 	ApprovalExpirySweepInterval = 30 * time.Second
@@ -51,9 +48,12 @@ const (
 	ProgressTotalTimeout = time.Second
 	DefaultCallTimeout   = 60 * time.Second
 	MaximumCallTimeout   = 300 * time.Second
-	CancellationGrace    = 2 * time.Second
-	ShutdownTimeout      = 5 * time.Second
-	ChildKillGrace       = 2 * time.Second
+	// SettlementTimeout bounds the inspection, settlement, and evidence of an
+	// answered call, which its cancellation no longer interrupts.
+	SettlementTimeout = 30 * time.Second
+	CancellationGrace = 2 * time.Second
+	ShutdownTimeout   = 5 * time.Second
+	ChildKillGrace    = 2 * time.Second
 )
 
 type Config struct {

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -126,9 +127,11 @@ func (d *sdkDownstream) CallTool(
 	if err != nil {
 		return CallResult{}, err
 	}
-	result, err := d.session.CallTool(ctx, params)
+	result, err := d.sendToolCall(ctx, params, call)
 	if err != nil {
-		d.observer.cancel(call)
+		if rejection := d.observer.rejection(call); rejection != nil && ctx.Err() == nil {
+			return CallResult{}, rejection
+		}
 		return CallResult{}, wrapBoundaryError("call downstream tool", err)
 	}
 	raw, observeErr := d.observer.wait(ctx, call)
@@ -147,6 +150,40 @@ func (d *sdkDownstream) CallTool(
 		return CallResult{}, fmt.Errorf("canonicalize downstream tool result: %w", err)
 	}
 	return CallResult{Canonical: canonical, Protocol: d.protocol, value: &value}, nil
+}
+
+// sendToolCall returns at the latest one cancellation grace after ctx ends. The
+// SDK writes a request without observing ctx, so a downstream that stops
+// reading would otherwise hold the call, its slot, and the shutdown forever.
+// The abandoned request stays registered until the SDK gives it up.
+func (d *sdkDownstream) sendToolCall(
+	ctx context.Context,
+	params *mcp.CallToolParams,
+	call *pendingProtocolCall,
+) (*mcp.CallToolResult, error) {
+	type outcome struct {
+		result *mcp.CallToolResult
+		err    error
+	}
+	finished := make(chan outcome, 1)
+	go func() {
+		result, err := d.session.CallTool(ctx, params)
+		if err != nil {
+			d.observer.cancel(call)
+		}
+		finished <- outcome{result: result, err: err}
+	}()
+	select {
+	case done := <-finished:
+		return done.result, done.err
+	case <-ctx.Done():
+	}
+	select {
+	case done := <-finished:
+		return done.result, done.err
+	case <-time.After(CancellationGrace):
+		return nil, ctx.Err()
+	}
 }
 
 func (d *sdkDownstream) registerProgress(sink ProgressSink) (string, error) {

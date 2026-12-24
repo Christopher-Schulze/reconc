@@ -1,6 +1,6 @@
 //go:build windows
 
-package actionstate
+package privatefs
 
 import (
 	"os"
@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
-
-	"reconc.dev/reconc/internal/privatefs"
 )
 
 func TestWindowsPrivateACLAllowsOnlyTheCurrentOwner(t *testing.T) {
@@ -18,20 +16,20 @@ func TestWindowsPrivateACLAllowsOnlyTheCurrentOwner(t *testing.T) {
 	if err := os.Mkdir(directory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := privatefs.RepairDirectory(directory); err != nil {
+	if err := RepairDirectory(directory); err != nil {
 		t.Fatal(err)
 	}
-	if err := validatePrivateDirectory(directory); err != nil {
+	if err := ValidateDirectoryPath(directory); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(directory, "state.json")
 	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := securePublishedPrivateFile(path); err != nil {
+	if err := securePrivateTestFile(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := privatefs.ReadFile(path, 64); err != nil {
+	if _, _, err := ReadFile(path, 64); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,7 +60,7 @@ func TestWindowsPrivateACLAllowsOnlyTheCurrentOwner(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := privatefs.ReadFile(path, 64); err == nil {
+	if _, _, err := ReadFile(path, 64); err == nil {
 		t.Fatal("private state accepted a DACL granting another identity access")
 	}
 }
@@ -92,7 +90,7 @@ func TestWindowsPrivateACLAcceptsSplitOwnerOnlyDirectoryCoverage(t *testing.T) {
 	if count := windowsTestDACLCount(t, directory); count < 2 {
 		t.Fatalf("split owner-only DACL has %d ACEs, want at least 2", count)
 	}
-	if err := validatePrivateDirectory(directory); err != nil {
+	if err := ValidateDirectoryPath(directory); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -194,7 +192,7 @@ func TestWindowsPrivateACLRejectsUnsafeOrIncompleteDirectoryCoverage(t *testing.
 				t.Fatal(err)
 			}
 			setWindowsTestDACL(t, directory, test.entries, test.protected)
-			if err := validatePrivateDirectory(directory); err == nil {
+			if err := ValidateDirectoryPath(directory); err == nil {
 				t.Fatal("unsafe or incomplete private Windows DACL was accepted")
 			}
 		})
@@ -267,4 +265,12 @@ func windowsTestDACLCount(t *testing.T, path string) uint16 {
 		t.Fatalf("read split owner-only DACL: %v", err)
 	}
 	return dacl.AceCount
+}
+
+func securePrivateTestFile(path string) error {
+	file, err := OpenExistingLock(path)
+	if err != nil {
+		return err
+	}
+	return file.Close()
 }

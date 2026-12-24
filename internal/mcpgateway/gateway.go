@@ -51,9 +51,11 @@ type Gateway struct {
 
 	boundContext actionstate.BoundContext
 	server       actionstate.ObservedServer
-	bindings     []actionstate.EnvironmentBinding
-	snapshot     PolicySnapshot
-	inspections  *actioninspect.EngineFactory
+	// serverObserver re-observes server before every dispatch.
+	serverObserver actionstate.ServerObserver
+	bindings       []actionstate.EnvironmentBinding
+	snapshot       PolicySnapshot
+	inspections    *actioninspect.EngineFactory
 
 	requestContextOnce   sync.Once
 	requestContextValues []action.RawContextValue
@@ -792,12 +794,8 @@ func (g *Gateway) finishTerminalizedPostApproval(
 			ctx, call.reservation.Identity, call.stateVersion, outcome, call.actualResultBytes,
 		)
 		if err != nil && version == "" {
-			current, currentErr := g.state.CurrentStateVersion(ctx)
-			if currentErr != nil {
-				return errors.Join(err, currentErr)
-			}
 			version, err = g.state.Settle(
-				ctx, call.reservation.Identity, current, outcome, call.actualResultBytes,
+				ctx, call.reservation.Identity, actionstate.CurrentStateTransition, outcome, call.actualResultBytes,
 			)
 		}
 		if err != nil && version != "" {
@@ -984,7 +982,11 @@ func (g *Gateway) callContext(requestCtx context.Context) (context.Context, cont
 	if g != nil {
 		timeout = g.config.CallTimeout
 	}
-	timeout = effectiveCallTimeout(timeout)
+	return g.boundedContext(requestCtx, effectiveCallTimeout(timeout))
+}
+
+// boundedContext ends with the request, the gateway, or timeout.
+func (g *Gateway) boundedContext(requestCtx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	callCtx, cancel := context.WithTimeout(requestCtx, timeout)
 	if g == nil || g.ctx == nil {
 		return callCtx, cancel
@@ -1026,12 +1028,17 @@ func (g *Gateway) Close() error {
 				g.closeErr = errors.Join(g.closeErr, fmt.Errorf("approval expiry worker did not terminate"))
 			}
 		}
+		// Both sessions wait for their running calls. A peer that no longer
+		// reads can block such a call in a write, which only the end of the
+		// owned process releases.
+		sessionCtx, sessionCancel := context.WithTimeout(shutdownCtx, CancellationGrace)
 		if session := g.upstreamSession(); session != nil {
-			g.closeErr = errors.Join(g.closeErr, closeLifecycleError(session.Close()))
+			g.closeErr = errors.Join(g.closeErr, closeWithin(sessionCtx, "upstream", session.Close))
 		}
 		if g.downstream != nil {
-			g.closeErr = errors.Join(g.closeErr, closeLifecycleError(g.downstream.Close()))
+			g.closeErr = errors.Join(g.closeErr, closeWithin(sessionCtx, "downstream", g.downstream.Close))
 		}
+		sessionCancel()
 		if g.process != nil {
 			g.closeErr = errors.Join(g.closeErr, g.process.Close())
 		}
@@ -1209,6 +1216,17 @@ func pendingShutdownError(approval pendingApproval, err error) error {
 		approval.phase,
 		err,
 	)
+}
+
+func closeWithin(ctx context.Context, owner string, closeSession func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- closeSession() }()
+	select {
+	case err := <-done:
+		return closeLifecycleError(err)
+	case <-ctx.Done():
+		return fmt.Errorf("%s MCP session did not close in time", owner)
+	}
 }
 
 func closeLifecycleError(err error) error {

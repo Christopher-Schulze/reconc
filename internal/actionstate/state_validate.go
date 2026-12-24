@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -72,7 +73,12 @@ func (s *Store) validateStateContract(state State, persisted bool) error {
 		return stateError(action.ReasonStateCorrupt, "action state key binding is invalid", nil)
 	}
 	if state.RepositoryIdentity != s.repositoryIdentity {
-		return stateError(action.ReasonStateCorrupt, "action state belongs to a different repository identity", nil)
+		return stateError(action.ReasonStateCorrupt, fmt.Sprintf(
+			"%s is not the directory its action state was recorded for: it was cloned or copied again, or its volume "+
+				"was mounted again; the budgets and the ledger of the earlier directory stay in %s, and moving that "+
+				"directory away starts new ones",
+			s.repository, s.directory,
+		), nil)
 	}
 	if state.Budgets == nil || state.Reservations == nil || state.TerminalCalls == nil || state.Approvals == nil {
 		return stateError(action.ReasonStateCorrupt, "action state collections must be explicit arrays", nil)

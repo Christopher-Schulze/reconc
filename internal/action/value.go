@@ -222,6 +222,36 @@ func (d Decimal) appendString(out []byte) []byte {
 	return out
 }
 
+// maxPlainNumberDigits bounds the digits written for a number without an
+// exponent, the same bound ECMAScript uses to print a number.
+const maxPlainNumberDigits = 21
+
+// appendPlain writes the same decimal value in ordinary notation: 10 and not
+// 1e1. Many JSON readers accept an exponent only for a floating-point target.
+func (d Decimal) appendPlain(out []byte) []byte {
+	point := len(d.coefficient) + d.exponent
+	if d.exponent == 0 || point > maxPlainNumberDigits || point < -5 ||
+		len(d.coefficient) > maxPlainNumberDigits {
+		return d.appendString(out)
+	}
+	if d.negative {
+		out = append(out, '-')
+	}
+	switch {
+	case d.exponent > 0:
+		out = append(out, d.coefficient...)
+		return append(out, strings.Repeat("0", d.exponent)...)
+	case point > 0:
+		out = append(out, d.coefficient[:point]...)
+		out = append(out, '.')
+		return append(out, d.coefficient[point:]...)
+	default:
+		out = append(out, "0."...)
+		out = append(out, strings.Repeat("0", -point)...)
+		return append(out, d.coefficient...)
+	}
+}
+
 func decimalDigitSpanLength(first, last, integerEnd, fractionStart int) int {
 	if last < integerEnd || first >= fractionStart {
 		return last - first + 1
@@ -491,7 +521,18 @@ func (v Value) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return v.appendJSON(make([]byte, 0, sizeHint), 0)
+	return v.appendJSON(make([]byte, 0, sizeHint), 0, false)
+}
+
+// MarshalPlainJSON encodes the canonical value for a peer outside Reconc. It
+// differs from MarshalJSON only in the notation of numbers, so parsing it
+// yields an equal value. Identities and digests use MarshalJSON.
+func (v Value) MarshalPlainJSON() ([]byte, error) {
+	sizeHint, err := v.CanonicalJSONSize()
+	if err != nil {
+		return nil, err
+	}
+	return v.appendJSON(make([]byte, 0, sizeHint), 0, true)
 }
 
 // CanonicalJSONSize returns the exact byte length emitted by MarshalJSON
@@ -647,7 +688,7 @@ func addJSONSize(total, increment int) (int, error) {
 	return total + increment, nil
 }
 
-func (v Value) appendJSON(out []byte, depth int) ([]byte, error) {
+func (v Value) appendJSON(out []byte, depth int, plain bool) ([]byte, error) {
 	if depth > MaxJSONDepth {
 		return nil, fmt.Errorf("value exceeds %d container levels", MaxJSONDepth)
 	}
@@ -660,26 +701,29 @@ func (v Value) appendJSON(out []byte, depth int) ([]byte, error) {
 		}
 		return append(out, "false"...), nil
 	case ValueNumber:
+		if plain {
+			return v.number.appendPlain(out), nil
+		}
 		return v.number.appendString(out), nil
 	case ValueString:
 		return appendJSONString(out, v.string)
 	case ValueArray:
-		return v.appendJSONArray(out, depth)
+		return v.appendJSONArray(out, depth, plain)
 	case ValueObject:
-		return v.appendJSONObject(out, depth)
+		return v.appendJSONObject(out, depth, plain)
 	default:
 		return nil, fmt.Errorf("value kind %q is invalid", v.kind)
 	}
 }
 
-func (v Value) appendJSONArray(out []byte, depth int) ([]byte, error) {
+func (v Value) appendJSONArray(out []byte, depth int, plain bool) ([]byte, error) {
 	out = append(out, '[')
 	for index := range v.array {
 		if index > 0 {
 			out = append(out, ',')
 		}
 		var err error
-		out, err = v.array[index].appendJSON(out, depth+1)
+		out, err = v.array[index].appendJSON(out, depth+1, plain)
 		if err != nil {
 			return nil, err
 		}
@@ -687,7 +731,7 @@ func (v Value) appendJSONArray(out []byte, depth int) ([]byte, error) {
 	return append(out, ']'), nil
 }
 
-func (v Value) appendJSONObject(out []byte, depth int) ([]byte, error) {
+func (v Value) appendJSONObject(out []byte, depth int, plain bool) ([]byte, error) {
 	out = append(out, '{')
 	for index := range v.object {
 		if index > 0 {
@@ -699,7 +743,7 @@ func (v Value) appendJSONObject(out []byte, depth int) ([]byte, error) {
 			return nil, err
 		}
 		out = append(out, ':')
-		out, err = v.object[index].Value.appendJSON(out, depth+1)
+		out, err = v.object[index].Value.appendJSON(out, depth+1, plain)
 		if err != nil {
 			return nil, err
 		}

@@ -51,6 +51,26 @@ func AppendTransactionContextWithLayout(
 	prepare func() ([]byte, error),
 	commit func() error,
 ) error {
+	if prepare == nil {
+		return errors.New("jsonl prepare callback is required")
+	}
+	return AppendRecordsTransactionContextWithLayout(ctx, path, policy, layout, func() ([][]byte, error) {
+		record, err := prepare()
+		return [][]byte{record}, err
+	}, commit)
+}
+
+// AppendRecordsTransactionContextWithLayout is
+// AppendTransactionContextWithLayout for several records: all of them become
+// durable, or none does.
+func AppendRecordsTransactionContextWithLayout(
+	ctx context.Context,
+	path string,
+	policy Policy,
+	layout Layout,
+	prepare func() ([][]byte, error),
+	commit func() error,
+) error {
 	if ctx == nil {
 		return errors.New("jsonl append context is required")
 	}
@@ -70,11 +90,11 @@ func AppendTransactionContextWithLayout(
 		if err := recoverAppendLockedWithLayout(path, lockedLayout, commit); err != nil {
 			return err
 		}
-		record, err := prepare()
+		records, err := prepare()
 		if err != nil {
 			return err
 		}
-		return appendLockedWithLayout(path, record, policy, lockedLayout, commit)
+		return appendLockedWithLayout(path, records, policy, lockedLayout, commit)
 	})
 }
 
@@ -214,12 +234,19 @@ func WithLayoutMaintenanceContext(
 	})
 }
 
-func appendLockedWithLayout(path string, record []byte, policy Policy, layout Layout, commit func() error) error {
-	normalized, err := normalizeRecord(record, policy.MaxBytes)
-	if err != nil {
-		return err
+func appendLockedWithLayout(path string, records [][]byte, policy Policy, layout Layout, commit func() error) error {
+	if len(records) == 0 {
+		return errors.New("jsonl transaction requires at least one record")
 	}
-	return appendNormalizedLockedWithLayout(path, normalized, policy, layout, commit)
+	body := []byte{}
+	for _, record := range records {
+		normalized, err := normalizeRecord(record, policy.MaxBytes-int64(len(body)))
+		if err != nil {
+			return err
+		}
+		body = append(body, normalized...)
+	}
+	return appendNormalizedLockedWithLayout(path, body, policy, layout, commit)
 }
 
 func normalizeRecord(record []byte, maximum int64) ([]byte, error) {

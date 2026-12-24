@@ -1,6 +1,6 @@
 //go:build windows
 
-package actionledger
+package actionstate
 
 import (
 	"encoding/hex"
@@ -11,18 +11,20 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-type ledgerWindowsFileBasicInfo struct {
+type generationWindowsFileBasicInfo struct {
 	CreationTime, LastAccessTime, LastWriteTime, ChangeTime int64
 	Attributes                                              uint32
 	_                                                       uint32
 }
 
-type ledgerWindowsFileIDInfo struct {
+type generationWindowsFileIDInfo struct {
 	VolumeSerialNumber uint64
 	FileID             [16]byte
 }
 
-func ledgerFileGeneration(path string) (generation string, resultErr error) {
+// FileGeneration identifies the content state of one file by operating-system
+// facts that cannot be set back: its object identity and its change time.
+func FileGeneration(path string) (generation string, resultErr error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return "", err
@@ -34,12 +36,12 @@ func ledgerFileGeneration(path string) (generation string, resultErr error) {
 		return "", err
 	}
 	defer func() { resultErr = errors.Join(resultErr, windows.CloseHandle(handle)) }()
-	var basic ledgerWindowsFileBasicInfo
+	var basic generationWindowsFileBasicInfo
 	if err := windows.GetFileInformationByHandleEx(handle, windows.FileBasicInfo,
 		(*byte)(unsafe.Pointer(&basic)), uint32(unsafe.Sizeof(basic))); err != nil {
 		return "", err
 	}
-	var identity ledgerWindowsFileIDInfo
+	var identity generationWindowsFileIDInfo
 	if err := windows.GetFileInformationByHandleEx(handle, windows.FileIdInfo,
 		(*byte)(unsafe.Pointer(&identity)), uint32(unsafe.Sizeof(identity))); err != nil {
 		return "", err

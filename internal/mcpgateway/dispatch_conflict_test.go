@@ -92,13 +92,23 @@ func newDispatchConflictHarness(t *testing.T) (*gatewayLifecycleHarness, *dispat
 }
 
 func TestGatewayDispatchConflictRecoversWithoutDoubleCharge(t *testing.T) {
+	// The state may move on once, or before every single look at it.
+	for _, maximum := range []int{1, 1000} {
+		t.Run(fmt.Sprintf("at-most-%d-conflicts", maximum), func(t *testing.T) {
+			testDispatchConflictRecovery(t, maximum)
+		})
+	}
+}
+
+func testDispatchConflictRecovery(t *testing.T, maximum int) {
 	harness, loader := newDispatchConflictHarness(t)
+	loader.maximum = maximum
 	result, err := harness.session.CallTool(context.Background(), &mcp.CallToolParams{Name: "echo", Arguments: json.RawMessage(`{"value":"retry"}`)})
 	if err != nil || result == nil || result.IsError {
 		t.Fatalf("dispatch conflict call: %#v, %v", result, err)
 	}
 	status, err := harness.gateway.state.Status(context.Background())
-	if err != nil || loader.mutations != 1 || status.LiveReservations != 0 || len(status.Budgets) != 1 || status.Budgets[0].Consumed.CallCount != 1 {
+	if err != nil || loader.mutations < 1 || status.LiveReservations != 0 || len(status.Budgets) != 1 || status.Budgets[0].Consumed.CallCount != 1 {
 		t.Fatalf("dispatch accounting: %+v, mutations=%d, err=%v", status, loader.mutations, err)
 	}
 	records, verification, err := harness.gateway.ledger.Snapshot(context.Background())
@@ -120,14 +130,12 @@ func TestGatewayDispatchConflictRecoversWithoutDoubleCharge(t *testing.T) {
 }
 
 func TestGatewayDispatchConflictFailuresReleaseWithoutDispatch(t *testing.T) {
-	for _, name := range []string{"exhaustion", "policy-change", "cancellation"} {
+	for _, name := range []string{"policy-change", "cancellation"} {
 		t.Run(name, func(t *testing.T) {
 			harness, loader := newDispatchConflictHarness(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			switch name {
-			case "exhaustion":
-				loader.maximum = MaxReservationConflictRetries + 1
 			case "policy-change":
 				loader.beforeLoad = func(load int, snapshot *PolicySnapshot) {
 					if load >= 3 {
@@ -150,12 +158,8 @@ func TestGatewayDispatchConflictFailuresReleaseWithoutDispatch(t *testing.T) {
 			if call != nil || response == nil || !response.IsError {
 				t.Fatalf("unsafe retry became dispatchable: %+v, %+v", call, response)
 			}
-			wantMutations := 1
-			if name == "exhaustion" {
-				wantMutations = MaxReservationConflictRetries + 1
-			}
 			status, err := gateway.state.Status(context.Background())
-			if err != nil || loader.mutations != wantMutations || status.LiveReservations != 0 || len(status.Budgets) != 1 || status.Budgets[0].Consumed.CallCount != 0 {
+			if err != nil || loader.mutations != 1 || status.LiveReservations != 0 || len(status.Budgets) != 1 || status.Budgets[0].Consumed.CallCount != 0 {
 				t.Fatalf("failed retry leaked/charged: %+v mutations=%d err=%v", status, loader.mutations, err)
 			}
 			records, verification, err := gateway.ledger.Snapshot(context.Background())

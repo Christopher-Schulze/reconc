@@ -25,8 +25,11 @@ const (
 	transactionFileName = "ledger-transaction.json"
 	transactionBackup   = "ledger-transaction-backup"
 	appendLockTimeout   = 10 * time.Second
-	directoryReadTries  = 20
-	directoryRetryDelay = 5 * time.Millisecond
+	// maxTransactionRecords bounds the events of one transaction, and with it
+	// the records recovery may add to the detached head at once.
+	maxTransactionRecords = 16
+	directoryReadTries    = 20
+	directoryRetryDelay   = 5 * time.Millisecond
 )
 
 var errRecordAlreadyCommitted = errors.New("action ledger record is already committed")
@@ -196,32 +199,72 @@ func (s *Store) validateExistingLock(ctx context.Context) (bool, error) {
 	}
 }
 
+// Append records one event and returns it sealed.
 func (s *Store) Append(ctx context.Context, record Record) (Record, error) {
-	if s == nil || ctx == nil {
-		return Record{}, ledgerError(action.ReasonLedgerUnavailable, "action ledger store and context are required", nil)
-	}
-	if err := s.storage.Validate(); err != nil {
-		return Record{}, ledgerError(action.ReasonLedgerUnavailable, "validate action ledger storage", err)
-	}
-	if _, err := s.validateExistingLock(ctx); err != nil {
+	sealed, err := s.AppendAll(ctx, []Record{record})
+	if err != nil {
 		return Record{}, err
 	}
-	if record.Call.RepositoryIdentity != s.storage.RepositoryIdentity() {
-		return Record{}, ledgerError(action.ReasonLedgerCorrupt, "action ledger record repository identity does not match its storage", nil)
+	return sealed[len(sealed)-1], nil
+}
+
+// AppendAll records consecutive events in one durable transaction: all of
+// them become part of the chain, or none does. Events that no outside effect
+// separates belong into one transaction, because each one costs its own
+// journal, detached head, checkpoint, and full disk sync.
+func (s *Store) AppendAll(ctx context.Context, records []Record) ([]Record, error) {
+	if s == nil || ctx == nil {
+		return nil, ledgerError(action.ReasonLedgerUnavailable, "action ledger store and context are required", nil)
 	}
-	if err := s.validateRecordKeyGeneration(record); err != nil {
-		return Record{}, ledgerError(action.ReasonLedgerCorrupt, "validate action ledger identity generation", err)
+	if len(records) == 0 || len(records) > maxTransactionRecords {
+		return nil, ledgerError(action.ReasonLedgerCorrupt, "action ledger transaction record count is invalid", nil)
+	}
+	if err := s.storage.Validate(); err != nil {
+		return nil, ledgerError(action.ReasonLedgerUnavailable, "validate action ledger storage", err)
+	}
+	lock, err := s.validateExistingLock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		if record.Call.RepositoryIdentity != s.storage.RepositoryIdentity() {
+			return nil, ledgerError(action.ReasonLedgerCorrupt, "action ledger record repository identity does not match its storage", nil)
+		}
+	}
+	if err := s.validateRecordKeyGeneration(records); err != nil {
+		return nil, ledgerError(action.ReasonLedgerCorrupt, "validate action ledger identity generation", err)
 	}
 	if s.checkpointHooks.beforeAppendLock != nil {
 		s.checkpointHooks.beforeAppendLock()
 	}
 	s.appendMu.Lock()
 	defer s.appendMu.Unlock()
-	var sealed Record
+	if len(records) > 1 {
+		// Recovery accepts a missing detached head only for a chain of exactly
+		// one record, so the first event of a ledger is its own transaction.
+		started := lock
+		if started {
+			_, headErr := os.Lstat(s.headPath)
+			started = headErr == nil
+		}
+		if !started {
+			first, err := s.appendLocked(ctx, records[:1])
+			if err != nil {
+				return nil, err
+			}
+			rest, err := s.appendLocked(ctx, records[1:])
+			return append(first, rest...), err
+		}
+	}
+	return s.appendLocked(ctx, records)
+}
+
+func (s *Store) appendLocked(ctx context.Context, records []Record) ([]Record, error) {
+	var sealed []Record
 	var nextCheckpoint ledgerCheckpointPayload
 	var terminalCallIDs map[string]struct{}
-	var completedCallID string
-	prepare := func() ([]byte, error) {
+	var completedCallIDs []string
+	prepare := func() ([][]byte, error) {
 		if err := s.validateStablePathsAfterRecovery(); err != nil {
 			return nil, wrapLedgerError(action.ReasonLedgerUnavailable, "validate action ledger paths before append", err)
 		}
@@ -239,40 +282,55 @@ func (s *Store) Append(ctx context.Context, record Record) (Record, error) {
 			if checkpoint.Head.LastSequence != last.Sequence || checkpoint.Head.LastDigest != last.Digest {
 				return nil, ledgerError(action.ReasonLedgerCorrupt, "action ledger detached head does not match the retained tail", nil)
 			}
-			if sameRecordInput(last, record) {
-				sealed = last
+			if len(records) == 1 && sameRecordInput(last, records[0]) {
+				sealed = []Record{last}
 				return nil, errRecordAlreadyCommitted
 			}
 		}
-		var body []byte
-		var statuses []CallStatus
-		sealed, body, err = Seal(record, sequence, previous)
-		if err != nil {
-			return nil, ledgerError(action.ReasonLedgerCorrupt, "seal action ledger record", err)
+		bodies := make([][]byte, len(records))
+		sealed = make([]Record, len(records))
+		size := 0
+		terminalBudget := false
+		for index, record := range records {
+			sealed[index], bodies[index], err = Seal(record, sequence, previous)
+			if err != nil {
+				return nil, ledgerError(action.ReasonLedgerCorrupt, "seal action ledger record", err)
+			}
+			sequence, previous = sequence+1, sealed[index].Digest
+			size += len(bodies[index]) + 1
+			_, terminal := terminalCallIDs[record.Call.CallID]
+			terminalBudget = terminalBudget || terminal && record.Event == EventBudgetTransition
 		}
-		if checkpoint.Schema == "" {
-			head := newChainHead(sealed)
-			nextCheckpoint, statuses, terminalCallIDs, err = s.checkpointFromRecords([]Record{sealed}, &head)
-		} else if _, terminal := terminalCallIDs[sealed.Call.CallID]; terminal && sealed.Event == EventBudgetTransition {
+		var statuses []CallStatus
+		switch {
+		case checkpoint.Schema == "":
+			head := newChainHead(sealed[0])
+			for _, record := range sealed[1:] {
+				if head, err = advanceChainHead(head, record); err != nil {
+					return nil, ledgerError(action.ReasonLedgerCorrupt, "advance action ledger detached head", err)
+				}
+			}
+			nextCheckpoint, statuses, terminalCallIDs, err = s.checkpointFromRecords(sealed, &head)
+		case terminalBudget:
 			nextCheckpoint, statuses, terminalCallIDs, err = s.checkpointWithTerminalBudget(sealed)
-		} else {
-			nextCheckpoint, statuses, completedCallID, err = s.advanceCheckpoint(checkpoint, terminalCallIDs, sealed)
+		default:
+			nextCheckpoint, statuses, completedCallIDs, err = s.advanceCheckpoint(checkpoint, terminalCallIDs, sealed)
 		}
 		if err != nil {
 			return nil, ledgerError(action.ReasonLedgerCorrupt, "validate action ledger lifecycle before append", err)
 		}
-		if err := s.protectActiveCallsFromRotation(body, statuses); err != nil {
+		if err := s.protectActiveCallsFromRotation(size, sealed[len(sealed)-1].Timestamp, nextCheckpoint.ActiveRecords, statuses); err != nil {
 			return nil, err
 		}
-		return body, nil
+		return bodies, nil
 	}
 	commit := func() error {
 		if nextCheckpoint.Schema == "" {
 			return s.commitHeadLocked()
 		}
-		return s.commitCheckpointLocked(nextCheckpoint, terminalCallIDs, completedCallID)
+		return s.commitCheckpointLocked(nextCheckpoint, terminalCallIDs, completedCallIDs)
 	}
-	if err := jsonl.AppendTransactionContextWithLayout(
+	if err := jsonl.AppendRecordsTransactionContextWithLayout(
 		ctx, s.livePath, s.policy, s.layout, prepare, commit,
 	); err != nil {
 		if errors.Is(err, errRecordAlreadyCommitted) {
@@ -280,14 +338,25 @@ func (s *Store) Append(ctx context.Context, record Record) (Record, error) {
 		}
 		var typed *Error
 		if errors.As(err, &typed) {
-			return Record{}, err
+			return nil, err
 		}
-		return Record{}, ledgerError(action.ReasonLedgerUnavailable, "append action ledger", err)
+		return nil, ledgerError(action.ReasonLedgerUnavailable, "append action ledger", err)
 	}
 	return sealed, nil
 }
 
-func (s *Store) protectActiveCallsFromRotation(record []byte, statuses []CallStatus) error {
+// abandonedCallAge is longer than any call can live: the action state admits a
+// call identity only within this time of its issuance, and every approval wait
+// and timeout of a call ends earlier. A call that is still open after it lost
+// its gateway, so no event can follow that needs its retained beginning.
+const abandonedCallAge = actionstate.CallIdentityAdmissionWindow + actionstate.CallIdentityClockSkew
+
+func (s *Store) protectActiveCallsFromRotation(
+	size int,
+	now string,
+	activeRecords []Record,
+	statuses []CallStatus,
+) error {
 	info, err := os.Lstat(s.livePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -295,7 +364,7 @@ func (s *Store) protectActiveCallsFromRotation(record []byte, statuses []CallSta
 	if err != nil {
 		return ledgerError(action.ReasonLedgerUnavailable, "inspect live action ledger before rotation", err)
 	}
-	if info.Size()+int64(len(record))+1 <= s.policy.MaxBytes {
+	if info.Size()+int64(size) <= s.policy.MaxBytes {
 		return nil
 	}
 	droppedThrough, err := s.oldestArchiveLastSequence()
@@ -303,7 +372,8 @@ func (s *Store) protectActiveCallsFromRotation(record []byte, statuses []CallSta
 		return err
 	}
 	for _, status := range statuses {
-		if !status.TerminalComplete && status.FirstSequence <= droppedThrough {
+		if !status.TerminalComplete && status.FirstSequence <= droppedThrough &&
+			!abandonedCall(status.CallID, activeRecords, now) {
 			return ledgerError(
 				action.ReasonLedgerUnavailable,
 				fmt.Sprintf("action ledger rotation would prune active call %s through sequence %d", status.CallID, droppedThrough),
@@ -312,6 +382,20 @@ func (s *Store) protectActiveCallsFromRotation(record []byte, statuses []CallSta
 		}
 	}
 	return nil
+}
+
+func abandonedCall(callID string, activeRecords []Record, now string) bool {
+	appendedAt, err := time.Parse(time.RFC3339Nano, now)
+	if err != nil {
+		return false
+	}
+	for index := len(activeRecords) - 1; index >= 0; index-- {
+		if activeRecords[index].Call.CallID == callID {
+			last, err := time.Parse(time.RFC3339Nano, activeRecords[index].Timestamp)
+			return err == nil && appendedAt.Sub(last) > abandonedCallAge
+		}
+	}
+	return false
 }
 
 func (s *Store) oldestArchiveLastSequence() (uint64, error) {
@@ -351,9 +435,14 @@ func sameRecordInput(sealed, candidate Record) bool {
 	return reflect.DeepEqual(sealed, candidate)
 }
 
-func (s *Store) validateRecordKeyGeneration(record Record) error {
+func (s *Store) validateRecordKeyGeneration(records []Record) error {
 	return s.storage.WithIdentity(func(key *actionstate.IdentityKey) error {
-		return recordKeyGenerationError(key, record)
+		for _, record := range records {
+			if err := recordKeyGenerationError(key, record); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -445,9 +534,15 @@ func (s *Store) commitHeadLocked() error {
 		}
 		next = newChainHead(last)
 	} else {
-		next, err = advanceChainHead(*head, last)
-		if err != nil {
-			return ledgerError(action.ReasonLedgerCorrupt, "advance action ledger detached head", err)
+		if last.Sequence <= head.LastSequence || last.Sequence-head.LastSequence > maxTransactionRecords ||
+			last.Sequence-head.LastSequence > uint64(len(records)) {
+			return ledgerError(action.ReasonLedgerCorrupt, "action ledger detached head does not precede the retained tail", nil)
+		}
+		next = *head
+		for _, record := range records[uint64(len(records))-(last.Sequence-head.LastSequence):] {
+			if next, err = advanceChainHead(next, record); err != nil {
+				return ledgerError(action.ReasonLedgerCorrupt, "advance action ledger detached head", err)
+			}
 		}
 	}
 	body, err := encodeChainHead(next)
@@ -475,6 +570,9 @@ func (s *Store) loadAppendCheckpointLocked() (
 	if checkpoint, terminalCallIDs, ok := s.fastCheckpointLocked(); ok {
 		return checkpoint, terminalCallIDs, nil
 	}
+	if checkpoint, terminalCallIDs, ok := s.adoptCheckpointLocked(); ok {
+		return checkpoint, terminalCallIDs, nil
+	}
 	records, head, _, err := s.loadVerifiedLocked()
 	if err != nil || len(records) == 0 {
 		return ledgerCheckpointPayload{}, nil, err
@@ -486,7 +584,7 @@ func (s *Store) loadAppendCheckpointLocked() (
 func (s *Store) commitCheckpointLocked(
 	checkpoint ledgerCheckpointPayload,
 	terminalCallIDs map[string]struct{},
-	completedCallID string,
+	completedCallIDs []string,
 ) error {
 	body, err := encodeChainHead(checkpoint.Head)
 	if err != nil {
@@ -498,7 +596,7 @@ func (s *Store) commitCheckpointLocked(
 	if err := s.publishHead(headFileName, body); err != nil {
 		return ledgerError(action.ReasonLedgerUnavailable, "publish action ledger detached head", err)
 	}
-	if err := s.publishCheckpointLocked(checkpoint, terminalCallIDs, completedCallID); err != nil {
+	if err := s.publishCheckpointLocked(checkpoint, terminalCallIDs, completedCallIDs); err != nil {
 		return ledgerError(action.ReasonLedgerUnavailable, "publish action ledger checkpoint", err)
 	}
 	return nil
@@ -509,7 +607,7 @@ func (s *Store) rebuildCheckpointLocked(records []Record, head *chainHead) error
 	if err != nil {
 		return ledgerError(action.ReasonLedgerCorrupt, "build action ledger checkpoint", err)
 	}
-	if err := s.publishCheckpointLocked(checkpoint, terminalCallIDs, ""); err != nil {
+	if err := s.publishCheckpointLocked(checkpoint, terminalCallIDs, nil); err != nil {
 		return ledgerError(action.ReasonLedgerUnavailable, "publish action ledger checkpoint", err)
 	}
 	return nil

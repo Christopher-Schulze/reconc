@@ -436,7 +436,7 @@ func (g *Gateway) resampleBoundary(
 		return &action.RequestError{Code: action.ReasonPolicyStale, Message: "action policy changed before dispatch"}
 	}
 	if observeServer {
-		server, err := actionstate.ObserveServer(
+		server, err := g.serverObserver.Observe(
 			g.lease.Key,
 			g.server.ExecutablePath,
 			g.config.Arguments,

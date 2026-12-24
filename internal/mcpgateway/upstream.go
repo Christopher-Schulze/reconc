@@ -576,7 +576,11 @@ func sdkToolFromContract(contract ToolContract) (*mcp.Tool, error) {
 		OutputSchema json.RawMessage      `json:"outputSchema"`
 		Title        string               `json:"title"`
 	}
-	if err := json.Unmarshal(contract.Canonical, &wire); err != nil {
+	want, err := action.ParseObjectJSON(contract.Canonical)
+	if err != nil {
+		return nil, fmt.Errorf("decode canonical tool %q: %w", contract.Name, err)
+	}
+	if err := json.Unmarshal(plainJSON(&want, contract.Canonical), &wire); err != nil {
 		return nil, fmt.Errorf("decode validated tool %q for SDK: %w", contract.Name, err)
 	}
 	var metadata mcp.Meta
@@ -599,10 +603,6 @@ func sdkToolFromContract(contract ToolContract) (*mcp.Tool, error) {
 	encoded, err := json.Marshal(tool)
 	if err != nil {
 		return nil, fmt.Errorf("encode validated tool %q through SDK: %w", contract.Name, err)
-	}
-	want, err := action.ParseObjectJSON(contract.Canonical)
-	if err != nil {
-		return nil, fmt.Errorf("decode canonical tool %q: %w", contract.Name, err)
 	}
 	got, err := action.ParseObjectJSON(encoded)
 	if err != nil || !got.Equal(want) {

@@ -11,6 +11,7 @@ import (
 	"reconc.dev/reconc/internal/action"
 	"reconc.dev/reconc/internal/actionapproval"
 	"reconc.dev/reconc/internal/actioninspect"
+	"reconc.dev/reconc/internal/actionledger"
 	"reconc.dev/reconc/internal/actionstate"
 )
 
@@ -75,9 +76,12 @@ func (g *Gateway) resumeApproval(
 	}
 	call.wire = wire
 	call.progress = progress
-	return g.executeCall(callCtx, call)
+	return g.executeCall(ctx, callCtx, call)
 }
 
+// elicitLegacyApproval waits for the authority as long as the approval request
+// is valid. That wait is not part of the call: the approved call then has its
+// complete timeout, as a resumed call of the current protocol has.
 func (g *Gateway) elicitLegacyApproval(
 	ctx context.Context,
 	state string,
@@ -127,10 +131,12 @@ func (g *Gateway) elicitLegacyApproval(
 			ctx, pending, actionapproval.StatusUnavailable, action.ReasonApprovalRequired,
 		)
 	}
-	result, elicitErr := session.Elicit(ctx, &mcp.ElicitParams{
+	waitCtx, stopWaiting := g.boundedContext(ctx, actionapproval.MaximumApprovalTTL)
+	result, elicitErr := session.Elicit(waitCtx, &mcp.ElicitParams{
 		Mode: request.Params.Mode, Message: request.Params.Message,
 		RequestedSchema: request.Params.RequestedSchema,
 	})
+	stopWaiting()
 	pending, exists = g.takePending(state)
 	if !exists {
 		reason := action.ReasonApprovalInvalid
@@ -156,13 +162,15 @@ func (g *Gateway) elicitLegacyApproval(
 		reason := gatewayReason(err, action.ReasonApprovalInvalid)
 		return g.failPendingApproval(ctx, pending, approvalFailureFinalizeStatus(err), reason)
 	}
+	callCtx, cancel := g.callContext(ctx)
+	defer cancel()
 	g.transitionMu.Lock()
 	if pending.phase == action.PhasePostResult {
-		response, consumeErr := g.consumePostApproval(ctx, pending, receipt)
+		response, consumeErr := g.consumePostApproval(callCtx, pending, receipt)
 		g.transitionMu.Unlock()
 		return response, consumeErr
 	}
-	call, response := g.consumeApproval(ctx, pending, receipt)
+	call, response := g.consumeApproval(callCtx, pending, receipt)
 	g.transitionMu.Unlock()
 	if response != nil || call == nil {
 		return response, nil
@@ -171,7 +179,7 @@ func (g *Gateway) elicitLegacyApproval(
 		id: bytes.Clone(pending.originalRPCID), params: bytes.Clone(pending.originalParams),
 	}
 	call.progress = progress
-	return g.executeCall(ctx, call)
+	return g.executeCall(ctx, callCtx, call)
 }
 
 func (g *Gateway) requestPostApproval(
@@ -556,10 +564,10 @@ func (g *Gateway) finalizePostApproval(
 	reason action.ReasonCode,
 ) (*mcp.CallToolResult, error) {
 	if result.StateVersion == "" || result.Evidence.RequestID == "" {
-		return blockedGatewayResult(call.callID, action.ReasonStateUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonStateUnavailable, actionledger.DispatchSucceeded)
 	}
 	if err := call.ledger.approval(ctx, call.decision, result.Evidence); err != nil {
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 	}
 	call.stateVersion = result.StateVersion
 	decision := postApprovalBlockedDecision(call.decision, reason)
@@ -657,13 +665,14 @@ func (g *Gateway) blockApprovalLedgerFailure(
 	}
 	if call.reservation != nil {
 		if _, transitionErr := g.markIndeterminateAfterFailure(ctx, call, cause); transitionErr != nil {
-			return blockedGatewayResult(
+			return undeliveredGatewayResult(
 				call.callID,
 				gatewayReason(transitionErr, action.ReasonReservationIndeterminate),
+				actionledger.DispatchSucceeded,
 			)
 		}
 	}
-	return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+	return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 }
 
 func pendingRegistry(g *Gateway) actionapproval.LoadedApprovalRegistry {

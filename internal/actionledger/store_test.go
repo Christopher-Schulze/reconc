@@ -467,6 +467,54 @@ func TestStoreNeverPrunesAnActiveCallDuringRotation(t *testing.T) {
 	}
 }
 
+// A gateway killed during a call never records its end. Such a call must not
+// stop the ledger, and with it every later call, for good.
+func TestStoreRotatesPastACallThatLostItsGateway(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		later     time.Duration
+		wantBlock bool
+	}{
+		{name: "call that can still be running", later: 15*time.Minute + 30*time.Second, wantBlock: true},
+		{name: "abandoned call", later: 15*time.Minute + 31*time.Second},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newLedgerStoreFixture(t)
+			fixture.store.policy.MaxBytes = 8 << 10
+			fixture.append(t, EventRequestAccepted)
+			fixture.append(t, EventPreDecision)
+			started, err := time.Parse(time.RFC3339Nano, fixture.record(EventPreDecision).Timestamp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			timestamp := started.Add(test.later).Format(time.RFC3339Nano)
+			var blocked error
+			for index := 1; index < 25 && blocked == nil; index++ {
+				callID := "act_" + strings.Repeat(string(rune('a'+index)), 26)
+				for _, event := range []EventType{EventRequestAccepted, EventPreDecision} {
+					record := fixture.record(event)
+					record.Call.CallID, record.Timestamp = callID, timestamp
+					if event == EventPreDecision {
+						record.Decision.Decision = action.DecisionBlock
+						record.Decision.Reason = action.ReasonRuleMatched
+						record.PreDecision.Outcome = action.OutcomeDispatchBlocked
+					}
+					if _, blocked = fixture.store.Append(context.Background(), record); blocked != nil {
+						break
+					}
+				}
+			}
+			if test.wantBlock != (blocked != nil) {
+				t.Fatalf("append after an open call = %v, want refusal %t", blocked, test.wantBlock)
+			}
+			report, err := fixture.store.Verify(context.Background())
+			if err != nil || report.Integrity != StatusVerified || report.DroppedHistory == test.wantBlock {
+				t.Fatalf("ledger after rotation = %#v, %v", report, err)
+			}
+		})
+	}
+}
+
 func TestStoreDetectsTamperTruncationReorderDuplicateArchiveGapAndMissingHead(t *testing.T) {
 	tests := []struct {
 		name   string

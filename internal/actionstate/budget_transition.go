@@ -16,38 +16,76 @@ type Reconciliation struct {
 	ActualResultBytes     uint64
 }
 
-func (s *Store) MarkDispatched(ctx context.Context, reservation, expectedVersion string) (version string, resultErr error) {
+// ConfirmDispatch dispatches one reserved call whose state version moved on.
+// It observes the reservation again at the current state, lets confirm decide
+// on exactly that snapshot, and commits under the same lock, so that no other
+// call can invalidate the decision in between.
+func (s *Store) ConfirmDispatch(
+	ctx context.Context,
+	input ReserveRequest,
+	confirm func(ReserveResult) error,
+) (version string, resultErr error) {
+	if confirm == nil {
+		return "", stateError(action.ReasonStateUnavailable, "dispatch confirmation is required", nil)
+	}
+	input.AtCurrentState = true
 	resultErr = s.withLock(ctx, func() error {
-		previous, state, persisted, clock, err := s.transitionState(expectedVersion)
+		state, _, err := s.loadState()
 		if err != nil {
 			return err
 		}
-		index := reservationIndex(state.Reservations, reservation)
-		if index < 0 {
-			return stateError(action.ReasonReservationIndeterminate, "budget reservation is absent", nil)
+		if reservationForCall(state.Reservations, input.Request.CallID) == nil {
+			return stateError(action.ReasonReservationIndeterminate, "dispatch confirmation lost its reservation", nil)
 		}
-		if state.Reservations[index].Status == ReservationDispatched {
-			version = state.Digest
-			return nil
-		}
-		if state.Reservations[index].Status != ReservationReserved {
-			return stateError(action.ReasonReservationIndeterminate, "budget reservation is not dispatchable", nil)
-		}
-		if err := requireCurrentReservationContract(state, state.Reservations[index], clock.Time); err != nil {
-			return s.persistClockObservationOnFailure(previous, persisted, clock, err)
-		}
-		if err := commitDispatch(&state, index); err != nil {
+		reserved, err := s.reserveLocked(input)
+		if err != nil {
 			return err
 		}
-		state.Reservations[index].Status = ReservationDispatched
-		state.Reservations[index].UpdatedAtUnix = clock.Time.Unix()
-		s.applyClock(&state, clock)
-		if err := s.writeStateMustAdvance(previous, state, persisted, &version); err != nil {
+		if err := confirm(reserved); err != nil {
 			return err
 		}
-		return nil
+		version, err = s.markDispatchedLocked(reserved.Reservation.Identity, reserved.Snapshot.StateVersion)
+		return err
 	})
 	return version, resultErr
+}
+
+func (s *Store) MarkDispatched(ctx context.Context, reservation, expectedVersion string) (version string, resultErr error) {
+	resultErr = s.withLock(ctx, func() error {
+		var err error
+		version, err = s.markDispatchedLocked(reservation, expectedVersion)
+		return err
+	})
+	return version, resultErr
+}
+
+func (s *Store) markDispatchedLocked(reservation, expectedVersion string) (string, error) {
+	previous, state, persisted, clock, err := s.transitionState(expectedVersion)
+	if err != nil {
+		return "", err
+	}
+	index := reservationIndex(state.Reservations, reservation)
+	if index < 0 {
+		return "", stateError(action.ReasonReservationIndeterminate, "budget reservation is absent", nil)
+	}
+	if state.Reservations[index].Status == ReservationDispatched {
+		return state.Digest, nil
+	}
+	if state.Reservations[index].Status != ReservationReserved {
+		return "", stateError(action.ReasonReservationIndeterminate, "budget reservation is not dispatchable", nil)
+	}
+	if err := requireCurrentReservationContract(state, state.Reservations[index], clock.Time); err != nil {
+		return "", s.persistClockObservationOnFailure(previous, persisted, clock, err)
+	}
+	if err := commitDispatch(&state, index); err != nil {
+		return "", err
+	}
+	state.Reservations[index].Status = ReservationDispatched
+	state.Reservations[index].UpdatedAtUnix = clock.Time.Unix()
+	s.applyClock(&state, clock)
+	version := ""
+	err = s.writeStateMustAdvance(previous, state, persisted, &version)
+	return version, err
 }
 
 func (s *Store) Release(ctx context.Context, reservation, expectedVersion string) (version string, resultErr error) {
@@ -261,7 +299,7 @@ func (s *Store) transitionState(expected string) (State, State, bool, ClockSnaps
 	if err != nil {
 		return State{}, State{}, false, ClockSnapshot{}, err
 	}
-	if expected != state.Digest {
+	if expected != CurrentStateTransition && expected != state.Digest {
 		return State{}, State{}, false, ClockSnapshot{}, stateError(action.ReasonStateUnavailable, "action state changed before transition", ErrStateVersionChanged)
 	}
 	clock, err := s.trustedNow(state)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -121,9 +120,9 @@ func (g *Gateway) startCall(
 	}
 	call.progress = progress
 	if call.legacyApprovalState != "" {
-		return g.elicitLegacyApproval(callCtx, call.legacyApprovalState, call.callID, progress)
+		return g.elicitLegacyApproval(ctx, call.legacyApprovalState, call.callID, progress)
 	}
-	return g.executeCall(callCtx, call)
+	return g.executeCall(ctx, callCtx, call)
 }
 
 func canonicalArguments(raw json.RawMessage) (json.RawMessage, action.Value, error) {
@@ -153,6 +152,7 @@ func (g *Gateway) prepareCall(
 ) (*gatewayCall, *mcp.CallToolResult) {
 	snapshot, err := g.freshSnapshot(ctx)
 	if err != nil {
+		g.diagnostic("current action policy is unusable: " + err.Error())
 		return nil, blockedGatewayResultValue(callID, gatewayReason(err, action.ReasonPolicyStale))
 	}
 	if g.pendingSweepNeeded() {
@@ -166,6 +166,7 @@ func (g *Gateway) prepareCall(
 	}
 	stateVersion, err := g.state.CurrentStateVersion(ctx)
 	if err != nil {
+		g.diagnostic("action state is unusable: " + err.Error())
 		return nil, blockedGatewayResultValue(
 			callID,
 			gatewayReason(err, action.ReasonStateUnavailable),
@@ -192,26 +193,12 @@ func (g *Gateway) prepareCall(
 			gatewayReason(err, action.ReasonInspectionIncomplete),
 		)
 	}
-	var reserve actionstate.ReserveResult
-	for conflictRetries := 0; ; conflictRetries++ {
-		reserve, err = g.state.Reserve(ctx, actionstate.ReserveRequest{
-			Plan: snapshot.Plan, Request: request, Context: g.boundContext,
-			Authority: g.config.PolicyAuthority, Server: g.server,
-		})
-		if err == nil || !errors.Is(err, actionstate.ErrStateVersionChanged) ||
-			conflictRetries >= MaxReservationConflictRetries {
-			break
-		}
-		stateVersion, err = g.state.CurrentStateVersion(ctx)
-		if err != nil {
-			return nil, blockedGatewayResultValue(
-				callID,
-				gatewayReason(err, action.ReasonStateUnavailable),
-			)
-		}
-		request.StateVersion = stateVersion
-	}
+	reserve, err := g.state.Reserve(ctx, actionstate.ReserveRequest{
+		Plan: snapshot.Plan, Request: request, Context: g.boundContext,
+		Authority: g.config.PolicyAuthority, Server: g.server, AtCurrentState: true,
+	})
 	if err != nil {
+		g.diagnostic("budget reservation failed: " + err.Error())
 		return nil, blockedGatewayResultValue(callID, gatewayReason(err, action.ReasonStateUnavailable))
 	}
 	ledger, ledgerErr := newCallLedger(g, snapshot, request, tool.ID)
@@ -221,7 +208,7 @@ func (g *Gateway) prepareCall(
 		}
 		return nil, blockedGatewayResultValue(callID, action.ReasonLedgerUnavailable)
 	}
-	if err := ledger.requestAccepted(ctx); err != nil {
+	if err := ledger.requestAccepted(); err != nil {
 		if reserve.Reservation != nil {
 			g.releaseReservation(ctx, reserve.Reservation, reserve.Snapshot.StateVersion)
 		}
@@ -243,7 +230,7 @@ func (g *Gateway) prepareCall(
 		g.diagnostic("pre-call evaluation blocked: " + string(decision.Failure.Code))
 	}
 	ledger.setResult(request)
-	if err := ledger.preDecision(ctx, decision, cached); err != nil {
+	if err := ledger.preDecision(ctx, decision, cached, reserve.Reservation != nil); err != nil {
 		g.releaseReservation(ctx, reserve.Reservation, reserve.Snapshot.StateVersion)
 		return nil, blockedGatewayResultValue(callID, action.ReasonLedgerUnavailable)
 	}
@@ -270,7 +257,7 @@ func (g *Gateway) prepareCall(
 	}
 	if decision.Decision == action.DecisionBlock || decision.Failure != nil {
 		g.denyCall(ctx, call, false)
-		return nil, blockedGatewayResultValue(callID, decision.Reason)
+		return nil, blockedDecisionResult(callID, snapshot.Plan, decision)
 	}
 	if decision.Decision != action.DecisionAllow && decision.Decision != action.DecisionWarn {
 		g.releaseCall(ctx, call, action.ReasonInternalInvariant, false)
@@ -446,10 +433,7 @@ func blockedGatewayResult(callID string, reason action.ReasonCode) (*mcp.CallToo
 }
 
 func blockedGatewayResultValue(callID string, reason action.ReasonCode) *mcp.CallToolResult {
-	return safeGatewayResult(
-		"blocked", reason, fmt.Sprintf("Reconc blocked this tool call (%s).", reason), callID,
-		"not_dispatched", "blocked",
-	)
+	return blockedGatewayResultBecause(callID, reason, blockedNextStep(reason))
 }
 
 func (g *Gateway) storePending(state string, pending pendingApproval) error {
@@ -525,30 +509,38 @@ func (g *Gateway) releaseReservation(
 	if err == nil {
 		return version
 	}
-	current, currentErr := g.state.CurrentStateVersion(terminalCtx)
-	if currentErr != nil {
-		return stateVersion
-	}
-	version, _ = g.state.Release(terminalCtx, reservation.Identity, current)
+	version, _ = g.state.Release(terminalCtx, reservation.Identity, actionstate.CurrentStateTransition)
 	return version
 }
 
 func (g *Gateway) denyCall(ctx context.Context, call *gatewayCall, approvalCommitted bool) {
-	if call.reservation == nil {
-		return
-	}
 	terminalCtx, cancel := terminalContext(ctx)
 	defer cancel()
+	// Without a recorded approval request, nothing else ends the lifecycle of
+	// a call whose decision is not a block.
+	unrequested := call.decision.Decision == action.DecisionRequireApproval && !approvalCommitted
+	if call.reservation == nil {
+		if unrequested {
+			_ = call.ledger.terminalFailure(
+				terminalCtx, action.PhasePreCall, action.ReasonAuthorityUnavailable,
+				action.LifecycleActive, true, true,
+			)
+		}
+		return
+	}
 	version, accounting, err := g.state.RecordDenied(terminalCtx, call.reservation.Identity, call.stateVersion)
 	if err != nil && version == "" {
-		current, currentErr := g.state.CurrentStateVersion(terminalCtx)
-		if currentErr == nil {
-			version, accounting, err = g.state.RecordDenied(terminalCtx, call.reservation.Identity, current)
-		}
+		version, accounting, err = g.state.RecordDenied(
+			terminalCtx, call.reservation.Identity, actionstate.CurrentStateTransition,
+		)
 	}
-	if version == "" {
+	if version == "" || unrequested {
+		fallback := action.ReasonStateUnavailable
+		if version != "" {
+			fallback = action.ReasonAuthorityUnavailable
+		}
 		_ = call.ledger.terminalFailure(
-			terminalCtx, action.PhasePreCall, gatewayReason(err, action.ReasonStateUnavailable),
+			terminalCtx, action.PhasePreCall, gatewayReason(err, fallback),
 			action.LifecycleActive, true, true,
 		)
 		return

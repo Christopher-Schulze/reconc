@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"reconc.dev/reconc/internal/action"
 )
@@ -24,6 +26,12 @@ type observedResponse struct {
 	result json.RawMessage
 	err    error
 }
+
+// downstreamRejection is an observed JSON-RPC error response. The server
+// answered, so the outcome of the call is known: it failed.
+type downstreamRejection struct{}
+
+func (*downstreamRejection) Error() string { return "downstream JSON-RPC error" }
 
 type pendingProtocolCall struct {
 	request   string
@@ -114,6 +122,19 @@ func (o *protocolObserver) cancel(call *pendingProtocolCall) {
 	if releaseSend {
 		<-o.sendSlot
 	}
+}
+
+// rejection reports the JSON-RPC error that call already received, if any.
+func (o *protocolObserver) rejection(call *pendingProtocolCall) *downstreamRejection {
+	select {
+	case response := <-call.response:
+		var rejection *downstreamRejection
+		if errors.As(response.err, &rejection) {
+			return rejection
+		}
+	default:
+	}
+	return nil
 }
 
 func (o *protocolObserver) wait(ctx context.Context, call *pendingProtocolCall) (json.RawMessage, error) {
@@ -238,7 +259,7 @@ func (o *protocolObserver) inboundFrame(frame validatedFrame) error {
 	}
 	response := observedResponse{}
 	if len(frame.err) != 0 && !bytes.Equal(frame.err, []byte("null")) {
-		response.err = fmt.Errorf("downstream JSON-RPC error")
+		response.err = &downstreamRejection{}
 	} else if len(frame.result) == 0 {
 		response.err = fmt.Errorf("downstream JSON-RPC response omitted result")
 	} else {
@@ -267,6 +288,7 @@ func canonicalProtocolID(raw []byte) (string, error) {
 }
 
 type strictFrameReader struct {
+	closed      atomic.Bool
 	mu          sync.Mutex
 	reader      *bufio.Reader
 	closer      io.Closer
@@ -304,6 +326,10 @@ func (r *strictFrameReader) Read(output []byte) (int, error) {
 		r.releaseCurrent()
 		frame, err := readFrame(r.reader, r.reusable)
 		r.reusable = nil
+		if err == nil && r.closed.Load() {
+			clear(frame)
+			err = os.ErrClosed
+		}
 		if err != nil {
 			r.failed = err
 			return 0, err
@@ -367,12 +393,17 @@ func (r *strictFrameReader) Read(output []byte) (int, error) {
 }
 
 func (r *strictFrameReader) Close() error {
+	r.closed.Store(true)
 	err := r.closer.Close()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.releaseCurrent()
-	clear(r.reusable)
-	r.reusable = nil
+	// Closing the process's own stdin does not interrupt a read that waits on
+	// it. That read keeps the lock until the peer writes, so waiting for it
+	// would keep the whole gateway alive; it discards its frame instead.
+	if r.mu.TryLock() {
+		defer r.mu.Unlock()
+		r.releaseCurrent()
+		clear(r.reusable)
+		r.reusable = nil
+	}
 	return err
 }
 

@@ -16,6 +16,7 @@ import (
 
 type callLedger struct {
 	store   *actionledger.Store
+	report  func(string)
 	mode    action.LedgerMode
 	policy  action.LedgerPolicy
 	call    actionledger.CallBinding
@@ -23,6 +24,9 @@ type callLedger struct {
 	start   time.Time
 	mu      sync.Mutex
 	last    time.Time
+	// held keeps events that no outside effect separates from the next one.
+	// They become durable together with it, in one transaction.
+	held []actionledger.Record
 }
 
 func (l *callLedger) setResult(request action.Request) {
@@ -74,7 +78,7 @@ func newCallLedger(
 		labels[index] = credential.Label
 	}
 	return &callLedger{
-		store: gateway.ledger, mode: policy.Mode, policy: policy, request: request,
+		store: gateway.ledger, report: gateway.diagnostic, mode: policy.Mode, policy: policy, request: request,
 		start: time.Now().UTC(),
 		call: actionledger.CallBinding{
 			CallID: request.CallID, RequestIdentity: requestIdentity,
@@ -90,7 +94,7 @@ func newCallLedger(
 	}, nil
 }
 
-func (l *callLedger) requestAccepted(ctx context.Context) error {
+func (l *callLedger) requestAccepted() error {
 	items, err := countValueItems(*l.request.Arguments, 0)
 	if err != nil {
 		return err
@@ -104,15 +108,24 @@ func (l *callLedger) requestAccepted(ctx context.Context) error {
 		return err
 	}
 	record.RequestAccepted = &actionledger.RequestAccepted{ArgumentBytes: uint64(len(body)), ArgumentItems: items}
-	return l.record(ctx, record)
+	l.hold(record) // The pre-call decision follows at once.
+	return nil
 }
 
-func (l *callLedger) preDecision(ctx context.Context, result action.EvaluationResult, cached bool) error {
+// preDecision holds the decision when the reservation or the dispatch of the
+// call follows it.
+func (l *callLedger) preDecision(ctx context.Context, result action.EvaluationResult, cached, reserved bool) error {
 	record, err := l.baseRecord(actionledger.EventPreDecision, action.PhasePreCall, result)
 	if err != nil {
 		return err
 	}
 	record.PreDecision = &actionledger.PreDecision{Outcome: result.PhaseOutcome, Cached: cached}
+	dispatchable := result.Failure == nil &&
+		(result.Decision == action.DecisionAllow || result.Decision == action.DecisionWarn)
+	if reserved || dispatchable {
+		l.hold(record)
+		return nil
+	}
 	return l.record(ctx, record)
 }
 
@@ -237,7 +250,20 @@ func (l *callLedger) budget(
 		Kind: kind, ReservationIdentity: reservation, StateVersion: stateVersion,
 		BudgetIDs: ids, ReservedDelta: reserved, ConsumedDelta: consumed,
 	}
+	switch {
+	case kind == actionledger.BudgetDispatched, // The dispatch event follows at once.
+		kind == actionledger.BudgetSettled && l.deliveryFollows(result),
+		kind == actionledger.BudgetReserved && result.Decision == action.DecisionBlock: // Its denial follows.
+		l.hold(record)
+		return nil
+	}
 	return l.record(ctx, record)
+}
+
+// deliveryFollows reports a settlement of a completed downstream call, whose
+// final delivery event follows at once.
+func (l *callLedger) deliveryFollows(result action.EvaluationResult) bool {
+	return result.PhaseOutcome == action.OutcomeDeliveryEligible
 }
 
 func (l *callLedger) postApprovalReservation(
@@ -442,6 +468,10 @@ func (l *callLedger) downstream(
 		return err
 	}
 	record.Downstream = &actionledger.DownstreamOutcome{Status: status}
+	if status == actionledger.DownstreamSucceeded {
+		l.hold(record) // The result inspection follows at once.
+		return nil
+	}
 	return l.record(ctx, record)
 }
 
@@ -458,6 +488,10 @@ func (l *callLedger) inspection(
 		Status: evidence.Status, Categories: append([]action.DetectorCategory{}, evidence.Categories...),
 		SchemaStatus: evidence.SchemaStatus, ScannedBytes: evidence.ScannedBytes,
 		ScannedItems: evidence.ScannedItems, UnsupportedContent: uint32(len(evidence.UnsupportedContent)),
+	}
+	if result.Decision != action.DecisionRequireApproval {
+		l.hold(record) // Settlement and delivery follow at once.
+		return nil
 	}
 	return l.record(ctx, record)
 }
@@ -571,12 +605,42 @@ func (l *callLedger) selectedFields(phase action.Phase) ([]actionledger.Selected
 	return fields, nil
 }
 
-func (l *callLedger) record(ctx context.Context, record actionledger.Record) error {
+func (l *callLedger) hold(record actionledger.Record) {
+	l.mu.Lock()
+	l.held = append(l.held, record)
+	l.mu.Unlock()
+}
+
+// flush records held events that no later event of the call took along.
+func (l *callLedger) flush(ctx context.Context) error {
+	return l.record(ctx)
+}
+
+func (l *callLedger) record(ctx context.Context, events ...actionledger.Record) error {
 	if l == nil || l.store == nil {
 		return fmt.Errorf("action ledger store is unavailable")
 	}
-	result, err := l.store.Record(ctx, l.mode, record)
+	l.mu.Lock()
+	events = append(l.held, events...)
+	l.held = nil
+	l.mu.Unlock()
+	if len(events) == 0 {
+		return nil
+	}
+	// A cancelled call still owes its evidence. An event lost to cancellation
+	// would leave the lifecycle open; the store bounds its own lock wait.
+	result, err := l.store.Record(context.WithoutCancel(ctx), l.mode, events...)
+	if err == nil && result.Status == actionledger.RecordingFailed {
+		// Best-effort recording goes on without the event, but not in silence.
+		err, result.Proceed = fmt.Errorf("event was not recorded (%s)", result.Reason), true
+	}
 	if err != nil {
+		if l.report != nil {
+			l.report("action ledger append failed: " + err.Error())
+		}
+		if result.Proceed {
+			return nil
+		}
 		return err
 	}
 	if !result.Proceed {

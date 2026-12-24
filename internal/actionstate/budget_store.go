@@ -43,6 +43,9 @@ func (s *Store) reserveLocked(input ReserveRequest) (ReserveResult, error) {
 	if err != nil {
 		return ReserveResult{}, err
 	}
+	if input.AtCurrentState {
+		input.Request.StateVersion = state.Digest
+	}
 	if input.Request.StateVersion != state.Digest {
 		return ReserveResult{}, stateError(
 			action.ReasonStateUnavailable,

@@ -1,6 +1,6 @@
 //go:build windows
 
-package actionstate
+package privatefs
 
 import (
 	"testing"

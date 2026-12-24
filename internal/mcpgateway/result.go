@@ -14,14 +14,17 @@ import (
 	"reconc.dev/reconc/internal/actionstate"
 )
 
+// executeCall runs one dispatched call within ctx. requestCtx is the caller's
+// own lifecycle, which an approval of the result outlives ctx with.
 func (g *Gateway) executeCall(
+	requestCtx context.Context,
 	ctx context.Context,
 	call *gatewayCall,
 ) (*mcp.CallToolResult, error) {
 	result, err := g.downstream.CallTool(
 		ctx,
 		call.contract.Name,
-		call.canonicalArguments,
+		plainJSON(call.preRequest.Arguments, call.canonicalArguments),
 		g.progressSink(ctx, call),
 	)
 	if err != nil {
@@ -30,9 +33,16 @@ func (g *Gateway) executeCall(
 	if progressErr := g.finishProgress(call); progressErr != nil {
 		g.diagnostic("progress pipeline failed: " + progressErr.Error())
 	}
-	response, finishErr := g.finishCall(ctx, call, result)
+	// The answer has arrived, so the call has an outcome. A caller that
+	// cancels now must not leave its reservation and ledger lifecycle open.
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), SettlementTimeout)
+	defer cancel()
+	response, finishErr := g.finishCall(finishCtx, call, result)
+	if err := call.ledger.flush(finishCtx); err != nil {
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
+	}
 	if state, callID, pending := legacyPendingState(finishErr); pending {
-		return g.elicitLegacyApproval(ctx, state, callID, call.progress)
+		return g.elicitLegacyApproval(requestCtx, state, callID, call.progress)
 	}
 	return response, finishErr
 }
@@ -48,6 +58,10 @@ func (g *Gateway) failUnknownDownstream(
 	if progressErr := g.finishProgress(call); progressErr != nil {
 		g.diagnostic("progress pipeline failed: " + progressErr.Error())
 	}
+	var rejection *downstreamRejection
+	if errors.As(cause, &rejection) {
+		return g.failDownstream(ctx, call, nil, action.ReasonDownstreamError)
+	}
 	reason := gatewayReason(cause, action.ReasonDownstreamUnknown)
 	if reason != action.ReasonCancelled && reason != action.ReasonDeadlineExceeded &&
 		reason != action.ReasonShutdown {
@@ -55,13 +69,9 @@ func (g *Gateway) failUnknownDownstream(
 	}
 	failure := postFailureDecision(call, reason)
 	if call.reservation == nil {
+		// The unknown outcome is the terminal event of a call without a budget.
 		if err := call.ledger.downstream(ctx, failure, actionledger.DownstreamUnknown); err != nil {
-			return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
-		}
-		if err := call.ledger.terminalFailure(
-			ctx, action.PhasePostResult, reason, action.LifecycleActive, true, true,
-		); err != nil {
-			return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+			return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchUnknown)
 		}
 	} else {
 		version, transitionErr := g.markIndeterminateAfterFailure(ctx, call, cause)
@@ -69,12 +79,13 @@ func (g *Gateway) failUnknownDownstream(
 			if transitionErr != nil {
 				g.diagnostic("record downstream failure after unresolved reservation: " + errors.Join(transitionErr, err).Error())
 			}
-			return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+			return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchUnknown)
 		}
 		if transitionErr != nil {
-			return blockedGatewayResult(
+			return undeliveredGatewayResult(
 				call.callID,
 				gatewayReason(transitionErr, action.ReasonReservationIndeterminate),
+				actionledger.DispatchUnknown,
 			)
 		}
 		if err := call.ledger.budget(
@@ -88,13 +99,33 @@ func (g *Gateway) failUnknownDownstream(
 			false,
 			nil,
 		); err != nil {
-			return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+			return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchUnknown)
 		}
 	}
 	if summary := g.process.StderrSummary(ctx); summary != "" {
 		g.diagnostic(summary)
 	}
-	return blockedGatewayResult(call.callID, reason)
+	return undeliveredGatewayResult(call.callID, reason, actionledger.DispatchUnknown)
+}
+
+// undeliveredGatewayResult reports a call that left the gateway. It never
+// claims that the call was not dispatched, because a caller that believes so
+// repeats a side effect.
+func undeliveredGatewayResult(
+	callID string,
+	reason action.ReasonCode,
+	dispatch actionledger.DispatchStatus,
+) (*mcp.CallToolResult, error) {
+	message := "The downstream tool call completed, but Reconc withheld its result"
+	switch dispatch {
+	case actionledger.DispatchUnknown:
+		message = "The downstream tool call was sent and its outcome is unknown; it may have taken effect"
+	case actionledger.DispatchFailed:
+		message = "The downstream server answered the tool call with an error"
+	}
+	return safeGatewayResult(
+		"withheld", reason, fmt.Sprintf("%s (%s).", message, reason), callID, string(dispatch), "withheld",
+	), nil
 }
 
 func (g *Gateway) finishCall(
@@ -144,7 +175,7 @@ func (g *Gateway) finishCall(
 	}
 	call.downstreamDecision = downstreamDecision
 	if err := call.ledger.downstream(ctx, downstreamDecision, actionledger.DownstreamSucceeded); err != nil {
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 	}
 	if normalizeErr != nil {
 		return g.withholdUnnormalizedPostFailure(
@@ -166,23 +197,36 @@ func (g *Gateway) failMalformedDownstream(
 	call *gatewayCall,
 	raw json.RawMessage,
 ) (*mcp.CallToolResult, error) {
+	return g.failDownstream(ctx, call, raw, action.ReasonProtocolError)
+}
+
+// failDownstream settles a call whose server answered without a usable tool
+// result: a JSON-RPC error or a malformed result. Its outcome is known, so the
+// reservation and its concurrency slot return.
+func (g *Gateway) failDownstream(
+	ctx context.Context,
+	call *gatewayCall,
+	raw json.RawMessage,
+	reason action.ReasonCode,
+) (*mcp.CallToolResult, error) {
 	actualBytes := uint64(len(raw))
 	stateVersion, settleErr := g.settleCallState(ctx, call, true, actualBytes)
 	var transitionErr error
 	if settleErr != nil && call.reservation != nil && stateVersion == "" {
 		stateVersion, transitionErr = g.markIndeterminateAfterFailure(ctx, call, settleErr)
 	}
-	failure := postFailureDecision(call, action.ReasonProtocolError)
+	failure := postFailureDecision(call, reason)
 	if err := call.ledger.downstream(ctx, failure, actionledger.DownstreamFailed); err != nil {
 		if transitionErr != nil {
-			g.diagnostic("record malformed downstream failure after unresolved reservation: " + errors.Join(transitionErr, err).Error())
+			g.diagnostic("record downstream failure after unresolved reservation: " + errors.Join(transitionErr, err).Error())
 		}
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchFailed)
 	}
 	if transitionErr != nil {
-		return blockedGatewayResult(
+		return undeliveredGatewayResult(
 			call.callID,
 			gatewayReason(transitionErr, action.ReasonReservationIndeterminate),
+			actionledger.DispatchFailed,
 		)
 	}
 	if call.reservation != nil {
@@ -197,10 +241,10 @@ func (g *Gateway) failMalformedDownstream(
 			actualBytes, false, false,
 			nil,
 		); err != nil {
-			return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+			return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchFailed)
 		}
 	}
-	return blockedGatewayResult(call.callID, action.ReasonProtocolError)
+	return undeliveredGatewayResult(call.callID, reason, actionledger.DispatchFailed)
 }
 
 func (g *Gateway) settleCallState(
@@ -232,11 +276,9 @@ func (g *Gateway) settleCallState(
 	if version != "" {
 		return version, err
 	}
-	current, currentErr := g.state.CurrentStateVersion(ctx)
-	if currentErr != nil {
-		return "", errors.Join(err, currentErr)
-	}
-	version, retryErr := g.state.Settle(ctx, call.reservation.Identity, current, outcome, actualBytes)
+	version, retryErr := g.state.Settle(
+		ctx, call.reservation.Identity, actionstate.CurrentStateTransition, outcome, actualBytes,
+	)
 	if retryErr == nil && version == "" {
 		return "", errors.Join(err, errors.New("retried reservation settlement returned no state version"))
 	}
@@ -315,11 +357,9 @@ func (g *Gateway) markIndeterminate(ctx context.Context, call *gatewayCall) (str
 	if err == nil {
 		return "", errors.New("indeterminate reservation transition returned no state version")
 	}
-	current, currentErr := g.state.CurrentStateVersion(ctx)
-	if currentErr != nil {
-		return "", errors.Join(err, currentErr)
-	}
-	version, retryErr := g.state.MarkIndeterminate(ctx, call.reservation.Identity, current)
+	version, retryErr := g.state.MarkIndeterminate(
+		ctx, call.reservation.Identity, actionstate.CurrentStateTransition,
+	)
 	if version != "" {
 		return version, retryErr
 	}
@@ -423,7 +463,7 @@ func (g *Gateway) inspectAndDeliver(
 		ledgerEvidence = incompleteLedgerInspection(schemaStatus, raw)
 	}
 	if err := call.ledger.inspection(ctx, decision, *ledgerEvidence); err != nil {
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 	}
 	call.request = postRequest
 	call.tool = tool
@@ -512,7 +552,7 @@ func (g *Gateway) forwardResult(
 		return g.withholdUnnormalizedPostFailure(ctx, call, action.ReasonLimitExceeded)
 	}
 	if reason, settleErr := g.settleAndRecord(ctx, call); settleErr != nil {
-		return blockedGatewayResult(call.callID, reason)
+		return undeliveredGatewayResult(call.callID, reason, actionledger.DispatchSucceeded)
 	}
 	if err := call.ledger.delivery(
 		ctx,
@@ -521,9 +561,23 @@ func (g *Gateway) forwardResult(
 		uint64(len(raw)),
 		items,
 	); err != nil {
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 	}
-	return callToolResult(raw)
+	return callToolResult(plainJSON(parsed, raw))
+}
+
+// plainJSON encodes a canonical payload for its receiver outside the gateway
+// and keeps the canonical bytes when plain numbers would exceed the payload
+// boundary.
+func plainJSON(value *action.Value, canonical json.RawMessage) json.RawMessage {
+	if value == nil {
+		return canonical
+	}
+	plain, err := value.MarshalPlainJSON()
+	if err != nil || len(plain) > action.MaxArgumentBytes {
+		return canonical
+	}
+	return plain
 }
 
 func (g *Gateway) withholdResult(
@@ -555,7 +609,7 @@ func (g *Gateway) withholdResult(
 		return nil, fmt.Errorf("encode withheld MCP result evidence: %w", err)
 	}
 	if reason, settleErr := g.settleAndRecord(ctx, call); settleErr != nil {
-		return blockedGatewayResult(call.callID, reason)
+		return undeliveredGatewayResult(call.callID, reason, actionledger.DispatchSucceeded)
 	}
 	if err := call.ledger.delivery(
 		ctx,
@@ -564,7 +618,7 @@ func (g *Gateway) withholdResult(
 		uint64(len(body)),
 		0,
 	); err != nil {
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 	}
 	return response, nil
 }
@@ -591,7 +645,7 @@ func (g *Gateway) withholdPostFailure(
 		Fields: []action.InspectionFieldEvidence{}, UnsupportedContent: []action.InspectionContentEvidence{},
 	}
 	if err := call.ledger.inspection(ctx, decision, evidence); err != nil {
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 	}
 	return g.withholdResult(ctx, call, decision, &evidence)
 }
@@ -610,7 +664,7 @@ func (g *Gateway) withholdUnnormalizedPostFailure(
 		Fields: []action.InspectionFieldEvidence{}, UnsupportedContent: []action.InspectionContentEvidence{},
 	}
 	if err := call.ledger.inspection(ctx, decision, evidence); err != nil {
-		return blockedGatewayResult(call.callID, action.ReasonLedgerUnavailable)
+		return undeliveredGatewayResult(call.callID, action.ReasonLedgerUnavailable, actionledger.DispatchSucceeded)
 	}
 	return g.withholdResult(ctx, call, decision, &evidence)
 }

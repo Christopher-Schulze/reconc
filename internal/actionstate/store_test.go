@@ -1227,6 +1227,9 @@ func TestBudgetStoreRejectsCrossRepositoryStateAndClosedKeyLease(t *testing.T) {
 		t.Fatal("state from a different repository identity was accepted")
 	} else {
 		requireStateCode(t, err, action.ReasonStateCorrupt)
+		if !strings.Contains(err.Error(), otherStore.repository) || !strings.Contains(err.Error(), otherStore.directory) {
+			t.Fatalf("replaced repository error names no way out: %v", err)
+		}
 	}
 	if err := fixture.lease.Close(); err != nil {
 		t.Fatal(err)

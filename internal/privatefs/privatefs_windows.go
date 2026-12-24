@@ -57,6 +57,33 @@ func validateDirectorySecurity(file *os.File, info os.FileInfo) error {
 	return validatePrivateWindowsHandle(file, true)
 }
 
+// ValidateDirectoryPath applies the private-directory contract to a path. A
+// Windows security descriptor needs the opened directory.
+func ValidateDirectoryPath(path string) error {
+	pointer, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return fmt.Errorf("encode private Windows directory path: %w", err)
+	}
+	attributes, err := windows.GetFileAttributes(pointer)
+	if err != nil {
+		return fmt.Errorf("inspect private Windows directory attributes: %w", err)
+	}
+	if err := validatePrivateWindowsDirectoryAttributes(attributes); err != nil {
+		return err
+	}
+	return ValidateDirectory(path)
+}
+
+func validatePrivateWindowsDirectoryAttributes(attributes uint32) error {
+	if attributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		return fmt.Errorf("private directory must be a directory")
+	}
+	if attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return fmt.Errorf("private directory must not be a Windows reparse point")
+	}
+	return nil
+}
+
 func secureWindowsHandle(file *os.File, directory bool) error {
 	return secureWindowsHandleWithHooks(file, directory, windowsSecurityHooks{
 		reopen:     reopenWindowsSecurityHandle,

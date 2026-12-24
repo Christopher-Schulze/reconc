@@ -1,6 +1,6 @@
 //go:build !windows
 
-package actionledger
+package actionstate
 
 import (
 	"fmt"
@@ -8,7 +8,9 @@ import (
 	"reflect"
 )
 
-func ledgerFileGeneration(path string) (string, error) {
+// FileGeneration identifies the content state of one file by operating-system
+// facts that cannot be set back: its object identity and its change time.
+func FileGeneration(path string) (string, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return "", err

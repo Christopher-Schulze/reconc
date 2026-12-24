@@ -37,7 +37,15 @@ func TestPrivateStateRequiresCurrentUserOwnership(t *testing.T) {
 	}
 	other := *stat
 	other.Uid++
-	if err := validateCurrentUserOwner(fileInfoWithSystem{FileInfo: info, system: &other}); err == nil {
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := validatePrivateFile(file, info); err != nil {
+		t.Fatal(err)
+	}
+	if err := validatePrivateFile(file, fileInfoWithSystem{FileInfo: info, system: &other}); err == nil {
 		t.Fatal("private state owned by another user was accepted")
 	}
 }

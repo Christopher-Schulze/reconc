@@ -43,6 +43,22 @@ func validateDirectorySecurity(file *os.File, info os.FileInfo) error {
 	return validatePrivateDirectoryACL(file)
 }
 
+// ValidateDirectoryPath applies the private-directory contract to a path
+// without opening it, for callers that repeat the check before every access.
+func ValidateDirectoryPath(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || info.Mode().Perm() != PrivateDirectoryMode.Perm() {
+		return fmt.Errorf("private directory must be a non-symlink directory with mode 0700")
+	}
+	if err := validateCurrentUserOwner(info); err != nil {
+		return err
+	}
+	return validatePrivatePathACL(path)
+}
+
 func secureDirectoryDescriptor(*os.File) error { return nil }
 func secureFileDescriptor(*os.File) error      { return nil }
 

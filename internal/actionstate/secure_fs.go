@@ -68,6 +68,14 @@ func ensurePrivateSubdirectories(base string, names ...string) (string, error) {
 	return current, nil
 }
 
+func validatePrivateFile(file *os.File, info os.FileInfo) error {
+	return privatefs.ValidateFileAllowLinks(file, info)
+}
+
+func validatePrivateDirectory(path string) error {
+	return privatefs.ValidateDirectoryPath(path)
+}
+
 func validatePrivateRegularFile(path string, maxBytes int64) error {
 	_, err := privateRegularFileIdentity(path, maxBytes)
 	return err

@@ -1,12 +1,14 @@
 package actionledger
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"reconc.dev/reconc/internal/action"
@@ -93,67 +95,72 @@ func (s *Store) checkpointFromRecords(
 func (s *Store) advanceCheckpoint(
 	current ledgerCheckpointPayload,
 	terminalCallIDs map[string]struct{},
-	sealed Record,
-) (ledgerCheckpointPayload, []CallStatus, string, error) {
-	if _, terminal := terminalCallIDs[sealed.Call.CallID]; terminal {
-		return ledgerCheckpointPayload{}, nil, "", fmt.Errorf("action ledger call %s has an event after its terminal event", sealed.Call.CallID)
+	sealed []Record,
+) (ledgerCheckpointPayload, []CallStatus, []string, error) {
+	for _, record := range sealed {
+		if _, terminal := terminalCallIDs[record.Call.CallID]; terminal {
+			return ledgerCheckpointPayload{}, nil, nil, fmt.Errorf("action ledger call %s has an event after its terminal event", record.Call.CallID)
+		}
+		next, err := advanceChainHead(current.Head, record)
+		if err != nil {
+			return ledgerCheckpointPayload{}, nil, nil, err
+		}
+		current.Head = next
 	}
-	nextHead, err := advanceChainHead(current.Head, sealed)
-	if err != nil {
-		return ledgerCheckpointPayload{}, nil, "", err
-	}
-	activeRecords := append(append([]Record(nil), current.ActiveRecords...), sealed)
+	activeRecords := append(append([]Record(nil), current.ActiveRecords...), sealed...)
 	statuses, err := BuildCallStatuses(activeRecords)
 	if err != nil {
-		return ledgerCheckpointPayload{}, nil, "", err
+		return ledgerCheckpointPayload{}, nil, nil, err
 	}
-	completedCallID := ""
+	completed := make([]CallStatus, 0, 1)
+	completedCallIDs := make([]string, 0, 1)
 	for _, status := range statuses {
-		if status.CallID != sealed.Call.CallID || !status.TerminalComplete {
-			continue
+		if status.TerminalComplete {
+			completed = append(completed, status)
+			completedCallIDs = append(completedCallIDs, status.CallID)
 		}
-		filtered := activeRecords[:0]
-		for _, record := range activeRecords {
-			if record.Call.CallID != status.CallID {
-				filtered = append(filtered, record)
-			}
-		}
-		activeRecords = filtered
-		current.TerminalCallCount++
-		current.TerminalCallDigest = advanceTerminalDigest(current.TerminalCallDigest, status.CallID)
-		completedCallID = status.CallID
-		break
 	}
-	current.Head = nextHead
-	current.LastRecord = sealed
+	if len(completed) > 0 {
+		sort.Slice(completed, func(i, j int) bool { return completed[i].LastSequence < completed[j].LastSequence })
+		for _, status := range completed {
+			current.TerminalCallCount++
+			current.TerminalCallDigest = advanceTerminalDigest(current.TerminalCallDigest, status.CallID)
+		}
+		activeRecords = slices.DeleteFunc(activeRecords, func(record Record) bool {
+			return slices.Contains(completedCallIDs, record.Call.CallID)
+		})
+	}
+	current.LastRecord = sealed[len(sealed)-1]
 	current.ActiveRecords = activeRecords
 	current.Files = nil
-	return current, statuses, completedCallID, nil
+	return current, statuses, completedCallIDs, nil
 }
 
 // A blocked pre-decision can complete a call without budgets, but its budget
 // reservation and denial may still follow. Revalidate retained evidence rather
 // than treating the compact terminal index as the lifecycle authority.
-func (s *Store) checkpointWithTerminalBudget(record Record) (ledgerCheckpointPayload, []CallStatus, map[string]struct{}, error) {
+func (s *Store) checkpointWithTerminalBudget(sealed []Record) (ledgerCheckpointPayload, []CallStatus, map[string]struct{}, error) {
 	records, head, _, err := s.loadVerifiedLocked()
 	if err != nil {
 		return ledgerCheckpointPayload{}, nil, nil, err
 	}
-	accepted := false
-	for _, retained := range records {
-		if retained.Call.CallID == record.Call.CallID && retained.Event == EventRequestAccepted {
-			accepted = true
-			break
+	accepted := make(map[string]bool)
+	for _, record := range append(slices.Clip(records), sealed...) {
+		accepted[record.Call.CallID] = accepted[record.Call.CallID] || record.Event == EventRequestAccepted
+	}
+	if head == nil {
+		return ledgerCheckpointPayload{}, nil, nil, fmt.Errorf("terminal budget continuation lacks a detached head")
+	}
+	next := *head
+	for _, record := range sealed {
+		if !accepted[record.Call.CallID] {
+			return ledgerCheckpointPayload{}, nil, nil, fmt.Errorf("terminal budget continuation lacks retained request acceptance")
+		}
+		if next, err = advanceChainHead(next, record); err != nil {
+			return ledgerCheckpointPayload{}, nil, nil, err
 		}
 	}
-	if !accepted || head == nil {
-		return ledgerCheckpointPayload{}, nil, nil, fmt.Errorf("terminal budget continuation lacks retained request acceptance")
-	}
-	next, err := advanceChainHead(*head, record)
-	if err != nil {
-		return ledgerCheckpointPayload{}, nil, nil, err
-	}
-	return s.checkpointFromRecords(append(records, record), &next)
+	return s.checkpointFromRecords(append(records, sealed...), &next)
 }
 
 func advanceTerminalDigest(previous, callID string) string {
@@ -171,7 +178,7 @@ func (s *Store) fastCheckpointLocked() (ledgerCheckpointPayload, map[string]stru
 	if err := s.storage.ValidateJSONLFile(s.checkpointPath, maxCheckpointBytes); err != nil {
 		return ledgerCheckpointPayload{}, nil, false
 	}
-	generation, err := ledgerFileGeneration(s.checkpointPath)
+	generation, err := actionstate.FileGeneration(s.checkpointPath)
 	if err != nil || generation != s.checkpoint.checkpointGeneration {
 		return ledgerCheckpointPayload{}, nil, false
 	}
@@ -190,10 +197,104 @@ func (s *Store) fastCheckpointLocked() (ledgerCheckpointPayload, map[string]stru
 	return payload, s.checkpoint.terminalCallIDs, true
 }
 
+// adoptCheckpointLocked follows a chain that another gateway of this
+// repository continued. The other writer's checkpoint is authenticated with the
+// identity key and binds the exact generation of every ledger file, so the
+// history before the known tail is as it left it. Only the records after that
+// tail need verification. Everything else, such as a rotation in between,
+// returns false and leads to the full verification.
+func (s *Store) adoptCheckpointLocked() (ledgerCheckpointPayload, map[string]struct{}, bool) {
+	refused := func() (ledgerCheckpointPayload, map[string]struct{}, bool) {
+		return ledgerCheckpointPayload{}, nil, false
+	}
+	if s.checkpoint == nil {
+		return refused()
+	}
+	known := s.checkpoint.payload
+	body, err := s.storage.ReadPrivateFile(checkpointFileName, maxCheckpointBytes)
+	if err != nil {
+		return refused()
+	}
+	written, err := s.authenticCheckpoint(body)
+	if err != nil || written.Head.LastSequence <= known.Head.LastSequence {
+		return refused()
+	}
+	files, err := s.currentLedgerFileCheckpoints()
+	if err != nil || !slices.Equal(files, written.Files) || len(files) != len(known.Files) {
+		return refused()
+	}
+	var knownLiveSize int64
+	for index, file := range files {
+		switch file.Name {
+		case liveFileName:
+			knownLiveSize = known.Files[index].Size
+		case headFileName:
+		default:
+			if known.Files[index] != file {
+				return refused()
+			}
+		}
+	}
+	live, err := s.storage.ReadPrivateFile(liveFileName, MaxLiveBytes)
+	if err != nil || knownLiveSize <= 0 || int64(len(live)) <= knownLiveSize ||
+		live[knownLiveSize-1] != '\n' || live[len(live)-1] != '\n' {
+		return refused()
+	}
+	added := make([]Record, 0, 8)
+	for _, line := range bytes.Split(live[knownLiveSize:len(live)-1], []byte{'\n'}) {
+		record, err := Decode(line)
+		if err != nil || record.Call.RepositoryIdentity != s.storage.RepositoryIdentity() {
+			return refused()
+		}
+		added = append(added, record)
+	}
+	if err := s.validateRecordKeyGeneration(added); err != nil {
+		return refused()
+	}
+	payload, _, completedCallIDs, err := s.advanceCheckpoint(known, s.checkpoint.terminalCallIDs, added)
+	if err != nil || payload.Head != written.Head {
+		return refused()
+	}
+	generation, err := actionstate.FileGeneration(s.checkpointPath)
+	if err != nil {
+		return refused()
+	}
+	payload.Files = files
+	for _, callID := range completedCallIDs {
+		s.checkpoint.terminalCallIDs[callID] = struct{}{}
+	}
+	s.checkpoint = &ledgerCheckpointCache{
+		payload: payload, checkpointGeneration: generation, terminalCallIDs: s.checkpoint.terminalCallIDs,
+	}
+	return s.fastCheckpointLocked()
+}
+
+func (s *Store) authenticCheckpoint(body []byte) (ledgerCheckpointPayload, error) {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	var envelope ledgerCheckpointEnvelope
+	if err := decoder.Decode(&envelope); err != nil {
+		return ledgerCheckpointPayload{}, err
+	}
+	payload, err := json.Marshal(envelope.Payload)
+	if err != nil {
+		return ledgerCheckpointPayload{}, err
+	}
+	err = s.storage.WithIdentity(func(key *actionstate.IdentityKey) error {
+		if envelope.Payload.Schema != checkpointSchema || envelope.Payload.KeyID != key.ID() ||
+			envelope.Payload.RepositoryIdentity != s.storage.RepositoryIdentity() ||
+			envelope.Identity != key.Identity(action.DomainLedger, []byte(checkpointSchema), payload) {
+			return fmt.Errorf("action ledger checkpoint authentication failed")
+		}
+		return nil
+	})
+	return envelope.Payload, err
+}
+
 func (s *Store) publishCheckpointLocked(
 	payload ledgerCheckpointPayload,
 	terminalCallIDs map[string]struct{},
-	completedCallID string,
+	completedCallIDs []string,
 ) error {
 	files, err := s.currentLedgerFileCheckpoints()
 	if err != nil {
@@ -207,15 +308,15 @@ func (s *Store) publishCheckpointLocked(
 	if err := s.storage.PublishPrivateFileOrdered(checkpointFileName, body); err != nil {
 		return fmt.Errorf("publish action ledger checkpoint: %w", err)
 	}
-	generation, err := ledgerFileGeneration(s.checkpointPath)
+	generation, err := actionstate.FileGeneration(s.checkpointPath)
 	if err != nil {
 		return fmt.Errorf("observe action ledger checkpoint generation: %w", err)
 	}
 	if terminalCallIDs == nil {
 		terminalCallIDs = make(map[string]struct{})
 	}
-	if completedCallID != "" {
-		terminalCallIDs[completedCallID] = struct{}{}
+	for _, callID := range completedCallIDs {
+		terminalCallIDs[callID] = struct{}{}
 	}
 	s.checkpoint = &ledgerCheckpointCache{
 		payload: payload, checkpointGeneration: generation, terminalCallIDs: terminalCallIDs,
@@ -254,7 +355,7 @@ func (s *Store) fileCheckpoint(path, name string) (ledgerFileCheckpoint, error) 
 	if err != nil {
 		return ledgerFileCheckpoint{}, err
 	}
-	generation, err := ledgerFileGeneration(path)
+	generation, err := actionstate.FileGeneration(path)
 	if err != nil {
 		return ledgerFileCheckpoint{}, err
 	}

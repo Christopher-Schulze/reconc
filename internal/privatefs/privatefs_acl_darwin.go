@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -38,9 +39,25 @@ func validatePrivateDirectoryACL(file *os.File) error {
 	return validateDarwinACL(uintptr(file.Fd()), nil, unix.SYS_FGETATTRLIST, 0)
 }
 
+func validatePrivatePathACL(path string) error {
+	pointer, err := unix.BytePtrFromString(path)
+	if err != nil {
+		return fmt.Errorf("encode private path for ACL inspection: %w", err)
+	}
+	//lint:ignore SA1019 The CGO-free implementation requires the Darwin syscall boundary.
+	return validateDarwinACL(uintptr(unsafe.Pointer(pointer)), pointer, unix.SYS_GETATTRLIST, unix.FSOPT_NOFOLLOW)
+}
+
+// darwinAttributeBuffers spares every private-file check, of which one ledger
+// event needs dozens, an allocation of the maximum response size.
+var darwinAttributeBuffers = sync.Pool{New: func() any { return new([darwinAttributeBufferSize]byte) }}
+
 func validateDarwinACL(target uintptr, keepAlive *byte, trap, options uintptr) error {
 	attributes := darwinAttributeList{BitmapCount: darwinAttributeBitmapCount, Common: unix.ATTR_CMN_EXTENDED_SECURITY}
-	buffer := make([]byte, darwinAttributeBufferSize)
+	pooled := darwinAttributeBuffers.Get().(*[darwinAttributeBufferSize]byte)
+	defer darwinAttributeBuffers.Put(pooled)
+	clear(pooled[:12]) // The validated header must come from this response.
+	buffer := pooled[:]
 	_, _, callErr := unix.Syscall6(trap, target, uintptr(unsafe.Pointer(&attributes)), uintptr(unsafe.Pointer(&buffer[0])), uintptr(len(buffer)), options, 0)
 	runtime.KeepAlive(keepAlive)
 	if callErr != 0 {

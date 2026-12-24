@@ -107,7 +107,7 @@ func BenchmarkLedgerCheckpointAdvanceNoActiveCalls(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for iteration := 0; iteration < b.N; iteration++ {
-		if _, _, _, err := store.advanceCheckpoint(checkpoint, terminalCallIDs, sealed); err != nil {
+		if _, _, _, err := store.advanceCheckpoint(checkpoint, terminalCallIDs, []Record{sealed}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -118,7 +118,7 @@ func BenchmarkLedgerCheckpointAdvanceActive256(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for iteration := 0; iteration < b.N; iteration++ {
-		if _, _, _, err := store.advanceCheckpoint(checkpoint, terminalCallIDs, sealed); err != nil {
+		if _, _, _, err := store.advanceCheckpoint(checkpoint, terminalCallIDs, []Record{sealed}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -132,7 +132,7 @@ func BenchmarkLedgerCheckpointAdvanceTerminal65536(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for iteration := 0; iteration < b.N; iteration++ {
-		if _, _, _, err := store.advanceCheckpoint(checkpoint, terminalCallIDs, sealed); err != nil {
+		if _, _, _, err := store.advanceCheckpoint(checkpoint, terminalCallIDs, []Record{sealed}); err != nil {
 			b.Fatal(err)
 		}
 	}

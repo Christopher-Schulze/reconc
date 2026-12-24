@@ -26,7 +26,8 @@ type RecordingResult struct {
 // Record applies the compiled recording mode. Required mode returns an error
 // and Proceed=false on any append failure; best-effort mode exposes the exact
 // failure reason without turning observation loss into dispatch authority.
-func (s *Store) Record(ctx context.Context, mode action.LedgerMode, record Record) (RecordingResult, error) {
+// Consecutive events given together become durable together.
+func (s *Store) Record(ctx context.Context, mode action.LedgerMode, records ...Record) (RecordingResult, error) {
 	if !mode.Valid() {
 		return RecordingResult{Status: RecordingFailed, Proceed: false}, fmt.Errorf("action ledger mode is invalid")
 	}
@@ -35,10 +36,10 @@ func (s *Store) Record(ctx context.Context, mode action.LedgerMode, record Recor
 			Status: RecordingSkipped, Proceed: true, EvidenceComplete: false,
 		}, nil
 	}
-	sealed, err := s.Append(ctx, record)
+	sealed, err := s.AppendAll(ctx, records)
 	if err == nil {
 		return RecordingResult{
-			Status: RecordingRecorded, Proceed: true, EvidenceComplete: true, Record: &sealed,
+			Status: RecordingRecorded, Proceed: true, EvidenceComplete: true, Record: &sealed[len(sealed)-1],
 		}, nil
 	}
 	result := RecordingResult{

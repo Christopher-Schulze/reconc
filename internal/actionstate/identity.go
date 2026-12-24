@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"reconc.dev/reconc/internal/action"
@@ -152,6 +154,61 @@ func ObserveServer(
 	workingDirectory string,
 	environment []EnvironmentBinding,
 ) (ObservedServer, error) {
+	return new(ServerObserver).Observe(key, command, argv, workingDirectory, environment)
+}
+
+// executableSettleTime is longer than the coarsest file time stamp a supported
+// file system keeps.
+const executableSettleTime = 2 * time.Second
+
+// ServerObserver observes one downstream server again and again. It repeats
+// the hash of the complete executable only after the file changed. The digest
+// of a generation counts as settled once a second hash, taken after
+// executableSettleTime, confirmed it: every later write then carries a later
+// change time and so another generation.
+type ServerObserver struct {
+	mu         sync.Mutex
+	path       string
+	generation string
+	digest     string
+	hashedAt   time.Time
+	settled    bool
+}
+
+func (o *ServerObserver) executableDigest(path string) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	generation, generationErr := FileGeneration(path)
+	known := generationErr == nil && o.path == path && o.generation == generation
+	if known && o.settled {
+		return o.digest, nil
+	}
+	started := time.Now()
+	digest, err := observeExecutable(path)
+	if err != nil {
+		return "", err
+	}
+	after, err := FileGeneration(path)
+	if generationErr != nil || err != nil || after != generation {
+		o.path = ""
+		return digest, nil
+	}
+	if known && o.digest == digest {
+		o.settled = started.Sub(o.hashedAt) > executableSettleTime
+		return digest, nil
+	}
+	o.path, o.generation, o.digest, o.hashedAt, o.settled = path, generation, digest, started, false
+	return digest, nil
+}
+
+// Observe is ObserveServer with the retained executable digest.
+func (o *ServerObserver) Observe(
+	key *IdentityKey,
+	command string,
+	argv []string,
+	workingDirectory string,
+	environment []EnvironmentBinding,
+) (ObservedServer, error) {
 	if key == nil {
 		return ObservedServer{}, fmt.Errorf("identity key is unavailable")
 	}
@@ -159,7 +216,7 @@ func ObserveServer(
 	if err != nil {
 		return ObservedServer{}, err
 	}
-	executableDigest, err := observeExecutable(executable)
+	executableDigest, err := o.executableDigest(executable)
 	if err != nil {
 		return ObservedServer{}, err
 	}

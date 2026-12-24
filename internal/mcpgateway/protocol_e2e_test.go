@@ -309,12 +309,12 @@ func TestGatewayPreservesExactCanonicalArgumentsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := value.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
+	forwarded, err := action.ParseObjectJSON(got)
+	if err != nil || !forwarded.Equal(value) {
+		t.Fatalf("downstream arguments = %s, %v; want the value of %s", got, err, arguments)
 	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("downstream arguments = %s, want canonical %s", got, want)
+	if want := `{"decimal":1.23,"integer":9007199254740993}`; string(got) != want {
+		t.Fatalf("downstream arguments = %s, want %s", got, want)
 	}
 }
 

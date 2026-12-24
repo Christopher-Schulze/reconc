@@ -184,7 +184,16 @@ type ReserveRequest struct {
 	Context   BoundContext
 	Authority PolicyAuthority
 	Server    ObservedServer
+	// AtCurrentState reserves at the version the locked state has instead of
+	// the one the request names. The result carries that version, and the
+	// caller decides on the result only.
+	AtCurrentState bool
 }
+
+// CurrentStateTransition stands for the version the locked state has. A
+// transition that ends one reservation depends on that reservation alone, so
+// the progress of other calls must not refuse it.
+const CurrentStateTransition = "current"
 
 type ReserveResult struct {
 	Snapshot    action.BudgetSnapshot `json:"snapshot"`
