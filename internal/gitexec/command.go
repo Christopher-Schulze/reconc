@@ -49,7 +49,7 @@ func CommandContext(
 	gitArgs = append(gitArgs, args...)
 	command := exec.CommandContext(ctx, gitProgram(), gitArgs...)
 	command.Dir = directory
-	command.Env = hermeticEnvironment(directory, objects)
+	command.Env = hermeticEnvironment(directory, objects, readsUserConfig(args))
 	configureGitCommand(command)
 	return command
 }
@@ -63,7 +63,16 @@ func ConfigAwareCommandContext(ctx context.Context, args ...string) *exec.Cmd {
 	return command
 }
 
-func hermeticEnvironment(directory string, objects *ObjectDirectories) []string {
+// readsUserConfig reports whether a command sees the repository as the user's
+// own Git does. The user's configuration decides which files are ignored, how
+// content is converted, and which directories are trusted; without it a clean
+// checkout can look changed. Questions about the configuration itself see only
+// what the repository defines.
+func readsUserConfig(args []string) bool {
+	return len(args) > 0 && args[0] != "config"
+}
+
+func hermeticEnvironment(directory string, objects *ObjectDirectories, userConfig bool) []string {
 	environment := make([]string, 0, len(os.Environ())+9)
 	for _, entry := range os.Environ() {
 		key := entry
@@ -75,9 +84,10 @@ func hermeticEnvironment(directory string, objects *ObjectDirectories) []string 
 		}
 		environment = append(environment, entry)
 	}
+	if !userConfig {
+		environment = append(environment, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	}
 	environment = append(environment,
-		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_OPTIONAL_LOCKS=0",
 		"GIT_PAGER=cat",

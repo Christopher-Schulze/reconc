@@ -35,8 +35,6 @@ func TestCommandContextSanitizesAmbientGitEnvironment(t *testing.T) {
 	}
 	environment := environmentMap(command.Env)
 	want := map[string]string{
-		"GIT_CONFIG_NOSYSTEM": "1",
-		"GIT_CONFIG_GLOBAL":   os.DevNull,
 		"GIT_TERMINAL_PROMPT": "0",
 		"GIT_OPTIONAL_LOCKS":  "0",
 		"GIT_PAGER":           "cat",
@@ -76,6 +74,13 @@ func gitArgument(args []string, index int) string {
 		return filepath.Base(args[0])
 	}
 	return args[index]
+}
+
+func TestConfigurationIsReadFromTheRepositoryAlone(t *testing.T) {
+	environment := environmentMap(CommandContext(context.Background(), t.TempDir(), nil, "config", "--get", "alias.x").Env)
+	if environment["GIT_CONFIG_NOSYSTEM"] != "1" || environment["GIT_CONFIG_GLOBAL"] != os.DevNull {
+		t.Fatalf("a question about the configuration sees the user's one: %v", environment)
+	}
 }
 
 func TestConfigAwareCommandContextPreservesArgumentsAndCancellation(t *testing.T) {
