@@ -800,7 +800,7 @@ func TestRunStopHookActiveCleanCacheInvalidatesOnEvidenceChange(t *testing.T) {
 	}
 }
 
-func TestRepeatedStopReasonCollapsesToStableFeedbackAndReport(t *testing.T) {
+func TestRepeatedStopReasonKeepsTheAction(t *testing.T) {
 	violations := []runtime.Violation{{RuleID: "gate-one", RecommendedAction: "run the exact gate"}}
 	first := stopReasonForViolations(violations, "/tmp/report.json", "RB-123456789abc", false, "")
 	repeated := stopReasonForViolations(violations, "/tmp/report.json", "RB-123456789abc", true, "")
@@ -808,8 +808,11 @@ func TestRepeatedStopReasonCollapsesToStableFeedbackAndReport(t *testing.T) {
 		if !strings.Contains(output, "Feedback: RB-123456789abc") || !strings.Contains(output, "Report: /tmp/report.json") {
 			t.Fatalf("feedback is not stable and report-backed: %q", output)
 		}
+		if !strings.Contains(output, "[gate-one] run the exact gate") {
+			t.Fatalf("feedback names no action: %q", output)
+		}
 	}
-	if len(repeated) >= len(first)+80 {
+	if len(repeated) > len(first) {
 		t.Fatalf("repeated feedback unexpectedly expanded: first=%d repeated=%d", len(first), len(repeated))
 	}
 }

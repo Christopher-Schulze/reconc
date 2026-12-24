@@ -527,11 +527,13 @@ func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
 	if recordErr != nil {
 		return resultWithEncodingError(Result{}, recordErr)
 	}
-	body, err := postToolFailureJSONOutput(updated)
-	if err != nil {
-		return resultWithEncodingError(Result{}, err)
+	result := Result{ExitCode: 0}
+	if binding.observed && !updated.EvidenceOverflow {
+		result.Stdout, err = failedRequiredCommandOutput(payload.Command())
+		if err != nil {
+			return resultWithEncodingError(Result{}, err)
+		}
 	}
-	result := Result{ExitCode: 0, Stdout: body}
 	if bindingErr != nil {
 		result.Stderr = fmt.Sprintf("reconc hook (post-fail, warn): bind command to content: %s", bindingErr)
 	}
@@ -1157,33 +1159,15 @@ func PermissionRequestDenial(reason string) (string, error) {
 	return string(body), nil
 }
 
-// postToolFailureJSONOutput returns the hookSpecificOutput for a
-// PostToolUseFailure event, or "" if the last command result isn't a
-// failure (shouldn't happen but defensive).
-func postToolFailureJSONOutput(state SessionState) (string, error) {
-	if len(state.CommandResults) == 0 {
-		return "", nil
-	}
-	latest := state.CommandResults[len(state.CommandResults)-1]
-	if latest.Outcome != "failure" {
-		return "", nil
-	}
-	var b strings.Builder
-	b.WriteString("reconc recorded failed command `")
-	b.WriteString(latest.Command)
-	b.WriteString("`.")
-	if latest.Error != "" {
-		b.WriteString("\n")
-		b.WriteString(latest.Error)
-	}
-	b.WriteString("\nOnly successful commands satisfy `require_command_success` rules.")
-	payload := map[string]interface{}{
+// failedRequiredCommandOutput tells the agent that a required command counts
+// for nothing yet. The host already shows the failure itself.
+func failedRequiredCommandOutput(command string) (string, error) {
+	body, err := json.Marshal(map[string]interface{}{
 		"hookSpecificOutput": map[string]interface{}{
 			"hookEventName":     "PostToolUseFailure",
-			"additionalContext": b.String(),
+			"additionalContext": "Reconc: the required command `" + boundedFeedbackLine(command, stopFeedbackLineMaxRunes) + "` failed. It counts once it passes on the final content.",
 		},
-	}
-	body, err := json.Marshal(payload)
+	})
 	if err != nil {
 		return "", fmt.Errorf("marshal post-tool failure response: %w", err)
 	}
@@ -1281,19 +1265,7 @@ func renderStopReason(violations []runtime.Violation, reportPath, feedbackID str
 		b.WriteString("\n")
 		b.WriteString(repositoryRunStatus)
 	}
-	if !repeated {
-		writeViolationLines(&b, violations, lineLimit)
-		return b.String()
-	}
-	if len(violations) > 0 {
-		rules := make([]string, 0, len(violations))
-		for _, v := range violations {
-			rules = append(rules, v.RuleID)
-		}
-		b.WriteString("\nRules: ")
-		b.WriteString(boundedRuleList(rules, lineLimit))
-	}
-	b.WriteString("\nResolve the report or re-run the failing audit command before finishing.")
+	writeViolationLines(&b, violations, lineLimit)
 	return b.String()
 }
 
@@ -1374,22 +1346,6 @@ func boundedActionLine(text string, lineLimit int) string {
 		return bounded
 	}
 	return shown[:start] + "the command in the report."
-}
-
-func boundedRuleList(rules []string, lineLimit int) string {
-	shown := rules
-	if len(shown) > 3 {
-		shown = shown[:3]
-	}
-	lines := make([]string, len(shown))
-	for index, rule := range shown {
-		lines[index] = boundedFeedbackLine(rule, lineLimit)
-	}
-	list := strings.Join(lines, ", ")
-	if omitted := len(rules) - len(shown); omitted > 0 {
-		list += fmt.Sprintf(" +%d more", omitted)
-	}
-	return list
 }
 
 func firstDiagnosticLine(explanation string) string {

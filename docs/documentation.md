@@ -1419,9 +1419,23 @@ gate also admits read-only diagnostics from a vouched binary, so a blocked
 session can always explain itself: `status`, `next`, `why`, `explain`,
 `doctor`, `sources`, `session-briefing`, `agent-intro`, `help`, `version`,
 `hook status`, `hook evidence-status`, `hook pause-status`, `run status`,
-`run log`, and `task status`. Every executable position must qualify; a
-file-writing redirection, `--output`, `--follow`, `--report-file`, or any other
-unlisted flag removes the admission.
+`run log`, and `task status`. Every executable position must qualify, except a
+`cd` to the absolute repository root; a file-writing redirection, `--output`,
+`--follow`, `--report-file`, or any other unlisted flag removes the admission.
+
+**An unchanged policy stays enforced.** A lockfile can differ from the one this
+Reconc writes although nobody edited the policy: another Reconc version wrote
+it, a bundled preset or template has another text, or only prose around the
+policy blocks of `AGENTS.md`, `CLAUDE.md` or `start.md` changed. Then Reconc
+compiles the unchanged sources in memory, exactly as `reconc refresh` would, and
+goes on. Hooks, `check`, `next`, `done`, and `ci` agree, and nothing writes the
+lockfile; `reconc status` and `reconc doctor --deep` say that a refresh updates
+the file. This needs a stored lockfile with a valid self-digest whose records
+name every policy text the repository or the user owns: the configuration,
+fragments, policy blocks, the global policy, custom runtimes, and user presets
+and templates. Any edit of those keeps the lockfile stale until an explicit
+refresh, and a damaged lockfile stays refused. A lockfile whose rules are not the
+ones its sources compile to never decides.
 When `RECONC_AUDIT=1`, enforcement commands may still append decision records;
 that opt-in audit write is independent of policy refresh. Explicit `check`,
 `ci`, and `done` decisions may also write or clear one
@@ -2540,7 +2554,10 @@ discovery, source, file, and directory fields
 directly into SHA-256. The loaded bundle supplies the first content identities;
 one full publication observation then detects content, inventory, metadata,
 filesystem-object drift, and repository-root replacement without rereading every
-loaded source twice. Format-1 lockfiles are migrated in memory only after their
+loaded source twice. A full validation also compiles the sources and requires
+the embedded rules and action plan to equal the result; one-shot hooks repeat
+it only when the lockfile, a source, or the Reconc binary is another one than in
+the last validation. Format-1 lockfiles are migrated in memory only after their
 legacy schema and historical source digest over `source_precedence` plus raw
 `sources` pass. That digest
 verifies source records, not the whole format-1 payload, which carries no
@@ -3402,6 +3419,14 @@ package, or a file, makes it a different command. An argument that the rule
 itself names must be in the recorded command. The rules of `reconc init` and
 `reconc adopt` rely on this and set no `command_match`.
 
+A chain joined by `&&` succeeds only when each of its commands did, so
+`go vet ./... && go test ./...` satisfies `go test ./...`, also after a `cd`
+inside the chain when the rule names that directory. A command after `;`, before
+`||`, in the background, or in a pipe never counts this way, and neither does
+one after a shell builtin that can change what runs or what is reported, such
+as `trap`, `set`, `hash`, or `export`. Files that the chain changes count as
+changed during the run.
+
 The command kinds accept an additive `command_match: prefix` opt-in that also
 matches a recorded command extending an expected command at a token boundary
 (`pip install` matches `pip install requests`, never `pip installer`); for
@@ -4160,15 +4185,13 @@ A stale compiled lockfile blocks gated work, because policy cannot be enforced
 from a lockfile that no longer describes its sources. The block does not seal
 the session: the PreToolUse route admits a lockfile-repair invocation
 (`reconc refresh`) even while the lockfile is stale, and the
-block message names that escape plus the alternative of reverting the policy
-source. The exemption is bounded. It applies only when the failure is the
+block message names that escape. The exemption is bounded. It applies only when the failure is the
 lockfile contract itself rather than a policy violation, every executable
-position in the command must be a repair invocation so a compound command
-cannot smuggle work through, analysis must be complete, and the executable must
+position in the command must be a repair invocation, apart from a `cd` to the
+absolute repository root, so a compound command cannot smuggle work through, analysis must be complete, and the executable must
 be `reconc` or a versioned release artifact such as `reconc-X.Y.Z-darwin-arm64`.
-The emitted remediation therefore tells the operator to run the repair as the
-only executable command. Piping it to another command or chaining unrelated
-work is deliberately refused.
+The emitted remediation therefore tells the agent to run the repair on its own.
+Piping it to another command or chaining unrelated work is deliberately refused.
 Writes stay blocked while the lockfile is stale, and the hooks never
 auto-compile, so an edited policy source can never govern the session that
 edited it.
@@ -6753,8 +6776,9 @@ cannot be confirmed, the host still receives a valid fail-closed block response,
 but no feedback ID or repeated-release claim is made; a bounded warning names the
 session-state failure. Then only a host that reports `stop_hook_active` is
 released, because it already continued once.
-Repeated identical policy feedback shrinks to stable `RB-*` feedback IDs,
-rule IDs, and the saved report path. PreToolUse evaluates only pre-execution
+Repeated identical policy feedback keeps its stable `RB-*` feedback ID, the
+saved report path, and the command of each rule, so an agent that lost the first
+message still knows what to run. PreToolUse evaluates only pre-execution
 write/shell rules,
 generated Claude, Codex, GitHub Copilot, Cursor, Antigravity, and Grok configs do not spawn PreToolUse for
 read-only matchers; Devin also observes read-only tool names to bind native pre/post identity. Authoritative PostToolUse events record evidence while

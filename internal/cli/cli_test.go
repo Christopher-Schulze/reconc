@@ -779,6 +779,17 @@ func TestRunCanWriteAllowed(t *testing.T) {
 	}
 }
 
+// A write that a completion rule follows up is still allowed: the hook lets it
+// through, and the tests run after it.
+func TestRunCanWriteAsksOnlyWhatStopsTheWrite(t *testing.T) {
+	repo := makeAssertRepo(t,
+		"rules:\n  - id: tests\n    kind: require_command_success\n    when_paths: ['**/*.go']\n    commands: ['go test ./...']\n    mode: block\n    message: m\n")
+	var stdout, stderr bytes.Buffer
+	if err := Run([]string{"can", "write", "app.go", repo}, "0.1.0-test", &stdout, &stderr); err != nil || strings.TrimSpace(stdout.String()) != "yes" {
+		t.Fatalf("can write = %q, %v", stdout.String(), err)
+	}
+}
+
 func TestRunCanWriteBlocked(t *testing.T) {
 	repo := makeAssertRepo(t,
 		"rules:\n  - id: r-deny-gen\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: 'no gen writes'\n")

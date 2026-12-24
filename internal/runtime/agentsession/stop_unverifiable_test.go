@@ -232,13 +232,11 @@ func TestStopFeedbackStaysBoundedWhateverTheViolationsSay(t *testing.T) {
 			}
 		}
 	}
-	first := stopReasonForViolations(violations, "", "", false, "")
-	if !strings.Contains(first, "37 more violation(s)") {
-		t.Fatalf("feedback must count what it omits: %s", first)
-	}
-	repeated := stopReasonForViolations(violations, "", "", true, "")
-	if !strings.Contains(repeated, "rule-00") || !strings.Contains(repeated, "+37 more") || strings.Contains(repeated, "rule-39") {
-		t.Fatalf("repeated feedback must name a bounded rule list: %s", repeated)
+	for _, repeated := range []bool{false, true} {
+		reason := stopReasonForViolations(violations, "", "", repeated, "")
+		if !strings.Contains(reason, "rule-00") || !strings.Contains(reason, "37 more violation(s)") || strings.Contains(reason, "rule-39") {
+			t.Fatalf("repeated=%t: feedback must name a bounded rule list and count the rest: %s", repeated, reason)
+		}
 	}
 }
 

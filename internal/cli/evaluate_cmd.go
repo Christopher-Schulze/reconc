@@ -546,7 +546,7 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 	inputs := runtime.Empty()
 	inputs.WritePaths = []string{path}
 	startCan := time.Now()
-	report, err := runtime.CheckRepoPolicy(repo, inputs)
+	report, err := runtime.NewEvaluator().CheckRepoPolicyForPreWrite(repo, inputs)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc can: " + err.Error()}
 	}

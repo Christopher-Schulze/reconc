@@ -309,24 +309,23 @@ func TestHookRuntimeSessionStartHonorsRegistryFailOpenPolicy(t *testing.T) {
 	}
 }
 
-// --- Scenario 7: PostToolUseFailure records failure + warns --------
+// --- Scenario 7: PostToolUseFailure notes a required command -------
 
 func TestHookRuntimePostToolUseFailure(t *testing.T) {
-	repo := bootstrapE2ERepo(t)
-	_, _, _ = runWithStdin(t, `{"session_id":"s7"}`,
-		"hook", "runtime", "claude-session-start", repo)
-
-	payload := `{"session_id":"s7","tool_name":"Bash","tool_input":{"command":"go test"},"tool_response":{"exit_code":1},"error":"test failed"}`
-	stdout, _, code := runWithStdin(t, payload,
-		"hook", "runtime", "claude-post-tool-use-failure", repo)
-	if code != 0 {
-		t.Errorf("PostToolUseFailure should exit 0, got %d", code)
-	}
-	if !strings.Contains(stdout, "failed command") {
-		t.Errorf("stdout should mention failed command, got: %s", stdout)
-	}
-	if !strings.Contains(stdout, "require_command_success") {
-		t.Errorf("stdout should mention rule kind that's affected, got: %s", stdout)
+	lab := newContentLab(t)
+	for command, required := range map[string]bool{contentCheck: true, "grep -r missing .": false} {
+		fields := map[string]any{"tool_name": "Bash", "tool_use_id": command, "tool_input": map[string]any{"command": command}}
+		if _, stderr, code := lab.hook("claude-pre-tool-use", "PreToolUse", fields); code != 0 {
+			t.Fatalf("%s was blocked: %s", command, stderr)
+		}
+		fields["error"] = "Exit code 1\n" + strings.Repeat("a failing line\n", 2000)
+		stdout, stderr, code := lab.hook("claude-post-tool-use-failure", "PostToolUseFailure", fields)
+		if code != 0 || stderr != "" {
+			t.Errorf("%s: exit %d, stderr %q", command, code, stderr)
+		}
+		if strings.Contains(stdout, "`"+command+"` failed") != required || !required && stdout != "" || len(stdout) > 400 {
+			t.Errorf("%s: only a required command earns one short note, got %d bytes: %.300s", command, len(stdout), stdout)
+		}
 	}
 }
 
