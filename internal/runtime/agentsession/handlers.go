@@ -327,13 +327,14 @@ func evaluatePreToolUseParsed(
 		paths := pathidentity.NewProspectiveResolver()
 		report, err := runPreCommandPolicyCheck(evaluator, paths, root, trialState, commandWrites, payload.Command())
 		if err != nil {
+			// A stale lockfile or an invalid source blocks every gated command,
+			// including the refresh that repairs it. Admitting the repair is what
+			// keeps this fail-closed instead of sealed shut.
+			if (isLockfileError(err) || isPolicySourceError(err)) &&
+				(isLockfileRepairCommand(root, payload.Command()) || isSelfAdministrationCommand(root, payload.Command())) {
+				return Result{ExitCode: 0}
+			}
 			if isLockfileError(err) {
-				// A stale lockfile blocks every gated command, including the
-				// refresh that repairs it. Admitting the repair is what keeps
-				// this fail-closed instead of sealed shut.
-				if isLockfileRepairCommand(root, payload.Command()) || isSelfAdministrationCommand(root, payload.Command()) {
-					return Result{ExitCode: 0}
-				}
 				return Result{ExitCode: 2, Stderr: lockfileBlockMessage("pre", err)}
 			}
 			return Result{ExitCode: 2, Stderr: preCheckFailureMessage("pre", "command check", err)}
@@ -430,9 +431,12 @@ func evaluatePreToolUseParsed(
 	report, err := runPreWritePolicyCheck(evaluator, nil, root, state.ReadPaths, trialWrites, pendingWrites,
 		state.WriteEpochs, state.Commands, state.CommandResults, claims)
 	if err != nil {
+		if (isLockfileError(err) || isPolicySourceError(err)) && runtime.AdmitsPolicySourceWrites(root, state.ReadPaths, pendingWrites) {
+			return Result{ExitCode: 0}
+		}
 		if isLockfileError(err) {
-			// Writes stay blocked: a write authorized by an unreadable policy
-			// is exactly what this gate exists to prevent. The message now
+			// Other writes stay blocked: a write authorized by an unreadable
+			// policy is exactly what this gate exists to prevent. The message
 			// names a reachable repair instead of one the gate refuses.
 			return Result{ExitCode: 2, Stderr: lockfileBlockMessage("pre", err)}
 		}

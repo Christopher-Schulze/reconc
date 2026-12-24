@@ -790,6 +790,20 @@ func TestRunCanWriteAsksOnlyWhatStopsTheWrite(t *testing.T) {
 	}
 }
 
+// The hook refuses a write that needs a signed approval, so the answer is no.
+func TestRunCanWriteNamesANeededApproval(t *testing.T) {
+	repo := makeAssertRepo(t,
+		"rules:\n  - id: authority\n    kind: require_claim\n    when_paths: ['policy/**']\n    claims: ['authority-change-approved']\n    mode: block\n    message: m\n"+
+			"  - id: ordinary\n    kind: require_claim\n    when_paths: ['db/**']\n    claims: ['reviewed']\n    mode: block\n    message: m\n")
+	for path, want := range map[string]string{"./policy/a.yml": "no: authority Ask the operator for a signed approval of this change.", "db/a.sql": "yes"} {
+		var stdout, stderr bytes.Buffer
+		err := Run([]string{"can", "write", path, repo}, "test", &stdout, &stderr)
+		if strings.TrimSpace(stdout.String()) != want || (ExitCode(err) == 0) != (want == "yes") {
+			t.Errorf("can write %s = %q, exit %d, want %q", path, stdout.String(), ExitCode(err), want)
+		}
+	}
+}
+
 func TestRunCanWriteBlocked(t *testing.T) {
 	repo := makeAssertRepo(t,
 		"rules:\n  - id: r-deny-gen\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: 'no gen writes'\n")

@@ -281,7 +281,7 @@ func TestStopWithInvalidPolicyNamesTheRepairAndDoesNotLoop(t *testing.T) {
 func TestPreToolUseWithInvalidPolicyStaysClosedAndNamesTheRepair(t *testing.T) {
 	repo := invalidPolicyRepo(t, "pre-invalid")
 	for name, payload := range map[string][]byte{
-		"write":   preToolUsePayload(t, "Write", map[string]interface{}{"file_path": ".reconc.yml", "content": "rules: []\n"}),
+		"write":   preToolUsePayload(t, "Write", map[string]interface{}{"file_path": "notes.md", "content": "x"}),
 		"command": preToolUsePayload(t, "Bash", map[string]interface{}{"command": "git status"}),
 	} {
 		result := RunPreToolUse(repo, payload)

@@ -376,7 +376,7 @@ func (e *Evaluator) loadRuntimePlanOwned(ctx context.Context, root string, gen u
 			return nil, err
 		}
 		e.invalidateRuntimePlanFrom(root, gen)
-		return nil, &rerrors.LockfileError{Message: "compute current source digest", Cause: err}
+		return nil, sourceDigestError(err)
 	}
 
 	lock, err := lockfileFor(data, bundle, currentDigest, nil)

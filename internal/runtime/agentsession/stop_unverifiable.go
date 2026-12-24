@@ -25,7 +25,7 @@ const (
 	// unverifiableStopMarker is the block key of every unverifiable Stop.
 	unverifiableStopMarker = "unverifiable-stop"
 
-	policySourceRepairHint = "Policy cannot be enforced while its source is invalid, and agents cannot change it in that state. Ask the operator to fix the file or restore it from Git, then run `reconc refresh .`."
+	policySourceRepairHint = "Commands and other edits stay blocked while a policy source is invalid. Correct that file with your edit tool, then run `reconc refresh .` on its own. If the policy protects the file, ask the operator."
 
 	movingInputsHint = "A concurrent process or a check that rewrites its own inputs can cause this. Wait until other work finishes, or ask the operator to fix the check, then stop again."
 
@@ -49,7 +49,8 @@ func boundStopResult(result Result) Result {
 
 func isPolicySourceError(err error) bool {
 	var sourceErr *rerrors.PolicySourceError
-	return stderrors.As(err, &sourceErr)
+	var ruleErr *rerrors.RuleValidationError
+	return stderrors.As(err, &sourceErr) || stderrors.As(err, &ruleErr)
 }
 
 func policySourceBlockMessage(surface string, err error) string {

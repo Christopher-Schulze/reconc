@@ -1232,8 +1232,9 @@ what-if for the given flags and is never recorded.
 
 ### `reconc can write <path> [repo] [--why] [--json]`
 Ultra-terse yes/no for one proposed repository write, by the rules the hook asks
-before a write. A rule that follows the write, such as required tests, does not
-say no; `reconc check --write PATH` shows those. Prints `yes` or
+before a write, including one that needs a signed approval. A rule that follows
+the write, such as required tests, does not say no; `reconc check --write PATH`
+shows those. Prints `yes` or
 `no: <rule> <action>`. JSON carries `"what_if": true`. Exit 0 = yes, 2 = no,
 1 = error.
 

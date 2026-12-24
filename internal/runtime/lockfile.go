@@ -76,6 +76,17 @@ func lockfileRefreshRequired(err error) error {
 	}
 }
 
+// sourceDigestError leaves an invalid policy source what it is: no refresh can
+// repair it.
+func sourceDigestError(err error) error {
+	var source *rerrors.PolicySourceError
+	var rule *rerrors.RuleValidationError
+	if stderrors.As(err, &source) || stderrors.As(err, &rule) {
+		return err
+	}
+	return &rerrors.LockfileError{Message: "compute current source digest", Cause: err}
+}
+
 func readLockfileBytes(root string) ([]byte, error) {
 	lf, err := resolvePolicyFile(root, ingest.LockfilePath)
 	if err != nil {
@@ -429,7 +440,7 @@ func ValidatePolicyLockfileSnapshotSummary(root string, bundle *ingest.SourceBun
 	}
 	currentDigest, err := compiler.ComputeSourceDigest(bundle)
 	if err != nil {
-		return PolicyLockfileSummary{}, lockfileRefreshRequired(&rerrors.LockfileError{Message: "compute current source digest", Cause: err})
+		return PolicyLockfileSummary{}, lockfileRefreshRequired(sourceDigestError(err))
 	}
 	return ValidatePolicyLockfileSnapshotSummaryWithSourceDigest(root, bundle, parsed, currentDigest)
 }
@@ -484,7 +495,7 @@ func LoadFreshCustomRuntimeManifestDigests(startPath string) (map[string]string,
 	}
 	currentDigest, err := compiler.ComputeSourceDigest(bundle)
 	if err != nil {
-		return nil, lockfileRefreshRequired(&rerrors.LockfileError{Message: "compute current source digest", Cause: err})
+		return nil, lockfileRefreshRequired(sourceDigestError(err))
 	}
 	lock, err := lockfileFor(data, bundle, currentDigest, nil)
 	if err != nil {

@@ -25,7 +25,7 @@ var lockfileRepairSubcommands = map[string]bool{
 
 // The remediation the gate prints must be a command the gate admits. This is
 // the exact invocation form named in that message.
-const lockfileRepairHint = "Run `reconc refresh .` on its own; this gate admits it now, but not piped or chained with other work"
+const lockfileRepairHint = "Run `reconc refresh .` on its own; this gate admits it now, but not piped or chained with other work. Edits of the policy files themselves stay possible"
 
 // isLockfileError reports whether the failure is the lockfile contract itself
 // rather than a policy violation, so callers can distinguish "policy says no"

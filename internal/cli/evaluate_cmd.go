@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/completiongate"
+	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/policyproof"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -546,9 +547,15 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 	inputs := runtime.Empty()
 	inputs.WritePaths = []string{path}
 	startCan := time.Now()
-	report, err := runtime.NewEvaluator().CheckRepoPolicyForPreWrite(repo, inputs)
+	evaluator := runtime.NewEvaluator()
+	report, err := evaluator.CheckRepoPolicyForPreWrite(repo, inputs)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc can: " + err.Error()}
+	}
+	if report.Decision != runtime.DecisionBlock {
+		if err := requireBoundApproval(evaluator, report, inputs); err != nil {
+			return &CLIError{ExitCode: 1, Message: "reconc can: " + err.Error()}
+		}
 	}
 	if err := maybeAudit("can", report, reconcVersion, startCan); err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc can: append audit evidence: " + err.Error()}
@@ -587,6 +594,31 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 	if !yes {
 		return &CLIError{ExitCode: 2, Message: ""}
 	}
+	return nil
+}
+
+// requireBoundApproval turns the report into a refusal when a rule admits the
+// write only with a signed approval, as the hook does before the write.
+func requireBoundApproval(evaluator *runtime.Evaluator, report *runtime.CheckReport, inputs runtime.ExecutionInputs) error {
+	compiled, _, err := evaluator.CurrentCompiledPolicyEvaluator(report.RepoRoot)
+	if err != nil {
+		return err
+	}
+	normalized, err := runtime.NormalizeReplayInputs(report.RepoRoot, inputs)
+	if err != nil {
+		return err
+	}
+	rules, err := compiled.BoundApprovalRuleIDs(report.RepoRoot, normalized.WritePaths)
+	if err != nil || len(rules) == 0 {
+		return err
+	}
+	report.Decision = runtime.DecisionBlock
+	report.Violations = []runtime.Violation{{
+		RuleID: rules[0], Kind: policy.KindRequireClaim, Mode: policy.ModeBlock, MatchedPaths: normalized.WritePaths,
+		Message:           "The change needs a signed approval.",
+		Explanation:       "Rule '" + rules[0] + "' admits this change only with a signed approval of the operator for exactly this write.",
+		RecommendedAction: "Ask the operator for a signed approval of this change.",
+	}}
 	return nil
 }
 

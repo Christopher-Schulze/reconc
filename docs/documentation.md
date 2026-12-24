@@ -1413,7 +1413,7 @@ with the explicit clear state `No remediation needed.` or
 `session-briefing`, `done`, `proof`, `start`, and `tui` never compile or write
 the lockfile. Missing, stale, malformed, schema-drifted, or non-portable current
 lockfiles fail closed with one explicit remediation: `reconc refresh .`. The
-pre-command gate admits exactly that repair while everything else stays
+pre-command gate admits exactly that repair while other work stays
 blocked, otherwise the stale lockfile would seal the session. The exemption
 requires a Reconc binary the environment vouches for: inside the repository
 only the bootstrap-managed `tools/reconc/` tree qualifies, so an executable an
@@ -1430,21 +1430,26 @@ session can always explain itself: `status`, `next`, `why`, `explain`,
 `cd` to the absolute repository root; a file-writing redirection, `--output`,
 `--follow`, `--report-file`, or any other unlisted flag removes the admission.
 
-**An unchanged policy stays enforced.** A lockfile can differ from the one this
-Reconc writes although nobody edited the policy: another Reconc version wrote
-it, a bundled preset or template has another text, or only prose around the
-policy blocks of `AGENTS.md`, `CLAUDE.md` or `start.md` changed. Then Reconc
-compiles the unchanged sources in memory, exactly as `reconc refresh` would, and
-goes on. Hooks, `check`, `next`, `done`, and `ci` agree, and nothing writes the
-lockfile; `reconc status` and `reconc doctor --deep` say that a refresh updates
-the file. This needs a stored lockfile with a valid self-digest whose records
-name every policy text the repository or the user owns: the configuration,
-fragments, policy blocks, the global policy, custom runtimes, and user presets
-and templates. Any edit of those keeps the lockfile stale until an explicit
-refresh, and a damaged lockfile stays refused. A lockfile of a newer format is
-never written back to an earlier one: `reconc refresh` refuses, and the message
-asks for `reconc update`. A lockfile whose rules are not the
-ones its sources compile to never decides.
+**A policy file stays editable while it is broken or not compiled.** Its author can
+go on with the configuration, a fragment, an entry document, or a custom runtime
+manifest through the edit tools of the host, so a typing mistake never ends a
+session. The lockfile that was compiled last still judges those edits: a rule
+that protects the file, or one that asks for a signed approval, refuses them.
+What the file says takes effect only with a refresh, which shows in the lockfile.
+
+**Only the stored lockfile is enforced.** It stays valid as long as its sources
+compile to exactly its rules, its action plan, and its default mode. An update of
+Reconc that brings another text for a bundled preset or template, an earlier
+lockfile format, and prose around the policy blocks of `AGENTS.md`, `CLAUDE.md`
+or `start.md` therefore stop nobody. Hooks, `check`, `next`, `done`, and `ci`
+agree, and nothing writes the lockfile; `reconc status` and `reconc doctor
+--deep` say that a refresh updates the file. Every policy text the repository or
+the user owns must be the recorded one: the configuration, fragments, policy
+blocks, the global policy, custom runtimes, and user presets and templates. An
+edit of those, a rule that somebody changed in the lockfile alone, and a Reconc
+version that compiles other rules from the same sources all need an explicit
+refresh; the message names which it is. A lockfile of a newer format is refused
+and never written back to an earlier one: the message asks for `reconc update`.
 When `RECONC_AUDIT=1`, enforcement commands may still append decision records;
 that opt-in audit write is independent of policy refresh. Explicit `check`,
 `ci`, and `done` decisions may also write or clear one
@@ -3469,6 +3474,15 @@ changed during the run. A variable such as `CI` in front of the command and the
 activation of `.venv` or `venv` change nothing about it. A failed chain does not
 tell which command failed, so it ends only an earlier success of the same chain.
 
+The content is observed before and after the whole command line. Tests that ran
+between two steps which can exchange files, as in
+`git stash && go test ./... && git stash pop`, therefore prove nothing, and the
+message says why. It is enough that the steps before the tests, or those after
+them, leave files alone: changes of the directory, output, readers, Git commands
+such as `add`, `commit` and `push`, and the builders, linters, formatters,
+package managers and test runners that Reconc knows. A program it does not know
+may do anything.
+
 The command kinds accept an additive `command_match: prefix` opt-in that also
 matches a recorded command extending an expected command at a token boundary
 (`pip install` matches `pip install requests`, never `pip installer`); for
@@ -3886,7 +3900,8 @@ affects stale. The advice names the missing packages and one command for them.
   `workspaces run`, and `workspaces foreach`; `bun --filter`; `cargo test` and
   `cargo nextest run` with `--workspace` or `-p`; `go test` with `work` or whole
   modules; and the plain test command inside a package directory. Commands joined
-  by `&&` count together.
+  by `&&` count together, and a later step that fails, such as a push, leaves the
+  earlier proof of the tests in place.
 - **Everything else proves nothing and blocks nothing by itself:** other scripts,
   Turbo, Nx, filters by commit or dependency, and arguments that select single
   tests. The commands of the rule always count, so the root test command is the
