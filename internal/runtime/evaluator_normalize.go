@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -98,7 +99,7 @@ func newWritePathNormalization(paths []string, git map[string]struct{}) *writePa
 
 // normalize resolves the paths selected by include. A repeated call replaces
 // the results of the paths it selects. A dropped path stays empty.
-func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pathidentity.ProspectiveResolver, include func(string) bool) error {
+func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pathidentity.ProspectiveResolver, include func(string) bool, recorded bool) error {
 	for index, raw := range n.raw {
 		if !include(raw) {
 			continue
@@ -108,6 +109,14 @@ func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pat
 			continue
 		}
 		normalized, keep, err := normalizeEvidencePath(raw, resolvedRoot, prospective)
+		var boundary *rerrors.RepoBoundaryError
+		if recorded && errors.As(err, &boundary) {
+			// The file was inside when it was written and its directory leads
+			// outside now. It keeps its place in the repository as evidence.
+			if lexical, inside := lexicalRepoPath(raw, resolvedRoot); inside {
+				normalized, keep, err = lexical, true, nil
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -117,6 +126,25 @@ func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pat
 		n.normalized[index] = normalized
 	}
 	return nil
+}
+
+// lexicalRepoPath names raw below resolvedRoot without following links behind
+// the root, which itself may be spelled through one.
+func lexicalRepoPath(raw, resolvedRoot string) (string, bool) {
+	path := filepath.FromSlash(raw)
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(resolvedRoot, path)
+	}
+	path = filepath.Clean(path)
+	for directory := filepath.Dir(path); ; directory = filepath.Dir(directory) {
+		if resolved, err := pathidentity.ResolveExisting(directory); err == nil && resolved == resolvedRoot {
+			relative, err := filepath.Rel(directory, path)
+			return filepath.ToSlash(relative), err == nil
+		}
+		if directory == filepath.Dir(directory) {
+			return "", false
+		}
+	}
 }
 
 // pathsAndEpochs returns the kept paths and their epochs re-keyed onto the

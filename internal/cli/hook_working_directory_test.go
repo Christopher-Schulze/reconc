@@ -50,6 +50,7 @@ func toolPayload(t *testing.T, cwd, event, tool, id string, input map[string]int
 // policy has to judge the file there, not the one of that name at the root.
 func TestRelativeToolPathsBelongToTheReportedDirectory(t *testing.T) {
 	repo := workingDirectoryRepo(t)
+	t.Setenv("HOME", repo)
 	patch := func(path string) map[string]interface{} {
 		return map[string]interface{}{"command": "*** Begin Patch\n*** Add File: " + path + "\n+x\n*** End Patch"}
 	}
@@ -68,6 +69,15 @@ func TestRelativeToolPathsBelongToTheReportedDirectory(t *testing.T) {
 		{"pi write", "pi-pre-tool-use", "tool_call", "write", "generated", map[string]interface{}{"path": "a.txt"}, true},
 		{"omp write", "omp-pre-tool-use", "tool_call", "write", "generated", map[string]interface{}{"path": "a.txt"}, true},
 		{"zcode write", "zcode-pre-tool-use", "PreToolUse", "Write", "generated", map[string]interface{}{"file_path": "a.txt"}, true},
+		// Pi and Oh My Pi open these spellings as another file than their text says.
+		{"pi mention", "pi-pre-tool-use", "tool_call", "write", "", map[string]interface{}{"path": "@generated/a.txt"}, true},
+		{"pi absolute mention", "pi-pre-tool-use", "tool_call", "write", "", map[string]interface{}{"path": "@" + repo + "/generated/a.txt"}, true},
+		{"pi file URL", "pi-pre-tool-use", "tool_call", "write", "", map[string]interface{}{"path": "file://" + repo + "/generated/a.txt"}, true},
+		{"pi mention of an open file", "pi-pre-tool-use", "tool_call", "write", "", map[string]interface{}{"path": "@src/a.txt"}, false},
+		{"omp absolute mention", "omp-pre-tool-use", "tool_call", "write", "", map[string]interface{}{"path": "@" + repo + "/generated/a.txt"}, true},
+		{"omp colon", "omp-pre-tool-use", "tool_call", "write", "", map[string]interface{}{"path": ":./generated/a.txt"}, true},
+		{"omp plain name with an at sign", "omp-pre-tool-use", "tool_call", "write", "generated", map[string]interface{}{"path": "@a.txt"}, true},
+		{"omp home", "omp-pre-tool-use", "tool_call", "write", "", map[string]interface{}{"path": "~/generated/a.txt"}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body := toolPayload(t, filepath.Join(repo, test.directory), test.event, test.tool, "call", test.input, nil)

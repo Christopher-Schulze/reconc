@@ -228,6 +228,7 @@ func withNextStep(argv []string, err error) error {
 		}
 		message += "; run `reconc help " + strings.Join(path, " ") + "`"
 	case strings.Contains(message, "hook kind: "):
+		message = strings.Replace(message, "policy source: ", "", 1)
 		unknown, _, _ := strings.Cut(message, " (")
 		_, name, _ := strings.Cut(unknown, "hook kind: ")
 		if suggestion := commandmeta.SuggestValue(hooks.SupportedKinds(), strings.Trim(name, `"`)); suggestion != "" {

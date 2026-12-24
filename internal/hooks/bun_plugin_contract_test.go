@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +89,7 @@ if (kind === "kilo" && (pluginModule.default?.id !== "reconc" || typeof pluginMo
 const factory = pluginModule.default.server
 if (typeof factory !== "function") throw new Error("plugin factory missing")
 const hooks = await factory({
-  directory: Bun.argv[4],
+  directory: Bun.argv[4] + "/pkg",
   worktree: Bun.argv[4],
   client: { session: { prompt: async () => {} } },
 })
@@ -183,6 +184,11 @@ await hooks.event({ event: failureEvent })
 			metadata := response["metadata"].(map[string]interface{})
 			if metadata["exit"] != float64(0) || response["exit_code"] != float64(0) || response["success"] != true {
 				t.Fatalf("%s post-tool payload lost metadata: %#v", kind, metadata)
+			}
+			for _, post := range append(slices.Clone(posts), bunHookPayloads(records, prefix+"-post-tool-use-failure")...) {
+				if directory, _ := post["cwd"].(string); directory != repo+"/pkg" {
+					t.Fatalf("%s payload names the directory %q, want the one of the session", kind, directory)
+				}
 			}
 			for index, post := range posts[:19] {
 				response := post["tool_response"].(map[string]interface{})
@@ -462,7 +468,8 @@ const load = async (session, promptAsync, includeSync = true) => {
   const client = { session: {} }
   if (promptAsync) client.session.promptAsync = promptAsync
   if (includeSync) client.session.prompt = async () => { syncCalls += 1 }
-  const hooks = await factory({ directory: repo, worktree: repo, client })
+  // The host names "/" as the worktree of a project without Git.
+  const hooks = await factory({ directory: repo, worktree: "/", client })
   return { hooks, session }
 }
 const mode = async (value) => Bun.write(modePath, value)

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"reconc.dev/reconc/internal/policy"
@@ -110,13 +113,21 @@ func NormalizePiPayload(event string, payloadBytes []byte, repoRoot string) ([]b
 		return nil, err
 	}
 
+	input, err := hostPathInput(raw.ToolInput, piHostPath)
+	if err != nil {
+		return nil, fmt.Errorf("normalize Pi payload: %w", err)
+	}
+	directory := raw.CWD
+	if event == "pi-user-bash" {
+		directory = raw.UserBashCWD
+	}
 	normalized := piNormalizedPayload{
 		SessionID:      strings.TrimSpace(raw.SessionID),
-		CWD:            raw.CWD,
+		CWD:            directory,
 		SessionFile:    strings.TrimSpace(raw.SessionFile),
 		Prompt:         strings.TrimSpace(raw.Prompt),
 		ToolName:       normalizePiOMPToolName(raw.ToolName),
-		ToolInput:      raw.ToolInput,
+		ToolInput:      input,
 		ToolResponse:   raw.ToolResponse,
 		ToolUseID:      strings.TrimSpace(raw.ToolCallID),
 		Error:          strings.TrimSpace(raw.Error),
@@ -215,4 +226,62 @@ func oneOf(value string, allowed ...string) bool {
 		}
 	}
 	return false
+}
+
+// hostPathInput spells the file of a tool input as the host opens it. The raw
+// text could name another file to the policy than the one that is written.
+func hostPathInput(input json.RawMessage, spell func(string) string) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(input, &fields) != nil {
+		return input, nil
+	}
+	changed := false
+	for _, key := range []string{"path", "file_path"} {
+		var path string
+		if json.Unmarshal(fields[key], &path) != nil || path == "" || spell(path) == path {
+			continue
+		}
+		encoded, err := json.Marshal(spell(path))
+		if err != nil {
+			return nil, fmt.Errorf("encode %s: %w", key, err)
+		}
+		fields[key], changed = encoded, true
+	}
+	if !changed {
+		return input, nil
+	}
+	return json.Marshal(fields)
+}
+
+// piHostPath drops the "@" of a mentioned file, as Pi does.
+func piHostPath(path string) string {
+	return expandedHostPath(strings.TrimPrefix(path, "@"))
+}
+
+// ompHostPath follows Oh My Pi, which keeps an "@" in front of a plain name and
+// drops a colon in front of a path.
+func ompHostPath(path string) string {
+	if rest, mentioned := strings.CutPrefix(path, "@"); mentioned && (strings.HasPrefix(rest, "~") || filepath.IsAbs(rest) || strings.HasPrefix(rest, "/")) {
+		path = rest
+	}
+	if rest, found := strings.CutPrefix(path, ":"); found && (strings.HasPrefix(rest, ".") || filepath.IsAbs(rest) || strings.HasPrefix(rest, "/")) {
+		path = rest
+	}
+	return expandedHostPath(path)
+}
+
+// expandedHostPath resolves the home directory and file URLs, which both hosts
+// accept as paths.
+func expandedHostPath(path string) string {
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, path[1:])
+		}
+	}
+	if strings.HasPrefix(path, "file://") {
+		if location, err := url.Parse(path); err == nil && location.Path != "" {
+			return location.Path
+		}
+	}
+	return path
 }

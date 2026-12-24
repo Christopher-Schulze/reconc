@@ -135,7 +135,9 @@ type ScaffoldArtifactReport struct {
 func Generate(kind string) (*Artifact, error) {
 	definition, ok := lookupPlatformDefinition(kind)
 	if !ok {
-		return nil, fmt.Errorf("unknown hook kind: %q (supported: %v)", kind, SupportedKinds())
+		return nil, &rerrors.PolicySourceError{
+			Message: fmt.Sprintf("unknown hook kind: %q (supported: %v)", kind, SupportedKinds()),
+		}
 	}
 	if err := validatePlatform(definition.Platform); err != nil {
 		return nil, err
@@ -206,7 +208,9 @@ type ensureWrapperFunc func(string, bool) (wrapperInstallOutcome, error)
 func installWithWrapper(kind, repoRoot string, force bool, ensure ensureWrapperFunc) (*InstallReport, error) {
 	definition, ok := lookupPlatformDefinition(kind)
 	if !ok {
-		return nil, fmt.Errorf("unknown installable hook kind: %q (installable: %v)", kind, InstallableKinds())
+		return nil, &rerrors.PolicySourceError{
+			Message: fmt.Sprintf("unknown installable hook kind: %q (installable: %v)", kind, InstallableKinds()),
+		}
 	}
 	if definition.Kind == KindKimiCode {
 		return installKimiCode(force)

@@ -117,6 +117,10 @@ func runKimiCodeRuntime(args []string, stdout, stderr io.Writer) error {
 	return runHookRuntime([]string{event, discovery.RepoRoot}, stdout, stderr)
 }
 
+// lowerObservationHookPriority is replaced in tests, because the change stays
+// with the process.
+var lowerObservationHookPriority = lowerObservationHookPriorityBestEffort
+
 // Design anchor: the threat model in docs/architecture.md#threat-model-hook-runtime
 // specifies the behaviour for every failure mode (fail-closed vs
 // fail-open per event, max payload size, depth limits, timeout).
@@ -126,7 +130,7 @@ func runHookRuntime(args []string, stdout, stderr io.Writer) error {
 		if isObservationOnlyHookEvent(args[0]) {
 			// A process cannot raise its priority again. Only one that ends with
 			// this event may lower it; a resident worker decides later calls too.
-			lowerObservationHookPriorityBestEffort()
+			lowerObservationHookPriority()
 		}
 		defer beginHookRequestBudget(args[0])()
 	}

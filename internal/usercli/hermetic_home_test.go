@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"reconc.dev/reconc/internal/testtemp"
@@ -23,7 +22,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(hermeticHomeEnv) != "" {
 		os.Exit(m.Run())
 	}
-	if err := pinGoLocations(); err != nil {
+	if err := testtemp.PinGoLocations(); err != nil {
 		fmt.Fprintln(os.Stderr, "pin go locations:", err)
 		os.Exit(1)
 	}
@@ -59,32 +58,3 @@ func TestMain(m *testing.M) {
 }
 
 const hermeticHomeEnv = "RECONC_USERCLI_TEST_HOME"
-
-func pinGoLocations() error {
-	realHome, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	cacheDir, err := os.UserCacheDir()
-	if err != nil {
-		return err
-	}
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return err
-	}
-	defaults := map[string]string{
-		"GOPATH":  filepath.Join(realHome, "go"),
-		"GOCACHE": filepath.Join(cacheDir, "go-build"),
-		"GOENV":   filepath.Join(configDir, "go", "env"),
-	}
-	for name, value := range defaults {
-		if os.Getenv(name) != "" {
-			continue
-		}
-		if err := os.Setenv(name, value); err != nil {
-			return err
-		}
-	}
-	return nil
-}

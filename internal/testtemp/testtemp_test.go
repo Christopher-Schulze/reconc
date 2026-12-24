@@ -92,3 +92,29 @@ func TestMainWithSetupCleansUpOnEveryPath(t *testing.T) {
 		})
 	}
 }
+
+func TestPrivateHomeReplacesEveryLocationOfTheUser(t *testing.T) {
+	for _, name := range []string{"HOME", "USERPROFILE", "GOPATH", "GOCACHE", "GOENV", privateHomeEnv} {
+		t.Setenv(name, os.Getenv(name))
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(privateHomeEnv, "")
+	t.Setenv("RECONC_HOME", "/somewhere/else")
+	cleanup, err := PrivateHome()
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := os.Getenv("HOME")
+	if _, isSet := os.LookupEnv("RECONC_HOME"); isSet || home == "" || home != os.Getenv(privateHomeEnv) {
+		t.Fatalf("home = %q, RECONC_HOME set = %v", home, isSet)
+	}
+	if again, err := PrivateHome(); err != nil || again() != nil || os.Getenv("HOME") != home {
+		t.Fatalf("a test binary that a test starts again leaves the home of its parent: %v", err)
+	}
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("the private home remains: %v", err)
+	}
+}

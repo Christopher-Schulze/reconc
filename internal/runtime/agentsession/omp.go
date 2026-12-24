@@ -169,13 +169,21 @@ func NormalizeOMPPayload(event string, payloadBytes []byte, repoRoot string) ([]
 		return nil, err
 	}
 
+	toolInput, err := hostPathInput(raw.ToolInput, ompHostPath)
+	if err != nil {
+		return nil, fmt.Errorf("normalize OMP payload: %w", err)
+	}
+	directory := raw.CWD
+	if event == "omp-user-bash" {
+		directory = raw.UserBashCWD
+	}
 	normalized := ompNormalizedPayload{
 		SessionID:       strings.TrimSpace(raw.SessionID),
-		CWD:             raw.CWD,
+		CWD:             directory,
 		SessionFile:     strings.TrimSpace(raw.SessionFile),
 		Prompt:          strings.TrimSpace(raw.Prompt),
 		ToolName:        normalizePiOMPToolName(raw.ToolName),
-		ToolInput:       raw.ToolInput,
+		ToolInput:       toolInput,
 		ToolResponse:    raw.ToolResponse,
 		ToolUseID:       strings.TrimSpace(raw.ToolCallID),
 		Error:           strings.TrimSpace(raw.Error),

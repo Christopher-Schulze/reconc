@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -66,6 +67,73 @@ func testLogPath(arguments []string) string {
 // which is nonzero when the root cannot be created or removed.
 func Main(testingMain *testing.M) int {
 	return MainWithSetup(testingMain, func() (func() error, error) { return nil, nil })
+}
+
+// MainWithPrivateHome is Main for a package whose code keeps state below the
+// home directory: its tests neither read nor write what belongs to the person who
+// runs them. Tests that need a certain home still set HOME themselves.
+func MainWithPrivateHome(testingMain *testing.M) int {
+	return MainWithSetup(testingMain, PrivateHome)
+}
+
+// privateHomeEnv tells a test binary that a test started again to keep the home
+// of its parent.
+const privateHomeEnv = "RECONC_PRIVATE_TEST_HOME"
+
+// PrivateHome is the setup of MainWithPrivateHome for a package that needs one of
+// its own as well. cleanup is never nil without an error.
+func PrivateHome() (cleanup func() error, err error) {
+	if os.Getenv(privateHomeEnv) != "" {
+		return func() error { return nil }, nil
+	}
+	if err := PinGoLocations(); err != nil {
+		return nil, fmt.Errorf("pin Go locations: %w", err)
+	}
+	home, err := os.MkdirTemp("", "reconc-test-home-")
+	if err != nil {
+		return nil, fmt.Errorf("create private test home: %w", err)
+	}
+	cleanup = func() error { return os.RemoveAll(home) }
+	for _, name := range []string{"HOME", "USERPROFILE", privateHomeEnv} {
+		if err := os.Setenv(name, home); err != nil {
+			return cleanup, fmt.Errorf("set private test home: %w", err)
+		}
+	}
+	// Exported locations would lead out of the private home.
+	for _, name := range []string{"RECONC_HOME", "RECONC_CLAUDE_STATE_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME"} {
+		if err := os.Unsetenv(name); err != nil {
+			return cleanup, fmt.Errorf("clear %s: %w", name, err)
+		}
+	}
+	return cleanup, nil
+}
+
+// PinGoLocations keeps the module cache, the build cache and the environment
+// file of the real user for go commands that tests start under another home.
+func PinGoLocations() error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	for name, value := range map[string]string{
+		"GOPATH": filepath.Join(home, "go"), "GOCACHE": filepath.Join(cache, "go-build"), "GOENV": filepath.Join(config, "go", "env"),
+	} {
+		if os.Getenv(name) != "" {
+			continue
+		}
+		if err := os.Setenv(name, value); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MainWithSetup runs setup under UseShortRoot, then the package's tests, and

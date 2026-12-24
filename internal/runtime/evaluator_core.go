@@ -560,7 +560,8 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 
 	report.Finalize()
 	report.NextAction = nextActionForViolations(report.Violations)
-	report.cacheableDecision = !ctx.operationalFailure && len(unjudged) == 0
+	// A rule that was left out cannot turn a block into a pass.
+	report.cacheableDecision = !ctx.operationalFailure && (len(unjudged) == 0 || report.Decision == DecisionBlock)
 	report.challenges = ctx.challenges
 	return &report, nil
 }

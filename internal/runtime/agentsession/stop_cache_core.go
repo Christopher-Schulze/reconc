@@ -695,11 +695,7 @@ func (scope *stopRepoPaths) relPosix(raw string) string {
 	}
 	path = filepath.FromSlash(path)
 	if !filepath.IsAbs(path) {
-		cleaned := filepath.Clean(path)
-		if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
-			return ""
-		}
-		return filepath.ToSlash(cleaned)
+		path = filepath.Join(scope.repoRoot, path)
 	}
 	if !scope.rootDone {
 		scope.root, scope.rootErr = pathidentity.ResolveExisting(scope.repoRoot)

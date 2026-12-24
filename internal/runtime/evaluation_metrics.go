@@ -407,14 +407,14 @@ func normalizeEvaluationInputWithRootResolver(root string, inputs ExecutionInput
 		if normalizeErr != nil || recordedWrite == nil {
 			return normalizeErr
 		}
-		return writePaths.normalize(paths.resolvedRoot, paths.prospective, recordedWrite)
+		return writePaths.normalize(paths.resolvedRoot, paths.prospective, recordedWrite, true)
 	}); err != nil {
 		return normalizedEvaluationInputSet{}, err
 	}
 	if err := paths.prospective.WithConfirmedSpellings(func() error {
 		return writePaths.normalize(paths.resolvedRoot, paths.prospective, func(path string) bool {
 			return recordedWrite == nil || !recordedWrite(path)
-		})
+		}, false)
 	}); err != nil {
 		return normalizedEvaluationInputSet{}, err
 	}

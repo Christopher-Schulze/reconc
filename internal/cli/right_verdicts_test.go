@@ -324,3 +324,53 @@ func TestAFailureOfAnEqualSpellingEndsTheSuccess(t *testing.T) {
 	lab.bash("make test -s", nil)
 	lab.expect(true)
 }
+
+// A host may name a changed file through a link or, where the file system
+// ignores it, in another letter case. Its tests are asked for all the same.
+func TestAWriteThroughALinkNeedsItsTests(t *testing.T) {
+	names := []string{"link/a.txt"}
+	lab := newContentLab(t)
+	if err := os.Symlink("src", filepath.Join(lab.repo, "link")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := os.Stat(filepath.Join(lab.repo, "SRC", "a.txt")); err == nil {
+		names = append(names, "SRC/a.txt")
+	}
+	lab.sh("git add -A && git commit -qm link")
+	for index, name := range names {
+		lab.session = fmt.Sprint("through-", index)
+		lab.start()
+		lab.write("src/a.txt", fmt.Sprint("changed ", index, "\n"))
+		fields := map[string]any{
+			"tool_name": "apply_patch", "tool_use_id": name,
+			"tool_input": map[string]any{"command": "*** Begin Patch\n*** Update File: " + name + "\n@@\n-a\n+b\n*** End Patch"},
+		}
+		if _, stderr, code := lab.hook("codex-pre-tool-use", "PreToolUse", fields); code != 0 {
+			t.Fatalf("pre: %d %s", code, stderr)
+		}
+		fields["tool_response"] = map[string]any{"success": true}
+		if _, stderr, code := lab.hook("codex-post-tool-use", "PostToolUse", fields); code != 0 {
+			t.Fatalf("post: %d %s", code, stderr)
+		}
+		if stdout, stderr, _ := lab.hook("codex-stop", "Stop", map[string]any{"stop_hook_active": false}); !strings.Contains(stdout+stderr, "checked") {
+			t.Errorf("%s: Stop passes without the tests: %q %q", name, stdout, stderr)
+		}
+	}
+}
+
+// A package manager or a cache can replace a written directory by a link that
+// leads out of the repository. The write stays evidence, and work goes on.
+func TestAWrittenDirectoryThatBecomesALinkEndsNoSession(t *testing.T) {
+	lab := newContentLab(t)
+	lab.edit("src/out/a.txt", "x\n")
+	lab.sh("rm -r src/out && ln -s " + t.TempDir() + " src/out")
+	for _, command := range []string{"git status", "rm src/out"} {
+		fields := map[string]any{"tool_name": "Bash", "tool_use_id": command, "tool_input": map[string]any{"command": command}}
+		if _, stderr, code := lab.hook("claude-pre-tool-use", "PreToolUse", fields); code != 0 {
+			t.Errorf("%s is refused: %s", command, stderr)
+		}
+	}
+	lab.expect(false)
+	lab.bash(contentCheck, nil)
+	lab.expect(true)
+}

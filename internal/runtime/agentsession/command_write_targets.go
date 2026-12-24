@@ -89,11 +89,7 @@ func filesBelow(directory string) []string {
 		return nil
 	}
 	for pending, seen := []string{directory}, 0; len(pending) > 0 && seen < maxFilesBelow; pending = pending[1:] {
-		entries, err := os.ReadDir(pending[0])
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries[:min(len(entries), maxFilesBelow-seen)] {
+		for _, entry := range firstEntries(pending[0], maxFilesBelow-seen) {
 			seen++
 			path := filepath.Join(pending[0], entry.Name())
 			if entry.IsDir() {
@@ -104,6 +100,16 @@ func filesBelow(directory string) []string {
 		}
 	}
 	return files
+}
+
+func firstEntries(directory string, limit int) []os.DirEntry {
+	file, err := os.Open(directory)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	entries, _ := file.ReadDir(limit)
+	return entries
 }
 
 // commandWorkingDirectory is the absolute directory a command call names

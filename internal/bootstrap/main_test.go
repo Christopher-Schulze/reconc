@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,13 +10,23 @@ import (
 	"reconc.dev/reconc/internal/testtemp"
 )
 
-// TestMain puts one executable reconc on PATH, as the user CLI that apply
-// installs provides, and points the user-global Kimi Code home at an empty
-// directory so a developer's own Kimi Code hooks never appear as a detected
-// platform. Verification treats a wrapper that resolves no runnable binary as
+// TestMain gives the tests a home of their own, puts one executable reconc on
+// PATH, as the user CLI that apply installs provides, and points the user-global
+// Kimi Code home at an empty directory so a developer's own Kimi Code hooks
+// never appear as a detected platform. Verification treats a wrapper that resolves no runnable binary as
 // degraded; tests of a missing CLI replace PATH themselves.
 func TestMain(testingMain *testing.M) {
-	os.Exit(testtemp.MainWithSetup(testingMain, stageReconcOnPath))
+	os.Exit(testtemp.MainWithSetup(testingMain, func() (func() error, error) {
+		removeHome, err := testtemp.PrivateHome()
+		if err != nil {
+			return removeHome, err
+		}
+		removeStage, err := stageReconcOnPath()
+		if removeStage == nil {
+			return removeHome, err
+		}
+		return func() error { return errors.Join(removeStage(), removeHome()) }, err
+	}))
 }
 
 // stageReconcOnPath writes the executable reconc into a fresh directory and

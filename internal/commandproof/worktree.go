@@ -113,9 +113,9 @@ func StoreWorktreeProof(proof commandreceipt.WorktreeProof) error {
 			return unlock()
 		}
 	}
-	// A receipt lost with the power costs one more run of its command, so it
-	// only has to reach the disk before the session state that relies on it.
-	if err := writeWorktreeFile(proof.RepoRoot, name, data, privatefs.WritePrivateOrderedIfChanged); err != nil {
+	// A failure that is lost with the power would leave an earlier success of the
+	// same content in place, so a receipt is on the disk when this returns.
+	if err := writeWorktreeFile(proof.RepoRoot, name, data, privatefs.WritePrivateIfChanged); err != nil {
 		return errors.Join(err, unlock())
 	}
 	// The result is stored. Clean-up that fails here is repeated by the next run

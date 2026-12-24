@@ -309,6 +309,8 @@ func hookGeneratorError(format string, args ...interface{}) error {
 	return &rerrors.PolicySourceError{Message: fmt.Sprintf(format, args...)}
 }
 
+// The host names "/" as the worktree of a project without Git, and it resolves
+// relative tool paths in its own directory, which the payload names as cwd.
 const bunAgentPluginTemplate = `// Managed by reconc. Project-local __PREFIX__ policy adapter.
 // Policy, session state, and continuation decisions stay in the Go runtime.
 
@@ -363,7 +365,7 @@ const normalizeTool = (tool) => {
 }
 
 __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
-  const repo = worktree || directory || process.cwd()
+  const repo = (worktree !== "/" && worktree) || directory || process.cwd()
   const workerTransport = createReconcHookClient(repo, "Host canceled the Reconc hook")
   const run = (event, payload) => workerTransport.run(event, payload)
 
@@ -446,6 +448,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
       : "success"
     const payload = {
       session_id: sessionIDFrom(input) || fallbackSessionID,
+      cwd: directory || repo,
       reconc_runtime: "__PREFIX__",
       tool_name: toolName,
       tool_input: toolInput,
@@ -464,6 +467,7 @@ __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
 
   const failurePayload = (part) => ({
     session_id: part?.sessionID || fallbackSessionID,
+    cwd: directory || repo,
     reconc_runtime: "__PREFIX__",
     tool_name: normalizeTool(part?.tool),
     tool_input: part?.state?.input || {},
