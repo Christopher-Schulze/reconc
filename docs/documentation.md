@@ -823,8 +823,19 @@ reconc --version
 or `%LOCALAPPDATA%\Programs\Reconc\bin` on Windows. It installs the embedded
 skill in `~/.agents/skills/reconc` unless `--no-skill` is passed. `--skill-dir
 PATH` selects an explicit directory ending in `reconc`; `--skill-only` installs
-it for an already owned, current binary without replacing that binary. It
-atomically installs the exact running executable, rejects a symlink target, verifies its checksum and
+it for an already owned, current binary without replacing that binary.
+
+Claude Code reads only its own skill directory. When its configuration
+directory exists (`$CLAUDE_CONFIG_DIR`, else `~/.claude`), installing the skill
+in the default directory also creates the link `skills/reconc` there, which
+leads to `~/.agents/skills/reconc` and follows every update. `reconc update`
+adds a missing link as well, so installing Claude Code later needs no extra
+step. An existing entry of that name is never replaced, `--no-skill` and
+`--skill-dir` with another directory create no link, and a link that cannot be
+created is reported without failing the installation. `reconc uninstall
+--remove-skill` removes only the link that Reconc created.
+
+`install-cli` atomically installs the exact running executable, rejects a symlink target, verifies its checksum and
 executable mode, and verifies the executable resolved by bare `reconc`. It
 hashes the installed target once and reuses that digest only while an opened,
 metadata-stable PATH candidate proves the same filesystem identity. It never

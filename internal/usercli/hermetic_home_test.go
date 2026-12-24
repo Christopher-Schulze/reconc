@@ -43,6 +43,11 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
+	// An exported Claude Code directory would lead out of the private home.
+	if err := os.Unsetenv("CLAUDE_CONFIG_DIR"); err != nil {
+		fmt.Fprintln(os.Stderr, "clear CLAUDE_CONFIG_DIR:", err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	if err := errors.Join(os.RemoveAll(home), removeRoot()); err != nil {
 		fmt.Fprintln(os.Stderr, "remove hermetic test home:", err)

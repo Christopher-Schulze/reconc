@@ -79,6 +79,9 @@ func runInstallCLI(args []string, version string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "PATH command: %s\n", displayUserCLIPath(report.Status))
 		if report.Skill != nil {
 			fmt.Fprintf(stdout, "Portable skill: %s (%s)\n", report.Skill.Path, report.Skill.Discovery)
+			if link := report.Skill.ClaudeLink; link != nil {
+				fmt.Fprintf(stdout, "Claude Code skill: %s (%s; %s)\n", link.Path, link.State, link.Detail)
+			}
 		}
 		fmt.Fprintf(stdout, "Next: %s\n", report.Status.NextAction)
 	}

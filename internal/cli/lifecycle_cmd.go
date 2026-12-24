@@ -150,9 +150,9 @@ func writeLifecycleReport(stdout io.Writer, report *usercli.LifecycleReport, jso
 			strings.Join(report.Skill.Action.Argv, " "), report.Skill.Action.Cwd, report.Skill.Action.Authorization)
 	}
 	// Passing checks stay in --json and `reconc doctor --global`; text shows
-	// only what needs attention.
+	// only what needs attention, and a link made or removed for Claude Code.
 	for _, check := range report.Checks {
-		if check.Status != "pass" {
+		if check.Status != "pass" || check.Name == usercli.ClaudeSkillLinkCheck {
 			fmt.Fprintf(stdout, "  %s %s: %s\n", style.statusTag(strings.ToUpper(check.Status), 4), check.Name, check.Detail)
 		}
 	}

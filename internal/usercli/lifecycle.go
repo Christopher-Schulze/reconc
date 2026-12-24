@@ -96,7 +96,12 @@ func CheckUpdate(ctx context.Context, currentVersion string, request UpdateReque
 }
 
 func ApplyUpdate(ctx context.Context, currentVersion string, request UpdateRequest) (*LifecycleReport, error) {
-	return update(ctx, currentVersion, request, true)
+	report, err := update(ctx, currentVersion, request, true)
+	if err != nil {
+		return nil, err
+	}
+	linkClaudeSkillAfterUpdate(report)
+	return report, nil
 }
 
 func Uninstall(ctx context.Context, currentVersion string, request UninstallRequest) (*LifecycleReport, error) {
@@ -146,6 +151,7 @@ func uninstallOwned(report *LifecycleReport, request UninstallRequest) (*Lifecyc
 	}
 	var removedPath string
 	hadSkill := false
+	removedSkill := ""
 	mutationCommitted := false
 	err = withReceiptLock(paths, func() (resultErr error) {
 		if request.PurgeState {
@@ -221,6 +227,9 @@ func uninstallOwned(report *LifecycleReport, request UninstallRequest) (*Lifecyc
 			}
 			mutationCommitted = true
 			removedPath = receipt.BinaryPath
+			if skill != nil {
+				removedSkill = skill.target
+			}
 			if request.PurgeState {
 				if err := purgeInstallationState(paths); err != nil {
 					return err
@@ -256,6 +265,9 @@ func uninstallOwned(report *LifecycleReport, request UninstallRequest) (*Lifecyc
 		report.Checks = append(report.Checks, DiagnosticCheck{
 			Name: "skill-removal", Status: "pass", Detail: "removed verified receipt-owned skill when present",
 		})
+		if check := removeClaudeSkillLink(removedSkill); check != nil {
+			report.Checks = append(report.Checks, *check)
+		}
 	} else if hadSkill {
 		report.Checks = append(report.Checks, DiagnosticCheck{
 			Name: "skill-retention", Status: "warn", Detail: "portable skill was preserved; its receipt ownership ended with the binary installation",

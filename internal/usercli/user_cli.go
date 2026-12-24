@@ -338,7 +338,10 @@ func installCurrent(installDir string, options InstallOptions, publishReceipt bo
 			if skill != nil {
 				skill.committed = true
 				report.Skill = &SkillInstallReport{Path: skill.target, ManifestDigest: skill.desired.ManifestDigest,
-					Changed: skill.changed, Discovery: skillDiscoveryDetail(skill.target)}
+					Changed: skill.changed, Discovery: skillDiscoveryDetail(skill.target), ClaudeLink: linkClaudeSkill(skill.target)}
+				if link := report.Skill.ClaudeLink; link != nil && link.State == ClaudeSkillLinkCreated {
+					report.Changed = true
+				}
 			}
 			report.Receipt = receipt
 			report.ReceiptPath = paths.receipt

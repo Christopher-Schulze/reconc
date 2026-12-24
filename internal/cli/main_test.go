@@ -132,6 +132,10 @@ func configureCLITestProcess(source, staged, state string) error {
 			return err
 		}
 	}
+	// An exported Claude Code directory would lead out of the test homes.
+	if err := os.Unsetenv("CLAUDE_CONFIG_DIR"); err != nil {
+		return err
+	}
 	newHookVerificationChildCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
 		// Children get an isolated HOME without the Go build cache, so the
 		// worker is built here first, where the cache is warm.

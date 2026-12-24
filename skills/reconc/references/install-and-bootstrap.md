@@ -24,7 +24,8 @@ repository before following bootstrap or the repository decision loop.
 
 `install-cli` atomically publishes the exact running build and the embedded
 portable skill at `~/.agents/skills/reconc`, then proves bare `reconc` resolves
-to the build. Use `--no-skill` for a binary-only install, `--skill-dir PATH` for
+to the build. If Claude Code is present, a link in its skill directory leads to
+that skill; an existing entry stays. Use `--no-skill` for a binary-only install, `--skill-dir PATH` for
 an explicit skill destination, or `--skill-only` for an already owned current
 binary. An archive or raw binary download alone does not install a skill.
 `doctor --global` verifies receipt-owned skill files but cannot prove that a

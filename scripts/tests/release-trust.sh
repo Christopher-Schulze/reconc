@@ -7,6 +7,8 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/reconc-release-trust.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT HUP TERM
 receipt_home="$tmp/reconc-home"
 export RECONC_HOME="$receipt_home"
+# An exported Claude Code directory would lead out of the temporary homes.
+unset CLAUDE_CONFIG_DIR
 
 fail() {
   printf 'release-trust: %s\n' "$1" >&2
@@ -728,7 +730,7 @@ fixture="$tmp/installer-fixture"
 fake_bin="$tmp/fake-bin"
 install_dir="$tmp/install"
 installer_user_home="$tmp/installer-user-home"
-mkdir -p "$fixture" "$fake_bin" "$install_dir" "$installer_user_home"
+mkdir -p "$fixture" "$fake_bin" "$install_dir" "$installer_user_home/.claude"
 
 case "$(uname -s)" in
   Darwin) os=darwin ;;
@@ -850,6 +852,8 @@ for skill_file in SKILL.md references/install-and-bootstrap.md references/workfl
 done
 grep -Fq '"skill": {' "$receipt_home/install/receipt.json" \
   || fail "PATH-ready POSIX installer did not bind skill ownership"
+[ "$installer_user_home/.claude/skills/reconc/SKILL.md" -ef "$installer_user_home/.agents/skills/reconc/SKILL.md" ] \
+  || fail "PATH-ready POSIX installer did not link the skill for Claude Code"
 global_report=$(
   HOME="$installer_user_home" PATH="$install_dir:$PATH" RECONC_HOME="$receipt_home" \
     "$install_dir/reconc" doctor --global --json

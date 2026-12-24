@@ -190,7 +190,8 @@ Runtime:
 - `CLAUDE_CONFIG_DIR` (default `~/.claude`) -- absolute Claude configuration
   root used to recognize the current project's persistent-memory state and,
   read-only, the user `settings.json` whose `disableAllHooks` hook status and
-  the Claude `ConfigChange` gate evaluate
+  the Claude `ConfigChange` gate evaluate; `skills/reconc` in it links to the
+  installed portable skill
 - `CODEX_HOME` (default `~/.codex`) -- Codex user root whose `config.toml`
   hook status reads, read-only, for project trust and the per-hook `/hooks`
   approvals
@@ -478,7 +479,7 @@ generation.
 
 ## Bootstrap & inspection
 
-### `reconc install-cli [--install-dir PATH] [--json]`
+### `reconc install-cli [--install-dir PATH] [--skill-dir PATH] [--no-skill | --skill-only] [--json]`
 Atomically installs the exact running executable as the stable `reconc` user
 CLI. The default is `$RECONC_INSTALL_DIR`, then `~/.local/bin` on POSIX or
 `%LOCALAPPDATA%\Programs\Reconc\bin` on Windows. The command verifies checksum,
@@ -492,6 +493,11 @@ source ownership. No receipt is published for an off-PATH binary, and a
 receipt-owned binary is never replaced while bare `reconc` resolves elsewhere:
 that reinstall exits non-zero with the PATH remediation and leaves the binary
 and its receipt unchanged, so the receipt never describes bytes that are gone.
+The portable skill goes to `~/.agents/skills/reconc`. If the Claude Code
+configuration directory exists, a link `skills/reconc` in it leads there; an
+existing entry stays. JSON output reports the link as `skill.claude_link` with
+`path`, `state` (`created`, `current`, `preserved`, `failed`) and `detail`.
+`reconc update` adds a missing link.
 
 ### `reconc update [--version VERSION] [--allow-downgrade] [--from-dir PATH] [--json]`
 Runs the ownership-aware update transaction. The candidate is downloaded,
@@ -542,7 +548,7 @@ prints only the finished phase lines, and `NO_COLOR` removes colors. The closing
 change, owner, and skill state against the selected release, and lists only
 checks that need attention; `--json` keeps the complete report.
 
-### `reconc uninstall [--purge-state] [--json]`
+### `reconc uninstall [--purge-state] [--remove-skill] [--json]`
 Removes only a globally owned installation. Direct and source removals require
 a valid receipt and exact binary checksum, serialize with update and install,
 and remove the receipt-owned binary plus receipt without touching any
@@ -552,6 +558,8 @@ exists before mutation. The private installation lock
 and its directory remain permanently so concurrent and future operations keep
 one lock inode; unknown entries fail closed and remain. Repository policies,
 TASKs, docs, hooks, bootstrap receipts, and runtime evidence are never removed.
+`--remove-skill` also removes the owned portable skill and the link that Reconc
+created for Claude Code.
 
 ### `reconc init [repo] [--profile existing|minimal|governed|advanced] [--pack NAME] [--hook KIND | --no-hooks] [--tests COMMAND | --no-tests] [--accept-managed-blocks] [--json] [--output PATH]`
 Canonical repository onboarding. Init installs and verifies the

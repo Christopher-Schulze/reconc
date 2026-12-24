@@ -18,6 +18,8 @@ type SkillInstallReport struct {
 	ManifestDigest string `json:"manifest_digest"`
 	Changed        bool   `json:"changed"`
 	Discovery      string `json:"discovery"`
+	// ClaudeLink is absent without Claude Code or with a custom destination.
+	ClaudeLink *ClaudeSkillLink `json:"claude_link,omitempty"`
 }
 
 var beforeSkillReceiptPublish = func(string) error { return nil }
