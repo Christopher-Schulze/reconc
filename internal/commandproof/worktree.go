@@ -20,7 +20,7 @@ import (
 
 // worktreeStartPrefix separates start records from receipts in one directory,
 // so both share one retention class.
-const worktreeStartPrefix = "start-"
+const worktreeStartPrefix = retention.WorktreeStartPrefix
 
 // MaxReceiptFiles bounds the entries one receipt directory may hold.
 const MaxReceiptFiles = maxProofFiles
@@ -115,7 +115,13 @@ func StoreWorktreeProof(proof commandreceipt.WorktreeProof) error {
 	}
 	// A receipt lost with the power costs one more run of its command, so it
 	// only has to reach the disk before the session state that relies on it.
-	return errors.Join(writeWorktreeFile(proof.RepoRoot, name, data, privatefs.WritePrivateOrderedIfChanged), unlock())
+	if err := writeWorktreeFile(proof.RepoRoot, name, data, privatefs.WritePrivateOrderedIfChanged); err != nil {
+		return errors.Join(err, unlock())
+	}
+	// The result is stored. Clean-up that fails here is repeated by the next run
+	// and by every retention pass.
+	_ = retention.BoundWorktreeProofs(WorktreeProofDir(proof.RepoRoot), time.Now())
+	return unlock()
 }
 
 func writeWorktreeFile(repoRoot, name string, data []byte, publish func(string, []byte, os.FileMode) (atomicfile.PublicationResult, error)) error {

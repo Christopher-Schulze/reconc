@@ -222,7 +222,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 	reports := filepath.Join(project, "reports")
 	locks := filepath.Join(project, "locks")
 	commandProofs := filepath.Join(project, "command-proofs")
-	worktreeProofs := filepath.Join(project, "worktree-proofs")
+	worktreeProofs := filepath.Join(project, worktreeProofsName)
 	challengeReceipts := filepath.Join(project, ChallengeReceiptsName)
 	sessionBaselines := filepath.Join(project, "session-baselines")
 	sessionGaps := filepath.Join(project, "session-gaps")
@@ -245,7 +245,7 @@ func runLockedContext(ctx context.Context, options Options, forceOwnedTemp bool)
 			activeID + ".stop-policy.lock": active != "",
 		}, nil, &report),
 		pruneClassInspected("command-proofs", commandProofs, stateOptions.Policy.CommandProofs, options.Now, options.DryRun, nil, nil, inspectCommandProof(ctx, stateOptions), &report),
-		pruneClass("worktree-proofs", worktreeProofs, stateOptions.Policy.WorktreeProofs, options.Now, options.DryRun, nil, nil, &report),
+		pruneClass(worktreeProofsName, worktreeProofs, stateOptions.Policy.WorktreeProofs, options.Now, options.DryRun, newestWorktreeProofs(worktreeProofs, stateOptions.Policy.WorktreeProofs, options.Now, &report), nil, &report),
 		pruneClass(ChallengeReceiptsName, challengeReceipts, stateOptions.Policy.ChallengeReceipts, options.Now, options.DryRun, nil, nil, &report),
 		pruneClass("session-baselines", sessionBaselines, stateOptions.Policy.SessionBaselines, options.Now, options.DryRun, map[string]bool{activeID + ".json": active != ""}, nil, &report),
 		pruneClass("session-gaps", sessionGaps, stateOptions.Policy.SessionGaps, options.Now, options.DryRun, nil, nil, &report),

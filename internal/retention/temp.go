@@ -34,6 +34,7 @@ func enforceStateTotal(
 		evidenceProtected[activeID] = true
 	}
 	protectedSessions := protectedSessionNames(evidenceProtected)
+	protectedProofs := newestWorktreeProofs(filepath.Join(project, worktreeProofsName), options.Policy.WorktreeProofs, options.Now, report)
 	// Full-command text objects and evidence chains referenced by a surviving
 	// state file are bounded per session and stay outside the state total;
 	// they are removed only together with the state file that owns them.
@@ -78,6 +79,7 @@ func enforceStateTotal(
 			active = active || hasActive && dir == "locks" && (entry.Name() == activeID+".lock" || entry.Name() == activeID+".stop-policy.lock")
 			active = active || dir == "locks" && entry.Name() == EvidenceTaintLockName
 			active = active || dir == "policy-decisions" && entry.Name() == "latest.json"
+			active = active || dir == worktreeProofsName && protectedProofs[entry.Name()]
 			active = active || hasActive && dir == "session-baselines" && entry.Name() == activeID+".json"
 			active = active || hasActive && dir == "pre-decisions" && entry.Name() == activeID+".json"
 			active = active || dir == "evidence-taint-resolutions" && (taintProtection.all || taintProtection.names[entry.Name()])

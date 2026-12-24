@@ -71,6 +71,14 @@ func Store(repoRoot, event, candidateFingerprint string, report *runtime.CheckRe
 	if err != nil {
 		return fmt.Errorf("marshal policy decision proof: %w", err)
 	}
+	if len(body) >= maxProofBytes {
+		if record, err = newRecord(repoRoot, event, candidateFingerprint, withExamplePaths(report)); err != nil {
+			return err
+		}
+		if body, err = json.Marshal(record); err != nil {
+			return fmt.Errorf("marshal policy decision proof: %w", err)
+		}
+	}
 	body = append(body, '\n')
 	if len(body) > maxProofBytes {
 		return fmt.Errorf("policy decision proof exceeds %d bytes", maxProofBytes)
@@ -100,6 +108,24 @@ func withDecisionLock(repoRoot string, publish func() error) error {
 		return errors.Join(fmt.Errorf("lock policy decision: %w", err), lock.Close())
 	}
 	return errors.Join(publish(), unlock(), lock.Close())
+}
+
+// maxExamplePaths bounds each path list of a report that is too large to keep.
+const maxExamplePaths = 64
+
+// withExamplePaths returns the report with the first paths of every list. A
+// mass change that violates many rules repeats all its paths for each of them.
+// The unresolved block needs the rules and what to do, not each path.
+func withExamplePaths(report *runtime.CheckReport) *runtime.CheckReport {
+	first := func(values []string) []string { return values[:min(len(values), maxExamplePaths)] }
+	short := *report
+	short.Inputs.ReadPaths, short.Inputs.WritePaths = first(report.Inputs.ReadPaths), first(report.Inputs.WritePaths)
+	short.Inputs.WriteEpochs = nil
+	short.Violations = slices.Clone(report.Violations)
+	for index := range short.Violations {
+		short.Violations[index].MatchedPaths = first(short.Violations[index].MatchedPaths)
+	}
+	return &short
 }
 
 func clear(repoRoot string) error {
