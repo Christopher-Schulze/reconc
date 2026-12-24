@@ -253,10 +253,16 @@ func operatorOnlyCommandReason(command string) string {
 			continue
 		}
 		command, commandIndex := nextOperand(words, 1)
+		if wordIsDynamic(invocation, commandIndex) {
+			return operatorOnlyMessage("reconc with a dynamic subcommand")
+		}
 		if command != "hook" {
 			continue
 		}
 		subcommand, subIndex := nextOperand(words, commandIndex+1)
+		if wordIsDynamic(invocation, subIndex) {
+			return operatorOnlyMessage("reconc hook with a dynamic subcommand")
+		}
 		if operatorOnlyHookSubcommands[subcommand] {
 			return operatorOnlyMessage("reconc hook " + subcommand)
 		}

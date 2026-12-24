@@ -1,6 +1,9 @@
 package shellcommand
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // skipStaticOperands consumes count following words only when each is a
 // static option operand. Missing or dynamic operands are incomplete so an
@@ -334,4 +337,127 @@ func joinedParallelJobs(word string) bool {
 		return false
 	}
 	return true
+}
+
+// joinedDispatcherValue accepts a short option with its value in one word.
+func joinedDispatcherValue(word, options string) bool {
+	return len(word) > 2 && word[0] == '-' && strings.IndexByte(options, word[1]) >= 0
+}
+
+func classifyCaffeinateOption(word string) (int, bool) {
+	switch {
+	case word == "-t" || word == "-w":
+		return 1, true
+	case joinedDispatcherValue(word, "tw"):
+		return 0, true
+	}
+	return 0, len(word) > 1 && strings.Trim(word[1:], "dimsu") == ""
+}
+
+func classifyIoniceOption(word string) (int, bool) {
+	switch word {
+	case "-c", "--class", "-n", "--classdata":
+		return 1, true
+	case "-t", "--ignore":
+		return 0, true
+	}
+	return 0, joinedDispatcherValue(word, "cn")
+}
+
+func classifyArchOption(word string) (int, bool) {
+	switch word {
+	case "-arch", "-d", "-e":
+		return 1, true
+	case "-32", "-64", "-c", "-arm64", "-arm64e", "-x86_64", "-x86_64h", "-i386":
+		return 0, true
+	}
+	return 0, false
+}
+
+// scriptCommand returns what `script` runs in its terminal: the words after the
+// output file, or the text of -c.
+func scriptCommand(words []commandWord) ([][]commandWord, bool) {
+	index := 0
+	for index < len(words) {
+		if words[index].dynamic {
+			return nil, false
+		}
+		word := words[index].value
+		if word == "--" {
+			index++
+			break
+		}
+		if !strings.HasPrefix(word, "-") || word == "-" {
+			break
+		}
+		name, value, joined := strings.Cut(word, "=")
+		switch {
+		case name == "--command" && joined:
+			return [][]commandWord{{{value: "sh"}, {value: "-c"}, {value: value}}}, true
+		case name == "--command" || !strings.HasPrefix(word, "--") && strings.HasSuffix(word, "c"):
+			if index+1 >= len(words) || words[index+1].dynamic {
+				return nil, false
+			}
+			return [][]commandWord{{{value: "sh"}, {value: "-c"}, words[index+1]}}, true
+		case !joined && slices.Contains([]string{"-t", "-T", "-E", "-I", "-O", "-B", "-m", "-o", "--echo", "--log-in", "--log-out", "--log-io", "--log-timing", "--logging-format", "--output-limit"}, word):
+			index++
+		}
+		index++
+	}
+	if index+1 >= len(words) {
+		return nil, true
+	}
+	// The word at index is the output file.
+	return [][]commandWord{words[index+1:]}, allStatic(words[index+1:])
+}
+
+// gitLaunchedCommands returns the commands that Git itself hands to a shell.
+func gitLaunchedCommands(words []commandWord) ([][]commandWord, bool) {
+	invocation, resolved := gitSubcommandInvocation(invocationFromWords(words))
+	if !resolved || len(invocation.Words) < 3 {
+		return nil, true
+	}
+	arguments := invocation.Words[2:]
+	dynamic := invocation.DynamicWords[2:]
+	var commands [][]commandWord
+	complete := true
+	text := func(index int, value string) {
+		complete = complete && !dynamic[index]
+		commands = append(commands, []commandWord{{value: "sh"}, {value: "-c"}, {value: value}})
+	}
+	direct := func(from int) {
+		var command []commandWord
+		for index := from; index < len(arguments); index++ {
+			command = append(command, commandWord{value: arguments[index], dynamic: dynamic[index]})
+		}
+		if len(command) > 0 {
+			commands = append(commands, command)
+		}
+	}
+	switch invocation.Words[1] {
+	case "submodule":
+		if at := slices.Index(arguments, "foreach"); at >= 0 {
+			for at++; at < len(arguments) && strings.HasPrefix(arguments[at], "-"); at++ {
+			}
+			// One word is a shell text, several are a command with arguments.
+			if at == len(arguments)-1 {
+				text(at, arguments[at])
+			} else {
+				direct(at)
+			}
+		}
+	case "bisect":
+		if arguments[0] == "run" {
+			direct(1)
+		}
+	case "rebase":
+		for index, argument := range arguments {
+			if value, joined := strings.CutPrefix(argument, "--exec="); joined {
+				text(index, value)
+			} else if (argument == "-x" || argument == "--exec") && index+1 < len(arguments) {
+				text(index+1, arguments[index+1])
+			}
+		}
+	}
+	return commands, complete
 }

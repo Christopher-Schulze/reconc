@@ -166,7 +166,7 @@ func TestForbiddenShellCommandReasonExplainsUnanalyzableCommands(t *testing.T) {
 	}{
 		{
 			name:        "variable command word names the dynamic executable and the literal fix",
-			command:     `B=echo; $B hello`,
+			command:     `B=$(which echo); $B hello`,
 			wantPhrases: []string{"executable", "expansion", "literal"},
 		},
 		{
@@ -240,4 +240,57 @@ func assertPhrases(t *testing.T, reason string, phrases []string) {
 
 func forbiddenShellCommandReason(command string) string {
 	return forbiddenShellCommandReasonInRepo("", command)
+}
+
+func TestGitGuardReadsOptionsLikeGit(t *testing.T) {
+	for command, blocked := range map[string]bool{
+		"git clean -fdx -enode_modules":         true,
+		"git clean -fdx -e node_modules":        true,
+		"git clean -fd --exclude -n":            true,
+		"git clean -fd -- -n":                   true,
+		"git clean --dry-run --no-dry-run -f":   true,
+		"GIT clean -fdx":                        true,
+		"/usr/bin/git.exe reset --hard":         true,
+		"git reset --har":                       true,
+		"{git,clean,-fdx}":                      true,
+		"T=git; $T clean -fdx":                  true,
+		"echo clean -fdx | xargs git reset":     true,
+		"git submodule foreach git clean -fdx":  true,
+		"ionice -c3 git clean -fdx":             true,
+		"script -q /dev/null git reset --hard":  true,
+		"bash <<EOF\ngit clean -fdx\nEOF":       true,
+		"git clean -nfdx -e node_modules":       false,
+		"git clean --dry -fdx":                  false,
+		"git clean -n -- -x":                    false,
+		"git reset -- --hard":                   false,
+		"git reset HEAD~1":                      false,
+		"git submodule foreach git status":      false,
+		"bash scripts/run.sh \"$FILE\"":         false,
+		"exec > out.log 2>&1; make":             false,
+		"S=tools; $S/check":                     false,
+		"find . -name '*.go' | xargs grep -n x": false,
+		"ls | xargs -I{} sh -c 'echo {}'":       false,
+		"$TOOL status":                          true,
+		"$HOME/bin/x":                           true,
+	} {
+		if reason := forbiddenShellCommandReason(command); (reason != "") != blocked {
+			t.Errorf("%s: blocked %t, want %t (%s)", command, reason != "", blocked, reason)
+		}
+	}
+}
+
+func TestOperatorCommandsStayBlockedWhenIndirect(t *testing.T) {
+	for command, blocked := range map[string]bool{
+		"S=pause; reconc hook $S .":          true,
+		"reconc hook $X .":                   true,
+		"reconc $X pause .":                  true,
+		"reconc.exe hook pause .":            true,
+		"echo 'pause .' | xargs reconc hook": true,
+		"reconc check . --write \"$FILE\"":   false,
+		"reconc hook status .":               false,
+	} {
+		if reason := operatorOnlyCommandReason(command); (reason != "") != blocked {
+			t.Errorf("%s: blocked %t, want %t (%s)", command, reason != "", blocked, reason)
+		}
+	}
 }

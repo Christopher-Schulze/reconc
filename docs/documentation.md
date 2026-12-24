@@ -2448,8 +2448,12 @@ exists and is not a directory, following symlinks, and
 `-t`/`--target-directory`), `mv` destinations and sources, and the files
 `sed -i` rewrites. A relative target is resolved
 against the call's working directory (the tool input's `workdir` or `cwd`,
-else the payload `cwd`, else the policy root); after a `cd`, `pushd`, or
-`popd` in the same command only absolute targets are judged. Targets outside
+else the payload `cwd`, else the policy root), also after a leading literal
+`cd DIR &&`; after any other `cd`, `pushd`, or `popd` in the same command only
+absolute targets are judged. Braces are expanded, and an unquoted pattern such
+as `rm *.lock` stands for the files it matches at that moment. Commands started
+by `find -exec`, `xargs`, `flock`, or `git submodule foreach` count as well.
+Targets outside
 the repository, targets built from expansions, and writes by other programs
 are judged only after execution, from the recorded evidence and the Git status
 that Stop and `reconc ci` evaluate. A literal target is judged even when a
@@ -3920,9 +3924,10 @@ sequencing, boolean joins, or pipelines. Parsing is quote-aware: single-quoted
 text and shell comments stay literal, substitutions inside double quotes
 remain executable, leading redirections are skipped, and unquoted backslash-
 newline continuations are folded before matching. Common
-`env`/`sudo`/`doas`/`command`/`exec`/`nohup`/`nice`/`timeout`/`setsid`/`stdbuf`/`time`/`chroot`/`taskset`/`bwrap`/`unshare`/`nsenter`/`pkexec`/`busybox`/`systemd-run`
+`env`/`sudo`/`doas`/`command`/`exec`/`nohup`/`nice`/`ionice`/`timeout`/`setsid`/`stdbuf`/`time`/`chroot`/`taskset`/`caffeinate`/`arch`/`bwrap`/`unshare`/`nsenter`/`pkexec`/`busybox`/`systemd-run`
 wrappers plus `find -exec`/`-ok`/`-execdir`/`-okdir`, `xargs`, `flock`,
-`watch`, and GNU `parallel` command launchers are resolved when their option
+`watch`, `script`, GNU `parallel`, `git submodule foreach`, `git bisect run`, and
+`git rebase --exec` command launchers are resolved when their option
 grammar is statically known. An `env` that ends a wrapper chain without a
 command only prints the environment and is analyzed as its own complete
 invocation; every other wrapper without a command stays incomplete, because
@@ -3932,10 +3937,25 @@ static values are not treated as commands. Dispatcher modes whose executable
 cannot be identified, including `taskset -p`, `systemd-run --shell`,
 `busybox --list`, `parallel --pipe`, `parallel :::` before a command, unknown
 options, dynamic operands, and unsupported command strings evaluated by another
-shell, are incomplete. GNU
+shell, are incomplete.
+
+A shell called with a script file runs that file; the words behind it are its
+arguments and may be dynamic. A here-document or here-string for a shell is
+analyzed as its program. Text that a pipe sends to a shell (`... | sh`) and the
+content of script files are not visible before the command runs.
+
+An executable word may use a variable that the same command assigned before with
+a literal value: `S=tools; $S/check` is analyzed as `tools/check`. The value
+counts only where it is certain. An assignment inside a condition, loop,
+subshell, or background job, after a command that can fail, or as a prefix
+(`S=x $S`), a later `read`, `unset`, `eval`, `source`, or function, and a value
+with spaces or pattern characters leave the word dynamic, as do `$HOME/bin/x` and
+`$(which go)`. Brace expansion runs first, so `{git,clean,-fdx}` is `git clean`.
+
+GNU
 Parallel's static command template is reparsed through the bounded shell
 analyzer after outer quote removal; `--quote` preserves literal argument
-boundaries. Input appended by Parallel remains unknown command arguments,
+boundaries. Input appended by Parallel or `xargs` remains unknown command arguments,
 including when consumed by another shell or `eval`. Replacement expressions,
 custom replacement markers, and unsupported replacement modes fail closed.
 This includes replacement-shaped option values, whether supplied separately
@@ -3959,7 +3979,8 @@ admission. Mixed `all_of` command and non-command checks keep the positive-match
 pre-command trigger and retain non-command checks for completion. Recursion is
 bounded; unresolved dynamic executable names and exhausted nesting fail closed. The
 built-in destructive Git guard uses the same model for `git clean` and `git
-reset --hard`. It resolves literal inline, local, global, recursive, and
+reset --hard`. It reads options as Git does, including values, shortened names,
+and `--`, and finds the program in any letter case and with `.exe`. It resolves literal inline, local, global, recursive, and
 same-command `git config alias.*` definitions before admission. Alias values
 and invocation arguments are re-analyzed as executable shell input. Each
 cacheable command pre-decision captures one bounded, hermetic repository alias
@@ -3970,7 +3991,7 @@ per-alias inspection. Dynamic alias definitions, excessive
 alias recursion, inspection failures, and unknown Git subcommands fail closed
 instead of bypassing the destructive-command guard.
 
-Pre-decision cache version 5 derives one deterministic dependency plan from the
+Pre-decision cache version 6 derives one deterministic dependency plan from the
 exact immutable runtime-plan index, normalized inputs, scope, trigger, template
 captures, and pre-command or pre-write phase used by the live evaluation. A
 route with no indexed rules still validates all read/write paths, write epochs,

@@ -15,7 +15,9 @@ const maxCommandWriteTargetDepth = 16
 // literalCommandWritePaths returns the repository files a shell command
 // writes through literal targets, as absolute paths, so write policy judges
 // them before the command runs. A relative target is resolved against the
-// call's working directory and dropped after a `cd`; targets outside the
+// call's working directory, also after a leading literal `cd DIR &&`, and
+// dropped after any other `cd`; a pattern names the files it matches now;
+// targets outside the
 // repository and dynamic targets keep their after-execution enforcement. A
 // copy-like write inside a destination counts unless that destination exists
 // and is not a directory: a regular file destination is written itself, and no
@@ -24,8 +26,18 @@ func literalCommandWritePaths(root string, payload *HookPayload) []string {
 	if payload == nil || !payload.IsCommandTool() {
 		return nil
 	}
-	targets := shellcommand.LiteralWriteTargets(payload.Command(), maxCommandWriteTargetDepth)
-	base := commandWorkingDirectory(root, payload)
+	base, command := commandWorkingDirectory(root, payload), payload.Command()
+	for {
+		directory, rest, moved := cutLeadingDirectory(strings.TrimSpace(command))
+		if !moved {
+			break
+		}
+		if !filepath.IsAbs(directory) {
+			directory = filepath.Join(base, directory)
+		}
+		base, command = directory, rest
+	}
+	targets := shellcommand.LiteralWriteTargets(command, maxCommandWriteTargetDepth)
 	absolute := func(target string) (string, bool) {
 		if filepath.IsAbs(target) {
 			return target, true
@@ -36,6 +48,16 @@ func literalCommandWritePaths(root string, payload *HookPayload) []string {
 	for _, target := range targets.Paths {
 		if path, ok := absolute(target); ok {
 			candidates = append(candidates, path)
+		}
+	}
+	for _, pattern := range targets.Patterns {
+		path, ok := absolute(pattern)
+		if !ok {
+			continue
+		}
+		// The shell passes a pattern without a match on as it is.
+		if matches, err := filepath.Glob(path); err == nil && len(matches) > 0 {
+			candidates = append(candidates, matches...)
 		}
 	}
 	for _, entry := range targets.DirectoryEntries {
@@ -67,9 +89,16 @@ func literalCommandWritePaths(root string, payload *HookPayload) []string {
 // inside the repository, or the repository root.
 func commandWorkingDirectory(root string, payload *HookPayload) string {
 	candidates := []string{}
+	base, _ := payload.Raw["cwd"].(string)
+	if !filepath.IsAbs(base) {
+		base = root
+	}
 	if payload.ToolInput != nil {
 		for _, key := range []string{"workdir", "cwd"} {
 			if value, _ := payload.ToolInput[key].(string); value != "" {
+				if !filepath.IsAbs(value) {
+					value = filepath.Join(base, value)
+				}
 				candidates = append(candidates, value)
 			}
 		}

@@ -103,7 +103,14 @@ func TestLiteralCommandWritePathsResolveDirectoryEntriesAtTheirDestination(t *te
 		{"cp a b dir", []string{abs("dir"), abs("dir/a"), abs("dir/b")}},
 		{"cp a new", []string{abs("new"), abs("new/a")}},
 		{"cp -t dir a", []string{abs("dir/a")}},
-		{"cd dir && cp a file.txt", nil},
+		{"cd dir && cp a file.txt", []string{abs("dir/file.txt"), abs("dir/file.txt/a")}},
+		{"cd dir && cd .. && rm file.txt", []string{abs("file.txt")}},
+		{"cd dir; rm file.txt", nil},
+		{"cd dir && cd \"$X\" && rm file.txt", nil},
+		{"rm fi*.txt", []string{abs("file.txt")}},
+		{"rm dir/*", []string{abs("dir/kept.txt")}},
+		{"rm 'fi*.txt'", []string{abs("fi*.txt")}},
+		{"rm none*", nil},
 	} {
 		payload, err := ParsePayload(preToolUsePayload(t, "Bash", map[string]interface{}{"command": test.command}))
 		if err != nil {
@@ -115,6 +122,26 @@ func TestLiteralCommandWritePathsResolveDirectoryEntriesAtTheirDestination(t *te
 		}
 		if !slices.Equal(got, test.want) {
 			t.Fatalf("%s: paths = %v, want %v", test.command, got, test.want)
+		}
+	}
+}
+
+func TestRelativeWorkingDirectoryOfTheHostCounts(t *testing.T) {
+	root, err := ResolveRepoRoot(setupStopBenchmarkRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixtureFile(t, filepath.Join(root, "sub", "deep", "a.txt"), "a\n")
+	for _, test := range []struct{ cwd, workdir, want string }{
+		{"", "sub", "sub/x"},
+		{filepath.Join(root, "sub"), "deep", "sub/deep/x"},
+		{filepath.Join(root, "sub"), "", "sub/x"},
+		{filepath.Join(root, "sub"), filepath.Join(root, "sub", "deep"), "sub/deep/x"},
+		{"", "", "x"},
+	} {
+		payload := &HookPayload{ToolName: "Bash", ToolInput: map[string]interface{}{"command": "echo a > x", "workdir": test.workdir}, Raw: map[string]interface{}{"cwd": test.cwd}}
+		if got := literalCommandWritePaths(root, payload); !slices.Equal(got, []string{filepath.Join(root, test.want)}) {
+			t.Errorf("cwd %q and workdir %q: %v, want %s", test.cwd, test.workdir, got, test.want)
 		}
 	}
 }

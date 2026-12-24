@@ -84,7 +84,7 @@ func isLockfileRepairInvocation(repoRoot string, words []string) bool {
 // bare `reconc refresh` was refused identically to a path-qualified binary.
 func isReconcExecutable(token string) bool {
 	base := filepath.Base(strings.TrimSpace(strings.Trim(token, `"'`)))
-	if base == "reconc" {
+	if base == "reconc" || strings.EqualFold(base, "reconc.exe") {
 		return true
 	}
 	if !strings.HasPrefix(base, "reconc-") {

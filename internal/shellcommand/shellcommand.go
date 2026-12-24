@@ -5,10 +5,12 @@
 package shellcommand
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 )
 
@@ -461,7 +463,10 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 	if err != nil {
 		return nil, IncompleteUnparsable
 	}
+	known := literalVariables(file)
+	bodies := shellInput(file)
 	result := make([]Invocation, 0, 4)
+	environmentChanged := false
 	incomplete := IncompleteNone
 	// note records the first cause reached; later causes never overwrite it so
 	// the reported reason stays stable across runs.
@@ -496,11 +501,17 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 				return false
 			}
 		}
+		if _, declares := node.(*syntax.DeclClause); declares {
+			environmentChanged = true
+		}
 		call, ok := node.(*syntax.CallExpr)
+		if ok && len(call.Args) == 0 && len(call.Assigns) > 0 {
+			environmentChanged = true
+		}
 		if !ok || nestingDepth > maxDepth || len(call.Args) == 0 {
 			return true
 		}
-		words := commandWords(call.Args)
+		words := commandWords(call.Args, known.at(call))
 		effective, wrapped, resolved := effectiveWords(words)
 		if !resolved || len(effective) == 0 || effective[0].dynamic {
 			note(IncompleteDynamicCommand)
@@ -510,7 +521,7 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 		if !wrapped {
 			invocation.Source = wordsSource(words)
 		}
-		invocation.EnvironmentChanged = len(call.Assigns) > 0 || wrapperWordsInclude(words[:len(words)-len(effective)], "env")
+		invocation.EnvironmentChanged = environmentChanged || len(call.Assigns) > 0 || wrapperWordsInclude(words[:len(words)-len(effective)], "env")
 		result = append(result, invocation)
 
 		nestedCommand, nestedResolved := nestedCommandString(effective)
@@ -518,6 +529,10 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int) ([]I
 			note(IncompleteDynamicCommand)
 		} else if nestedCommand != "" {
 			nestedInvocations, nestedReason := invocationsAt(state, nestedCommand, maxDepth, nestingDepth+1)
+			result = append(result, nestedInvocations...)
+			note(nestedReason)
+		} else if body := bodies[call]; body != "" && readsShellInput(effective) {
+			nestedInvocations, nestedReason := invocationsAt(state, body, maxDepth, nestingDepth+1)
 			result = append(result, nestedInvocations...)
 			note(nestedReason)
 		}
@@ -559,6 +574,9 @@ type commandWord struct {
 	// remain here when they were literal data passed to eval.
 	value   string
 	dynamic bool
+	// glob is true when unquoted pattern characters let the shell put file
+	// names in place of the word.
+	glob bool
 }
 
 func shellNestingNode(node syntax.Node) bool {
@@ -570,20 +588,75 @@ func shellNestingNode(node syntax.Node) bool {
 	}
 }
 
-func commandWords(words []*syntax.Word) []commandWord {
+// commandWords resolves the words of one command. values holds the variables
+// whose value is certain at this place.
+func commandWords(words []*syntax.Word, values map[string]string) []commandWord {
 	result := make([]commandWord, 0, len(words))
 	for _, word := range words {
-		value, static := staticWordParts(word.Parts)
-		if !static {
-			value = renderedWord(word)
+		expanded, bounded := braceWords(word)
+		for _, word := range expanded {
+			value, static := staticWordPartsIn(word.Parts, false, values)
+			if static = static && bounded; !static {
+				value = renderedWord(word)
+			}
+			result = append(result, commandWord{value: value, dynamic: !static, glob: hasPattern(word.Parts)})
 		}
-		result = append(result, commandWord{value: value, dynamic: !static})
 	}
 	return result
 }
 
+// braceWords performs brace expansion, which happens before every other one:
+// `{rm,-rf,x}` is the command rm. An expansion that could become large is left
+// alone and reported as unbounded.
+func braceWords(word *syntax.Word) ([]*syntax.Word, bool) {
+	text := ""
+	for _, part := range word.Parts {
+		if literal, isLiteral := part.(*syntax.Lit); isLiteral {
+			text += literal.Value
+		}
+	}
+	if !strings.Contains(text, "{") {
+		return []*syntax.Word{word}, true
+	}
+	// The parsed tree is shared, so the split works on a copy.
+	split := &syntax.Word{Parts: slices.Clone(word.Parts)}
+	if !syntax.SplitBraces(split) {
+		return []*syntax.Word{word}, true
+	}
+	if strings.Count(text, "{") > 3 || strings.Count(text, ",") > 32 || strings.Contains(text, "..") {
+		return []*syntax.Word{word}, false
+	}
+	return expand.Braces(split), true
+}
+
+// hasPattern reports unquoted `*`, `?`, or a complete `[...]`.
+func hasPattern(parts []syntax.WordPart) bool {
+	for _, part := range parts {
+		literal, isLiteral := part.(*syntax.Lit)
+		if !isLiteral {
+			continue
+		}
+		open := false
+		for index := 0; index < len(literal.Value); index++ {
+			switch literal.Value[index] {
+			case '\\':
+				index++
+			case '*', '?':
+				return true
+			case '[':
+				open = true
+			case ']':
+				if open {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func staticWordParts(parts []syntax.WordPart) (string, bool) {
-	return staticWordPartsIn(parts, false)
+	return staticWordPartsIn(parts, false, nil)
 }
 
 // staticWordPartsIn resolves a word to the literal string the shell would pass
@@ -592,7 +665,7 @@ func staticWordParts(parts []syntax.WordPart) (string, bool) {
 // escape is the documented way to bypass an alias, agents emit it, and a
 // matcher that compares the unresolved text would let it through a
 // forbid_command rule.
-func staticWordPartsIn(parts []syntax.WordPart, insideDoubleQuotes bool) (string, bool) {
+func staticWordPartsIn(parts []syntax.WordPart, insideDoubleQuotes bool, values map[string]string) (string, bool) {
 	var value strings.Builder
 	for _, part := range parts {
 		switch typed := part.(type) {
@@ -608,11 +681,17 @@ func staticWordPartsIn(parts []syntax.WordPart, insideDoubleQuotes bool) (string
 			}
 			value.WriteString(typed.Value)
 		case *syntax.DblQuoted:
-			inside, static := staticWordPartsIn(typed.Parts, true)
+			inside, static := staticWordPartsIn(typed.Parts, true, values)
 			if !static {
 				return "", false
 			}
 			value.WriteString(inside)
+		case *syntax.ParamExp:
+			assigned, known := literalParameter(typed, values)
+			if !known {
+				return "", false
+			}
+			value.WriteString(assigned)
 		default:
 			return "", false
 		}
@@ -782,7 +861,7 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 	wrapped := false
 	last := -1
 	for index < len(words) {
-		if words[index].dynamic {
+		if words[index].dynamic || words[index].glob {
 			return nil, wrapped, false
 		}
 		last = index
@@ -834,7 +913,7 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 		case "rtk":
 			index++
 			wrapped = true
-		case "nice":
+		case "nice", "gnice":
 			index++
 			wrapped = true
 			var resolved bool
@@ -842,7 +921,7 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 			if !resolved {
 				return nil, wrapped, false
 			}
-		case "timeout":
+		case "timeout", "gtimeout":
 			index++
 			wrapped = true
 			var resolved bool
@@ -858,7 +937,7 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 			if !resolved {
 				return nil, wrapped, false
 			}
-		case "stdbuf":
+		case "stdbuf", "gstdbuf":
 			index++
 			wrapped = true
 			var resolved bool
@@ -871,6 +950,15 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 			wrapped = true
 			var resolved bool
 			index, resolved = skipTimeOptions(words, index)
+			if !resolved {
+				return nil, wrapped, false
+			}
+		case "caffeinate", "ionice", "arch":
+			classify := map[string]func(string) (int, bool){"caffeinate": classifyCaffeinateOption, "ionice": classifyIoniceOption, "arch": classifyArchOption}[baseName(words[index].value)]
+			index++
+			wrapped = true
+			var resolved bool
+			index, resolved = skipDispatcherOptions(words, index, classify)
 			if !resolved {
 				return nil, wrapped, false
 			}
@@ -942,7 +1030,8 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 			return words[index:], wrapped, true
 		}
 	}
-	if last >= 0 && baseName(words[last].value) == "env" {
+	if last >= 0 && (baseName(words[last].value) == "env" || words[last].value == "exec" && last == len(words)-1) {
+		// `exec >log` only moves the output of the shell itself.
 		return words[last:], last > 0, true
 	}
 	return nil, wrapped, true
@@ -1235,22 +1324,106 @@ func skipChrootOptions(words []commandWord, index int) (int, bool) {
 	return index + 1, true
 }
 
+// shellCommandArgument returns the program text of a shell's -c option. The
+// first word that is no option ends the options: it is that text after -c and a
+// script file otherwise, and everything behind it is data of the program.
 func shellCommandArgument(words []commandWord) (string, bool) {
-	for index, word := range words {
-		if word.dynamic {
-			return "", false
-		}
-		if word.value == "-c" || word.value == "-lc" || (strings.HasPrefix(word.value, "-") && !strings.HasPrefix(word.value, "--") && strings.Contains(word.value, "c")) {
-			if index+1 < len(words) {
-				if words[index+1].dynamic {
-					return "", false
-				}
-				return words[index+1].value, true
-			}
-			return "", false
-		}
+	index, isCommand, known := skipShellOptions(words)
+	switch {
+	case !known:
+		return "", false
+	case index >= len(words):
+		return "", !isCommand
+	case words[index].dynamic:
+		return "", false
+	case isCommand:
+		return words[index].value, true
 	}
 	return "", true
+}
+
+func skipShellOptions(words []commandWord) (index int, isCommand, known bool) {
+	for index < len(words) {
+		word := words[index]
+		if word.dynamic {
+			// After -c it is the program text, before it perhaps an option.
+			return index, isCommand, isCommand
+		}
+		switch text := word.value; {
+		case text == "--" || text == "-":
+			return index + 1, isCommand, true
+		case text == "--command":
+			isCommand = true
+		case text == "--rcfile" || text == "--init-file":
+			index++
+		case strings.HasPrefix(text, "--"):
+		case len(text) > 1 && (text[0] == '-' || text[0] == '+'):
+			for _, letter := range text[1:] {
+				if letter == 'c' && text[0] == '-' {
+					isCommand = true
+				}
+				if letter == 'o' || letter == 'O' {
+					index++
+				}
+			}
+		default:
+			return index, isCommand, true
+		}
+		index++
+	}
+	return min(index, len(words)), isCommand, true
+}
+
+// readsShellInput reports a shell that takes its program from standard input.
+func readsShellInput(words []commandWord) bool {
+	if !isShell(words[0].value) {
+		return false
+	}
+	index, isCommand, known := skipShellOptions(words[1:])
+	if !known || isCommand {
+		return false
+	}
+	for _, word := range words[1 : 1+index] {
+		if strings.HasPrefix(word.value, "-") && !strings.HasPrefix(word.value, "--") && strings.Contains(word.value, "s") {
+			return true
+		}
+	}
+	return index >= len(words)-1
+}
+
+// shellInput maps a command to the text of its here-document or here-string.
+func shellInput(file *syntax.File) map[*syntax.CallExpr]string {
+	var bodies map[*syntax.CallExpr]string
+	syntax.Walk(file, func(node syntax.Node) bool {
+		statement, isStatement := node.(*syntax.Stmt)
+		if !isStatement {
+			return true
+		}
+		call, isCall := statement.Cmd.(*syntax.CallExpr)
+		if !isCall {
+			return true
+		}
+		for _, redirect := range statement.Redirs {
+			body := ""
+			switch {
+			case redirect.Hdoc != nil:
+				body = renderedWord(redirect.Hdoc)
+			case redirect.Op == syntax.WordHdoc && redirect.Word != nil:
+				text, static := staticWordParts(redirect.Word.Parts)
+				if body = text; !static {
+					body = strings.Trim(renderedWord(redirect.Word), `"`)
+				}
+			default:
+				continue
+			}
+			if bodies == nil {
+				bodies = map[*syntax.CallExpr]string{}
+			}
+			bodies[call] = body
+		}
+		return true
+	})
+	return bodies
 }
 
 func launcherCommands(words []commandWord) ([][]commandWord, bool) {
@@ -1292,9 +1465,17 @@ func launcherCommands(words []commandWord) ([][]commandWord, bool) {
 	case "xargs":
 		command, complete := xargsCommand(words[1:])
 		if len(command) > 0 {
+			if !xargsReplaces(words[1 : len(words)-len(command)]) {
+				// What arrives on standard input becomes further arguments.
+				command = append(slices.Clone(command), commandWord{value: `"$@"`, dynamic: true})
+			}
 			return [][]commandWord{command}, complete
 		}
 		return nil, complete
+	case "script":
+		return scriptCommand(words[1:])
+	case "git", "git.exe":
+		return gitLaunchedCommands(words)
 	case "flock":
 		command, complete := flockCommand(words[1:])
 		if len(command) > 0 {
@@ -1436,6 +1617,14 @@ func xargsCommand(words []commandWord) ([]commandWord, bool) {
 	return nil, true
 }
 
+// xargsReplaces reports an option that puts the input in place of a token
+// instead of behind the last argument.
+func xargsReplaces(options []commandWord) bool {
+	return slices.ContainsFunc(options, func(word commandWord) bool {
+		return strings.HasPrefix(word.value, "--replace") || len(word.value) > 1 && word.value[0] == '-' && word.value[1] != '-' && strings.ContainsAny(word.value, "IJi")
+	})
+}
+
 // xargsLongOptions maps each GNU long option to whether it takes a value.
 var xargsLongOptions = map[string]bool{
 	"--arg-file": true, "--delimiter": true, "--eof": true, "--max-args": true,
@@ -1514,7 +1703,7 @@ func dedupe(invocations []Invocation) []Invocation {
 				dynamicKey.WriteByte('0')
 			}
 		}
-		key := invocation.Source + "\x00" + strings.Join(invocation.Words, "\x00") + "\x00" + dynamicKey.String()
+		key := strconv.FormatBool(invocation.EnvironmentChanged) + invocation.Source + "\x00" + strings.Join(invocation.Words, "\x00") + "\x00" + dynamicKey.String()
 		if _, ok := seen[key]; ok {
 			continue
 		}

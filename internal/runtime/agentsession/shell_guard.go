@@ -73,7 +73,7 @@ func forbiddenGitInvocationReason(repoRoot string, invocation shellcommand.Invoc
 			return "reconc blocked destructive git clean before execution. Use a dry-run (`git clean -nd`) and get explicit user approval before deleting untracked files."
 		}
 	case "reset":
-		if hasArg(args, "--hard") || anyDynamicWord(dynamicArgs) {
+		if hasGitHardReset(args) || anyDynamicWord(dynamicArgs) {
 			return "reconc blocked git reset --hard or dynamically configured git reset before execution. Preserve user work and use literal non-destructive reset arguments, or ask for explicit approval before hard-resetting tracked changes."
 		}
 	case "config":
@@ -370,7 +370,7 @@ func shellQuote(value string) string {
 func unanalyzableShellCommandReason(incomplete shellcommand.IncompleteReason) string {
 	switch incomplete {
 	case shellcommand.IncompleteDynamicCommand:
-		return "reconc blocked a shell command whose executable comes from an expansion or substitution, so the binary that would run cannot be identified before it runs. Write the command name as a literal word (`git status`, not `$TOOL status`); dynamic arguments are fine."
+		return "reconc blocked a shell command whose executable comes from an expansion or substitution, so the binary that would run cannot be identified before it runs. Write the command name as a literal word (`git status`, not `$TOOL status`), or assign a literal value first in the same command (`S=tools; $S/check`); dynamic arguments are fine."
 	case shellcommand.IncompleteNestingDepth:
 		return fmt.Sprintf("reconc blocked a shell command nested deeper than %d levels of subshells, substitutions, or `sh -c` bodies. Flatten it or run the inner commands as separate calls.", maxShellGuardDepth)
 	case shellcommand.IncompleteTooLarge:
@@ -385,8 +385,10 @@ func unanalyzableShellCommandReason(incomplete shellcommand.IncompleteReason) st
 const maxShellGuardDepth = 16
 
 func isGitToken(token string) bool {
-	token = strings.TrimSpace(token)
-	return token == "git" || strings.HasSuffix(token, "/git")
+	// macOS and Windows find the program in any case.
+	token = strings.ToLower(strings.TrimSpace(token))
+	token = strings.TrimSuffix(token[strings.LastIndexByte(token, '/')+1:], ".exe")
+	return token == "git"
 }
 
 func gitSubcommandIndex(tokens []string, start int) int {
@@ -410,21 +412,45 @@ func gitSubcommandIndex(tokens []string, start int) int {
 	return -1
 }
 
+// hasGitCleanDryRun reads the options as Git does: -e takes a value, `--` ends
+// them, and a long option may be shortened.
 func hasGitCleanDryRun(args []string) bool {
-	for _, arg := range args {
-		if arg == "--dry-run" {
-			return true
-		}
-		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.Contains(arg, "n") {
-			return true
+	dryRun := false
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		switch {
+		case arg == "--":
+			return dryRun
+		case arg == "--exclude":
+			index++
+		case strings.HasPrefix(arg, "--"):
+			if len(arg) > 2 && strings.HasPrefix("--dry-run", arg) {
+				dryRun = true
+			} else if len(arg) > 5 && strings.HasPrefix("--no-dry-run", arg) {
+				dryRun = false
+			}
+		case strings.HasPrefix(arg, "-"):
+			for position, letter := range arg[1:] {
+				if letter == 'e' {
+					if position == len(arg)-2 {
+						index++
+					}
+					break
+				}
+				dryRun = dryRun || letter == 'n'
+			}
 		}
 	}
-	return false
+	return dryRun
 }
 
-func hasArg(args []string, want string) bool {
+// hasGitHardReset accepts every spelling Git completes to --hard.
+func hasGitHardReset(args []string) bool {
 	for _, arg := range args {
-		if arg == want {
+		if arg == "--" {
+			return false
+		}
+		if len(arg) > 3 && strings.HasPrefix("--hard", arg) {
 			return true
 		}
 	}
