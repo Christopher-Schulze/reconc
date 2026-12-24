@@ -1047,7 +1047,9 @@ artifacts, strips exact marker-owned blocks while preserving every outside
 byte, and never deletes user-owned policy, docs, TASKs, or unrelated files
 merely because an older private receipt once created them. Drift blocks the
 normal mutation set and emits hash-addressed review candidates. The private
-receipt may remove only its own exact lifecycle records. Every removal target
+receipt may remove only its own exact lifecycle records. Settings of an agent
+that also hold other entries stay, without the entries of Reconc: left behind,
+they would call the removed wrapper. Every removal target
 retains its validated file identity and bytes through an immediate
 pre-removal recheck; replacement, symlink, type, or content drift fails closed
 and multi-target rollback preserves the replacement.
@@ -1066,7 +1068,7 @@ Planning reads the portable receipt, current owned bytes, managed blocks,
 generated policy lock, optional Git snapshot, and immutable packs embedded in
 the running binary. It publishes no repository, Git object-database, or
 persistent Reconc state unless `--output` is supplied. Ambient `GIT_*`
-variables are removed, system and global Git config are disabled, repository
+variables are removed, repository
 hooks and filesystem monitors are overridden, optional locks are forbidden,
 and `git write-tree` uses a private temporary object database with the
 repository object database as a read-only alternate. Repository-local identity
@@ -1077,7 +1079,10 @@ reports current and target policy/harness pack identities and classifies every p
 repository write unless `--output` is supplied.
 
 Every product, hook-inspection, harness-build, and publication-audit Git
-subprocess uses the shared Git execution boundary. Context cancellation kills
+subprocess uses the shared Git execution boundary. It reads the configuration of
+the user as their own Git does, because that decides which files are ignored,
+how content is converted, and which directories are trusted. Only a question
+about the configuration itself, such as an alias, sees the repository alone. Context cancellation kills
 the Unix process group or the Windows child immediately. When a Git child has
 ended while another process still holds its output, Reconc waits for the end of
 that output for at most two seconds and then closes its pipes, so a descendant
@@ -1742,18 +1747,26 @@ its version and digest into the plan and receipt, and requires no toolkit copy.
 
 A new policy requires the repository's own tests. Init derives the command from
 the manifests (`go.mod`, `Cargo.toml`, a real `test` script in `package.json`
-with the package manager of its lockfile, a pytest configuration, a Gradle or
-Maven wrapper, a .NET project, `mix.exs`, `build.zig`, a Composer test script,
-or as a last resort the `test` target of a `Makefile`) and writes the rule
+with the package manager of its lockfile, pytest by configuration or by its test
+files, `unittest`, Django, Gradle, Maven, sbt, a .NET project, `mix.exs`,
+`build.zig`, `Package.swift` with tests, Dart and Flutter, a Deno `test` task, a
+Composer test script, PHPUnit, Pest, RSpec, Rails, Rake, or as a last resort the
+`test` or `check` target of a `Makefile` or the `test` task of `just` or `task`)
+and writes the rule
 `tests-before-done`: `require_command_success`, `mode: block`, triggered by
 sources, tests, and dependency manifests, never by documentation. Several
 stacks get one rule each; modules without a root module get rules scoped to
 their directory, unless a [workspace](#tests-of-dependent-packages) joins them.
 Go modules below a root module get their own rules too, because `go test ./...`
 does not reach them; other nested packages with tests are named. Modules in
-`testdata`, `fixtures`, `examples`, and `vendor` are input, not projects. Missing
-or ambiguous evidence installs no rule and names the reason; `reconc init --tests
-"COMMAND"` then adds it to the policy and leaves every other line as it is. Init
+`testdata`, `fixtures`, `examples`, and `vendor` are input, not projects, and a
+linked worktree, a submodule, or a nested clone belongs to another checkout. In a
+repository too large to inspect completely, init reads the root and its direct
+subdirectories. Missing or ambiguous evidence installs no rule and names the
+reason and a likely command; `reconc init --tests
+"COMMAND"` then adds it to the policy and leaves every other line as it is. A
+named command covers all sources, because detection does not know every language.
+A runner that the test script or the `make` recipe consists of counts like it. Init
 never runs the tests and never changes an existing policy otherwise. The adapter
 scripts that Reconc generates for OpenCode, Kilo Code, Oh My Pi, and Pi trigger no
 test rule. Once
@@ -2799,9 +2812,13 @@ events for every merge. Evidence and TASK control files are limited to 4 MiB.
 An oversized or boundary-escaping input fails closed before evaluation.
 
 The managed target-repository block uses these exact rules. It ignores mutable
-runtime state while explicitly re-including `.reconc/install.lock.json` and
-`.reconc/policy.lock.json`:
+runtime state while explicitly re-including `.reconc/install.lock.json`,
+`.reconc/policy.lock.json`, and the hook wrapper, which every clone needs even
+when the repository ignores each `bin` directory. Init names any other file of
+the setup that Git ignores:
 
+- `!/tools/reconc/bin/`
+- `!/tools/reconc/bin/hook`
 - `/tools/reconc/dist/`
 - `/tools/reconc/bin/hook-target`
 - `.reconc/*`
@@ -3210,7 +3227,10 @@ referenced evidence. They are removed only together with their state file, in
 the same pass and under its session lease. Unreferenced objects and
 directories remain subject to the class and total budgets.
 Worktree receipts and pending start observations share the `worktree-proofs`
-class: at most 64 files, 4 MiB, and 24 hours, oldest first.
+class: at most 64 files, 4 MiB, and 24 hours. The oldest go first, but the last
+receipt of each command stays until it expires, so a frequent command never
+removes the proof of a rare one. A session that stored twice as much is brought
+back to these limits at once.
 Challenge receipts form the `challenge-receipts` class: at most 64 files,
 4 MiB, and 24 hours. Copies that a killed challenge left in `challenge-copies`
 are removed by every retention pass unless a running challenge holds their lock.
@@ -3376,8 +3396,8 @@ documentation evidence explicit.
 | Stack-neutral `agent` and `docs-sync` | Required context reads and explicit coupling between public behavior and repository-owned documentation. |
 
 Static command conflict analysis follows evaluator semantics:
-`require_command` accepts any configured command. A `forbid_command` pair is
-reported only when their exact trigger scopes overlap and that single forbid
+`require_command` and `require_command_success` accept any configured command. A
+`forbid_command` pair is reported only when their exact trigger scopes overlap and that single forbid
 rule blocks every required alternative. A partial overlap is satisfiable and
 is not reported as a contradiction. This analysis is deliberately conservative:
 it compares exact top-level rule targets and does not recursively prove
@@ -3413,21 +3433,23 @@ does not rewrite quoted or escaped data, argument values, backticks, or
 `$(...)` command substitutions. Session write epochs recorded under
 absolute payload paths are aliased to repo-relative spellings during `ci`, so
 the `require_command_success` write-epoch freshness contract binds instead of
-silently reading zero. In `ci --staged`, `require_command_success` violations
-name the exact index-bound remediation (`reconc exec <repo> --staged --shell
--- '<command>'`) because the staged gate accepts only index-bound proofs,
-never session command history. Persisted staged decisions retain this evidence
-scope in their executable Next action. The staged gate also requires readable Git status
-and a worktree matching the index, with no unstaged or untracked changes, so live
-content checks evaluate the same
-contents as the staged candidate. Its write paths are that candidate's dirty
-paths, read from the same status snapshot its fingerprint binds, never from a
+silently reading zero. The staged gate judges a worktree that equals the index,
+so live content checks evaluate the same contents as the staged candidate, and a
+run that is bound to the present content proves the commit: nobody has to repeat
+the tests to commit. Command history without such a binding never does.
+Violations name `reconc exec <repo> --staged --shell -- '<command>'`, and
+persisted staged decisions retain it in their executable Next action. The gate
+needs a readable Git status. When unstaged or untracked changes remain, it passes
+only if no rule asks anything about the staged paths; otherwise it names the rule
+and the files that are not staged. Its write paths are the staged changes, read
+from the same status snapshot its fingerprint binds, never from a
 second Git call that could observe another index. Loading index-bound proofs
 lists the receipts first and captures HEAD and the index tree (whose
 `write-tree` takes `index.lock`) only when a receipt exists, and `reconc exec
 --staged` confirms its candidate once after publishing a proof instead of
-capturing it again before and after. Partial staging therefore blocks until the
-worktree matches the intended index. Range CI retains its worktree semantics.
+capturing it again before and after. Range CI reads files from the worktree, but
+it judges recorded runs for the commit it is asked about: a run on uncommitted
+content or on another branch proves nothing for it.
 A `require_command_success` rule accepts the expected command as written, with
 trailing redirects, and with arguments that leave out no test of a known test
 runner: `go test -v -race ./...` satisfies `go test ./...`. Reconc keeps one list
@@ -3443,7 +3465,9 @@ inside the chain when the rule names that directory. A command after `;`, before
 `||`, in the background, or in a pipe never counts this way, and neither does
 one after a shell builtin that can change what runs or what is reported, such
 as `trap`, `set`, `hash`, or `export`. Files that the chain changes count as
-changed during the run.
+changed during the run. A variable such as `CI` in front of the command and the
+activation of `.venv` or `venv` change nothing about it. A failed chain does not
+tell which command failed, so it ends only an earlier success of the same chain.
 
 The command kinds accept an additive `command_match: prefix` opt-in that also
 matches a recorded command extending an expected command at a token boundary
@@ -3465,11 +3489,15 @@ order of events. Reconc observes the work state before and after the command:
 the HEAD commit plus the identity of every path that differs from it, including
 untracked files that are not ignored. An identity covers the raw bytes, the
 owner's executable bit, a symlink's target, and a submodule's commit with the
-content of its changed files.
+content of its changed files. An untracked nested repository counts like a
+submodule. A path that Git names stands for itself: a changed symbolic link is
+the link and never its target. Because Git names a submodule as one path, a rule
+covers it when one of its patterns can match below it.
 
 - **When it is observed.** At PreToolUse and PostToolUse for a command the
   compiled policy expects, and at process start and end for `reconc exec`. The
-  two events are paired by the host's tool-use ID, or by the command text when
+  two events are paired by the host's tool-use ID, also when a command proxy
+  rewrote the command between them, or by the command text when
   the host sends none. Each observation is one Git status; other commands
   start no Git process for it.
 - **When it is valid.** No path under the rule's `when_paths` may differ from
@@ -3480,21 +3508,23 @@ content of its changed files.
 - **Changes during the run.** A path that changed between start and end is not
   proven, and the violation names at most eight such paths. A command that
   writes there itself needs its output ignored or moved, and the violation says so.
-- **Which result decides.** The latest ended run of a command whose content is
-  still current, by the time it ended, whether the session, a receipt, or a
+- **Which result decides.** The latest ended run of the same tests, however they
+  were spelled, whose content is still current, by the time it ended, whether the session, a receipt, or a
   staged proof holds it. A failure on the current content ends an earlier success until
   the command passes again. A failure on content that has since changed has no
   effect, so an exact revert to tested content counts again.
 - **Where it lives.** A receipt in the private project state directory
   `worktree-proofs`, for 24 hours. It belongs to the repository content, so a
   new session, an ended session, and `reconc exec` without a session all work.
-  Its digest, filename, repository, size, and age are checked on every load.
+  Work that a Stop passed stays judged after its receipt has expired, until
+  anything changes. Its digest, filename, repository, size, and age are checked on every load.
 - **Where it applies.** The Stop hook and `reconc done`. A receipt never lets
   another session's command violate a `forbid_command` rule, and policy scripts
   see only receipts whose whole content is unchanged.
 
 Outside Git, without a pre-event, with more than 4,096 changed paths or 2 MB of
-them, or when an observation fails, the write epoch decides: a success is stale
+them, with a changed file above 64 MB, or when an observation fails, the write
+epoch decides: a success is stale
 once a later matching write is recorded. A failed observation never blocks the
 command, and a violation names the limit and what to do about it.
 Comparison spans the commits of the newest receipts, at most four besides HEAD
@@ -3935,11 +3965,14 @@ a result can be bound to, every changed file that is newer than that time belong
 to the session.
 
 **Commits.** A commit does not replace a test. A write the session recorded and
-then committed without a passing Stop still triggers `require_command_success`.
+then committed without a passing Stop still triggers `require_command_success`,
+and so does a change that no tool reported when the reflog shows that it was
+committed in this checkout since the session began.
 A test of the committed content satisfies it. Other rule kinds do not look at
 committed paths; the commit gate and range CI cover them. Commits pulled or
 merged from elsewhere are not session changes unless a recorded write touches
-the same path.
+the same path. A session whose committed work was never judged keeps its state
+when it ends.
 
 Without a stored starting point, for example outside Git, a session answers for
 its recorded writes. A project that the enclosing Git checkout ignores counts as
@@ -5887,7 +5920,10 @@ The DSH worker admits at most 512 active/queued calls and 128 MiB of serialized
 request data in total. The single-frame limit is 64 MiB plus 64 KiB of envelope
 space; bounded JSON measurement rejects oversized, cyclic, accessor-backed, or
 over-deep data before frame serialization. These are transport bounds, not a
-whole-process RSS limit. Request deadlines include admission, queue wait, and
+whole-process RSS limit. Stop has a worker of its own, so a long one never holds
+up the tool calls of another agent. A worker that cannot start says why, for
+example that the Reconc binary is missing and how to install it. Request
+deadlines include admission, queue wait, and
 worker startup. Each callback uses its registry route deadline across session
 setup and evaluation together: 5 seconds for session setup, 10 seconds for
 pre-tool policy, and 30 seconds for Stop. Canceling one session waiter does not
@@ -6171,7 +6207,8 @@ summary; a missed packet safely emits another bounded packet.
 OpenCode, Kilo Code, and Pi keep one repository-owned `reconc hook worker`
 child for the lifetime of their plugin instance. OMP owns the same worker per
 extension binding and repository root, so cached parent and child factories do
-not share lifetime state. Format-1 newline-framed JSON
+not share lifetime state. The adapters run on Bun and on Node.js, whichever runs
+their host. Format-1 newline-framed JSON
 requests carry bounded IDs, event, repository, and payload fields and are
 processed in deterministic order. Cancellation or route timeout kills the
 child without re-evaluating the event. Failure before an event frame is written
@@ -6181,8 +6218,13 @@ delays; a proven handshake mismatch disables reuse for that plugin instance.
 After an event write begins, only a valid bounded response carrying the exact
 request ID acknowledges delivery. Crash, malformed response, or protocol loss
 after that boundary returns an ambiguous-delivery failure and never replays the
-event. A post-handshake crash can restart the worker for the next event, while
-a later plugin instance picks up an installed binary upgrade.
+event. A post-handshake crash or a worker that ended while idle starts another one
+for the next event. After an upgrade the worker continues as the new release: it
+notices between two calls that its binary was replaced, and it starts that one in
+its own process with the same pipes. Windows keeps the old worker until the
+plugin instance ends.
+A Stop may run policy scripts for many seconds. Calls of other sessions do not
+wait for it; meanwhile each gets a process of its own.
 Each call has one deadline that starts when the adapter receives the event, so
 the wait behind another call counts. A call that expires or is canceled while it
 waits leaves the queue at once and follows its route's failure policy. Shutdown

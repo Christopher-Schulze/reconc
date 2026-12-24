@@ -129,7 +129,7 @@ func TestDetectConflictsDenyVsRequireRead(t *testing.T) {
 	rules := []policy.Rule{
 		{ID: "deny-docs", Kind: policy.KindDenyWrite, Paths: []string{"docs/**"}},
 		{ID: "read-on-docs", Kind: policy.KindRequireRead,
-			WhenPaths: []string{"docs/**"}, Paths: []string{"README.md"}},
+			Paths: []string{"docs/**"}, BeforePaths: []string{"README.md"}},
 	}
 	c := DetectConflicts(rules)
 	if len(c) != 1 {

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
+	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/hooks"
@@ -205,6 +205,8 @@ func keepsOwnerMode(mode uint32) bool {
 	return mode <= 0o777 && mode&0o600 == 0o600 && mode&0o002 == 0
 }
 
+const maxGitAnswerBytes = 64 << 10
+
 // ignoredArtifactsNote names installed files that belong into a commit but are
 // ignored by Git, so that another clone would silently lack them.
 func ignoredArtifactsNote(plan *Plan) string {
@@ -214,10 +216,10 @@ func ignoredArtifactsNote(plan *Plan) string {
 			arguments = append(arguments, action.Path)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), syncGitCommandTimeout)
 	defer cancel()
 	// Exit 1 means that nothing is ignored; outside Git the question is moot.
-	output, err := gitexec.CommandContext(ctx, plan.RepoRoot, nil, arguments...).Output()
+	output, err := boundedexec.Output(gitexec.CommandContext(ctx, plan.RepoRoot, nil, arguments...), maxGitAnswerBytes)
 	if err != nil || len(output) == 0 {
 		return ""
 	}

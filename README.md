@@ -49,12 +49,12 @@ cd /path/to/repository
 reconc init
 ```
 
-`init` finds your agent and your test command, asks in a terminal before it
-requires the tests, and writes the rules to `.reconc.yml`. It adds its entries
-to existing files such as `AGENTS.md` and the agent settings and keeps the rest.
-If it finds no test command, it says so and adds no test rule. Commit the new
-files, start your agent, and check with `reconc hook status` that its events
-arrive.
+`init` finds the agents this repository has settings for and your test command,
+asks in a terminal before it requires the tests, and writes the rules to
+`.reconc.yml`. It adds its entries to existing files such as `AGENTS.md` and the
+agent settings and keeps the rest. If it finds no test command, it says so and
+adds no test rule. Commit the new files, start your agent, and check with
+`reconc hook status` that its events arrive.
 
 To see the idea first, run `reconc demo`: it takes seconds and changes nothing.
 
@@ -250,8 +250,9 @@ it is installed in that clone.
 **How do I update it?** `reconc update` updates the program. `reconc repo sync`
 updates the files in a repository after your review.
 
-**How do I remove it?** `reconc hook uninstall claude-code .` removes one hook, and
-`reconc uninstall` the program. See [Uninstall](docs/documentation.md#uninstall-and-remove).
+**How do I remove it?** `reconc hook uninstall claude-code .` removes one hook,
+`reconc hook uninstall git-pre-commit .` the commit check, and `reconc uninstall`
+the program. See [Uninstall](docs/documentation.md#uninstall-and-remove).
 
 More answers are in the [documentation](docs/documentation.md#faq).
 

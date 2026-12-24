@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -81,23 +82,17 @@ func DetectConflicts(rules []policy.Rule) []Conflict {
 	appendConflicts(found, more)
 
 	// --- Cross-kind contradictions -----------------------------------
-	// deny_write X + require_read when_paths=X => writing X is forbidden
-	// but something else requires reading it first, which is fine. The
-	// impossible-to-satisfy case is deny_write X + require_read paths=X
-	// (when_paths on require_read is the trigger, paths is what must be
-	// read). If require_read's REQUIRED path is deny-written elsewhere,
-	// that's not a contradiction either. The TRUE contradiction is
-	// deny_write paths=X and require_read when_paths=X (X is both
-	// writable-never and writing-triggers-reads). Let's surface that as
-	// a heads-up rather than an error: it's legal but almost always
-	// indicates a rule-authoring mistake.
+	// require_read asks for before_paths ahead of a write to paths. When
+	// deny_write forbids the same paths, the read can never matter. That is
+	// legal, but almost always an authoring mistake.
 	found, more = findDenyVsRequireRead(byKind[policy.KindDenyWrite], byKind[policy.KindRequireRead], MaxStaticConflicts-len(out))
 	appendConflicts(found, more)
 
-	// A require_command rule is satisfiable when any listed command runs.
+	// A rule that requires a command is satisfiable when any listed command runs.
 	// It only conflicts with one forbid_command rule when their trigger scopes
 	// overlap and that forbid rule blocks every required alternative.
-	found, more = findForbidVsRequireCommand(byKind[policy.KindForbidCommand], byKind[policy.KindRequireCommand], MaxStaticConflicts-len(out))
+	requires := slices.Concat(byKind[policy.KindRequireCommand], byKind[policy.KindRequireCommandSuccess])
+	found, more = findForbidVsRequireCommand(byKind[policy.KindForbidCommand], requires, MaxStaticConflicts-len(out))
 	appendConflicts(found, more)
 	if truncated {
 		out = append(out, Conflict{
@@ -229,7 +224,7 @@ func findDenyVsRequireRead(denies, reads []*policy.Rule, limit int) ([]Conflict,
 			denySet[p] = struct{}{}
 		}
 		for _, r := range reads {
-			for _, w := range r.WhenPaths {
+			for _, w := range r.Paths {
 				if exactPathListed(d.ExcludePaths, w) {
 					continue
 				}
@@ -268,31 +263,21 @@ func exactPathListed(paths []string, target string) bool {
 
 func findForbidVsRequireCommand(forbids, requires []*policy.Rule, limit int) ([]Conflict, bool) {
 	var out []Conflict
+	required := make([][]string, len(requires))
+	for index, r := range requires {
+		required[index] = normalizedStaticCommands(r.Commands)
+	}
 	for _, f := range forbids {
-		forbidSet := map[string]struct{}{}
-		for _, c := range f.Commands {
-			if normalized := normalizeStaticCommand(c); normalized != "" {
-				forbidSet[normalized] = struct{}{}
-			}
+		forbidden := map[string]struct{}{}
+		for _, command := range normalizedStaticCommands(f.Commands) {
+			forbidden[command] = struct{}{}
 		}
-		for _, r := range requires {
-			if !staticTriggerScopesOverlap(f.WhenPaths, r.WhenPaths) {
-				continue
-			}
-			blocked := make([]string, 0, len(r.Commands))
-			required := map[string]struct{}{}
-			for _, c := range r.Commands {
-				normalized := normalizeStaticCommand(c)
-				if normalized == "" {
-					continue
-				}
-				required[normalized] = struct{}{}
-				if _, forbidden := forbidSet[normalized]; forbidden {
-					blocked = append(blocked, normalized)
-				}
-			}
-			blocked = uniqueSorted(blocked)
-			if len(required) == 0 || len(blocked) != len(required) {
+		for index, r := range requires {
+			blocked := required[index]
+			if len(blocked) == 0 || slices.ContainsFunc(blocked, func(command string) bool {
+				_, found := forbidden[command]
+				return !found
+			}) || !staticTriggerScopesOverlap(f.WhenPaths, r.WhenPaths) {
 				continue
 			}
 			if len(out) >= limit {
@@ -314,8 +299,16 @@ func findForbidVsRequireCommand(forbids, requires []*policy.Rule, limit int) ([]
 	return out, false
 }
 
-func normalizeStaticCommand(command string) string {
-	return strings.Join(strings.Fields(command), " ")
+// normalizedStaticCommands returns the distinct commands in sorted order.
+func normalizedStaticCommands(commands []string) []string {
+	normalized := make([]string, 0, len(commands))
+	for _, command := range commands {
+		if text := strings.Join(strings.Fields(command), " "); text != "" {
+			normalized = append(normalized, text)
+		}
+	}
+	slices.Sort(normalized)
+	return slices.Compact(normalized)
 }
 
 func staticTriggerScopesOverlap(a, b []string) bool {
@@ -332,19 +325,6 @@ func staticTriggerScopesOverlap(a, b []string) bool {
 		}
 	}
 	return false
-}
-
-func uniqueSorted(values []string) []string {
-	set := map[string]struct{}{}
-	for _, value := range values {
-		set[value] = struct{}{}
-	}
-	result := make([]string, 0, len(set))
-	for value := range set {
-		result = append(result, value)
-	}
-	sort.Strings(result)
-	return result
 }
 
 // selectField picks the target slice for duplicate detection. Kept

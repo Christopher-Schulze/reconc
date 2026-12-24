@@ -280,7 +280,7 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "Status:  %s\n", line)
 	}
-	for _, key := range []string{"paths", "before_paths", "when_paths", "test_paths", "commands", "claims"} {
+	for _, key := range []string{"paths", "exclude_paths", "before_paths", "when_paths", "scope_paths", "test_paths", "commands", "claims"} {
 		if list, ok := target[key].([]interface{}); ok && len(list) > 0 {
 			items := []string{}
 			for _, x := range list {
@@ -290,6 +290,9 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 			}
 			fmt.Fprintf(stdout, "%-9s %s\n", key+":", strings.Join(items, ", "))
 		}
+	}
+	if match := strOrEmpty(target["command_match"]); match != "" {
+		fmt.Fprintf(stdout, "match:    %s\n", match)
 	}
 	if cover := strOrEmpty(target["cover"]); cover != "" {
 		fmt.Fprintf(stdout, "cover:    %s\n", cover)

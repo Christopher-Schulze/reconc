@@ -654,7 +654,8 @@ and append one `Warning:` line per retention warning in both JSON and text.
 Reverse one applied plan using the portable repository receipt as the maximum
 ownership authority. Exact receipt-owned files and generated artifacts are
 removed; marker-delimited blocks are stripped while every outside byte is
-preserved. User-owned policy sources, documentation, TASKs, agent instructions
+preserved, and agent settings that hold other entries keep them without those of
+Reconc. User-owned policy sources, documentation, TASKs, agent instructions
 outside managed blocks, and unrelated files remain. A private transaction
 receipt may remove its own exact lifecycle records but cannot expand portable
 ownership. Drift produces hash-addressed removal candidates, blocks the normal
@@ -841,8 +842,11 @@ a more severe stale-receipt or invalid-ownership result and remediation.
 One-line, read-only policy health summary. Missing, stale, malformed,
 schema-drifted, migration-drifted, and non-portable current lockfiles surface as issues
 with explicit `reconc refresh .` remediation. A session that Stop released
-without proof is an issue too. Useful as a session-start ping.
-Text also names the external-MCP inspection limit. JSON exposes
+without proof is an issue too, and so is an installed hook that cannot run in
+this checkout. Useful as a session-start ping. Text names the connected agents,
+how long ago the last event came, and hooks of another Reconc version, which
+still work. A lockfile that another version wrote is no issue while the policy is
+unchanged. JSON exposes
 `mcp_gateway_scope: "explicit_routes_only"`,
 `mcp_external_configuration: "not_inspected"`, and
 `mcp_bypass_routes: "unenforced"`; these are boundary facts, not inspection of
@@ -923,7 +927,8 @@ read-only commands. Refresh captures its complete policy-source snapshot only
 after acquiring the repository compile lock; concurrent refreshes cannot
 publish an older pre-lock snapshot over newer policy. With
 `--strict-conflicts`, exits 1 when any rule conflict
-is detected. A `forbid_command` conflicts with `require_command` only when
+is detected. A `forbid_command` conflicts with `require_command` or
+`require_command_success` only when
 their exact trigger scopes overlap and the forbid rule blocks every acceptable
 required command; one blocked option among several valid alternatives remains
 satisfiable.
@@ -1463,6 +1468,8 @@ modified managed content is never deleted.
 ### `reconc hook status [repo] [--json]`
 Validate registered artifacts and activation requirements. States are
 `absent`, `installed`, `configured`, `degraded`, `shadowed`, and `unsupported`.
+Settings of the user without a hook of Reconc are `absent`, and text names all
+absent platforms in one line.
 The command checks malformed, incomplete, non-executable, or drifted managed
 artifacts, the repo-local wrapper, Codex's enable flag, Git `core.hooksPath`,
 Kilo Code pure mode, legacy Kilo Code plugin placement, Grok's native
@@ -1635,7 +1642,9 @@ has no independent matrix or evidence logic.
 Read one bounded host JSON object from stdin, select the exact declarative
 manifest in `.reconc/runtimes/<runtime>.json`, normalize only its declared JSON
 Pointers, and dispatch the neutral event through the existing session and
-policy engine. The command emits one bounded, versioned neutral response.
+policy engine. The command emits one bounded, versioned neutral response. Its
+reason is a fixed sentence; standard error names the rule that blocked and what
+satisfies it, or what is wrong with a refused payload.
 The inner custom-runtime boundary accepts at most 8 MiB, 32 nesting levels,
 65,536 object members, 65,536 array items, 13 declared mappings, and 2 MiB of
 retained selected JSON. Go 1.27 `jsontext` rejects duplicate names, invalid
