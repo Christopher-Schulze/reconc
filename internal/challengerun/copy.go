@@ -123,16 +123,43 @@ func (private *privateCopy) moveLinks(ctx context.Context, checkout string, chan
 	return nil
 }
 
-// movedPath leads an absolute path inside the original into the copy.
-func movedPath(original, target, path string) string {
-	if !filepath.IsAbs(path) || !inside(original, path) {
-		return path
+// movedPath leads an absolute path inside the original into the copy, also when
+// the path names the original through a link or in another letter case.
+func movedPath(original, target, written string) string {
+	if !filepath.IsAbs(written) {
+		return written
 	}
-	relative, err := filepath.Rel(original, path)
+	path := filepath.Clean(written)
+	if relative, err := filepath.Rel(original, path); err == nil && inside(original, path) {
+		return filepath.Join(target, relative)
+	}
+	root, err := os.Stat(original)
 	if err != nil {
-		return path
+		return written
 	}
-	return filepath.Join(target, relative)
+	ancestors := []string{path}
+	for parent := filepath.Dir(path); parent != ancestors[len(ancestors)-1]; parent = filepath.Dir(parent) {
+		ancestors = append(ancestors, parent)
+	}
+	// The highest directory that leads into the original decides, so links
+	// inside of the original stay links of the copy.
+	for index := len(ancestors) - 1; index >= 0; index-- {
+		ancestor := ancestors[index]
+		info, err := os.Stat(ancestor)
+		if err != nil {
+			return written
+		}
+		below := strings.TrimPrefix(path, ancestor)
+		if os.SameFile(root, info) {
+			return filepath.Join(target, below)
+		}
+		if real, err := filepath.EvalSymlinks(ancestor); err == nil && inside(original, real) {
+			if relative, err := filepath.Rel(original, real); err == nil {
+				return filepath.Join(target, relative, below)
+			}
+		}
+	}
+	return written
 }
 
 // movedText does the same for every path in a command. A longer name that only
@@ -143,20 +170,28 @@ func movedText(original, target, text string) string {
 			letter >= 'a' && letter <= 'z' || letter >= 'A' && letter <= 'Z' || letter >= 0x80
 	}
 	var moved strings.Builder
-	for {
-		index := strings.Index(text, original)
-		if index < 0 {
-			return moved.String() + text
-		}
-		end := index + len(original)
-		moved.WriteString(text[:index])
-		if index > 0 && name(text[index-1]) || end < len(text) && name(text[end]) {
-			moved.WriteString(original)
-		} else {
+	for index := 0; index < len(text); {
+		starts := index == 0 || !name(text[index-1])
+		if rest, found := strings.CutPrefix(text[index:], original); starts && found && (rest == "" || !name(rest[0])) {
 			moved.WriteString(target)
+			index += len(original)
+			continue
 		}
-		text = text[end:]
+		end := index + 1
+		if starts && text[index] == '/' && !strings.HasPrefix(text[index:], "//") {
+			for end < len(text) && (name(text[end]) || text[end] == '/') {
+				end++
+			}
+			if spelled := text[index:end]; movedPath(original, target, spelled) != spelled {
+				moved.WriteString(movedPath(original, target, spelled))
+				index = end
+				continue
+			}
+		}
+		moved.WriteString(text[index:end])
+		index = end
 	}
+	return moved.String()
 }
 
 // sameFile compares two files without any filter Git would apply.

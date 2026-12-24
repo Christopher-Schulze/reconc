@@ -49,15 +49,66 @@ func TestFilesBehindALinkStayUntouched(t *testing.T) {
 
 func TestALinkIntoTheRepositoryLeadsIntoTheCopy(t *testing.T) {
 	t.Parallel()
-	project := newProject(t, "sh test.sh", files{"real/a.sh": "echo 1\n", "test.sh": "true\n"})
-	project.sh("ln -s \"$PWD/real\" link")
-	project.commit("link")
-	project.write(files{"real/a.sh": "echo 2\n", "test.sh": "test \"$(sh link/a.sh)\" = 2\n"})
-	project.prove()
-	before := project.fingerprint()
-	project.expect(project.challenge(Options{}), challenge.Supported, "")
-	if project.fingerprint() != before {
-		t.Error("the repository changed")
+	for name, link := range map[string]func(*testing.T, string) string{
+		"real path":                 func(_ *testing.T, real string) string { return real },
+		"path through another link": aliasOf,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			project := newProject(t, "sh test.sh", files{"real/a.sh": "echo 1\n", "test.sh": "true\n"})
+			root, err := filepath.EvalSymlinks(project.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			project.sh("ln -s '" + link(t, root) + "/real' link")
+			project.commit("link")
+			project.write(files{"real/a.sh": "echo 2\n", "test.sh": "test \"$(sh link/a.sh)\" = 2\n"})
+			project.prove()
+			before := project.fingerprint()
+			project.expect(project.challenge(Options{}), challenge.Supported, "")
+			if project.fingerprint() != before {
+				t.Error("the repository changed")
+			}
+		})
+	}
+}
+
+func aliasOf(t *testing.T, directory string) string {
+	t.Helper()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(directory, alias); err != nil {
+		t.Fatal(err)
+	}
+	return alias
+}
+
+func TestOtherSpellingsOfTheOriginalAreMoved(t *testing.T) {
+	t.Parallel()
+	original, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(original, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sub", filepath.Join(original, "link")); err != nil {
+		t.Fatal(err)
+	}
+	alias, below, other := aliasOf(t, original), aliasOf(t, filepath.Join(original, "sub")), t.TempDir()
+	for text, want := range map[string]string{
+		alias:                  "/copy",
+		alias + "/link/new.go": "/copy/link/new.go",
+		below + "/a.go":        "/copy/sub/a.go",
+		alias + "-old/a.go":    alias + "-old/a.go",
+		other + "/a.go":        other + "/a.go",
+		"link/a.go":            "link/a.go",
+	} {
+		if got := movedPath(original, "/copy", text); got != want {
+			t.Errorf("path %q became %q, want %q", text, got, want)
+		}
+		if got := movedText(original, "/copy", "X='"+text+"' make"); got != "X='"+want+"' make" {
+			t.Errorf("command with %q became %q, want %q", text, got, want)
+		}
 	}
 }
 
@@ -195,6 +246,7 @@ func TestMovedText(t *testing.T) {
 		"sh /a/repo-old/test.sh": "sh /a/repo-old/test.sh",
 		"sh /a/repo2 /a/repo":    "sh /a/repo2 /copy",
 		"sh /b/a/repo/test.sh":   "sh /b/a/repo/test.sh",
+		"open file:///a/repo/x":  "open file:///copy/x",
 		"make":                   "make",
 	} {
 		if got := movedText("/a/repo", "/copy", text); got != want {
