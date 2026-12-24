@@ -243,6 +243,8 @@ type SessionState struct {
 	// committedPaths are recorded writes a commit contains that no passing Stop
 	// has judged. The session scope derives them for one evaluation.
 	committedPaths []string
+	// gitPaths are changes no host reported. Git names them.
+	gitPaths []string
 }
 
 type sessionStateSizeError struct {
@@ -1078,6 +1080,9 @@ func createSessionState(root, sessionID, runtime string, prepare func(SessionSta
 		state = prepare(state)
 	}
 	if err := withSessionLock(root, sessionID, func() error {
+		if err := discardEndedReport(root, sessionID); err != nil {
+			return err
+		}
 		if err := saveSessionStateLocked(state); err != nil {
 			return err
 		}
@@ -1086,6 +1091,15 @@ func createSessionState(root, sessionID, runtime string, prepare func(SessionSta
 		return SessionState{}, err
 	}
 	return state, nil
+}
+
+// discardEndedReport removes the report an ended session with the same ID left
+// for diagnosis. A new state has not judged anything yet.
+func discardEndedReport(root, sessionID string) error {
+	if err := os.Remove(sessionReportPath(root, sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove report of the ended session: %w", err)
+	}
+	return nil
 }
 
 func ensureSessionStateResolved(root, sessionID string) (SessionState, error) {
@@ -1100,6 +1114,11 @@ func ensureSessionStateResolved(root, sessionID string) (SessionState, error) {
 		// the canonical file already holds it, and record this as the active
 		// session.
 		if !persisted.holdsLoaded() {
+			if persisted.info == nil && state.SavedReportHash == "" && state.StopPolicyReportHash == "" {
+				if err := discardEndedReport(root, sessionID); err != nil {
+					return err
+				}
+			}
 			if err := saveSessionStateLocked(state); err != nil {
 				return err
 			}

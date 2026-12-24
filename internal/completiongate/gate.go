@@ -386,6 +386,7 @@ func completionInputs(state agentsession.CompletionStateSnapshot) (runtime.Execu
 		UnfinishedCommands: append([]string(nil), state.Inputs.UnfinishedCommands...),
 		ContentUnknown:     state.Inputs.ContentUnknown,
 		CommittedWrites:    maps.Clone(state.Inputs.CommittedWrites),
+		GitPaths:           state.Inputs.GitPaths,
 		Challenges:         state.Inputs.Challenges,
 	}, nil
 }

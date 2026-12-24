@@ -2,8 +2,12 @@ package runtime
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/bmatcuk/doublestar/v4"
 
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/shellcommand"
@@ -200,6 +204,8 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 type contentScope struct {
 	matchers *runtimePathMatchers
 	patterns []string
+	// submodules finds the submodules among the paths. It may be nil.
+	submodules *submoduleFinder
 }
 
 func (scope contentScope) current(content *ContentBinding) (bool, error) {
@@ -220,6 +226,62 @@ func (scope contentScope) relevant(paths []string) ([]string, error) {
 	if len(scope.patterns) == 0 || len(paths) == 0 {
 		return paths, nil
 	}
+	relevant, err := scope.matching(paths)
+	if err != nil {
+		return nil, err
+	}
+	return append(relevant, scope.submodules.covered(paths, relevant, scope.patterns)...), nil
+}
+
+// submoduleFinder remembers for one evaluation which changed paths are
+// directories. Git reports a submodule as one path, whatever changed in it.
+type submoduleFinder struct {
+	root        string
+	directories map[string]bool
+}
+
+func (ctx *evalContext) submoduleFinder() *submoduleFinder {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.submodules == nil {
+		ctx.submodules = &submoduleFinder{root: ctx.repoRoot, directories: map[string]bool{}}
+	}
+	return ctx.submodules
+}
+
+// covered returns the submodules among paths that are not matched themselves
+// and can hold a file of the patterns.
+func (finder *submoduleFinder) covered(paths, matched, patterns []string) []string {
+	if finder == nil {
+		return nil
+	}
+	bases := make([]string, len(patterns))
+	for index, pattern := range patterns {
+		bases[index], _ = doublestar.SplitPattern(pattern)
+	}
+	var submodules []string
+	for _, path := range paths {
+		if !strings.HasSuffix(path, "/") && slices.ContainsFunc(bases, func(base string) bool {
+			return base == "." || strings.HasPrefix(base+"/", path+"/") || strings.HasPrefix(path+"/", base+"/")
+		}) && finder.directory(path) && !slices.Contains(matched, path) {
+			submodules = append(submodules, path)
+		}
+	}
+	return submodules
+}
+
+func (finder *submoduleFinder) directory(path string) bool {
+	directory, known := finder.directories[path]
+	if !known {
+		info, err := os.Lstat(filepath.Join(finder.root, filepath.FromSlash(path)))
+		directory = err == nil && info.IsDir()
+		finder.directories[path] = directory
+	}
+	return directory
+}
+
+func (scope contentScope) matching(paths []string) ([]string, error) {
 	if PatternHasAnyTemplateVar(scope.patterns) {
 		relevant := []string{}
 		for _, path := range paths {

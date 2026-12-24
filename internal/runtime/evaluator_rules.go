@@ -891,6 +891,14 @@ func rawCommandsPreservingSyntax(commands []string, results []CommandResult) []s
 // for none; every other rule still judges them.
 var GeneratedAdapters = []string{".kilo/plugin/reconc.js", ".omp/extensions/reconc.ts", ".opencode/plugins/reconc.js", ".pi/extensions/reconc.ts"}
 
+// gitOnly returns the write paths that Git named.
+func gitOnly(inputs ExecutionInputs) []string {
+	return slices.DeleteFunc(slices.Clone(inputs.WritePaths), func(path string) bool {
+		_, named := inputs.GitPaths[path]
+		return !named
+	})
+}
+
 func withoutGeneratedAdapters(paths []string) []string {
 	if !slices.ContainsFunc(paths, func(path string) bool { return slices.Contains(GeneratedAdapters, path) }) {
 		return paths
@@ -903,8 +911,10 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	if err != nil {
 		return nil, err
 	}
+	files := triggered
 	if requireSuccess {
-		triggered = withoutGeneratedAdapters(triggered)
+		files = withoutGeneratedAdapters(triggered)
+		triggered = append(slices.Clip(files), ctx.submoduleFinder().covered(gitOnly(inputs), files, stringListField(rule, "when_paths"))...)
 	}
 	if len(triggered) == 0 {
 		return nil, nil
@@ -914,7 +924,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	repoRoot := ctxRepoRoot(ctx)
 	if requireSuccess {
 		minimumEpoch := latestWriteEpoch(triggered, inputs.WriteEpochs)
-		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths")}
+		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths"), submodules: ctx.submoduleFinder()}
 		matched, err = matchingCommandResultsSinceWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.CommandResults, required, CommandOutcomeSuccess, repoRoot, minimumEpoch, scope, ruleCommandMatchMode(rule))
 		if err != nil {
 			return nil, err
@@ -935,7 +945,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 		case !applies || cover.note != "":
 			// The rule's own command decides.
 		case cover.proven:
-			violation, err := evalChallenge(ctx, rule, inputs, triggered)
+			violation, err := evalChallenge(ctx, rule, inputs, files)
 			if violation != nil || err != nil {
 				return violation, err
 			}
@@ -946,13 +956,13 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	}
 	if len(matched) > 0 {
 		if requireSuccess {
-			return evalChallenge(ctx, rule, inputs, triggered)
+			return evalChallenge(ctx, rule, inputs, files)
 		}
 		return nil, nil
 	}
 	violation := buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil)
 	if requireSuccess {
-		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths")}
+		scope := contentScope{matchers: ctx.matchers, patterns: stringListField(rule, "when_paths"), submodules: ctx.submoduleFinder()}
 		detail, err := missingSuccessDetail(ctx, inputs, required, scope, latestWriteEpoch(triggered, inputs.WriteEpochs), ruleCommandMatchMode(rule))
 		if err != nil {
 			return nil, err

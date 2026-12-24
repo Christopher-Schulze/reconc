@@ -159,7 +159,7 @@ func compositeSetup(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs)
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx.commandScope = contentScope{matchers: ctx.matchers, patterns: patterns}
+	ctx.commandScope = contentScope{matchers: ctx.matchers, patterns: patterns, submodules: ctx.submoduleFinder()}
 	checks := checksFromRule(rule)
 	return contexts, checks, nil
 }

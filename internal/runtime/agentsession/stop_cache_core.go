@@ -355,6 +355,7 @@ func runStopPolicyCheckLockedAttempt(
 	inputs := executionInputs(state.ReadPaths, scopedWritePaths,
 		filterWriteEpochs(state.WriteEpochs, scopedWritePaths), state.Commands, state.CommandResults, claims)
 	inputs.CommittedWrites = committedWrites(repoRoot, state)
+	inputs.GitPaths = pathSet(state.gitPaths)
 	if gitSnapshot.StatusOK || gitMetadataPresent(repoRoot) {
 		inputs.Challenges = newChallengeSource(repoRoot, state, claims, gitSnapshot, scanCache)
 	}
@@ -663,22 +664,18 @@ func stopScopeWritePathsToUncommitted(repoRoot string, writePaths []string, snap
 }
 
 func stopPathDirtyOrUnderDirtyDir(rel string, dirty map[string]struct{}) bool {
-	if _, ok := dirty[rel]; ok {
-		return true
+	listed := func(name string) bool {
+		_, found := dirty[name]
+		return found
 	}
 	for index, letter := range rel {
-		if letter != '/' {
-			continue
-		}
-		if _, ok := dirty[rel[:index+1]]; ok {
-			return true
-		}
-		// A changed file above the path means that a directory replaced it.
-		if _, ok := dirty[rel[:index]]; ok {
+		// Git names an untracked directory with a slash. Without one it names a
+		// submodule, or a file that a directory replaced.
+		if letter == '/' && (listed(rel[:index+1]) || listed(rel[:index])) {
 			return true
 		}
 	}
-	return false
+	return listed(rel) || listed(rel+"/")
 }
 
 // stopRepoPaths resolves the repository root once and every write path of a

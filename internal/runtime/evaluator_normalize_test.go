@@ -37,7 +37,7 @@ func normalizeWriteEpochs(paths []string, epochs map[string]uint64, root string)
 // per write path.
 func normalizeWriteEpochsWithResolvedRoot(paths []string, epochs map[string]uint64, resolvedRoot string) (map[string]uint64, error) {
 	prospective := pathidentity.NewProspectiveResolver()
-	writes := newWritePathNormalization(paths)
+	writes := newWritePathNormalization(paths, nil)
 	if err := writes.normalize(resolvedRoot, prospective, func(string) bool { return true }); err != nil {
 		return nil, err
 	}

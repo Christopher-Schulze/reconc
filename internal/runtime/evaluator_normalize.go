@@ -89,10 +89,11 @@ func normalizePathWithResolver(raw, resolvedRoot string, prospective *pathidenti
 type writePathNormalization struct {
 	raw        []string
 	normalized []string
+	git        map[string]struct{}
 }
 
-func newWritePathNormalization(paths []string) *writePathNormalization {
-	return &writePathNormalization{raw: paths, normalized: make([]string, len(paths))}
+func newWritePathNormalization(paths []string, git map[string]struct{}) *writePathNormalization {
+	return &writePathNormalization{raw: paths, normalized: make([]string, len(paths)), git: git}
 }
 
 // normalize resolves the paths selected by include. A repeated call replaces
@@ -100,6 +101,10 @@ func newWritePathNormalization(paths []string) *writePathNormalization {
 func (n *writePathNormalization) normalize(resolvedRoot string, prospective *pathidentity.ProspectiveResolver, include func(string) bool) error {
 	for index, raw := range n.raw {
 		if !include(raw) {
+			continue
+		}
+		if _, exact := n.git[raw]; exact {
+			n.normalized[index] = raw
 			continue
 		}
 		normalized, keep, err := normalizeEvidencePath(raw, resolvedRoot, prospective)

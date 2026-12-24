@@ -400,7 +400,7 @@ func normalizeEvaluationInputWithRootResolver(root string, inputs ExecutionInput
 	// directories are inspected once for the whole set rather than once per
 	// path. Pending writes are observed on every use.
 	var reads []string
-	writePaths := newWritePathNormalization(inputs.WritePaths)
+	writePaths := newWritePathNormalization(inputs.WritePaths, inputs.GitPaths)
 	if err := paths.prospective.WithListedParents(func() error {
 		var normalizeErr error
 		reads, normalizeErr = normalizeReads(inputs.ReadPaths, paths.resolvedRoot, paths.prospective)
@@ -441,7 +441,7 @@ func finishInputNormalization(inputs ExecutionInputs, reads, writes []string, ep
 			ReadPaths: reads, WritePaths: writes, WriteEpochs: epochs,
 			Commands: dedupePreservingOrder(normalizeCommands(commands)),
 			Claims:   normalizeCommands(inputs.Claims), CommandResults: results,
-			UnfinishedCommands: inputs.UnfinishedCommands, ContentUnknown: inputs.ContentUnknown, CommittedWrites: inputs.CommittedWrites, Challenges: inputs.Challenges,
+			UnfinishedCommands: inputs.UnfinishedCommands, ContentUnknown: inputs.ContentUnknown, CommittedWrites: inputs.CommittedWrites, GitPaths: inputs.GitPaths, Challenges: inputs.Challenges,
 		},
 		rawCommands:     rawCommandsPreservingSyntax(inputs.Commands, inputs.CommandResults),
 		currentCommands: rawCommandsPreservingSyntax(inputs.Commands, nil),

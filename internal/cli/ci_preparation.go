@@ -87,6 +87,10 @@ func addCIGitEvidence(candidate agentsession.CompletionStateSnapshot, staged boo
 		}
 	}
 	inputs.WritePaths = append(inputs.WritePaths, paths...)
+	inputs.GitPaths = make(map[string]struct{}, len(paths))
+	for _, path := range paths {
+		inputs.GitPaths[path] = struct{}{}
+	}
 	if inputs.WriteEpochs == nil {
 		inputs.WriteEpochs = runtime.RelativizeEpochKeys(candidate.RepoRoot, candidate.Inputs.WriteEpochs)
 	}

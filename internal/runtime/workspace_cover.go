@@ -68,7 +68,7 @@ func coverDependents(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs
 		return workspaceCover{}, false, nil
 	}
 	affected, outside := graph.Affected(triggered)
-	scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths}
+	scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, submodules: ctx.submoduleFinder()}
 	runs, err := coveredPackages(ctx, rule, inputs, graph, scope, latestWriteEpoch(triggered, inputs.WriteEpochs))
 	if err != nil {
 		return workspaceCover{}, true, err

@@ -43,6 +43,8 @@ func CommandContext(
 		"-c", "core.fsmonitor=false",
 		"-c", "core.untrackedCache=false",
 		"-c", "core.hooksPath=",
+		// A warning about line endings is no reason to distrust a comparison.
+		"-c", "core.safecrlf=false",
 	)
 	gitArgs = append(gitArgs, args...)
 	command := exec.CommandContext(ctx, gitProgram(), gitArgs...)

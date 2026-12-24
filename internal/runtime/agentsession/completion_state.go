@@ -259,6 +259,7 @@ func completionExecutionInputs(
 		return inputs, nil
 	}
 	inputs.WritePaths = append([]string{}, dirtyPaths...)
+	inputs.GitPaths = pathSet(dirtyPaths)
 	inputs.WriteEpochs = runtime.RelativizeEpochKeys(root, state.WriteEpochs)
 	if inputs.WriteEpochs == nil {
 		inputs.WriteEpochs = map[string]uint64{}
@@ -290,6 +291,14 @@ func completionExecutionInputs(
 	}
 	sortByCompletion(inputs.CommandResults)
 	return inputs, nil
+}
+
+func pathSet(paths []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(paths))
+	for _, path := range paths {
+		set[path] = struct{}{}
+	}
+	return set
 }
 
 func completionPolicyInputsTrusted(inputs []policyInputIdentity) bool {

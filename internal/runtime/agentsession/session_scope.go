@@ -144,6 +144,7 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 	for _, path := range unreported {
 		state.WriteEpochs[path] = epoch
 	}
+	state.gitPaths = unreported
 	state.WritePaths = sortedUniqueExact(append(append([]string{}, state.WritePaths...), unreported...))
 	return state
 }
@@ -175,14 +176,16 @@ func (scope *sessionScope) observe(snapshot stopPolicyGitSnapshot, scanCache *st
 		}
 		paths = dirtyPathsFromStatus(full.Status)
 	}
-	if unknown == nil && scope.baseline.Head != "" {
-		changed, unknown = changedSince(scope.root, scope.baseline.State, current)
-	}
-	if unknown != nil || scope.baseline.Head == "" {
-		if scope.baseline.ObservedAtUnixNano == 0 {
-			return false
+	switch {
+	case unknown == nil && scope.baseline.Head != "":
+		var err error
+		if changed, err = changedSince(scope.root, scope.baseline.State, current); err != nil {
+			changed = notInBaseline(scope.baseline.State, current.state)
 		}
+	case scope.baseline.ObservedAtUnixNano != 0:
 		changed = pathsNewerThan(scope.root, paths, time.Unix(0, scope.baseline.ObservedAtUnixNano))
+	default:
+		return false
 	}
 	scope.dirty = make(map[string]struct{}, len(paths))
 	for _, path := range paths {
@@ -190,6 +193,19 @@ func (scope *sessionScope) observe(snapshot stopPolicyGitSnapshot, scanCache *st
 	}
 	scope.snapshot, scope.changed, scope.current, scope.observed = snapshot, changed, current.state, true
 	return true
+}
+
+// notInBaseline lists the present changes that the session did not begin with.
+// It stands in for the comparison when the commit it began with is gone.
+func notInBaseline(began, present workstate.State) []string {
+	var changed []string
+	for path, identity := range present.Paths {
+		if earlier, known := began.Paths[path]; !known || earlier != identity || !trustedContentIdentity(identity) {
+			changed = append(changed, path)
+		}
+	}
+	slices.Sort(changed)
+	return changed
 }
 
 // pathsNewerThan keeps the paths that changed at or after a time. A deleted

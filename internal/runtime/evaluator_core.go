@@ -35,6 +35,7 @@ type evalContext struct {
 	operationalFailure  bool
 	challenges          []ChallengeOutcome
 	workspaces          map[workspaceKey]loadedWorkspace
+	submodules          *submoduleFinder
 	// commandScope is the content scope of the composite rule being evaluated.
 	commandScope contentScope
 }

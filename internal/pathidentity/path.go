@@ -4,6 +4,7 @@
 package pathidentity
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -215,6 +216,13 @@ func (r *ProspectiveResolver) resolveAbsolute(path, absolute string) (string, er
 		info, statErr := r.lstat(cursor)
 		if statErr == nil {
 			resolved, resolveErr := r.resolveExisting(cursor, info)
+			if resolveErr != nil && info.Mode()&os.ModeSymlink != 0 && errors.Is(resolveErr, os.ErrNotExist) {
+				target, err := r.danglingLinkTarget(cursor)
+				if err != nil {
+					return "", errors.Join(resolveErr, err)
+				}
+				return joinProspectiveSuffix(target, absolute, cursor), nil
+			}
 			if resolveErr != nil {
 				return "", resolveErr
 			}
@@ -230,6 +238,31 @@ func (r *ProspectiveResolver) resolveAbsolute(path, absolute string) (string, er
 		}
 		cursor = parent
 	}
+}
+
+// danglingLinkTarget names the path a write through a link without an existing
+// target creates. Only the operating system can follow a target that leaves a
+// directory it entered, so such a link stays unresolved.
+func (r *ProspectiveResolver) danglingLinkTarget(link string) (string, error) {
+	target, err := os.Readlink(link)
+	if err != nil {
+		return "", err
+	}
+	entered := false
+	for _, component := range strings.FieldsFunc(target, isPathSeparatorRune) {
+		if component == ".." && entered {
+			return "", fmt.Errorf("link target %q cannot be resolved before it exists", target)
+		}
+		entered = entered || component != "." && component != ".."
+	}
+	if !filepath.IsAbs(target) {
+		parent, err := r.Resolve(filepath.Dir(link))
+		if err != nil {
+			return "", err
+		}
+		target = filepath.Join(parent, target)
+	}
+	return r.Resolve(target)
 }
 
 // resolveListed answers an existing regular file or directory from its

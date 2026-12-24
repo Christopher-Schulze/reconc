@@ -73,6 +73,10 @@ type ExecutionInputs struct {
 	// still asks for a test of their content.
 	CommittedWrites map[string]uint64 `json:"-"`
 
+	// GitPaths names the write paths that come from Git. Git names the entry
+	// itself, so a symbolic link counts as the link and never as its target.
+	GitPaths map[string]struct{} `json:"-"`
+
 	// Challenges answers for rules that require a challenge. It is nil on
 	// routes that do not judge the worktree, which then do not ask.
 	Challenges ChallengeSource `json:"-"`
@@ -125,6 +129,7 @@ func (e ExecutionInputs) MergedWith(other ExecutionInputs) ExecutionInputs {
 		Commands:       appendCopy(e.Commands, other.Commands),
 		Claims:         appendCopy(e.Claims, other.Claims),
 		CommandResults: appendCommandResults(e.CommandResults, other.CommandResults),
+		GitPaths:       e.GitPaths,
 		Challenges:     e.Challenges,
 	}
 }

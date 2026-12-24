@@ -176,6 +176,10 @@ func contentIdentity(root, path string, scanCache *stopPolicyScanCache) string {
 		if strings.HasPrefix(entries[path], "160000 ") {
 			return submoduleContentHash(full)
 		}
+		// Git's own files in a nested repository are not its content.
+		if identity := submoduleContentHash(full); strings.HasSuffix(path, "/") && trustedContentIdentity(identity) {
+			return identity
+		}
 		return worktreePathHashWithScan(root, path, entries[path], scanCache)
 	}
 	hash := worktreePathHashWithScan(root, path, "", scanCache)
@@ -209,7 +213,7 @@ func changedSince(root string, recorded workstate.State, current observedWorkSta
 			return nil, err
 		}
 	}
-	return workstate.Changed(recorded, workstate.Observation{
+	changed := workstate.Changed(recorded, workstate.Observation{
 		Current:         current.state,
 		DiffersFromHead: current.differs[recorded.Head].paths,
 		Untracked: func(path string) bool {
@@ -218,7 +222,56 @@ func changedSince(root string, recorded workstate.State, current observedWorkSta
 		},
 		Identity: func(path string) string { return contentIdentity(root, path, current.scanCache) },
 		Trusted:  trustedContentIdentity,
-	}), nil
+	})
+	return withoutUntrackedCopies(root, recorded, current, changed), nil
+}
+
+// withoutUntrackedCopies drops files that Git no longer tracks and that still
+// hold what the recorded commit held, as after `git rm --cached` or a mixed
+// reset. Whatever cannot be proven equal stays changed.
+func withoutUntrackedCopies(root string, recorded workstate.State, current observedWorkState, changed []string) []string {
+	var candidates []string
+	size := 0
+	for _, path := range changed {
+		_, untracked := current.untracked[path]
+		if _, known := recorded.Paths[path]; untracked && !known && trustedContentIdentity(current.state.Paths[path]) {
+			candidates = append(candidates, path)
+			size += len(path) + 3
+		}
+	}
+	if len(candidates) == 0 || size > maxComparedPathBytes || recorded.Head == workstate.Unborn {
+		return changed
+	}
+	listing, err := gitCommandOutput(root, append([]string{"ls-tree", "-z", recorded.Head, "--"}, candidates...)...)
+	if err != nil || listing == "" {
+		return changed
+	}
+	committed := map[string]string{}
+	var files []string
+	for _, record := range strings.Split(listing, "\x00") {
+		entry, path, found := strings.Cut(record, "\t")
+		fields := strings.Fields(entry)
+		if !found || len(fields) != 3 || fields[1] != "blob" || strings.ContainsAny(path, "\r\n") {
+			continue
+		}
+		if executable := strings.HasPrefix(current.state.Paths[path], "executable:"); fields[0] == "100755" && executable || fields[0] == "100644" && !executable && !strings.HasPrefix(current.state.Paths[path], "symlink:") {
+			committed[path] = fields[2]
+			files = append(files, path)
+		}
+	}
+	if len(files) == 0 {
+		return changed
+	}
+	hashes, err := gitCommandOutput(root, append([]string{"hash-object", "--"}, files...)...)
+	present := strings.Fields(hashes)
+	if err != nil || len(present) != len(files) {
+		return changed
+	}
+	equal := map[string]bool{}
+	for index, path := range files {
+		equal[path] = present[index] == committed[path]
+	}
+	return slices.DeleteFunc(changed, func(path string) bool { return equal[path] })
 }
 
 // compareWith compares the observed content with every commit that is not
