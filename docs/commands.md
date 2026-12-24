@@ -79,7 +79,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc template show` | `reconc template show <name> [--json]` | show one resolved rule template | text, json |
 | `reconc hook` | `reconc hook <subcommand>` | manage, inspect, or execute agent runtime hooks | text, json, file |
 | `reconc hook generate` | `reconc hook generate <kind> [--json] [--output PATH]` | print one hook artifact | text, json, file |
-| `reconc hook install` | `reconc hook install <kind> [repo] [--force] [--json] [--output PATH]` | install generated hooks into a repository | text, json, file |
+| `reconc hook install` | `reconc hook install <kind \| --outdated> [repo] [--force] [--json] [--output PATH]` | install generated hooks into a repository | text, json, file |
 | `reconc hook uninstall` | `reconc hook uninstall <kind> [repo] [--json] [--output PATH]` | remove one Reconc-managed hook safely | text, json, file |
 | `reconc hook status` | `reconc hook status [repo] [--json]` | inspect registered hook installation and liveness | text, json |
 | `reconc hook verify` | `reconc hook verify [--host KIND [--surface SURFACE]] [--json]` | verify generated hook transports; complete verification exits 0, incomplete verification exits 2, failures exit 1 | text, json |
@@ -1351,6 +1351,14 @@ Known read-only commands never enter the approval path.
 
 ### `reconc hook generate <git-pre-commit|claude-code|codex|github-copilot|cursor|opencode|devin-cli|antigravity|kilo|grok|omp|dsh|pi|zcode|kimi-code> [--json] [--output PATH]`
 Emit the hook artefact content without writing to disk.
+
+### `reconc hook install --outdated [repo] [--json]`
+Install every hook of the repository again that is connected but is not the one
+this Reconc writes, for example after an update. It names each renewed file,
+keeps foreign content like a single install does, and never connects a new
+host. The global Kimi Code hooks are not part of a repository. Hosts that ask
+to trust hooks ask again for the changed ones. A hook that cannot be renewed is
+named, the others are renewed all the same, and the command exits 1.
 
 ### `reconc hook install <git-pre-commit|claude-code|codex|github-copilot|cursor|opencode|devin-cli|antigravity|kilo|grok|omp|dsh|pi|zcode|kimi-code> [repo] [--force] [--json] [--output PATH]`
 Write the hook into the repo. Git pre-commit uses Git's active hooks path

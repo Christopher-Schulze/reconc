@@ -441,7 +441,7 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 		Name: "direct-update", Status: "pass",
 		Detail: fmt.Sprintf("published %s with %s provenance", release.manifest.Version, provenanceState),
 	})
-	report.NextAction = "Run `reconc doctor --global` to verify the updated installation."
+	report.NextAction = "Run `reconc hook install --outdated .` in each repository to renew its hooks; `reconc doctor --global` verifies the installation."
 	return report, nil
 }
 

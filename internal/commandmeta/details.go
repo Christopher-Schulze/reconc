@@ -117,6 +117,8 @@ a saved JSON report. Always exits 0.`,
 	"fix": `The same plan as ` + "`reconc next --all`" + `: every open step with its commands, claims
 and files. Exit codes: 0 = pass or warning, 1 = error, 2 = blocking violation.`,
 	"hook": `hook install connects one agent; hook status shows what is connected.
+hook install --outdated renews every connected hook that another Reconc version
+wrote, for example after an update.
 Kimi Code hooks are user-global: install or uninstall kimi-code without a
 repository argument.`,
 	"impact": `Compiles an additive candidate in memory and compares it with the current policy.

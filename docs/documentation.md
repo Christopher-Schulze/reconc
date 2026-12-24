@@ -1942,13 +1942,15 @@ reconc version --json
 reconc status .
 reconc doctor . --deep
 reconc refresh .
-reconc hook status . --json
+reconc hook install --outdated .
 reconc repo sync verify .
 ```
 
 `refresh` performs registered lockfile migrations and recompiles current policy;
 it never silently rewrites source rules. A global binary update does not update
-repository-owned hooks or harness artifacts. Run `reconc repo sync plan .
+repository-owned hooks or harness artifacts. `reconc hook install --outdated .`
+renews every connected hook that another version wrote. For a repository with
+an install receipt, run `reconc repo sync plan .
 --output PATH`, review every action and exact digest, then run `reconc repo
 sync apply --plan PATH --digest SHA256`. Resolve each reviewed blocking action
 with `reconc repo sync resolve --plan PATH --digest SHA256 --path RELATIVE

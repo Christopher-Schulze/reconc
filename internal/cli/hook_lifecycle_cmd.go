@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/hooks"
@@ -56,8 +57,11 @@ func runHookGenerate(args []string, stdout, stderr io.Writer) (resultErr error) 
 }
 
 func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
+	if slices.Contains(args, "--outdated") {
+		return runHookRenew(args, stdout, stderr)
+	}
 	if len(args) == 0 {
-		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook install: missing kind (one of: %v)", hooks.InstallableKinds())}
+		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook install: missing kind (one of: %v) or --outdated", hooks.InstallableKinds())}
 	}
 	kind := args[0]
 	repo := repositoryRoot(".")
