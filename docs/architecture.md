@@ -1407,8 +1407,9 @@ relative to the same open directory handle. This preserves parent identity
 without reconstructing an absolute path; the legacy rooted rename information
 class remains the fail-closed compatibility fallback.
 
-Session state, evidence segments, complete command texts, and Stop reports use
-ordered publication: on macOS their file and directory syncs issue
+Session state, evidence segments, complete command texts, Stop reports, the
+active-session pointer, hook liveness, and the stored start content use ordered
+publication: on macOS their file and directory syncs issue
 `F_BARRIERFSYNC`, which keeps write order without flushing the device cache,
 so a power failure can lose the newest version but never keeps a state whose
 segments or command texts were lost. Other platforms sync them fully.

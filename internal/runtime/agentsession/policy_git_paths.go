@@ -1,12 +1,27 @@
 package agentsession
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
 	"reconc.dev/reconc/internal/pathidentity"
 )
+
+var errIgnoredByCheckout = errors.New("the enclosing Git repository ignores this project")
+
+// ignoredByCheckout reports whether root lies in a checkout that ignores it and
+// tracks nothing below it, as a project in a home directory that is kept in
+// Git. Git then never names a change there, so its silence proves nothing.
+func ignoredByCheckout(root string) bool {
+	checkout, _, err := enclosingCheckout(root)
+	if err != nil || checkout == "" || checkout == root {
+		return false
+	}
+	_, err = gitCommandOutput(root, "check-ignore", "-q", "--", ".")
+	return err == nil
+}
 
 // policyRootGitStatus rebases porcelain-v1 paths, which Git always emits from
 // its top level, to the policy root. Outside paths stay in the status so an

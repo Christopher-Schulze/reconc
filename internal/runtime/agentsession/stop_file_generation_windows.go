@@ -6,10 +6,14 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// fileChangeTime is the modification time; the change time needs a handle.
+func fileChangeTime(info os.FileInfo) time.Time { return info.ModTime() }
 
 type windowsFileBasicInfo struct {
 	CreationTime   int64

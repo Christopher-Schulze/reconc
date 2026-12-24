@@ -1209,7 +1209,10 @@ tracked-unstaged or untracked paths, verifies that the command leaves HEAD,
 the index, and the working tree unchanged, then atomically publishes a bounded
 SHA-256 receipt outside the repository. `--shell` accepts one literal command
 for platform-shell syntax; direct argv execution is the default. Failed
-commands propagate their child exit code and never publish a proof. On Unix,
+commands propagate their child exit code and never publish a proof. The command
+gets the streams of `reconc exec` itself, so it sees the same terminal, and a
+background process that it leaves behind is not waited for. A signal that ends
+`reconc exec` reaches the command, whose result is still recorded. On Unix,
 signal termination uses the conventional `128 + signal` status in both the
 CLI result and recorded command evidence. Staged
 snapshot capture recognizes an actual Git index-lock file together with a
@@ -1906,10 +1909,11 @@ transactions cap journals at 32 MiB.
 ### `reconc prune [repo] [--dry-run] [--json]`
 Run the product retention core immediately. It bounds external session,
 report, lock, staged command-proof, and product-wide project-root state; audit
-and run-decision JSONL rings; generated workflow-audit binaries; abandoned
-repo-local atomic/build temps; and owned `reconc-proof-*` temp trees.
-`--dry-run` reports file candidates without deleting them. Owned proof temp
-trees use a two-hour inactivity grace. Run-decision JSONL class output reports
+and run-decision JSONL rings; generated workflow-audit binaries; temporary files
+that ended processes left in the repository or in its private state; and the
+temporary directories of ended Reconc processes. `--dry-run` reports file
+candidates without deleting them. Temporary files and directories use a two-hour
+inactivity grace. Run-decision JSONL class output reports
 `inspection=complete` for measured projections and `inspection=unknown` without
 zero-looking projection values when inspection fails. JSON uses the additive
 `inspection_status` field; older decoders may ignore it, and its absence in a

@@ -18,6 +18,9 @@ var errStopInputsUnstable = stderrors.New("stop inputs changed")
 // after its clean evaluation.
 var errStopTerminalStateMoved = stderrors.New("terminal repository state changed during Stop evaluation")
 
+// errStopGitUnverified marks a Stop that cannot see what changed.
+var errStopGitUnverified = stderrors.New("Git status could not be verified")
+
 const (
 	// unverifiableStopMarker is the block key of every unverifiable Stop.
 	unverifiableStopMarker = "unverifiable-stop"
@@ -25,6 +28,8 @@ const (
 	policySourceRepairHint = "Policy cannot be enforced while its source is invalid, and agents cannot change it in that state. Ask the operator to fix the file or restore it from Git, then run `reconc refresh .`."
 
 	movingInputsHint = "A concurrent process or a check that rewrites its own inputs can cause this. Wait until other work finishes, or ask the operator to fix the check, then stop again."
+
+	gitUnverifiedHint = "Changes would pass unseen. Make `git status` answer without a warning, for example by adding a directory it cannot read to .gitignore, then stop again."
 
 	hostLimitHint = "Reconc stopped it when its host time budget ran out: a policy script, Git, or a session lock needed longer. `reconc done .` checks without that limit; if a policy script is too slow, ask the operator to shorten it."
 
@@ -112,6 +117,8 @@ func stopCheckFailureResult(root string, payload *HookPayload, runtimeName strin
 		return unverifiableStopResult(root, payload, runtimeName, lockfileBlockMessage("stop", err))
 	case isPolicySourceError(err):
 		return unverifiableStopResult(root, payload, runtimeName, policySourceBlockMessage("stop", err))
+	case stderrors.Is(err, errStopGitUnverified):
+		return unverifiableStopResult(root, payload, runtimeName, "reconc hook (stop): "+detail+". "+gitUnverifiedHint)
 	case stopInputsMoving(err) && backgroundWork > 0:
 		// Such a Stop pauses the session; the host fires another Stop after that
 		// work settles, and that Stop evaluates the settled repository.

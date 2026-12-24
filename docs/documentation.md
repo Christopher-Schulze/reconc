@@ -1078,10 +1078,12 @@ repository write unless `--output` is supplied.
 
 Every product, hook-inspection, harness-build, and publication-audit Git
 subprocess uses the shared Git execution boundary. Context cancellation kills
-the Unix process group or the Windows child immediately, then a 250 ms
-post-cancellation wait closes inherited process pipes so descendants cannot
-hold Reconc indefinitely. The same bound applies when a Git child exits while
-a descendant retains its output descriptors.
+the Unix process group or the Windows child immediately. When a Git child has
+ended while another process still holds its output, Reconc waits for the end of
+that output for at most two seconds and then closes its pipes, so a descendant
+cannot hold it indefinitely. A process that starts at the same moment holds the
+output for a while on a busy machine, which is no failure. Policy scripts and
+hook verification use the same bound.
 
 Apply requires the exact saved digest, re-plans under the shared repository
 transaction lock, refuses any stale or review state, mutates only the three
@@ -1434,7 +1436,9 @@ the file. This needs a stored lockfile with a valid self-digest whose records
 name every policy text the repository or the user owns: the configuration,
 fragments, policy blocks, the global policy, custom runtimes, and user presets
 and templates. Any edit of those keeps the lockfile stale until an explicit
-refresh, and a damaged lockfile stays refused. A lockfile whose rules are not the
+refresh, and a damaged lockfile stays refused. A lockfile of a newer format is
+never written back to an earlier one: `reconc refresh` refuses, and the message
+asks for `reconc update`. A lockfile whose rules are not the
 ones its sources compile to never decides.
 When `RECONC_AUDIT=1`, enforcement commands may still append decision records;
 that opt-in audit write is independent of policy refresh. Explicit `check`,
@@ -2816,7 +2820,10 @@ and `SessionEnd` run a cross-process-safe due check with a six-hour interval;
 Stop never prunes. `reconc prune [repo] [--dry-run] [--json]` runs the same
 core explicitly. A not-due check reads the atomically published marker without
 taking any lock; a due answer is confirmed again under the project retention
-lock before a pass runs. A completed real scan from either path publishes the
+lock before a pass runs. A lifecycle pass gets one second of the hook's time; the
+next one goes on with what is left, and none waits for a pass that is already
+running. A completion time that the clock has not reached yet counts as due. A
+completed real scan from either path publishes the
 same monotonic durable completion marker while holding the project retention
 lock. A remaining protected-state budget overrun is reported, and explicit
 prune still exits nonzero, but the completed scan observes the normal interval
@@ -2835,7 +2842,8 @@ budget and their subtrees are never inspected. Discovery validates the opened
 root identity while allowing other applications to change its contents. A scan
 or candidate-budget error discards the entire temporary candidate inventory
 before deletion; each eligible directory still passes the existing age and
-identity-bound removal checks. Symbolic-link entries are never candidates.
+identity-bound removal checks. Symbolic-link entries and directories of other
+users are never candidates.
 Run-decision class reports include `inspection_status` when their JSONL ring is
 projected or enforced. `complete` makes zero deletion and byte values measured
 zeroes; `unknown` means inspection failed and no after/freed/deleted projection
@@ -2944,10 +2952,13 @@ that rewrites its own inputs, and the host reports pending
 background tasks or wakeups, the Stop passes through without a verdict: the
 session is only paused, and the Stop after that work settles evaluates the
 settled repository. Without such work, and likewise when a policy source such as
-`.reconc.yml` is invalid or the lockfile is missing or stale, the first Stop
-holds the session and names the cause and any repair the agent can make.
+`.reconc.yml` is invalid, the lockfile is missing or stale, Git cannot tell what
+changed, a policy script or a lock needs longer than the host gives the hook, or
+the disk is full, the first Stop holds the session and names the cause and any
+repair the agent can make.
 Holding it again would only loop, because the agent can neither settle inputs
-that keep moving nor change a policy that cannot be enforced, so the next Stop
+that keep moving nor change a policy that cannot be enforced nor give a slow
+machine more time, so the next Stop
 records `uncertified_termination` and releases the host. It is never reported as
 clean, the commit gate still evaluates the repository, a later clean Stop clears
 the mark, strict continuation hosts stay held, and with repository run enabled
@@ -3911,6 +3922,11 @@ session of the worktree recorded as its own write, and this one did not, stays
 with the other session. A Stop that passes moves the stored content forward, so
 judged work is not asked about again.
 
+SessionStart also stores its time. When the content could not be read, because
+Git did not answer in time, reported a warning, or listed more changed files than
+a result can be bound to, every changed file that is newer than that time belongs
+to the session.
+
 **Commits.** A commit does not replace a test. A write the session recorded and
 then committed without a passing Stop still triggers `require_command_success`.
 A test of the committed content satisfies it. Other rule kinds do not look at
@@ -3919,7 +3935,8 @@ merged from elsewhere are not session changes unless a recorded write touches
 the same path.
 
 Without a stored starting point, for example outside Git, a session answers for
-its recorded writes. Attribution reads at most 32 other sessions.
+its recorded writes. A project that the enclosing Git checkout ignores counts as
+one outside Git, because Git never names a change there. Attribution reads at most 32 other sessions.
 
 ### Evidence across resume, clear, and fork
 

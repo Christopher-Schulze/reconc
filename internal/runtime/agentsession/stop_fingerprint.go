@@ -716,6 +716,9 @@ func completionPolicyGitSnapshotFor(repoRoot string) stopPolicyGitSnapshot {
 func gitSnapshotFor(repoRoot, untracked string) stopPolicyGitSnapshot {
 	raw, err := repositoryStatus(repoRoot, untracked)
 	status := filterStopPolicyGitStatus(raw)
+	if err == nil && len(dirtyPathsFromStatus(status)) == 0 && ignoredByCheckout(repoRoot) {
+		err = errIgnoredByCheckout
+	}
 	if err != nil {
 		status = "error:" + err.Error() + "\n" + status
 	}

@@ -191,3 +191,59 @@ func TestStopObservesGitStatusOnlyAtEvaluationBarriers(t *testing.T) {
 		t.Fatalf("report-reusing Stop observed Git status %d times, want one: %q", len(warmCalls), warmCalls)
 	}
 }
+
+// Git never names a change in a project that its checkout ignores, as one in a
+// home directory that is kept in Git. Its silence must not pass for a commit.
+func TestAProjectThatItsCheckoutIgnoresIsJudgedLikeOneOutsideGit(t *testing.T) {
+	for name, test := range map[string]struct {
+		tracked bool
+		governs bool
+	}{"ignored": {}, "ignored with a tracked file": {tracked: true, governs: true}} {
+		t.Run(name, func(t *testing.T) {
+			policy := setupPolicyRepo(t)
+			checkout := t.TempDir()
+			repo := filepath.Join(checkout, "project")
+			if err := os.Rename(policy, repo); err != nil {
+				t.Fatal(err)
+			}
+			writeFixtureFile(t, filepath.Join(repo, "policies", "rules.yml"), "rules:\n  - id: require-ci-green\n    kind: require_claim\n    when_paths: ['**/*.go']\n    claims: ['ci-green']\n    mode: block\n    message: need ci-green\n")
+			if _, err := compiler.CompileRepoPolicy(repo, "test"); err != nil {
+				t.Fatal(err)
+			}
+			gitInitHelper(t, checkout)
+			writeFixtureFile(t, filepath.Join(checkout, ".gitignore"), "*\n")
+			file := filepath.Join(repo, "a.go")
+			writeFixtureFile(t, file, "package a\n")
+			if test.tracked {
+				runGitGuardTestCommand(t, "-C", checkout, "add", "-f", "project/a.go")
+				runGitGuardTestCommand(t, "-C", checkout, "commit", "--quiet", "-m", "one file")
+			}
+			root, err := ResolveRepoRoot(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := gitMetadataPresent(root); got != test.governs {
+				t.Fatalf("Git governs the project = %t, want %t", got, test.governs)
+			}
+			if result := RunSessionStart(repo, []byte(`{"session_id":"ignored","source":"startup"}`)); result.ExitCode != 0 {
+				t.Fatalf("session start: %+v", result)
+			}
+			writeFixtureFile(t, file, "package a // changed\n")
+			if _, err := MutateSessionState(repo, "ignored", func(state SessionState) SessionState {
+				return AppendWritePath(state, file)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if result := RunStop(repo, []byte(`{"session_id":"ignored"}`)); !strings.Contains(result.Stdout, "require-ci-green") {
+				t.Fatalf("the recorded write was not judged: %+v", result)
+			}
+			state, err := CaptureCompletionState(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.GitAvailable != test.governs || len(state.Inputs.WritePaths) == 0 {
+				t.Fatalf("completion state: Git %t, writes %q", state.GitAvailable, state.Inputs.WritePaths)
+			}
+		})
+	}
+}

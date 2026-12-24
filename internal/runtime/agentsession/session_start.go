@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/atomicfile"
 )
@@ -48,6 +49,7 @@ func startSession(root, sessionID, runtimeName, source string) (string, error) {
 	if err := validateSessionID(sessionID); err != nil {
 		return "", err
 	}
+	startedAt := time.Now()
 	exists, err := sessionStateExists(root, sessionID)
 	if err != nil {
 		return "", err
@@ -77,7 +79,7 @@ func startSession(root, sessionID, runtimeName, source string) (string, error) {
 	}); err != nil {
 		return "", err
 	}
-	return warning, saveSessionBaseline(root, sessionID, snapshot)
+	return warning, saveSessionBaseline(root, sessionID, startedAt, snapshot)
 }
 
 func sessionStateExists(root, sessionID string) (bool, error) {

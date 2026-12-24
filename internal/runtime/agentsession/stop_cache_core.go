@@ -227,8 +227,8 @@ func runStopPolicyCheckLockedAttempt(
 	if len(state.WritePaths) > 0 {
 		scanCache.listIndexEarly(repoRoot)
 	}
-	git := observeStopPolicyGit(repoRoot)
 	scope := newSessionScope(repoRoot, state.SessionID)
+	git := observeStopPolicyGit(repoRoot)
 	if scope.known {
 		// The writes this Stop judges depend on Git.
 		observed := make(chan stopPolicyGitSnapshot, 1)
@@ -241,6 +241,11 @@ func runStopPolicyCheckLockedAttempt(
 		stopCaptureBeforeEvaluation, repoRoot, state, initialEvidenceRevision, taskSnapshot, git, scanCache,
 	)
 	gitSnapshot := beforeSnapshot.Git
+	if !gitSnapshot.StatusOK && gitMetadataPresent(repoRoot) {
+		// Changes that no tool reported would pass unseen.
+		failure, _, _ := strings.Cut(strings.TrimPrefix(gitSnapshot.Status, "error:"), "\n")
+		return stopPolicyCheckResult{}, fmt.Errorf("%w: %s", errStopGitUnverified, failure)
+	}
 	if report, ok := cache.readStableReportWithSnapshot(repoRoot, state, taskSnapshot, gitSnapshot, scanCache, &beforeSnapshot); ok {
 		current, _, loadErr := loadCurrentStopPolicyStateWithRevisionCacheAndLoaded(
 			repoRoot, state.SessionID, cache, loadedEvidence,

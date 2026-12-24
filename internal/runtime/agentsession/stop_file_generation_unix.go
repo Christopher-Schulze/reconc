@@ -7,7 +7,19 @@ import (
 	"reflect"
 	"strconv"
 	"syscall"
+	"time"
 )
+
+// fileChangeTime is the inode change time, which a tool that restores
+// modification times cannot set.
+func fileChangeTime(info os.FileInfo) time.Time {
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat != nil {
+		if change, ok := statChangeTime(stat); ok {
+			return time.Unix(change.Unix())
+		}
+	}
+	return info.ModTime()
+}
 
 func platformFileGeneration(_ string, info os.FileInfo) (string, bool) {
 	stat, ok := info.Sys().(*syscall.Stat_t)

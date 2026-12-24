@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
@@ -23,27 +26,37 @@ func sessionBaselinePath(root, sessionID string) string {
 	return filepath.Join(projectDir(root), "session-baselines", sessionFileKey(sessionID)+".json")
 }
 
-// saveSessionBaseline records the content a new session starts from. Without
-// one the session answers only for the writes its host reports.
-func saveSessionBaseline(root, sessionID string, snapshot stopPolicyGitSnapshot) error {
+// sessionBaseline is the content a session starts from and the time it was
+// observed. Without a head the content could not be recorded, because Git did
+// not answer in time or reports too many changes. The session then answers for
+// every changed file that is newer than that time.
+type sessionBaseline struct {
+	workstate.State
+	ObservedAtUnixNano int64 `json:"observed_at_unix_nano,omitempty"`
+}
+
+// saveSessionBaseline records the content a new session starts from. Outside
+// Git there is none, and the session answers only for the writes its host
+// reports.
+func saveSessionBaseline(root, sessionID string, startedAt time.Time, snapshot stopPolicyGitSnapshot) error {
 	if err := removeSessionBaseline(root, sessionID); err != nil {
 		return err
 	}
 	current, err := workStateFromSnapshot(root, snapshot, nil)
-	if err != nil {
+	if err != nil && !gitMetadataPresent(root) {
 		return nil
 	}
-	return writeSessionBaseline(root, sessionID, current.state)
+	return writeSessionBaseline(root, sessionID, current.state, startedAt)
 }
 
-func writeSessionBaseline(root, sessionID string, state workstate.State) error {
+func writeSessionBaseline(root, sessionID string, state workstate.State, observedAt time.Time) error {
 	path := sessionBaselinePath(root, sessionID)
-	data, err := json.Marshal(state)
+	data, err := json.Marshal(sessionBaseline{State: state, ObservedAtUnixNano: observedAt.UnixNano()})
+	if err == nil && len(data) > commandreceipt.WorktreeMaxSize {
+		data, err = json.Marshal(sessionBaseline{ObservedAtUnixNano: observedAt.UnixNano()})
+	}
 	if err != nil {
 		return fmt.Errorf("marshal session baseline: %w", err)
-	}
-	if len(data) > commandreceipt.WorktreeMaxSize {
-		return nil
 	}
 	if err := ensurePrivateStateDir(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("create session baseline directory: %w", err)
@@ -61,14 +74,14 @@ func removeSessionBaseline(root, sessionID string) error {
 	return nil
 }
 
-func loadSessionBaseline(root, sessionID string) (workstate.State, bool) {
+func loadSessionBaseline(root, sessionID string) (sessionBaseline, bool) {
 	data, err := boundedio.ReadRegularFile(sessionBaselinePath(root, sessionID), commandreceipt.WorktreeMaxSize)
 	if err != nil {
-		return workstate.State{}, false
+		return sessionBaseline{}, false
 	}
-	var baseline workstate.State
-	if err := json.Unmarshal(data, &baseline); err != nil || baseline.Head == "" {
-		return workstate.State{}, false
+	var baseline sessionBaseline
+	if err := json.Unmarshal(data, &baseline); err != nil || baseline.Head == "" && baseline.ObservedAtUnixNano == 0 {
+		return sessionBaseline{}, false
 	}
 	return baseline, true
 }
@@ -77,17 +90,20 @@ func loadSessionBaseline(root, sessionID string) (workstate.State, bool) {
 type sessionScope struct {
 	root      string
 	sessionID string
-	baseline  workstate.State
+	baseline  sessionBaseline
 	known     bool
+	openedAt  time.Time
 
 	snapshot stopPolicyGitSnapshot
 	changed  []string
+	dirty    map[string]struct{}
+	// current has no head when the content cannot be recorded.
 	current  workstate.State
 	observed bool
 }
 
 func newSessionScope(root, sessionID string) *sessionScope {
-	scope := &sessionScope{root: root, sessionID: sessionID}
+	scope := &sessionScope{root: root, sessionID: sessionID, openedAt: time.Now()}
 	if sessionID != "" {
 		scope.baseline, scope.known = loadSessionBaseline(root, sessionID)
 	}
@@ -107,7 +123,7 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 	var unreported []string
 	for _, path := range scope.changed {
 		written, reported := recorded[path]
-		_, dirty := scope.current.Paths[path]
+		_, dirty := scope.dirty[path]
 		switch {
 		case dirty && !reported:
 			unreported = append(unreported, path)
@@ -135,26 +151,65 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 // verified moves the baseline to the content a passing Stop judged. Work that
 // passed is existing content from then on.
 func (scope *sessionScope) verified() error {
-	if !scope.observed || len(scope.changed) == 0 {
+	if !scope.observed || len(scope.changed) == 0 && scope.baseline.Head != "" {
 		return nil
 	}
-	return writeSessionBaseline(scope.root, scope.sessionID, scope.current)
+	return writeSessionBaseline(scope.root, scope.sessionID, scope.current, scope.openedAt)
 }
 
 func (scope *sessionScope) observe(snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) bool {
 	if scope.observed && scope.snapshot == snapshot {
 		return true
 	}
-	current, err := workStateFromSnapshot(scope.root, snapshot, scanCache)
-	if err != nil {
-		return false
+	current, unknown := workStateFromSnapshot(scope.root, snapshot, scanCache)
+	var paths, changed []string
+	if unknown == nil {
+		paths = slices.Collect(maps.Keys(current.state.Paths))
+	} else {
+		full := snapshot
+		if full.StatusMode != "all" {
+			full = completionPolicyGitSnapshotFor(scope.root)
+		}
+		if !full.StatusOK {
+			return false
+		}
+		paths = dirtyPathsFromStatus(full.Status)
 	}
-	changed, err := changedSince(scope.root, scope.baseline, current)
-	if err != nil {
-		return false
+	if unknown == nil && scope.baseline.Head != "" {
+		changed, unknown = changedSince(scope.root, scope.baseline.State, current)
+	}
+	if unknown != nil || scope.baseline.Head == "" {
+		if scope.baseline.ObservedAtUnixNano == 0 {
+			return false
+		}
+		changed = pathsNewerThan(scope.root, paths, time.Unix(0, scope.baseline.ObservedAtUnixNano))
+	}
+	scope.dirty = make(map[string]struct{}, len(paths))
+	for _, path := range paths {
+		scope.dirty[path] = struct{}{}
 	}
 	scope.snapshot, scope.changed, scope.current, scope.observed = snapshot, changed, current.state, true
 	return true
+}
+
+// pathsNewerThan keeps the paths that changed at or after a time. A deleted
+// path counts when its directory changed. Whole seconds are compared, because
+// some file systems record no fractions.
+func pathsNewerThan(root string, paths []string, since time.Time) []string {
+	since = since.Truncate(time.Second)
+	newer := []string{}
+	for _, path := range paths {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		info, err := os.Lstat(full)
+		if errors.Is(err, os.ErrNotExist) {
+			info, err = os.Lstat(filepath.Dir(full))
+		}
+		if err != nil || !fileChangeTime(info).Before(since) {
+			newer = append(newer, path)
+		}
+	}
+	slices.Sort(newer)
+	return newer
 }
 
 // withoutForeignWrites drops paths that another session of this worktree wrote

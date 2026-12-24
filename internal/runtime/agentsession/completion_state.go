@@ -316,7 +316,12 @@ func completionFreshnessStates(root string, files []stopPolicyFreshFile, now tim
 	return states
 }
 
+// gitMetadataPresent reports whether Git should be able to tell what changed.
+// A project that its checkout ignores counts as one outside Git.
 func gitMetadataPresent(repoRoot string) bool {
+	if ignoredByCheckout(repoRoot) {
+		return false
+	}
 	for dir := filepath.Clean(repoRoot); ; dir = filepath.Dir(dir) {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil || !errors.Is(err, os.ErrNotExist) {
 			return true
