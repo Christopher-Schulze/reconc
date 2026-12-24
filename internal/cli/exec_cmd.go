@@ -170,7 +170,12 @@ func childOutput(output io.Writer) io.Writer {
 // neither orphans the command nor loses its result.
 func runForeground(command *exec.Cmd) error {
 	signals := make(chan os.Signal, 4)
-	signal.Notify(signals, execSignals...)
+	for _, name := range execSignals {
+		// Under nohup the command inherits the ignored signal.
+		if !signal.Ignored(name) {
+			signal.Notify(signals, name)
+		}
+	}
 	defer signal.Stop(signals)
 	if err := command.Start(); err != nil {
 		return err

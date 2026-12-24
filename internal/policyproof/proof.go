@@ -96,10 +96,11 @@ func Store(repoRoot, event, candidateFingerprint string, report *runtime.CheckRe
 }
 
 // withDecisionLock orders evaluations of one repository that end at the same
-// moment. Each decision is complete, so the later one stays.
+// moment. Each decision is complete, so the later one stays. Retention removes
+// idle files from the locks directory, so this lock does not lie there.
 func withDecisionLock(repoRoot string, publish func() error) error {
 	project := filepath.Dir(filepath.Dir(Path(repoRoot)))
-	lock, err := privatefs.OpenLock(filepath.Join(project, "locks", "policy-decision.lock"))
+	lock, err := privatefs.OpenLock(filepath.Join(project, ".policy-decision.lock"))
 	if err != nil {
 		return fmt.Errorf("open policy decision lock: %w", err)
 	}

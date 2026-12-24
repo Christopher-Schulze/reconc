@@ -275,6 +275,10 @@ func pruneOwnedTempRoots(options Options, report *Report) ClassReport {
 			continue
 		}
 		size, latest, err := treeSizeAndLatest(filepath.Join(options.TempRoot, entry.Name()), info.ModTime())
+		if errors.Is(err, fs.ErrPermission) {
+			// Another user of a shared temporary directory owns it.
+			continue
+		}
 		if err != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("walk owned temp %s: %v", filepath.Join(options.TempRoot, entry.Name()), err))
 			return class

@@ -89,6 +89,39 @@ func TestProjectRetentionGoesOnAfterItsLimit(t *testing.T) {
 	}
 }
 
+// A hook that is slow or finds a lot to remove leaves the rest to the next one,
+// without a warning and without the marker that would end the work.
+func TestEveryRoutinePassGetsOnUntilNothingIsLeft(t *testing.T) {
+	limit := routineRemovalLimit
+	routineRemovalLimit = 0
+	t.Cleanup(func() { routineRemovalLimit = limit })
+	options := routineOptions(t)
+	old := options.Now.Add(-90 * 24 * time.Hour)
+	keys := []string{"00000000000000aa", "00000000000000bb", "00000000000000cc"}
+	for _, key := range keys {
+		project := filepath.Join(options.StateRoot, "projects", key)
+		writeTimed(t, filepath.Join(project, "sessions", "a.json"), []byte("{}"), old)
+		for _, directory := range []string{filepath.Join(project, "sessions"), project} {
+			if err := os.Chtimes(directory, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for want := len(keys) - 1; want >= 0; want-- {
+		report := RunIfDue(options)
+		left := 0
+		for _, key := range keys {
+			if _, err := os.Stat(filepath.Join(options.StateRoot, "projects", key)); err == nil {
+				left++
+			}
+		}
+		_, markerErr := os.Stat(retentionMarkerPath(options))
+		if left != want || len(report.Errors) != 0 || (markerErr == nil) != (want == 0) {
+			t.Fatalf("%d projects left, want %d; marker = %v, report = %+v", left, want, markerErr, report)
+		}
+	}
+}
+
 func TestRetentionRunsAfterTheClockWasAhead(t *testing.T) {
 	options := routineOptions(t)
 	if report := RunIfDue(options); !report.Ran {

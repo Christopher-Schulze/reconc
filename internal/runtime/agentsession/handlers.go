@@ -716,13 +716,13 @@ func runSessionEndResolved(root string, payloadBytes []byte) Result {
 	return Result{ExitCode: 0}
 }
 
-// routineRetentionLimit is the time a session start or end gives to cleaning
-// up. The next one goes on with what is left.
-const routineRetentionLimit = time.Second
-
+// routineRetention cleans up when it is due and the hook still has time. The
+// next session start or end goes on with what is left.
 func routineRetention(root, sessionID string) retention.Report {
-	ctx, cancel := context.WithTimeout(hookRequestContext(), routineRetentionLimit)
-	defer cancel()
+	ctx := hookRequestContext()
+	if ctx.Err() != nil {
+		return retention.Report{}
+	}
 	return retention.RunIfDueContext(ctx, retention.Options{RepoRoot: root, StateRoot: stateRoot(), ActiveSession: sessionID})
 }
 

@@ -107,7 +107,7 @@ func RunIfDueContext(ctx context.Context, options Options) Report {
 			return emptyReport(options, options.DryRun)
 		}
 		report := runLockedContext(ctx, options, false)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || report.unfinished {
 			// Without a completion marker the next pass goes on from here.
 			report.Errors = nil
 			return report
@@ -364,7 +364,8 @@ func pruneProjectRootsIntervalContext(ctx context.Context, options Options, forc
 		return class, false
 	}
 	if options.DryRun {
-		return pruneProjectRoots(ctx, options, report, !force), true
+		class, _ = pruneProjectRoots(ctx, options, report, !force)
+		return class, true
 	}
 	if err := privatefs.RepairDirectory(options.StateRoot); err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("create project retention dir: %v", err))
@@ -395,8 +396,9 @@ func pruneProjectRootsIntervalContext(ctx context.Context, options Options, forc
 			return class, false
 		}
 	}
-	class = pruneProjectRoots(ctx, options, report, !force)
-	if ctx.Err() != nil {
+	class, unfinished := pruneProjectRoots(ctx, options, report, !force)
+	if unfinished {
+		report.unfinished = true
 		// Without the marker the next pass goes on from here.
 		return class, true
 	}
@@ -407,16 +409,23 @@ func pruneProjectRootsIntervalContext(ctx context.Context, options Options, forc
 	return class, true
 }
 
-func pruneProjectRoots(ctx context.Context, options Options, report *Report, preserveRecent bool) ClassReport {
-	class := ClassReport{Name: "project-state-roots"}
+// routineRemovalLimit is the time one routine pass spends on removing projects.
+// The scan before it is not counted and one removal is always made, so that
+// every pass gets on.
+var routineRemovalLimit = time.Second
+
+// pruneProjectRoots reports with unfinished that it left removable projects
+// for the next pass.
+func pruneProjectRoots(ctx context.Context, options Options, report *Report, preserveRecent bool) (class ClassReport, unfinished bool) {
+	class = ClassReport{Name: "project-state-roots"}
 	projects := filepath.Join(options.StateRoot, "projects")
 	entries, err := boundedio.ReadDirNoSymlink(projects, maxRetentionDirectoryEntries)
 	if errors.Is(err, os.ErrNotExist) {
-		return class
+		return class, false
 	}
 	if err != nil {
 		report.Errors = append(report.Errors, fmt.Sprintf("read project state roots: %v", err))
-		return class
+		return class, false
 	}
 	current := filepath.Clean(ProjectDir(options.StateRoot, options.RepoRoot))
 	protected := make([]candidate, 0, len(entries))
@@ -426,18 +435,18 @@ func pruneProjectRoots(ctx context.Context, options Options, report *Report, pre
 			continue
 		}
 		if ctx.Err() != nil {
-			return class
+			return class, true
 		}
 		path := filepath.Join(projects, entry.Name())
 		info, infoErr := entry.Info()
 		if infoErr != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("stat project state root %s: %v", path, infoErr))
-			return class
+			return class, false
 		}
 		size, latest, sizeErr := projectTreeSizeAndLatest(path, info.ModTime())
 		if sizeErr != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("inspect project state root %s: %v", path, sizeErr))
-			return class
+			return class, false
 		}
 		activeSession, activeErr := liveActiveSession(path, "", options.Now, options.Policy.Locks.MaxAge)
 		if activeErr != nil {
@@ -480,10 +489,14 @@ func pruneProjectRoots(ctx context.Context, options Options, report *Report, pre
 		return removable[i].mtime.After(removable[j].mtime)
 	})
 	policy := options.Policy.ProjectRoots
+	removalsEnd := time.Now().Add(routineRemovalLimit)
 	for _, item := range removable {
 		expired := policy.MaxAge > 0 && options.Now.Sub(item.mtime) > policy.MaxAge
 		exceeds := policy.MaxFiles >= 0 && class.FilesKept >= policy.MaxFiles || policy.MaxBytes >= 0 && class.BytesAfter+item.size > policy.MaxBytes
-		if (expired || exceeds) && ctx.Err() == nil {
+		outOfTime := ctx.Err() != nil || class.FilesDeleted > 0 && time.Now().After(removalsEnd)
+		if (expired || exceeds) && preserveRecent && outOfTime {
+			unfinished = true
+		} else if expired || exceeds {
 			if removeCandidate(item, options.DryRun, report) {
 				class.FilesDeleted++
 				class.BytesFreed += item.size
@@ -493,7 +506,7 @@ func pruneProjectRoots(ctx context.Context, options Options, report *Report, pre
 		class.FilesKept++
 		class.BytesAfter += item.size
 	}
-	return class
+	return class, unfinished
 }
 
 func durableActionStateBoundaryPresent(project string) (bool, error) {

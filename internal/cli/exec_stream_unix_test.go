@@ -92,3 +92,35 @@ func TestExecEndsItsCommandAndRecordsTheResultWhenItIsTerminated(t *testing.T) {
 		t.Fatalf("recorded %+v, err = %v", evidence.CommandResults, err)
 	}
 }
+
+// nohup starts a command with SIGHUP ignored, so that it outlives the terminal.
+func TestExecKeepsASignalIgnoredThatItInherits(t *testing.T) {
+	repo := makeCheckRepo(t, "rules: []\n")
+	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
+	marker := filepath.Join(t.TempDir(), "running")
+	inner := execHelper(t, repo, "sh", "-c", ": > "+marker+"; while [ -e "+marker+" ]; do sleep 0.05; done; exit 5")
+	helper := exec.Command("sh", append([]string{"-c", `trap "" HUP; exec "$@"`, "sh"}, inner.Args...)...)
+	helper.Env = inner.Env
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the command did not start")
+		}
+	}
+	if err := helper.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	_ = helper.Wait()
+	if code := helper.ProcessState.ExitCode(); code != 5 {
+		t.Fatalf("exit code = %d (%s), want the 5 of the command", code, helper.ProcessState)
+	}
+}

@@ -114,7 +114,9 @@ type Report struct {
 	Errors             []string      `json:"errors,omitempty"`
 	// Expected protected-state pressure completes a scan; operational errors do
 	// not. Keeping the count private preserves the public diagnostic contract.
-	budgetErrors        int
+	budgetErrors int
+	// unfinished tells that a routine pass left work for the next one.
+	unfinished          bool
 	protectedStateBytes int64
 }
 

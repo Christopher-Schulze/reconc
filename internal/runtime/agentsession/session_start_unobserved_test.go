@@ -136,3 +136,16 @@ func mustResolveRoot(t *testing.T, repo string) string {
 	}
 	return root
 }
+
+// A write the host reported needs no Git status to be judged.
+func TestStopWithoutVerifiedGitStatusStillJudgesReportedWrites(t *testing.T) {
+	repo := claimStopRepo(t)
+	startAndEdit(t, repo, func() { unreadableDirectory(t, repo) })
+	written := RunPostToolUse(repo, []byte(`{"session_id":"s","tool_name":"Edit","tool_input":{"file_path":"src/a.go"},"tool_response":{"success":true}}`))
+	if written.ExitCode != 0 {
+		t.Fatalf("post tool = %+v", written)
+	}
+	if stop := RunStop(repo, stopPayload(t, "s", nil)); !strings.Contains(stop.Stdout, "needs-claim") {
+		t.Fatalf("the violation of a reported write is not named: %+v", stop)
+	}
+}

@@ -244,11 +244,6 @@ func runStopPolicyCheckLockedAttempt(
 		stopCaptureBeforeEvaluation, repoRoot, state, initialEvidenceRevision, taskSnapshot, git, scanCache,
 	)
 	gitSnapshot := beforeSnapshot.Git
-	if !gitSnapshot.StatusOK && gitMetadataPresent(repoRoot) {
-		// Changes that no tool reported would pass unseen.
-		failure, _, _ := strings.Cut(strings.TrimPrefix(gitSnapshot.Status, "error:"), "\n")
-		return stopPolicyCheckResult{}, fmt.Errorf("%w: %s", errStopGitUnverified, failure)
-	}
 	if report, ok := cache.readStableReportWithSnapshot(repoRoot, state, taskSnapshot, gitSnapshot, scanCache, &beforeSnapshot); ok {
 		current, _, loadErr := loadCurrentStopPolicyStateWithRevisionCacheAndLoaded(
 			repoRoot, state.SessionID, cache, loadedEvidence,
@@ -411,6 +406,12 @@ func runStopPolicyCheckLockedAttempt(
 	var evidenceRevisionErr error
 	completeEvaluatedState := state
 	blocking := blockingViolations(report)
+	if len(blocking) == 0 && !gitSnapshot.StatusOK && gitMetadataPresent(repoRoot) {
+		// The recorded writes pass, but changes that no tool reported would pass
+		// unseen.
+		failure, _, _ := strings.Cut(strings.TrimPrefix(gitSnapshot.Status, "error:"), "\n")
+		return stopPolicyCheckResult{}, fmt.Errorf("%w: %s", errStopGitUnverified, failure)
+	}
 	updated, err := mutateSessionStateResolved(repoRoot, state.SessionID, func(current SessionState) SessionState {
 		current.ReportPath = sessionReportPath(repoRoot, state.SessionID)
 		current.SavedReportHash = reportHash

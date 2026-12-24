@@ -3,7 +3,6 @@ package agentsession
 import (
 	stderrors "errors"
 	"fmt"
-	"syscall"
 
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/filelock"
@@ -138,7 +137,7 @@ func stopFailureResult(root string, payload *HookPayload, runtimeName, step stri
 	if hookRequestBudgetElapsed() {
 		return unverifiableStopResult(root, payload, runtimeName, message+". "+hostLimitHint)
 	}
-	for _, cause := range []error{filelock.ErrLockTimeout, syscall.ENOSPC, syscall.EDQUOT, syscall.EROFS} {
+	for _, cause := range append([]error{filelock.ErrLockTimeout}, noSpaceErrors...) {
 		if stderrors.Is(err, cause) {
 			return unverifiableStopResult(root, payload, runtimeName, message)
 		}
