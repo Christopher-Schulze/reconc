@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -58,6 +59,8 @@ type PlatformStatus struct {
 	RuntimeBinary    *WrapperBinaryStatus             `json:"runtime_binary,omitempty"`
 	remediation      remediationPlan
 	targetExecutable bool
+	// outdated marks a managed artifact that another Reconc version wrote.
+	outdated bool
 }
 
 // HookObservationStatus is the public, source-free view of one observed
@@ -173,6 +176,7 @@ func finalizePlatformStatus(root string, platform Platform, wrapper statusWrappe
 	if platform.Activation.RequiresWrapper && report.State == StateConfigured && wrapper.safe && !wrapper.current {
 		report.State = StateDegraded
 		report.Detail = "configuration is complete but tools/reconc/bin/hook differs from the current generator; reinstall the hook"
+		report.outdated = true
 		report.remediation = hookInstallRemediation(platform.Kind, root, true)
 	}
 	if platform.Activation.RequiresWrapper && report.State == StateConfigured && wrapper.binary != nil && wrapper.binary.unrunnable {
@@ -194,6 +198,16 @@ func finalizePlatformStatus(root string, platform Platform, wrapper statusWrappe
 		report.remediation = manualRemediation("Repair or move the user-owned tools/reconc/bin/hook file before reinstalling; Reconc will not recommend overwriting it.")
 	}
 	applyRemediation(report, report.remediation)
+}
+
+// hooksMentionReconc finds hooks that call Reconc in a way no version of it
+// installs. They look like an installation and are none. Other settings, such as
+// a permission to run reconc, say nothing about hooks.
+func hooksMentionReconc(settings []byte) bool {
+	var document struct {
+		Hooks json.RawMessage `json:"hooks"`
+	}
+	return json.Unmarshal(settings, &document) != nil || bytes.Contains(document.Hooks, []byte("reconc"))
 }
 
 func inspectPlatform(root string, platform Platform) PlatformStatus {
@@ -297,6 +311,14 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 		report.remediation = hookInstallRemediation(platform.Kind, root, true)
 		return report
 	}
+	if requiresJSON(platform.InstallMode) && platform.InstallMode != InstallManagedJSON {
+		// Settings of the user without a Reconc entry are no installation.
+		if _, _, changed, settingsErr := SettingsWithoutEntries(platform.Kind, root); settingsErr == nil && !changed && !hooksMentionReconc(data) {
+			report.State, report.Installed = StateAbsent, false
+			report.Detail = platform.TargetPath + " has no Reconc hook"
+			return report
+		}
+	}
 	if platform.Executable && !report.targetExecutable {
 		report.State = StateDegraded
 		report.Detail = "artifact is installed but not executable; reinstall the hook"
@@ -313,6 +335,7 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 			report.State = StateDegraded
 			if managedPlatformArtifact(platform.Kind, data) {
 				report.Detail = "managed artifact differs from the current generator; reinstall the hook"
+				report.outdated = true
 				report.remediation = hookInstallRemediation(platform.Kind, root, false)
 			} else {
 				report.Detail = "artifact contains unrecognized content and is not safe to replace automatically"
@@ -331,6 +354,7 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 	if len(contractIssues) > 0 {
 		report.State = StateDegraded
 		report.Detail = "artifact contract drift: " + strings.Join(contractIssues, "; ") + "; reinstall the hook"
+		report.outdated = true
 		return report
 	}
 	if requiresJSON(platform.InstallMode) && platform.InstallMode != InstallManagedJSON {
@@ -344,6 +368,7 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 		if len(missingEntries) > 0 {
 			report.State = StateDegraded
 			report.Detail = "artifact contract drift: missing " + strings.Join(missingEntries, ", ") + "; reinstall the hook"
+			report.outdated = true
 			return report
 		}
 	}
@@ -352,6 +377,7 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 	if len(report.MissingEvents) > 0 {
 		report.State = StateDegraded
 		report.Detail = fmt.Sprintf("artifact misses %d generated runtime route(s); reinstall the hook", len(report.MissingEvents))
+		report.outdated = true
 		return report
 	}
 	if platform.Activation.DisabledByEnv != "" && envTruthy(platform.Activation.DisabledByEnv) {

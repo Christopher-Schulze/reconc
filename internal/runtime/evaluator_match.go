@@ -343,12 +343,12 @@ func boundedPathList(paths []string) string {
 
 // successfulCommandMatchesExpected reports whether a success of command is one
 // of an expected command. A chain joined by && succeeds only when each of its
-// commands did.
+// commands did, and a variable such as CI in front of one selects no test.
 func successfulCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {
 	if singleCommandMatchesExpected(command, expected, match) {
 		return true
 	}
-	if !strings.Contains(command, "&&") {
+	if !strings.ContainsAny(command, "&=") {
 		return false
 	}
 	return slices.ContainsFunc(shellcommand.SuccessfulCommands(command), func(part string) bool {

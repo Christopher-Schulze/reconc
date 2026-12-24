@@ -7,8 +7,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/hooks"
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/parser"
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -227,6 +229,14 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 			issues = append(issues, "the last Stop released work without proof; run `reconc done .`")
 		}
 	}
+	agents := agentHookSummary{}
+	if discovery.Discovered {
+		if agents, err = summarizeAgentHooks(discovery.RepoRoot); err != nil {
+			return &CLIError{ExitCode: 1, Message: "reconc status: " + err.Error()}
+		}
+		healthy = healthy && len(agents.broken) == 0
+		issues = append(issues, agents.broken...)
+	}
 
 	out, closeOutput, err := teeToFile(stdout, outputPath)
 	if err != nil {
@@ -274,9 +284,88 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 	if len(issues) > 0 {
 		parts = append(parts, fmt.Sprintf("%d issue(s): %s", len(issues), issues[0]))
 	}
-	parts = append(parts, "external MCP configs uninspected; direct/native routes unenforced")
+	if discovery.Discovered {
+		parts = append(parts, agents.parts()...)
+	}
 	fmt.Fprintf(out, "[%s] %s\n", icon, strings.Join(parts, ", "))
 	return nil
+}
+
+// agentHookSummary is what a person wants to know about the agent hooks of a
+// checkout: who is connected, and what cannot run, for example in a fresh clone.
+type agentHookSummary struct {
+	connected []string
+	// lastSeen and lastKind name the newest event of any connected agent.
+	lastSeen, lastKind string
+	broken             []string
+	outdated           int
+}
+
+func summarizeAgentHooks(repo string) (agentHookSummary, error) {
+	summary := agentHookSummary{}
+	reports, err := hooks.InspectPlatforms(repo)
+	if err != nil {
+		return summary, err
+	}
+	liveness, livenessErr := agentsession.ReadHookLiveness(repo)
+	for _, report := range reports {
+		switch {
+		case report.State == hooks.StateAbsent || report.State == hooks.StateUnsupported:
+			continue
+		case report.Outdated():
+			summary.outdated++
+		case report.State == hooks.StateDegraded:
+			summary.broken = append(summary.broken, fmt.Sprintf("%s hook does not work: %s; run `reconc init .`", report.Kind, report.Detail))
+			continue
+		}
+		if report.Kind == hooks.KindGitPreCommit {
+			continue
+		}
+		summary.connected = append(summary.connected, report.Kind)
+		if live := liveness[hookRuntimeName(report.Kind)]; livenessErr == nil && live.LastSeen > summary.lastSeen {
+			summary.lastSeen, summary.lastKind = live.LastSeen, report.Kind
+		}
+	}
+	return summary, nil
+}
+
+// parts are the pieces of the one status line.
+func (summary agentHookSummary) parts() []string {
+	parts := []string{}
+	switch count := len(summary.connected); {
+	case count == 0 && len(summary.broken) == 0:
+		return []string{"no agent connected; run `reconc hook install AGENT`"}
+	case count > 3:
+		parts = append(parts, fmt.Sprintf("%d agents connected", count))
+	case count > 0:
+		parts = append(parts, "agents: "+strings.Join(summary.connected, ", "))
+	}
+	switch {
+	case summary.lastSeen != "":
+		parts = append(parts, "last event "+eventAge(summary.lastSeen)+" from "+summary.lastKind)
+	case len(summary.connected) > 0:
+		parts = append(parts, "no event seen yet")
+	}
+	if summary.outdated > 0 {
+		parts = append(parts, fmt.Sprintf("%d hook(s) of another Reconc version; `reconc hook install --outdated .` renews them", summary.outdated))
+	}
+	return parts
+}
+
+// eventAge tells how long ago an event was, or its time when it is not in the
+// past. Each route records its time at most every six hours.
+func eventAge(lastSeen string) string {
+	seen, err := time.Parse(time.RFC3339, lastSeen)
+	age := time.Since(seen)
+	switch {
+	case err != nil || age < 0:
+		return lastSeen
+	case age < 6*time.Hour:
+		return "within the last 6 hours"
+	case age < 48*time.Hour:
+		return fmt.Sprintf("%d hours ago", int(age.Hours()))
+	}
+	return fmt.Sprintf("%d days ago", int(age.Hours()/24))
 }
 
 // runTUI implements `reconc tui [repo] [--json]`.

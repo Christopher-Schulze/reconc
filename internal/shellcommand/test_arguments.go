@@ -55,6 +55,8 @@ var testRunners = []testRunner{
 	pytestFlags.named("python3", "-m", "pytest"),
 	pytestFlags.named("uv", "run", "pytest"),
 	pytestFlags.named("poetry", "run", "pytest"),
+	pytestFlags.named("pdm", "run", "pytest"),
+	pytestFlags.named("pipenv", "run", "pytest"),
 	{words: []string{"npm", "test"}, bare: scriptFlags, passed: scriptFlags},
 	{words: []string{"npm", "run", "test"}, bare: scriptFlags, passed: scriptFlags},
 	{words: []string{"pnpm", "test"}, bare: scriptFlags, passed: scriptFlags},
@@ -62,11 +64,24 @@ var testRunners = []testRunner{
 	{words: []string{"yarn", "test"}, bare: scriptFlags, passed: scriptFlags},
 	{words: []string{"yarn", "run", "test"}, bare: scriptFlags, passed: scriptFlags},
 	{words: []string{"bun", "run", "test"}, bare: scriptFlags, passed: scriptFlags},
+	{words: []string{"npx", "vitest", "run"}, bare: scriptFlags},
+	{words: []string{"npx", "jest"}, bare: scriptFlags},
 	{words: []string{"bun", "test"}, bare: []string{"--bail", "--coverage"}, valued: []string{"--timeout"}},
 	{words: []string{"make", "test"}, bare: []string{"--silent", "-k", "-s"}, valued: []string{"-j"}},
-	{words: []string{"mvn", "test"}, bare: []string{"--batch-mode", "--quiet", "-B", "-q"}},
+	mavenFlags.named("mvn", "test"),
+	mavenFlags.named("mvn", "verify"),
+	mavenFlags.named("./mvnw", "test"),
+	mavenFlags.named("./mvnw", "verify"),
+	gradleFlags.named("gradle", "test"),
+	gradleFlags.named("./gradlew", "test"),
+	gradleFlags.named("./gradlew", "check"),
+	gradleFlags.named("./gradlew", "build"),
 	{words: []string{"dotnet", "test"}, bare: []string{"--no-restore", "--nologo"}, valued: []string{"--configuration", "--verbosity", "-c", "-v"}},
 }
+
+var mavenFlags = testRunner{bare: []string{"--batch-mode", "--no-transfer-progress", "--quiet", "-B", "-ntp", "-q"}}
+
+var gradleFlags = testRunner{bare: []string{"--console=plain", "--info", "--no-daemon", "--quiet", "--rerun-tasks", "--stacktrace", "-i", "-q", "-s"}}
 
 func (runner testRunner) named(words ...string) testRunner {
 	runner.words = words
@@ -167,7 +182,22 @@ func finalStaticCall(command string) (string, []string) {
 		}
 		words = append(words, text)
 	}
-	return command[:last.Pos().Offset()], words
+	return command[:last.Pos().Offset()], withoutVirtualEnvironment(words)
+}
+
+// withoutVirtualEnvironment names the program of a Python virtual environment
+// in the working directory as an activated environment does.
+func withoutVirtualEnvironment(words []string) []string {
+	if len(words) == 0 {
+		return words
+	}
+	for _, environment := range []string{".venv/bin/", "venv/bin/"} {
+		program, found := strings.CutPrefix(strings.TrimPrefix(words[0], "./"), environment)
+		if found && slices.Contains([]string{"pytest", "python", "python3"}, program) {
+			words[0] = program
+		}
+	}
+	return words
 }
 
 // GoTypeCheck selects one vet analyzer that needs no facts, so vet costs little

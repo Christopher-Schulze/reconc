@@ -242,8 +242,13 @@ func runHookStatus(args []string, stdout io.Writer) error {
 	} else if pause.Active {
 		fmt.Fprintln(stdout, hookPauseLine(pause))
 	}
+	absent := []string{}
 	for _, report := range reports {
-		live := "never seen"
+		if report.State == hooks.StateAbsent && report.LastSeen == "" && report.LivenessError == "" && len(report.Observations) == 0 {
+			absent = append(absent, report.Kind)
+			continue
+		}
+		live := "no event seen yet"
 		if report.LastSeen != "" {
 			live = fmt.Sprintf("routes %d/%d seen; last %s", len(report.LiveEvents), len(report.ExpectedEvents), report.LastSeen)
 		} else if report.LivenessError != "" {
@@ -269,7 +274,8 @@ func runHookStatus(args []string, stdout io.Writer) error {
 		if report.Remediation != "" {
 			fmt.Fprintf(stdout, "  remediation: %s\n", report.Remediation)
 		}
-		if report.MCP != nil {
+		if mcp := report.MCP; mcp != nil && (mcp.UnclassifiedMode != string(policy.MCPUnclassifiedHost) || len(mcp.Mappings) > 0 ||
+			mcp.ClassifiedObserved+mcp.UnclassifiedObserved+mcp.Denied+mcp.Failures > 0 || mcp.ObservationError != "") {
 			fmt.Fprintf(stdout, "  mcp: mode=%s mappings=%d classified=%d unclassified=%d denied=%d failures=%d strict-deny=%t\n",
 				report.MCP.UnclassifiedMode, len(report.MCP.Mappings), report.MCP.ClassifiedObserved,
 				report.MCP.UnclassifiedObserved, report.MCP.Denied, report.MCP.Failures,
@@ -281,6 +287,9 @@ func runHookStatus(args []string, stdout io.Writer) error {
 				fmt.Fprintf(stdout, "  mcp observations unavailable: %s\n", report.MCP.ObservationError)
 			}
 		}
+	}
+	if len(absent) > 0 {
+		fmt.Fprintf(stdout, "Not installed: %s. `reconc hook install AGENT` adds one.\n", strings.Join(absent, ", "))
 	}
 	return nil
 }

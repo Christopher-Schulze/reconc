@@ -13,7 +13,8 @@ import (
 type Call struct {
 	Directory string
 	Words     []string
-	// Text is the call as written, with its redirects.
+	// Text is the call as written, with its redirects and without the
+	// variables in front of it.
 	Text string
 }
 
@@ -100,13 +101,13 @@ func (walk *callWalk) statement(statement *syntax.Stmt) {
 	case *syntax.Block:
 		walk.statements(command.Stmts)
 	case *syntax.CallExpr:
-		walk.call(command, walk.source[statement.Pos().Offset():statement.End().Offset()])
+		walk.call(command, statement.End().Offset())
 	default:
 		walk.lost = true
 	}
 }
 
-func (walk *callWalk) call(call *syntax.CallExpr, text string) {
+func (walk *callWalk) call(call *syntax.CallExpr, end uint) {
 	words := make([]string, 0, len(call.Args))
 	for _, word := range call.Args {
 		value, static := staticWordParts(word.Parts)
@@ -120,6 +121,9 @@ func (walk *callWalk) call(call *syntax.CallExpr, text string) {
 	}
 	if len(words) == 0 {
 		walk.lost = true
+		return
+	}
+	if activatesEnvironment(words) && len(call.Assigns) == 0 {
 		return
 	}
 	if changesShellState(words) {
@@ -139,7 +143,15 @@ func (walk *callWalk) call(call *syntax.CallExpr, text string) {
 			return
 		}
 	}
+	text := walk.source[call.Args[0].Pos().Offset():end]
 	walk.calls = append(walk.calls, Call{Directory: walk.directory, Words: words, Text: text})
+}
+
+// activatesEnvironment recognizes the activation of a Python environment in the
+// working directory. It only puts the programs of that environment first.
+func activatesEnvironment(words []string) bool {
+	return len(words) == 2 && (words[0] == "source" || words[0] == ".") &&
+		slices.Contains([]string{".venv/bin/activate", "venv/bin/activate"}, strings.TrimPrefix(words[1], "./"))
 }
 
 func changesShellState(words []string) bool {

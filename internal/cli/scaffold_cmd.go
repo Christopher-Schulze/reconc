@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 
 	"reconc.dev/reconc/internal/adopt"
@@ -273,11 +274,37 @@ func renderCompletedInit(stdout io.Writer, style textStyler, report *reconbootst
 			return
 		}
 	}
+	if installed := installedAgents(); len(installed) > 0 {
+		fmt.Fprintf(stdout, "Next: connect your agent with `reconc hook install %s`.\n", installed[0])
+		if len(installed) > 1 {
+			fmt.Fprintf(stdout, "  Also found on this computer: %s.\n", strings.Join(installed[1:], ", "))
+		}
+		return
+	}
 	kinds := []string{}
 	for _, platform := range hooks.RepositoryAgentPlatforms() {
 		kinds = append(kinds, platform.Kind)
 	}
 	fmt.Fprintf(stdout, "Next: connect your agent with `reconc hook install AGENT`. AGENT is one of %s, or kimi-code.\n", strings.Join(kinds, ", "))
+}
+
+// agentPrograms names the program of each agent that has a command line.
+var agentPrograms = []struct{ kind, program string }{
+	{hooks.KindClaudeCode, "claude"}, {hooks.KindCodex, "codex"}, {hooks.KindGitHubCopilot, "copilot"}, {hooks.KindCursor, "cursor-agent"},
+	{hooks.KindOpenCode, "opencode"}, {hooks.KindDevinCLI, "devin"}, {hooks.KindKilo, "kilo"},
+	{hooks.KindGrok, "grok"}, {hooks.KindOMP, "omp"}, {hooks.KindDSH, "dsh"}, {hooks.KindPi, "pi"}, {hooks.KindZCode, "zcode"}, {hooks.KindKimiCode, "kimi"},
+}
+
+// installedAgents only suggests: what a repository installs never depends on the
+// computer it was set up on.
+func installedAgents() []string {
+	kinds := []string{}
+	for _, agent := range agentPrograms {
+		if _, err := exec.LookPath(agent.program); err == nil {
+			kinds = append(kinds, agent.kind)
+		}
+	}
+	return kinds
 }
 
 func testCommandList(rules []reconbootstrap.TestRule) string {

@@ -18,6 +18,11 @@ func OutdatedKinds(repoRoot string) ([]string, error) {
 	return kinds, nil
 }
 
+// Outdated reports a hook that runs but is not the one this Reconc writes.
+func (report PlatformStatus) Outdated() bool {
+	return report.outdated && report.Executable && report.renewable()
+}
+
 func (report PlatformStatus) renewable() bool {
 	return report.Installed && report.State == StateDegraded &&
 		(report.remediation.Disposition == remediationInstall || report.remediation.Disposition == remediationForceRepair)
