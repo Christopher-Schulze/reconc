@@ -88,7 +88,7 @@ func runPreDecisionResolved(
 		return adaptPreDecision(decision, permission)
 	}
 	if payload.IsWriteTool() {
-		reason, err := linkedWorktreeWriteBlock(root, payload.FilePaths())
+		reason, err := linkedWorktreeWriteBlock(root, payload.FilePathsIn(root))
 		if err != nil {
 			return adaptPreDecision(Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (pre): classify write target: %s", err)}, permission)
 		}
@@ -111,7 +111,7 @@ func runPreDecisionResolved(
 	// receipt is deliberately consumed only after the final policy generation
 	// and effect binding have been checked.
 	if cacheable && (payload.IsWriteTool() || payload.IsCommandTool()) {
-		pending := withoutAgentMemoryPaths(root, payload.FilePaths())
+		pending := withoutAgentMemoryPaths(root, payload.FilePathsIn(root))
 		if envelope, present, envelopeErr := nativeApprovalEnvelopeFromPayload(payload); present || envelopeErr != nil || len(envelope.request) > 0 {
 			cacheable = false
 		}
@@ -461,7 +461,7 @@ func preDecisionEvaluationInputs(
 	if !payload.IsWriteTool() {
 		return runtime.Empty(), 0, false
 	}
-	pending := withoutAgentMemoryPaths(root, payload.FilePaths())
+	pending := withoutAgentMemoryPaths(root, payload.FilePathsIn(root))
 	if len(pending) == 0 {
 		return runtime.Empty(), 0, false
 	}
@@ -530,7 +530,7 @@ func capturePreDecisionDependencySnapshot(
 		paths = append(paths, preDecisionDependencyRequest{path: path})
 	}
 	if payload != nil && payload.IsWriteTool() {
-		for _, path := range withoutAgentMemoryPaths(root, payload.FilePaths()) {
+		for _, path := range withoutAgentMemoryPaths(root, payload.FilePathsIn(root)) {
 			paths = append(paths, preDecisionDependencyRequest{path: path})
 		}
 	}

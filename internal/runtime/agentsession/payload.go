@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -194,6 +196,33 @@ func (p *HookPayload) FilePaths() []string {
 				paths = append(paths, path)
 			}
 		}
+	}
+	return dedupePaths(paths)
+}
+
+// FilePathsIn returns FilePaths as the policy names them below root: a tool
+// resolves a relative path in the directory the host reports for the call. A
+// path outside root becomes absolute. Without a reported directory, relative
+// paths belong to root.
+func (p *HookPayload) FilePathsIn(root string) []string {
+	paths := p.FilePaths()
+	if len(paths) == 0 {
+		return paths
+	}
+	directory, _ := p.Raw["cwd"].(string)
+	if !filepath.IsAbs(directory) || filepath.Clean(directory) == root {
+		return paths
+	}
+	for index, path := range paths {
+		native := filepath.FromSlash(path)
+		if filepath.VolumeName(native) != "" || os.IsPathSeparator(native[0]) {
+			continue
+		}
+		target := filepath.Join(directory, native)
+		if relative, err := filepath.Rel(root, target); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			target = relative
+		}
+		paths[index] = filepath.ToSlash(target)
 	}
 	return dedupePaths(paths)
 }

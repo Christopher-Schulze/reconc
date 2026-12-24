@@ -23,7 +23,7 @@ func TestMaterialEventIdentityEncodingFailurePropagates(t *testing.T) {
 		ToolName:  "custom-tool",
 		ToolInput: map[string]interface{}{"unencodable": make(chan int)},
 	}
-	if _, err := materialEventSignature(payload, "success"); err == nil {
+	if _, err := materialEventSignature("", payload, "success"); err == nil {
 		t.Fatal("material-event identity accepted an unencodable input")
 	}
 }

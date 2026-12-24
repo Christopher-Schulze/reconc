@@ -42,6 +42,7 @@ type zcodePayload struct {
 
 type zcodeNormalizedPayload struct {
 	SessionID      string                 `json:"session_id"`
+	CWD            string                 `json:"cwd,omitempty"`
 	Prompt         string                 `json:"prompt,omitempty"`
 	ToolName       string                 `json:"tool_name,omitempty"`
 	ToolInput      json.RawMessage        `json:"tool_input,omitempty"`
@@ -86,6 +87,7 @@ func NormalizeZCodePayload(event string, payloadBytes []byte, repoRoot string) (
 	}
 	normalized := zcodeNormalizedPayload{
 		SessionID:      strings.TrimSpace(raw.SessionID),
+		CWD:            raw.CWD,
 		Prompt:         strings.TrimSpace(raw.Prompt),
 		ToolName:       strings.TrimSpace(raw.ToolName),
 		ToolInput:      raw.ToolInput,

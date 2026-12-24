@@ -57,11 +57,11 @@ func TestMaterialEventIdentityPreservesToolUseIDs(t *testing.T) {
 		ToolName:  "Bash",
 		ToolInput: map[string]interface{}{"command": "go test ./..."},
 	}
-	withoutID, err := materialEventSignature(base, "success")
+	withoutID, err := materialEventSignature("", base, "success")
 	if err != nil {
 		t.Fatal(err)
 	}
-	withoutIDAgain, err := materialEventSignature(&HookPayload{
+	withoutIDAgain, err := materialEventSignature("", &HookPayload{
 		ToolName:  base.ToolName,
 		ToolInput: map[string]interface{}{"command": "go test ./..."},
 	}, "success")
@@ -72,7 +72,7 @@ func TestMaterialEventIdentityPreservesToolUseIDs(t *testing.T) {
 		t.Fatalf("legacy material identity changed between equivalent payloads: %q != %q", withoutID, withoutIDAgain)
 	}
 
-	withID, err := materialEventSignature(&HookPayload{
+	withID, err := materialEventSignature("", &HookPayload{
 		ToolName:  base.ToolName,
 		ToolInput: base.ToolInput,
 		ToolUseID: "call-1",
@@ -80,7 +80,7 @@ func TestMaterialEventIdentityPreservesToolUseIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	differentID, err := materialEventSignature(&HookPayload{
+	differentID, err := materialEventSignature("", &HookPayload{
 		ToolName:  base.ToolName,
 		ToolInput: base.ToolInput,
 		ToolUseID: "call-2",

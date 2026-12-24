@@ -65,6 +65,7 @@ type ompPayload struct {
 
 type ompNormalizedPayload struct {
 	SessionID          string                 `json:"session_id"`
+	CWD                string                 `json:"cwd,omitempty"`
 	SessionFile        string                 `json:"session_file,omitempty"`
 	Prompt             string                 `json:"prompt,omitempty"`
 	ToolName           string                 `json:"tool_name,omitempty"`
@@ -92,7 +93,7 @@ type ompNormalizedPayload struct {
 const maxPatternFiles = 4096
 
 // ompPatternInput names the files that the paths and patterns of ast_edit cover.
-func ompPatternInput(input json.RawMessage, repoRoot string) (json.RawMessage, error) {
+func ompPatternInput(input json.RawMessage, directory string) (json.RawMessage, error) {
 	var fields map[string]interface{}
 	if err := json.Unmarshal(input, &fields); err != nil {
 		return nil, fmt.Errorf("decode OMP ast_edit input: %w", err)
@@ -113,7 +114,7 @@ func ompPatternInput(input json.RawMessage, repoRoot string) (json.RawMessage, e
 		files = append(files, pattern)
 		full := pattern
 		if !filepath.IsAbs(full) {
-			full = filepath.Join(repoRoot, full)
+			full = filepath.Join(directory, full)
 		}
 		if info, err := os.Stat(full); err == nil && info.IsDir() {
 			full = filepath.Join(full, "**")
@@ -170,6 +171,7 @@ func NormalizeOMPPayload(event string, payloadBytes []byte, repoRoot string) ([]
 
 	normalized := ompNormalizedPayload{
 		SessionID:       strings.TrimSpace(raw.SessionID),
+		CWD:             raw.CWD,
 		SessionFile:     strings.TrimSpace(raw.SessionFile),
 		Prompt:          strings.TrimSpace(raw.Prompt),
 		ToolName:        normalizePiOMPToolName(raw.ToolName),
@@ -187,7 +189,7 @@ func NormalizeOMPPayload(event string, payloadBytes []byte, repoRoot string) ([]
 	if normalized.ToolName == "ast_edit" && event == "omp-pre-tool-use" {
 		// The tool only prepares the edit that another one applies later, so
 		// this is the last moment to judge its files.
-		input, err := ompPatternInput(raw.ToolInput, repoRoot)
+		input, err := ompPatternInput(raw.ToolInput, raw.CWD)
 		if err != nil {
 			return nil, err
 		}

@@ -30,8 +30,8 @@ func normalizePathsWithResolver(paths []string, resolvedRoot string, prospective
 }
 
 // normalizeRepoReadPathsWithResolver normalizes read evidence like
-// normalizePathsWithResolver, but drops an absolute path that cannot be
-// resolved or resolves outside the repository instead of failing on it.
+// normalizePathsWithResolver, but drops a path that cannot be resolved or
+// resolves outside the repository instead of failing on it.
 func normalizeRepoReadPathsWithResolver(paths []string, resolvedRoot string, prospective *pathidentity.ProspectiveResolver) ([]string, error) {
 	out := []string{}
 	if prospective == nil {
@@ -39,13 +39,7 @@ func normalizeRepoReadPathsWithResolver(paths []string, resolvedRoot string, pro
 	}
 	for _, raw := range paths {
 		posix, keep, err := normalizeEvidencePath(raw, resolvedRoot, prospective)
-		if err != nil {
-			if raw != "" && filepath.IsAbs(filepath.FromSlash(raw)) {
-				continue
-			}
-			return nil, err
-		}
-		if keep {
+		if err == nil && keep {
 			out = append(out, posix)
 		}
 	}

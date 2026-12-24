@@ -9,7 +9,7 @@ import (
 	"reconc.dev/reconc/internal/pathidentity"
 )
 
-func TestRepoReadNormalizationDropsOnlyForeignAbsoluteReads(t *testing.T) {
+func TestRepoReadNormalizationDropsForeignReads(t *testing.T) {
 	repo := t.TempDir()
 	outside := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, "src"), 0o755); err != nil {
@@ -44,7 +44,8 @@ func TestRepoReadNormalizationDropsOnlyForeignAbsoluteReads(t *testing.T) {
 	if _, err := normalizePathsWithResolver(reads, root, pathidentity.NewProspectiveResolver()); err == nil {
 		t.Fatal("strict normalization accepted a foreign absolute read")
 	}
-	if _, err := normalizeRepoReadPathsWithResolver([]string{"../outside.go"}, root, pathidentity.NewProspectiveResolver()); err == nil {
-		t.Fatal("a relative read escaping the repository must still fail")
+	got, err = normalizeRepoReadPathsWithResolver([]string{"../outside.go", "escape/linked.go"}, root, pathidentity.NewProspectiveResolver())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("relative reads outside the repository = %q, %v; want none", got, err)
 	}
 }

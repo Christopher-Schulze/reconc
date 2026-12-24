@@ -53,6 +53,7 @@ type kimiCodePayload struct {
 
 type kimiCodeNormalizedPayload struct {
 	SessionID      string                `json:"session_id"`
+	CWD            string                `json:"cwd,omitempty"`
 	Prompt         string                `json:"prompt,omitempty"`
 	ToolName       string                `json:"tool_name,omitempty"`
 	ToolInput      json.RawMessage       `json:"tool_input,omitempty"`
@@ -123,6 +124,7 @@ func NormalizeKimiCodePayload(event string, payloadBytes []byte, repoRoot string
 
 	normalized := kimiCodeNormalizedPayload{
 		SessionID:      strings.TrimSpace(raw.SessionID),
+		CWD:            raw.CWD,
 		Prompt:         strings.TrimSpace(raw.Prompt),
 		ToolName:       strings.TrimSpace(raw.ToolName),
 		ToolInput:      raw.ToolInput,

@@ -384,7 +384,7 @@ func evaluatePreToolUseParsed(
 	if !payload.IsWriteTool() {
 		return Result{ExitCode: 0}
 	}
-	pendingWrites := payload.FilePaths()
+	pendingWrites := payload.FilePathsIn(root)
 	if len(pendingWrites) == 0 {
 		// Write tools with no extractable paths mean envelope drift or an
 		// unsupported path shape. Passing them through would silently ungate
@@ -736,16 +736,16 @@ func recordToolUse(state SessionState, payload *HookPayload, outcome string, bin
 	}
 	switch {
 	case payload.IsReadTool():
-		path := payload.FilePath()
-		if !isRepoScopedReadEvidence(state.RepoRoot, path) {
+		paths := payload.FilePathsIn(state.RepoRoot)
+		if len(paths) == 0 || !isRepoScopedReadEvidence(state.RepoRoot, paths[0]) {
 			return state, nil
 		}
-		return AppendReadPath(state, path), nil
+		return AppendReadPath(state, paths[0]), nil
 	case payload.IsWriteTool():
 		// Agent memory writes are runtime state, never repo write evidence.
-		paths := withoutAgentMemoryPaths(state.RepoRoot, payload.FilePaths())
+		paths := withoutAgentMemoryPaths(state.RepoRoot, payload.FilePathsIn(state.RepoRoot))
 		if len(paths) > 0 {
-			signature, signatureErr := materialEventSignature(payload, "success")
+			signature, signatureErr := materialEventSignature(state.RepoRoot, payload, "success")
 			if signatureErr != nil {
 				return state, signatureErr
 			}
@@ -772,7 +772,7 @@ func recordToolUse(state SessionState, payload *HookPayload, outcome string, bin
 		if cmd == "" {
 			return state, nil
 		}
-		signature, signatureErr := materialEventSignature(payload, outcome)
+		signature, signatureErr := materialEventSignature(state.RepoRoot, payload, outcome)
 		if signatureErr != nil {
 			return state, signatureErr
 		}
@@ -839,7 +839,7 @@ func recordToolFailure(state SessionState, payload *HookPayload, binding command
 	if cmd == "" {
 		return state, nil
 	}
-	signature, signatureErr := materialEventSignature(payload, "failure")
+	signature, signatureErr := materialEventSignature(state.RepoRoot, payload, "failure")
 	if signatureErr != nil {
 		return state, signatureErr
 	}
@@ -854,7 +854,7 @@ func recordToolFailure(state SessionState, payload *HookPayload, binding command
 	return RecordMaterialEvent(state, signature), nil
 }
 
-func materialEventSignature(payload *HookPayload, outcome string) (string, error) {
+func materialEventSignature(root string, payload *HookPayload, outcome string) (string, error) {
 	if payload == nil {
 		return "", nil
 	}
@@ -862,7 +862,7 @@ func materialEventSignature(payload *HookPayload, outcome string) (string, error
 	input := payload.ToolInput
 	if payload.IsWriteTool() {
 		toolName = "write"
-		paths := append([]string(nil), payload.FilePaths()...)
+		paths := append([]string(nil), payload.FilePathsIn(root)...)
 		sort.Strings(paths)
 		input = map[string]interface{}{"paths": paths}
 	} else if payload.IsCommandTool() {
@@ -964,9 +964,9 @@ func hookEvaluationContext(paths *pathidentity.ProspectiveResolver, pendingWrite
 	return runtime.WithForeignReadPathsDropped(runtime.WithProspectiveResolver(ctx, paths))
 }
 
-// filterRepoScopedReadPaths keeps relative read paths and the absolute ones
-// inside the repository, resolving them through prospective (nil gives the
-// batch its own resolver).
+// filterRepoScopedReadPaths keeps the read paths inside the repository,
+// resolving them through prospective (nil gives the batch its own resolver).
+// A relative path is one below the repository root.
 func filterRepoScopedReadPaths(repoRoot string, paths []string, prospective *pathidentity.ProspectiveResolver) []string {
 	if prospective == nil {
 		prospective = pathidentity.NewProspectiveResolver()
@@ -1010,7 +1010,7 @@ func (scope *readEvidenceScope) contains(raw string) bool {
 	}
 	path = filepath.FromSlash(path)
 	if !filepath.IsAbs(path) {
-		return true
+		path = filepath.Join(scope.repoRoot, path)
 	}
 	if !scope.done {
 		scope.resolved, scope.err = resolveReadEvidenceRoot(scope.repoRoot)

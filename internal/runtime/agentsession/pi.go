@@ -60,6 +60,7 @@ type piPayload struct {
 
 type piNormalizedPayload struct {
 	SessionID          string                 `json:"session_id"`
+	CWD                string                 `json:"cwd,omitempty"`
 	SessionFile        string                 `json:"session_file,omitempty"`
 	Prompt             string                 `json:"prompt,omitempty"`
 	ToolName           string                 `json:"tool_name,omitempty"`
@@ -111,6 +112,7 @@ func NormalizePiPayload(event string, payloadBytes []byte, repoRoot string) ([]b
 
 	normalized := piNormalizedPayload{
 		SessionID:      strings.TrimSpace(raw.SessionID),
+		CWD:            raw.CWD,
 		SessionFile:    strings.TrimSpace(raw.SessionFile),
 		Prompt:         strings.TrimSpace(raw.Prompt),
 		ToolName:       normalizePiOMPToolName(raw.ToolName),
