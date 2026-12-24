@@ -19,15 +19,6 @@ var (
 	ErrInvalidContract     = errors.New("invalid proof bundle contract")
 )
 
-// DecodeFile reads and strictly verifies one bounded regular proof bundle.
-func DecodeFile(filePath string) (*Bundle, error) {
-	body, err := ReadFile(filePath)
-	if err != nil {
-		return nil, err
-	}
-	return Decode(body)
-}
-
 // Decode strictly decodes and verifies one proof-bundle JSON object.
 func Decode(body []byte) (*Bundle, error) {
 	if len(body) > MaxBytes {

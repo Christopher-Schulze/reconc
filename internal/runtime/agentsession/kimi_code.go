@@ -48,6 +48,7 @@ type kimiCodePayload struct {
 	Error          json.RawMessage `json:"error"`
 	Reason         string          `json:"reason"`
 	StopHookActive *bool           `json:"stop_hook_active"`
+	AgentID        string          `json:"agent_id"`
 }
 
 type kimiCodeNormalizedPayload struct {
@@ -62,6 +63,8 @@ type kimiCodeNormalizedPayload struct {
 	StopHookActive *bool                 `json:"stop_hook_active,omitempty"`
 	ReconcRuntime  string                `json:"reconc_runtime"`
 	KimiCodeEvent  string                `json:"kimi_code_event"`
+	// Subagent is set for a Stop inside a subagent.
+	Subagent bool `json:"kimi_code_subagent,omitempty"`
 }
 
 type kimiCodeToolResponse struct {
@@ -132,6 +135,9 @@ func NormalizeKimiCodePayload(event string, payloadBytes []byte, repoRoot string
 	if raw.ToolOutput != nil {
 		normalized.ToolResponse = &kimiCodeToolResponse{Output: *raw.ToolOutput, Unfinished: kimiCodeMovedToBackground(*raw.ToolOutput)}
 	}
+	// Kimi Code reports the end of a subagent as Stop too. The work belongs to
+	// the main agent, whose own Stop answers for all of it.
+	normalized.Subagent = expectedEvent == "Stop" && raw.AgentID != "" && raw.AgentID != "main"
 	if expectedEvent == "Interrupt" {
 		interrupted := true
 		normalized.IsInterrupt = &interrupted

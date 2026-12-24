@@ -79,7 +79,7 @@ func TestDecodeFileRejectsOversizedSymlinkAndNonRegularInputs(t *testing.T) {
 	if err := os.WriteFile(oversized, bytes.Repeat([]byte("x"), MaxBytes+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DecodeFile(oversized); err == nil || !errors.Is(err, ErrMalformedInput) {
+	if _, err := decodeFile(oversized); err == nil || !errors.Is(err, ErrMalformedInput) {
 		t.Fatalf("oversized error = %v", err)
 	}
 	if _, err := Decode(bytes.Repeat([]byte("x"), MaxBytes+1)); err == nil || !errors.Is(err, ErrMalformedInput) {
@@ -98,7 +98,7 @@ func TestDecodeFileRejectsOversizedSymlinkAndNonRegularInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{symlink, root} {
-		if _, err := DecodeFile(path); err == nil || !errors.Is(err, ErrUnsafeInput) {
+		if _, err := decodeFile(path); err == nil || !errors.Is(err, ErrUnsafeInput) {
 			t.Fatalf("unsafe input %s error = %v", path, err)
 		}
 	}
@@ -148,4 +148,12 @@ func reorderRootObject(t *testing.T, body []byte) []byte {
 	}
 	output.WriteByte('}')
 	return output.Bytes()
+}
+
+func decodeFile(path string) (*Bundle, error) {
+	body, err := ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Decode(body)
 }

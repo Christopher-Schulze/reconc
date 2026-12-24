@@ -48,14 +48,14 @@ func captureWorkState(root string) (observedWorkState, error) {
 // observation that collapsed untracked files is taken again in full.
 func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) (observedWorkState, error) {
 	if !snapshot.StatusOK {
-		return observedWorkState{}, errors.New("Git status is unavailable")
+		return observedWorkState{}, errors.New("git status is unavailable")
 	}
 	paths := dirtyPathsFromStatus(snapshot.Status)
 	if snapshot.StatusMode != "all" && (snapshot.StatusMode == "no" || hasCollapsedDirectory(paths)) {
 		return captureWorkState(root)
 	}
 	if len(paths) > workstate.MaxPaths {
-		return observedWorkState{}, tooManyPathsError(len(paths))
+		return observedWorkState{}, fmt.Errorf("bind content: %s", tooManyPaths(len(paths)))
 	}
 	if scanCache == nil {
 		scanCache = &stopPolicyScanCache{}
@@ -76,12 +76,10 @@ func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCach
 	return observed, nil
 }
 
-// tooManyPathsError means that no result can be bound to the present content.
-type tooManyPathsError int
-
-func (count tooManyPathsError) Error() string {
+// tooManyPaths tells that no result can be bound to the present content.
+func tooManyPaths(count int) string {
 	return fmt.Sprintf("Git reports %d changed paths, more than a result can be bound to (%d paths or %d MB). Add generated files to .gitignore or commit them, then run the command again.",
-		int(count), workstate.MaxPaths, commandreceipt.WorktreeMaxSize>>20)
+		count, workstate.MaxPaths, commandreceipt.WorktreeMaxSize>>20)
 }
 
 // contentLimit says why the reported changes do not fit in a receipt, or "".
@@ -91,7 +89,7 @@ func contentLimit(status string) string {
 	if count <= workstate.MaxPaths && len(status)+count*identitySize <= commandreceipt.WorktreeMaxSize {
 		return ""
 	}
-	return tooManyPathsError(count).Error()
+	return tooManyPaths(count)
 }
 
 func hasCollapsedDirectory(paths []string) bool {
@@ -112,7 +110,7 @@ func headObjectID(fingerprint string) (string, error) {
 	}
 	_, objectID, found := strings.Cut(fingerprint, "\n")
 	if !found || objectID == "" {
-		return "", errors.New("Git HEAD is unavailable")
+		return "", errors.New("git HEAD is unavailable")
 	}
 	if objectID == "missing" {
 		return workstate.Unborn, nil

@@ -70,6 +70,9 @@ func runStopResolvedClosing(
 	if pause, paused := activeHookPause(root, time.Now()); paused {
 		return Result{ExitCode: 0, Stderr: pause.notice()}
 	}
+	if subagent, _ := payload.Raw["kimi_code_subagent"].(bool); subagent {
+		return Result{ExitCode: 0}
+	}
 	if runtimeName == "" {
 		runtimeName = runtimeFromPayload(payload)
 	}

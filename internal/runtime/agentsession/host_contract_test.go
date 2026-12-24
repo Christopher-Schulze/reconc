@@ -154,3 +154,24 @@ func TestCommandsWithoutAnEndAreNoSuccess(t *testing.T) {
 		}
 	}
 }
+
+func TestAKimiSubagentIsNotHeldForTheMainAgent(t *testing.T) {
+	repo := setupStopBenchmarkRepo(t)
+	root, err := ResolveRepoRoot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixtureFile(t, filepath.Join(root, ".reconc", "policy.lock.json"), "{broken")
+	for agent, held := range map[string]bool{"": true, "main": true, "agent-7": false} {
+		body, err := NormalizeKimiCodePayload("kimi-stop", encoded(t, map[string]interface{}{
+			"hook_event_name": "Stop", "session_id": "session-" + agent, "cwd": root, "stop_hook_active": false, "agent_id": agent,
+		}), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := AdaptKimiCodeResult("kimi-stop", RunStop(repo, body))
+		if (result.ExitCode == 2) != held {
+			t.Errorf("agent %q: exit %d, held %t wanted (%s)", agent, result.ExitCode, held, result.Stderr)
+		}
+	}
+}

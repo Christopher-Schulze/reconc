@@ -1,7 +1,7 @@
 {
   "schema": "reconc-host-contract-sources",
   "format_version": 2,
-  "reviewed_at": "2026-12-22",
+  "reviewed_at": "2026-12-24",
   "hosts": [
     {
       "host": "antigravity",
@@ -46,7 +46,7 @@
           "url": "https://code.claude.com/docs/en/hooks.md",
           "baseline_url": "https://code.claude.com/docs/en/hooks.md",
           "normalization": "markdown",
-          "sha256": "f9b9eea5dab95e8fb7701224714fa6343c459d827e1a365af6a6f463a414c5f6",
+          "sha256": "469ccd55741c28319d9bbbddc11d3b4a162993cc6d34895c83662262c3dff3e1",
           "required_markers": [
             "PreToolUse",
             "SessionStart",
@@ -279,9 +279,9 @@
         {
           "id": "agent-events",
           "url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/HEAD/packages/core/agent/src/runtime-types.ts",
-          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/agent/src/runtime-types.ts",
+          "baseline_url": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/e018ed8b99eca2bef24dcd5299146e4e9ab002c4/packages/core/agent/src/runtime-types.ts",
           "normalization": "source",
-          "sha256": "1c14fc9a5a0e3fab1f6c5211eb08fcd0a6f1363c013e153f36d052e36497d057",
+          "sha256": "92a91eed24d5c51bc9cacb6577c3539c2f81b9f2eeddce9b753f1a7cb80ca816",
           "required_markers": [
             "'agent/pre-step'",
             "'agent/turn-stopping'"
