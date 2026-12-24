@@ -124,7 +124,11 @@ func selectTestRules(request InitRequest, profile Profile, packs []string, inspe
 		return nil, nil, nil
 	}
 	if !explicit && len(detected.Notes) > 0 {
-		report.TestNote = strings.Join(detected.Notes, "; ") + "; name one with `reconc init . --tests \"COMMAND\"`"
+		example := detected.Example
+		if example == "" {
+			example = "COMMAND"
+		}
+		report.TestNote = strings.Join(detected.Notes, "; ") + "; name one with `reconc init . --tests \"" + example + "\"`"
 		if len(wanted) > 0 {
 			report.TestNote = "not covered: " + strings.Join(detected.Notes, "; ")
 		}

@@ -422,7 +422,7 @@ func planAction(root string, artifact desiredArtifact) (Action, error) {
 			return Action{}, err
 		}
 		action.ExistingSHA256 = digest
-		if digest == desiredSHA && modeSatisfies(info.Mode(), artifact.mode) {
+		if digest == desiredSHA && checkoutModeSatisfies(info.Mode(), artifact.mode) {
 			action.State = ActionUnchanged
 			return action, nil
 		}

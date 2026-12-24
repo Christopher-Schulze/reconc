@@ -307,6 +307,9 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		return fmt.Errorf("init verification failed: %s", verification.NextAction)
 	}
 	result.Status = InitComplete
+	if note := ignoredArtifactsNote(plan); note != "" {
+		result.Notes = append(result.Notes, note)
+	}
 	result.NextAction = "reconc check " + quoteBootstrapArgument(result.RepoRoot)
 	if result.ReceiptPath == nil && recordedPlan != nil {
 		if _, receiptPath, receiptErr := loadInstallReceipt(recordedPlan); receiptErr == nil {

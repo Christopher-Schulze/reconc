@@ -108,13 +108,19 @@ func TestInitializeRefusesToReplaceUnreadableSettings(t *testing.T) {
 }
 
 func TestInitializeKeepsForeignGitHooks(t *testing.T) {
-	for _, test := range []struct{ name, hooksPath, named string }{
-		{"Husky", ".husky/_", ".husky/pre-commit"},
-		{"core.hooksPath", "hooks", "hooks"},
-		{"existing pre-commit", "", ".git/hooks/pre-commit"},
+	for _, test := range []struct{ name, hooksPath, config, named string }{
+		{"Husky", ".husky/_", "", ".husky/pre-commit"},
+		{"core.hooksPath", "hooks", "", "hooks"},
+		{"existing pre-commit", "", "", ".git/hooks/pre-commit"},
+		{"Lefthook", "", "lefthook.yml", "to lefthook.yml"},
+		{"pre-commit", "", ".pre-commit-config.yaml", "to .pre-commit-config.yaml"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			repo := existingRepository(t, nil)
+			files := map[string]string{}
+			if test.config != "" {
+				files[test.config] = "repos: []\n"
+			}
+			repo := existingRepository(t, files)
 			const foreign = "#!/bin/sh\necho foreign\n"
 			if test.hooksPath != "" {
 				testGit(t, repo, "config", "core.hooksPath", test.hooksPath)
@@ -188,4 +194,64 @@ func readTestFile(t *testing.T, repo, path string) string {
 		t.Fatal(err)
 	}
 	return string(body)
+}
+
+func TestInitializeMergesIntoEmptyHostSettings(t *testing.T) {
+	for path, body := range map[string]string{
+		".claude/settings.json": "{}\n",
+		".codex/hooks.json":     `{"hooks":{}}`,
+		".cursor/hooks.json":    `{"version":1,"hooks":{}}`,
+	} {
+		t.Run(path, func(t *testing.T) {
+			repo := existingRepository(t, map[string]string{path: body})
+			initializeTwice(t, repo)
+			if settings := readTestFile(t, repo, path); !strings.Contains(settings, hooks.WrapperPath) {
+				t.Fatalf("%s has no Reconc hook:\n%s", path, settings)
+			}
+		})
+	}
+}
+
+// A template such as VisualStudio.gitignore ignores every bin directory. The
+// hook wrapper must reach other clones all the same.
+func TestInitializeKeepsHookWrapperCommittable(t *testing.T) {
+	for _, ignored := range []string{"bin/", "[Bb]in/", "**/bin/*"} {
+		t.Run(ignored, func(t *testing.T) {
+			repo := existingRepository(t, map[string]string{".gitignore": ignored + "\n"})
+			report := initializeTwice(t, repo)
+			testGit(t, repo, "add", "-A")
+			testGit(t, repo, "ls-files", "--error-unmatch", hooks.WrapperPath)
+			if notes := strings.Join(report.Notes, "\n"); strings.Contains(notes, "Git ignores") {
+				t.Fatalf("notes: %s", notes)
+			}
+		})
+	}
+	repo := existingRepository(t, map[string]string{".gitignore": ".claude/\n"})
+	if notes := strings.Join(initializeTwice(t, repo).Notes, "\n"); !strings.Contains(notes, "Git ignores .claude/settings.json") {
+		t.Fatalf("notes: %s", notes)
+	}
+}
+
+// Removing the setup must not leave hook entries that call the removed wrapper:
+// Claude Code refuses every tool when such a hook fails.
+func TestRemoveTakesItsEntriesOutOfHostSettings(t *testing.T) {
+	const own = `{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}`
+	repo := existingRepository(t, map[string]string{".claude/settings.json": own, ".codex/hooks.json": "{}\n"})
+	report := initializeTwice(t, repo)
+	plan, err := LoadPlan(filepath.Join(repo, *report.PlanPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	removal, err := Remove(plan)
+	if err != nil || removal.Status != RemovalComplete {
+		t.Fatalf("remove: %v\n%+v", err, removal)
+	}
+	for _, path := range []string{".claude/settings.json", ".codex/hooks.json"} {
+		if settings := readTestFile(t, repo, path); strings.Contains(settings, "reconc") {
+			t.Errorf("%s still calls Reconc:\n%s", path, settings)
+		}
+	}
+	if settings := readTestFile(t, repo, ".claude/settings.json"); !strings.Contains(settings, "say done") || !strings.Contains(settings, `"model"`) {
+		t.Errorf("settings of the user are gone:\n%s", settings)
+	}
 }

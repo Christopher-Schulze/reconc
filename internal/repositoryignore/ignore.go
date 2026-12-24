@@ -17,9 +17,13 @@ const (
 )
 
 // Body returns the stable ignore rules for Reconc-owned runtime state. The
-// compiled policy lockfile remains committable.
+// compiled policy lockfile remains committable, and so does the hook wrapper in
+// a repository that ignores every bin directory: without it each agent hook
+// fails in another clone.
 func Body() string {
-	return fmt.Sprintf(`/tools/reconc/dist/
+	return fmt.Sprintf(`!/tools/reconc/bin/
+!/tools/reconc/bin/hook
+/tools/reconc/dist/
 /tools/reconc/bin/hook-target
 .reconc/*
 !.reconc/

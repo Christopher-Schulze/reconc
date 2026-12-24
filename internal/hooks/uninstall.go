@@ -101,6 +101,26 @@ func Uninstall(kind, repoRoot string) (*UninstallReport, error) {
 	return report, nil
 }
 
+// SettingsWithoutEntries returns the settings file of a host as Uninstall would
+// leave it. It writes nothing, and it reports no change for a host whose file
+// Reconc owns completely.
+func SettingsWithoutEntries(kind, root string) (path string, after []byte, changed bool, err error) {
+	definition, ok := lookupPlatformDefinition(kind)
+	if !ok {
+		return "", nil, false, fmt.Errorf("unknown hook kind %q", kind)
+	}
+	switch definition.InstallMode {
+	case InstallNestedJSON, InstallNestedEventsJSON, InstallFlatJSON, InstallOwnedJSON:
+	default:
+		return definition.TargetPath, nil, false, nil
+	}
+	mutations, _, _, _, err := planPlatformUninstall(root, definition)
+	if err != nil || len(mutations) != 1 {
+		return definition.TargetPath, nil, false, err
+	}
+	return definition.TargetPath, mutations[0].after, true, nil
+}
+
 func planPlatformUninstall(root string, definition platformDefinition) ([]uninstallMutation, string, string, int, error) {
 	target, display, err := uninstallTarget(root, definition)
 	if err != nil {

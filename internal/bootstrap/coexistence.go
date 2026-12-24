@@ -1,13 +1,16 @@
 package bootstrap
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/hooks"
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/repositoryignore"
@@ -29,21 +32,31 @@ func withoutForeignGitHook(report *InitReport, kinds []string, explicit bool) ([
 		return kinds, nil
 	}
 	if explicit && other != "" {
-		return nil, fmt.Errorf("%s Then rerun without --hook %s", foreignGitHookAdvice(other), hooks.KindGitPreCommit)
+		return nil, fmt.Errorf("%s Then rerun without --hook %s", foreignGitHookAdvice(report.RepoRoot, other), hooks.KindGitPreCommit)
 	}
 	switch {
 	case other != "":
-		report.Notes = append(report.Notes, foreignGitHookAdvice(other))
+		report.Notes = append(report.Notes, foreignGitHookAdvice(report.RepoRoot, other))
 	case belongsToMainCheckout(report.RepoRoot, hooks.GitPreCommitPath):
 		report.Notes = append(report.Notes, "Git hooks: this linked worktree uses those of its repository. `reconc hook install git-pre-commit .` adds the commit check there for every worktree.")
 	}
 	return slices.DeleteFunc(slices.Clone(kinds), func(kind string) bool { return kind == hooks.KindGitPreCommit }), nil
 }
 
-func foreignGitHookAdvice(other string) string {
+// foreignGitHookAdvice names the file of the user that keeps the added command.
+// Husky, Lefthook and pre-commit write their Git hooks again on every install.
+func foreignGitHookAdvice(root, other string) string {
 	if other == ".husky/_" {
-		// Husky writes that directory again on every install.
 		return "Git hooks: Husky runs them; add `reconc ci . --staged` to .husky/pre-commit to check commits too."
+	}
+	for _, tool := range []struct{ file, name, entry string }{
+		{"lefthook.yml", "Lefthook", "a pre-commit command with `run: reconc ci . --staged`"},
+		{".lefthook.yml", "Lefthook", "a pre-commit command with `run: reconc ci . --staged`"},
+		{".pre-commit-config.yaml", "pre-commit", "a hook of a `repo: local` with `entry: reconc ci . --staged`, `language: system`, `always_run: true` and `pass_filenames: false`"},
+	} {
+		if info, err := os.Lstat(filepath.Join(root, tool.file)); err == nil && info.Mode().IsRegular() {
+			return "Git hooks: " + tool.name + " runs them; add " + tool.entry + " to " + tool.file + " to check commits too."
+		}
 	}
 	return "Git hooks: " + other + " belongs to another tool and is unchanged; add `reconc ci . --staged` there to check commits too."
 }
@@ -88,31 +101,34 @@ func sharedHookSettings(root string, kinds []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		content, merged, err := mergedHookSettings(root, kind, artifact.TargetPath)
+		existing, content, merged, err := mergedHookSettings(root, kind, artifact.TargetPath)
 		if err != nil {
 			return nil, err
 		}
-		if merged && content != artifact.Content {
+		// An empty settings file merges into exactly the generated one. Only a
+		// file with earlier Reconc entries is left to the drift check.
+		if merged && (content != artifact.Content || !strings.Contains(existing, "reconc")) {
 			shared = append(shared, kind)
 		}
 	}
 	return shared, nil
 }
 
-func mergedHookSettings(root, kind, relative string) (string, bool, error) {
+func mergedHookSettings(root, kind, relative string) (existingContent, content string, merged bool, err error) {
 	target := filepath.Join(root, filepath.FromSlash(relative))
 	info, err := os.Lstat(target)
 	if os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("inspect %s: %w", relative, err)
+		return "", "", false, fmt.Errorf("inspect %s: %w", relative, err)
 	}
 	existing, err := boundedio.ReadRegularFile(target, maxHookSettingsBytes)
 	if err != nil {
-		return "", false, fmt.Errorf("read %s: %w", relative, err)
+		return "", "", false, fmt.Errorf("read %s: %w", relative, err)
 	}
-	return hooks.MergedArtifact(kind, existing)
+	content, merged, err = hooks.MergedArtifact(kind, existing)
+	return string(existing), content, merged, err
 }
 
 // onlyAdditions reports whether every conflict of the plan keeps all existing
@@ -187,4 +203,23 @@ func keepOwnerModes(root string, selection Selection, artifacts []desiredArtifac
 
 func keepsOwnerMode(mode uint32) bool {
 	return mode <= 0o777 && mode&0o600 == 0o600 && mode&0o002 == 0
+}
+
+// ignoredArtifactsNote names installed files that belong into a commit but are
+// ignored by Git, so that another clone would silently lack them.
+func ignoredArtifactsNote(plan *Plan) string {
+	arguments := []string{"check-ignore", "--"}
+	for _, action := range plan.Actions {
+		if !strings.HasPrefix(action.Path, ".git/") && action.Path != hooks.WrapperTargetPath {
+			arguments = append(arguments, action.Path)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// Exit 1 means that nothing is ignored; outside Git the question is moot.
+	output, err := gitexec.CommandContext(ctx, plan.RepoRoot, nil, arguments...).Output()
+	if err != nil || len(output) == 0 {
+		return ""
+	}
+	return "Git ignores " + strings.Join(strings.Fields(string(output)), ", ") + ": other clones do not get it. Commit it with `git add -f` if your team shall use the same setup."
 }

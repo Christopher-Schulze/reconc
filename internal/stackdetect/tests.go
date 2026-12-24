@@ -3,6 +3,8 @@ package stackdetect
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -11,6 +13,7 @@ import (
 	"sync"
 
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/shellcommand"
 )
 
 // maxTestModules bounds the rules a repository without a root module gets.
@@ -34,21 +37,27 @@ type TestCommand struct {
 type TestPlan struct {
 	Commands []TestCommand
 	Notes    []string
+	// Example is a likely command for a repository without a detected one.
+	Example string
 }
 
 // Test globs name what can change a test result: sources, tests and dependency
 // manifests, never documentation.
 var testGlobs = map[string][]string{
-	"go":         {"**/*.go", "**/go.mod", "**/go.sum", "**/testdata/**"},
+	"go":         {"**/*.go", "**/go.mod", "**/go.sum", "**/testdata/**", "**/*.{c,cc,cpp,cxx,h,hh,hpp,s,S}"},
 	"rust":       {"**/*.rs", "**/Cargo.toml", "**/Cargo.lock"},
 	"javascript": {"**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue,svelte}", "**/package.json", "**/{package-lock.json,npm-shrinkwrap.json,pnpm-lock.yaml,yarn.lock,bun.lock,bun.lockb}", "**/__snapshots__/**"},
-	"python":     {"**/*.py", "**/pyproject.toml", "**/{setup.cfg,tox.ini,pytest.ini}", "**/requirements*.txt", "**/{uv.lock,poetry.lock}"},
-	"java":       {"**/*.{java,kt,kts,groovy,gradle,scala}", "**/pom.xml"},
-	"csharp":     {"**/*.{cs,fs,vb,razor,csproj,fsproj,vbproj,sln}"},
+	"python":     {"**/*.py", "**/pyproject.toml", "**/{setup.cfg,tox.ini,pytest.ini}", "**/requirements*.txt", "**/{uv.lock,poetry.lock,pdm.lock,Pipfile,Pipfile.lock}"},
+	"java":       {"**/*.{java,kt,kts,groovy,gradle,scala,sbt}", "**/pom.xml", "**/{gradle.properties,libs.versions.toml}", "**/src/*/resources/**"},
+	"csharp":     {"**/*.{cs,fs,vb,razor,cshtml,csproj,fsproj,vbproj,sln,slnx,props,targets}", "**/packages.lock.json"},
+	"ruby":       {"**/*.{rb,erb,rake,gemspec}", "**/{Gemfile,Gemfile.lock,Rakefile}"},
+	"swift":      {"**/*.swift", "**/Package.resolved"},
+	"dart":       {"**/*.dart", "**/{pubspec.yaml,pubspec.lock}"},
+	"deno":       {"**/*.{js,jsx,ts,tsx,mjs,mts}", "**/{deno.json,deno.jsonc,deno.lock}"},
 	"elixir":     {"**/*.{ex,exs,eex,heex}", "**/mix.lock"},
-	"php":        {"**/*.php", "**/composer.json", "**/composer.lock"},
+	"php":        {"**/*.php", "**/composer.json", "**/composer.lock", "**/{phpunit.xml,phpunit.xml.dist}"},
 	"zig":        {"**/*.zig", "**/*.zig.zon"},
-	"make":       {"**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx,m,mm,swift,rb,lua,pl,pm,sh,bash,zsh,ps1,sql,go,rs,py,js,ts,java,kt,php,cs,ex,exs,zig}", "**/{Makefile,CMakeLists.txt,meson.build}"},
+	"make":       {"**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx,m,mm,swift,rb,lua,pl,pm,sh,bash,zsh,ps1,sql,go,rs,py,js,ts,java,kt,php,cs,ex,exs,zig}", "**/{Makefile,GNUmakefile,makefile,CMakeLists.txt,CMakePresets.json,meson.build,justfile,Taskfile.yml,Taskfile.yaml}"},
 }
 
 // DetectTests derives the test command of every stack from the detection
@@ -66,20 +75,73 @@ func DetectTests(root string, detection Result) TestPlan {
 	if command := probe.rootCommand(); command.Stack != "" {
 		plan.Commands = append(plan.Commands, command)
 	}
-	if len(plan.Commands) == 0 && makeTestTarget().Match(probe.read(".", "Makefile")) {
+	runner, evidence, recipe := probe.taskRunner()
+	if runner != "" && len(plan.Commands) == 0 {
 		plan.Commands = append(plan.Commands, TestCommand{
-			Stack: "make", Root: ".", Commands: []string{"make test"}, WhenPaths: slices.Clone(testGlobs["make"]), Evidence: "Makefile",
+			Stack: "make", Root: ".", Commands: []string{runner}, WhenPaths: slices.Clone(testGlobs["make"]), Evidence: evidence,
 		})
 	}
-	if len(plan.Commands) == 0 && len(plan.Notes) == 0 {
-		plan.Notes = append(plan.Notes, "no test command detected")
+	for index := range plan.Commands {
+		// `make test` that only calls the detected command proves the same.
+		command := &plan.Commands[index]
+		if command.Root == "." && slices.ContainsFunc(recipe, func(line string) bool {
+			return line == command.Commands[0] || shellcommand.RunsSameTests(line, command.Commands[0])
+		}) {
+			command.Commands = append(command.Commands, runner)
+		}
+	}
+	if len(plan.Commands) == 0 {
+		plan.Example = probe.example()
+		if len(plan.Notes) == 0 {
+			plan.Notes = append(plan.Notes, "no test command detected")
+		}
 	}
 	return plan
 }
 
-// ExplicitTests scopes a command the user named to the detected stacks.
+// example names a likely command whose evidence is too weak for a rule.
+func (probe testProbe) example() string {
+	manager := "npm"
+	if managers := probe.nodeManagers("."); len(managers) > 0 {
+		manager = managers[0]
+	}
+	var manifest struct {
+		Scripts map[string]string `json:"scripts"`
+	}
+	hasManifest := json.Unmarshal(probe.read(".", "package.json"), &manifest) == nil
+	script := manifest.Scripts["test"]
+	switch {
+	case script != "" && !strings.Contains(script, "no test specified"):
+		return manager + " test"
+	case testVariant(manifest.Scripts) != "":
+		return manager + " run " + testVariant(manifest.Scripts)
+	case hasManifest && probe.exists(".", "nx.json"):
+		return "npx nx run-many -t test"
+	case hasManifest && manager == "bun":
+		return "bun test"
+	case probe.exists(".", "CMakeLists.txt"):
+		return "ctest --test-dir build"
+	case probe.exists(".", "meson.build"):
+		return "meson test -C build"
+	}
+	return ""
+}
+
+// testVariant returns the first script such as test:unit.
+func testVariant(scripts map[string]string) string {
+	for _, name := range slices.Sorted(maps.Keys(scripts)) {
+		if strings.HasPrefix(name, "test:") && !strings.Contains(name, "watch") {
+			return name
+		}
+	}
+	return ""
+}
+
+// ExplicitTests scopes a command the user named to all sources. The detected
+// stacks add their manifests, but never narrow the rule: detection does not know
+// every language, and the command may test more than one.
 func ExplicitTests(command string, detection Result) TestCommand {
-	globs := []string{}
+	globs := slices.Clone(testGlobs["make"])
 	for _, stack := range detection.Stacks {
 		for _, glob := range testGlobs[stack] {
 			if !slices.Contains(globs, glob) {
@@ -87,13 +149,48 @@ func ExplicitTests(command string, detection Result) TestCommand {
 			}
 		}
 	}
-	if len(globs) == 0 {
-		globs = slices.Clone(testGlobs["make"])
-	}
 	return TestCommand{Stack: "custom", Root: ".", Commands: []string{command}, WhenPaths: globs, Evidence: "--tests"}
 }
 
-var makeTestTarget = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^test[ \t]*:([^=]|$)`) })
+// A target named test, also as one of several targets of a rule, and its recipe.
+var makeTestTarget = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^(?:[\w.-]+[ \t]+)*(test|check)(?:[ \t]+[\w.-]+)*[ \t]*::?(?:[^=:\n][^\n]*)?((?:\n[ \t]+[^\n]*)*)$`)
+})
+
+var justTestRecipe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^@?test(?:[ \t][^:=\n]*)?:([^=]|$)`) })
+
+var taskfileTest = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^[ \t]+test:`) })
+
+// taskRunner returns the test target of a generic task runner, the file that
+// has it and, for Make, the commands of its recipe that can fail it.
+func (probe testProbe) taskRunner() (command, evidence string, recipe []string) {
+	for _, name := range []string{"GNUmakefile", "makefile", "Makefile"} {
+		matches := makeTestTarget().FindAllSubmatch(probe.read(".", name), -1)
+		for _, target := range []string{"test", "check"} {
+			for _, match := range matches {
+				if string(match[1]) != target {
+					continue
+				}
+				for line := range strings.Lines(string(match[2])) {
+					line = strings.TrimPrefix(strings.TrimSpace(line), "@")
+					recipe = append(recipe, strings.TrimSpace(line))
+				}
+				return "make " + target, name, recipe
+			}
+		}
+	}
+	for _, name := range []string{"justfile", "Justfile", ".justfile"} {
+		if justTestRecipe().Match(probe.read(".", name)) {
+			return "just test", name, nil
+		}
+	}
+	for _, name := range []string{"Taskfile.yml", "Taskfile.yaml"} {
+		if taskfileTest().Match(probe.read(".", name)) {
+			return "task test", name, nil
+		}
+	}
+	return "", "", nil
+}
 
 type testProbe struct {
 	root      string
@@ -166,7 +263,14 @@ func (probe testProbe) addModules(plan *TestPlan, stack string) {
 	found := []TestCommand{}
 	reasons := []string{}
 	var root *TestCommand
-	for _, module := range probe.detection.Modules {
+	modules := probe.detection.Modules
+	if stack == "python" && !slices.ContainsFunc(modules, func(module Module) bool { return module.Stack == stack && module.Root == "." }) {
+		// Scripts with tests need no manifest.
+		if pytest, unittest := probe.pythonTests("."); pytest || unittest || probe.exists(".", "Pipfile") {
+			modules = append(slices.Clone(modules), Module{Root: ".", Manifest: "Pipfile", Stack: stack})
+		}
+	}
+	for _, module := range modules {
 		if module.Stack != stack || testData(module.Root) {
 			continue
 		}
@@ -192,6 +296,9 @@ func (probe testProbe) addModules(plan *TestPlan, stack string) {
 	}
 	if root != nil {
 		plan.Commands = append(plan.Commands, *root)
+		if stack == "javascript" && probe.scriptRunsPackages() {
+			return
+		}
 		if len(found) > 0 && (stack != "go" || len(found) >= maxTestModules) {
 			names := make([]string, len(found))
 			for index, command := range found {
@@ -236,18 +343,58 @@ func (probe testProbe) moduleCommands(module Module) ([]string, string) {
 	case "javascript":
 		return probe.packageCommands(module)
 	case "python":
-		if !probe.usesPytest(module.Root) {
-			return nil, module.Manifest + " does not configure pytest"
-		}
-		commands := []string{"pytest", "python -m pytest", "python3 -m pytest"}
-		if probe.exists(module.Root, "uv.lock") {
-			commands = append([]string{"uv run pytest"}, commands...)
-		} else if probe.exists(module.Root, "poetry.lock") {
-			commands = append([]string{"poetry run pytest"}, commands...)
-		}
-		return commands, ""
+		return probe.pythonCommands(module)
 	}
 	return nil, ""
+}
+
+func (probe testProbe) pythonCommands(module Module) ([]string, string) {
+	var commands []string
+	switch pytest, unittest := probe.pythonTests(module.Root); {
+	case probe.usesPytest(module.Root) || pytest:
+		commands = []string{"pytest", "python -m pytest", "python3 -m pytest"}
+	case strings.Contains(string(probe.read(module.Root, "manage.py")), "django"):
+		commands = []string{"python manage.py test", "python3 manage.py test"}
+	case unittest:
+		commands = []string{"python -m unittest", "python3 -m unittest"}
+	default:
+		return nil, module.Manifest + " does not configure pytest"
+	}
+	for _, manager := range []struct{ lock, prefix string }{
+		{"uv.lock", "uv run "}, {"poetry.lock", "poetry run "}, {"pdm.lock", "pdm run "}, {"Pipfile.lock", "pipenv run "},
+	} {
+		if probe.exists(module.Root, manager.lock) {
+			return append([]string{manager.prefix + commands[0]}, commands...), ""
+		}
+	}
+	return commands, ""
+}
+
+// maxTestFilesRead bounds how many test files decide the runner of a Python
+// project that configures none.
+const maxTestFilesRead = 32
+
+var pytestStyle = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^(?:import pytest\b|from pytest import\b|(?:async )?def test_)`)
+})
+
+// pythonTests reports what the test files themselves need. unittest finds tests
+// below the root only in packages.
+func (probe testProbe) pythonTests(root string) (pytest, unittest bool) {
+	read := 0
+	for _, directory := range []string{".", "tests", "test"} {
+		base := path.Join(root, directory)
+		files := probe.files(base, "test_", ".py")
+		for _, name := range files[:min(len(files), maxTestFilesRead-read)] {
+			read++
+			body := probe.read(base, name)
+			if pytestStyle().Match(body) {
+				return true, false
+			}
+			unittest = unittest || strings.Contains(string(body), "unittest") && (directory == "." || probe.exists(base, "__init__.py"))
+		}
+	}
+	return false, unittest
 }
 
 func (probe testProbe) packageCommands(module Module) ([]string, string) {
@@ -273,15 +420,57 @@ func (probe testProbe) packageCommands(module Module) ([]string, string) {
 		return nil, module.Manifest + " has several package managers: " + strings.Join(managers, ", ")
 	}
 	manager := managers[0]
+	commands := []string{"bun run test"}
 	if manager != "bun" {
-		return []string{manager + " test", manager + " run test"}, ""
+		commands = []string{manager + " test", manager + " run test"}
 	}
 	// `bun test` is Bun's own runner, so it equals the script only if the
 	// script calls it.
-	if strings.HasPrefix(script, "bun test") {
-		return []string{"bun run test", "bun test"}, ""
+	if manager == "bun" && strings.HasPrefix(script, "bun test") {
+		return append(commands, "bun test"), ""
 	}
-	return []string{"bun run test"}, ""
+	if manifest.Scripts["pretest"] != "" || manifest.Scripts["posttest"] != "" {
+		return commands, ""
+	}
+	return append(commands, directRunner(manager, script)...), ""
+}
+
+// directRunner spells the runner a test script consists of without the script,
+// because agents often call it like that.
+func directRunner(manager, script string) []string {
+	calls := shellcommand.SuccessfulCalls(script)
+	if len(calls) != 1 || strings.Join(calls[0].Words, " ") != script {
+		return nil
+	}
+	switch calls[0].Words[0] {
+	case "node":
+		return []string{script}
+	case "vitest":
+		if script == "vitest" {
+			// Without a terminal it runs once, exactly like `vitest run`.
+			script = "vitest run"
+		}
+	case "jest", "mocha", "ava":
+	default:
+		return nil
+	}
+	commands := []string{"npx " + script}
+	if prefix := map[string]string{"pnpm": "pnpm exec ", "yarn": "yarn ", "bun": "bunx "}[manager]; prefix != "" {
+		commands = append(commands, prefix+script)
+	}
+	return commands
+}
+
+// scriptRunsPackages reports whether the root test script starts a runner that
+// tests every package.
+func (probe testProbe) scriptRunsPackages() bool {
+	var manifest struct {
+		Scripts map[string]string `json:"scripts"`
+	}
+	_ = json.Unmarshal(probe.read(".", "package.json"), &manifest)
+	return slices.ContainsFunc(strings.Fields(manifest.Scripts["test"]), func(word string) bool {
+		return slices.Contains([]string{"turbo", "nx", "lerna", "-r", "--recursive", "--workspaces", "workspaces"}, word)
+	})
 }
 
 func (probe testProbe) nodeManagers(directory string) []string {
@@ -301,40 +490,104 @@ func (probe testProbe) usesPytest(directory string) bool {
 	return probe.exists(directory, "pytest.ini") || probe.exists(directory, "conftest.py") || probe.exists(directory, "tests/conftest.py") ||
 		strings.Contains(string(probe.read(directory, "pyproject.toml")), "pytest") ||
 		strings.Contains(string(probe.read(directory, "setup.cfg")), "[tool:pytest]") ||
-		strings.Contains(string(probe.read(directory, "tox.ini")), "[pytest]") ||
-		strings.Contains(string(probe.read(directory, "requirements.txt")), "pytest") ||
-		strings.Contains(string(probe.read(directory, "requirements-dev.txt")), "pytest")
+		slices.ContainsFunc([]string{
+			"tox.ini", "noxfile.py", "setup.py", "Pipfile", "requirements.txt", "requirements-dev.txt", "requirements_dev.txt", "dev-requirements.txt",
+			"requirements-test.txt", "requirements_test.txt", "test-requirements.txt", "requirements/dev.txt", "requirements/test.txt", "requirements/tests.txt",
+		}, func(name string) bool { return strings.Contains(string(probe.read(directory, name)), "pytest") })
 }
 
 // rootCommand covers the stacks whose build tool names one test command at the
 // repository root.
 func (probe testProbe) rootCommand() TestCommand {
-	command := func(stack, evidence, text string) TestCommand {
-		return TestCommand{Stack: stack, Root: ".", Commands: []string{text}, WhenPaths: slices.Clone(testGlobs[stack]), Evidence: evidence}
+	command := func(stack, evidence string, commands ...string) TestCommand {
+		return TestCommand{Stack: stack, Root: ".", Commands: commands, WhenPaths: slices.Clone(testGlobs[stack]), Evidence: evidence}
 	}
+	contains := func(name, text string) bool { return strings.Contains(string(probe.read(".", name)), text) }
+	// The later commands of a build tool include the tests.
 	switch {
 	case probe.exists(".", "gradlew"):
-		return command("java", "gradlew", "./gradlew test")
+		return command("java", "gradlew", "./gradlew test", "./gradlew check", "./gradlew build")
 	case probe.exists(".", "mvnw"):
-		return command("java", "mvnw", "./mvnw test")
+		return command("java", "mvnw", "./mvnw test", "./mvnw verify")
+	case probe.exists(".", "pom.xml"):
+		return command("java", "pom.xml", "mvn test", "mvn verify")
+	case probe.exists(".", "build.gradle"):
+		return command("java", "build.gradle", "gradle test", "gradle check", "gradle build")
+	case probe.exists(".", "build.gradle.kts"):
+		return command("java", "build.gradle.kts", "gradle test", "gradle check", "gradle build")
+	case probe.exists(".", "build.sbt"):
+		return command("java", "build.sbt", "sbt test")
 	case probe.exists(".", "mix.exs"):
 		return command("elixir", "mix.exs", "mix test")
 	case probe.exists(".", "build.zig"):
 		return command("zig", "build.zig", "zig build test")
+	case probe.exists(".", "Package.swift") && probe.directory("Tests"):
+		return command("swift", "Package.swift", "swift test")
+	case contains("pubspec.yaml", "flutter_test") && probe.directory("test"):
+		return command("dart", "pubspec.yaml", "flutter test")
+	case contains("pubspec.yaml", " test:") && probe.directory("test"):
+		return command("dart", "pubspec.yaml", "dart test")
 	}
-	for _, pattern := range []string{"*.sln", "*.csproj"} {
-		// Glob fails only on a malformed pattern, and these are constant.
-		if matches, _ := filepath.Glob(filepath.Join(probe.root, pattern)); len(matches) > 0 {
-			return command("csharp", filepath.Base(matches[0]), "dotnet test")
+	for _, extension := range []string{".sln", ".slnx", ".csproj", ".fsproj", ".vbproj"} {
+		if names := probe.files(".", "", extension); len(names) > 0 {
+			return command("csharp", names[0], "dotnet test")
+		}
+	}
+	for _, name := range []string{"deno.json", "deno.jsonc"} {
+		var deno struct {
+			Tasks map[string]json.RawMessage `json:"tasks"`
+		}
+		if json.Unmarshal(probe.read(".", name), &deno) == nil && len(deno.Tasks["test"]) > 0 {
+			return command("deno", name, "deno task test")
 		}
 	}
 	var composer struct {
 		Scripts map[string]json.RawMessage `json:"scripts"`
 	}
 	if json.Unmarshal(probe.read(".", "composer.json"), &composer) == nil && len(composer.Scripts["test"]) > 0 {
+		if strings.Contains(string(composer.Scripts["test"]), "@php artisan test\"") {
+			return command("php", "composer.json", "composer test", "php artisan test")
+		}
 		return command("php", "composer.json", "composer test")
 	}
+	for _, name := range []string{"phpunit.xml", "phpunit.xml.dist"} {
+		if probe.exists(".", name) && probe.exists(".", "composer.json") {
+			if contains("composer.json", "pestphp/pest") {
+				return command("php", name, "vendor/bin/pest", "./vendor/bin/pest")
+			}
+			return command("php", name, "vendor/bin/phpunit", "./vendor/bin/phpunit")
+		}
+	}
+	switch {
+	case !probe.exists(".", "Gemfile"):
+	case probe.exists(".", ".rspec") || probe.exists(".", "spec/spec_helper.rb"):
+		return command("ruby", "Gemfile", "bundle exec rspec", "rspec", "bin/rspec")
+	case probe.exists(".", "bin/rails") && probe.directory("test"):
+		return command("ruby", "bin/rails", "bin/rails test", "rails test", "bundle exec rails test")
+	case contains("Rakefile", "Rake::TestTask"):
+		return command("ruby", "Rakefile", "bundle exec rake test", "rake test")
+	}
 	return TestCommand{}
+}
+
+// files lists the names in one directory that have the given start and end.
+func (probe testProbe) files(directory, prefix, suffix string) []string {
+	entries, err := boundedio.ReadDirNoSymlink(filepath.Join(probe.root, filepath.FromSlash(directory)), maxEntries)
+	if err != nil {
+		return nil
+	}
+	names := []string{}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), prefix) && strings.HasSuffix(entry.Name(), suffix) {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
+}
+
+func (probe testProbe) directory(name string) bool {
+	info, err := os.Lstat(filepath.Join(probe.root, name))
+	return err == nil && info.IsDir()
 }
 
 func (probe testProbe) exists(directory, name string) bool {

@@ -104,7 +104,7 @@ func TestRepositoryVerificationDetectsOwnedDrift(t *testing.T) {
 		}
 		repo, receipt := initializeSyncFixture(t, ProfileAdvanced)
 		managed := receipt.ManagedFiles[firstHarnessManagedFile(t, receipt)]
-		if err := os.Chmod(filepath.Join(repo, filepath.FromSlash(managed.Path)), 0o600); err != nil {
+		if err := os.Chmod(filepath.Join(repo, filepath.FromSlash(managed.Path)), 0o666); err != nil {
 			t.Fatal(err)
 		}
 		verification, err := VerifyRepository(repo, syncTestVersion)

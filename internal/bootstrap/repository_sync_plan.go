@@ -648,13 +648,13 @@ func planSyncArtifact(root string, artifact desiredArtifact, owned ManagedFile, 
 		return action, nil
 	}
 	action.ReceiptSHA256 = owned.SHA256
-	if action.CurrentSHA256 != owned.SHA256 || !modeSatisfies(info.Mode(), owned.Mode) {
+	if action.CurrentSHA256 != owned.SHA256 || !checkoutModeSatisfies(info.Mode(), owned.Mode) {
 		action.State = SyncUserDrift
 		action.Reason = "receipt-owned file changed since the recorded transaction"
 		action.CandidatePath = syncCandidatePath(action)
 		return action, nil
 	}
-	if action.CurrentSHA256 == desiredSHA && modeSatisfies(info.Mode(), artifact.mode) {
+	if action.CurrentSHA256 == desiredSHA && checkoutModeSatisfies(info.Mode(), artifact.mode) {
 		action.State = SyncUnchanged
 		action.Reason = "receipt-owned file already matches the target product"
 		return action, nil
@@ -836,7 +836,7 @@ func planPolicyLockMigration(root string, receipt *RepositoryReceipt, productVer
 	}
 	// The lock is derived from the policy sources. `reconc refresh` after a rule
 	// change rewrites it, so another lock of the compiler is no work of the user.
-	if action.CurrentSHA256 == action.DesiredSHA256 && modeSatisfies(info.Mode(), 0o644) {
+	if action.CurrentSHA256 == action.DesiredSHA256 && checkoutModeSatisfies(info.Mode(), 0o644) {
 		action.State = SyncUnchanged
 		action.Reason = "generated policy lock matches the current registered policy sources and compiler"
 		return action, []SyncMigration{}, nil

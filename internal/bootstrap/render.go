@@ -76,7 +76,7 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 			return nil, err
 		}
 		if containsString(selection.MergeHooks, kind) {
-			content, merged, err := mergedHookSettings(root, kind, artifact.TargetPath)
+			_, content, merged, err := mergedHookSettings(root, kind, artifact.TargetPath)
 			if err != nil {
 				return nil, err
 			}

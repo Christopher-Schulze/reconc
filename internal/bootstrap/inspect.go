@@ -18,7 +18,7 @@ func Inspect(repoRoot string) (*Inspection, error) {
 	if err != nil {
 		return nil, err
 	}
-	detection, err := stackdetect.Detect(root)
+	detection, err := stackdetect.DetectForSetup(root)
 	if err != nil {
 		return nil, err
 	}

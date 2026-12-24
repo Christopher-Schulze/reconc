@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -187,6 +188,7 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 			candidates = append(candidates, *candidate)
 		}
 	}
+	appendMergedHookRemovals(receipt, plan.RepoRoot, report, &mutations)
 	appendPrivateLifecycleRemoval(plan, report, &mutations)
 
 	receiptPath, err := safeBootstrapTarget(plan.RepoRoot, RepositoryReceiptRelativePath)
@@ -316,6 +318,33 @@ func appendPortableRemovalResult(
 	}
 	if mutation != nil {
 		*mutations = append(*mutations, *mutation)
+	}
+}
+
+// appendMergedHookRemovals takes the Reconc entries out of host settings that
+// belong to the user. Left behind, they call the removed wrapper, and a host
+// that blocks on a failed hook refuses every tool.
+func appendMergedHookRemovals(receipt *RepositoryReceipt, root string, report *RemovalReport, mutations *[]removalMutation) {
+	for _, platform := range hooks.RepositoryAgentPlatforms() {
+		if slices.ContainsFunc(receipt.ManagedFiles, func(file ManagedFile) bool { return file.Path == platform.TargetPath }) {
+			continue
+		}
+		relative, after, changed, err := hooks.SettingsWithoutEntries(platform.Kind, root)
+		if err != nil || !changed {
+			appendPortableRemovalResult(report, mutations, relative, nil, "", err)
+			continue
+		}
+		target, err := safeBootstrapTarget(root, relative)
+		if err != nil {
+			appendPortableRemovalResult(report, mutations, relative, nil, "", err)
+			continue
+		}
+		body, mode, info, err := readRemovalSnapshot(target, maxHookSettingsBytes)
+		mutation := &removalMutation{relative: relative, path: target, before: body, after: after, mode: mode, identity: info}
+		if err != nil {
+			mutation = nil
+		}
+		appendPortableRemovalResult(report, mutations, relative, mutation, "", err)
 	}
 }
 

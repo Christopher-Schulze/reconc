@@ -41,7 +41,7 @@ func Verify(plan *Plan) (*Verification, error) {
 			verification.add("artifact:"+path, false, "artifact is not a real regular file")
 			continue
 		}
-		if !modeSatisfies(info.Mode(), action.Mode) {
+		if !checkoutModeSatisfies(info.Mode(), action.Mode) {
 			verification.add("artifact:"+path, false, fmt.Sprintf("mode %04o does not satisfy %04o", info.Mode().Perm(), action.Mode))
 			continue
 		}
@@ -140,4 +140,12 @@ func modeSatisfies(actual os.FileMode, desired uint32) bool {
 		return actualWritable == desiredWritable
 	}
 	return uint32(actual.Perm()) == desired
+}
+
+// checkoutModeSatisfies also accepts the mode that Git gives a committed file
+// under another umask: the owner's bits are the recorded ones, and not everyone
+// can write. A private mode stays exact.
+func checkoutModeSatisfies(actual os.FileMode, desired uint32) bool {
+	return modeSatisfies(actual, desired) ||
+		runtime.GOOS != "windows" && desired&0o004 != 0 && uint32(actual.Perm())&0o700 == desired&0o700 && actual.Perm()&0o002 == 0
 }

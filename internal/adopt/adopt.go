@@ -103,7 +103,7 @@ func Scan(repoRoot string) (Report, error) {
 		Suggestions:     []Suggestion{},
 		PackSuggestions: []PackSuggestion{},
 	}
-	detection, err := stackdetect.Detect(repoRoot)
+	detection, err := stackdetect.DetectForSetup(repoRoot)
 	if err != nil {
 		return Report{}, err
 	}
@@ -362,7 +362,7 @@ func Enforce(r Report) Report {
 // AddTestRule adds the blocking rule for a named test command to .reconc.yml. It
 // reports false when the policy already asks for a command.
 func AddTestRule(repoRoot, command string) (bool, error) {
-	detection, err := stackdetect.Detect(repoRoot)
+	detection, err := stackdetect.DetectForSetup(repoRoot)
 	if err != nil {
 		return false, err
 	}

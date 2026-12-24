@@ -340,7 +340,7 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 			continue
 		}
 		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(file.Path)))
-		if statErr != nil || !modeSatisfies(info.Mode(), file.Mode) {
+		if statErr != nil || !checkoutModeSatisfies(info.Mode(), file.Mode) {
 			verification.add("managed-file:"+file.Path, false, "managed file mode drifted")
 			continue
 		}

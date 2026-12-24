@@ -134,3 +134,37 @@ func TestAnOlderBuildDoesNotTurnASetupBack(t *testing.T) {
 	}
 	completeInit(t, clone, "9.3.0")
 }
+
+// Git creates files with the umask of each developer. Linux distributions
+// commonly use 002, careful users 077.
+func TestInitCompletesACloneUnderAnotherUmask(t *testing.T) {
+	origin := recordedRepository(t, "test-version")
+	for name, removed := range map[string]os.FileMode{"group": 0o002, "private": 0o077} {
+		t.Run(name, func(t *testing.T) {
+			clone := filepath.Join(t.TempDir(), "clone")
+			testGit(t, origin, "clone", "-q", origin, clone)
+			for _, path := range strings.Fields(testGitOutput(t, clone, "ls-files")) {
+				info, err := os.Stat(filepath.Join(clone, path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				mode := 0o666 &^ removed
+				if info.Mode().Perm()&0o100 != 0 {
+					mode = 0o777 &^ removed
+				}
+				if err := os.Chmod(filepath.Join(clone, path), mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			completeInit(t, clone, "test-version")
+			if completeInit(t, clone, "test-version").Changed {
+				t.Fatal("a second init changed something")
+			}
+			completeInit(t, clone, "next-version")
+			writeBootstrapTestFile(t, clone, "tools/reconc/bin/hook", "#!/bin/sh\n", 0o775)
+			if report, err := Initialize(InitRequest{RepoRoot: clone}, "last-version"); err != nil || report.Status != InitDrift {
+				t.Fatalf("a changed wrapper: %v %+v", err, report)
+			}
+		})
+	}
+}

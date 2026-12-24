@@ -4,6 +4,7 @@ package stackdetect
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -59,6 +60,31 @@ type Module struct {
 // monorepo layouts while preventing repository inspection from becoming an
 // unbounded filesystem crawl.
 func Detect(root string) (Result, error) {
+	return detect(root, maxDepth, maxEntries)
+}
+
+var errEntryBudget = fmt.Errorf("stack detection entry budget exceeded: %d", maxEntries)
+
+// DetectForSetup is Detect for suggestions. A repository that is too large for
+// it still has its manifests near the root, so only those are read, and an
+// ambiguity says so.
+func DetectForSetup(root string) (Result, error) {
+	return detectForSetup(root, maxEntries)
+}
+
+func detectForSetup(root string, budget int) (Result, error) {
+	result, err := detect(root, maxDepth, budget)
+	if !errors.Is(err, errEntryBudget) {
+		return result, err
+	}
+	if result, err = detect(root, 2, budget); err != nil {
+		return Result{}, err
+	}
+	result.Ambiguities = append(result.Ambiguities, "the repository is too large for a complete inspection; only the root and its direct subdirectories were read")
+	return result, nil
+}
+
+func detect(root string, maxDepth, budget int) (Result, error) {
 	info, err := os.Stat(root)
 	if err != nil {
 		return Result{}, fmt.Errorf("inspect stack root: %w", err)
@@ -85,8 +111,8 @@ func Detect(root string) (Result, error) {
 			return walkErr
 		}
 		entries++
-		if entries > maxEntries {
-			return fmt.Errorf("stack detection entry budget exceeded: %d", maxEntries)
+		if entries > budget {
+			return errEntryBudget
 		}
 		relative, err := filepath.Rel(root, path)
 		if err != nil {
@@ -101,7 +127,7 @@ func Detect(root string) (Result, error) {
 			repositoryMarkers = append(repositoryMarkers, relative)
 		}
 		if entry.IsDir() {
-			if ignoredDiscoveryDirectory(entry.Name()) || depth >= maxDepth {
+			if ignoredDiscoveryDirectory(entry.Name()) || depth >= maxDepth || otherCheckout(path) {
 				return fs.SkipDir
 			}
 			return nil
@@ -159,6 +185,13 @@ func Detect(root string) (Result, error) {
 		Stacks: stacks, Evidence: evidence, PackageManagers: packageManagers,
 		RepositoryMarkers: repositoryMarkers, Ambiguities: ambiguities, Modules: modules,
 	}, nil
+}
+
+// otherCheckout reports a linked worktree, a submodule or a nested clone. Its
+// files belong to another checkout, and Git never names them as changes here.
+func otherCheckout(directory string) bool {
+	_, err := os.Lstat(filepath.Join(directory, ".git"))
+	return err == nil
 }
 
 type moduleCandidate struct {
