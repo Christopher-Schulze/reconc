@@ -199,7 +199,7 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 	ruleCount := 0
 	sourceCount := 0
 	lockfileFresh := false
-	lockfileUpdate := ""
+	lockfileOutdated := false
 	defaultMode := ""
 	issues := []string{}
 
@@ -216,12 +216,7 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 			ruleCount = snapshot.lockSummary.RuleCount
 			sourceCount = snapshot.lockSummary.SourceCount
 			defaultMode = string(snapshot.lockSummary.DefaultMode)
-			switch {
-			case snapshot.lockSummary.Newer:
-				lockfileUpdate = "policy unchanged, but a newer Reconc wrote the lockfile; run `reconc update`"
-			case snapshot.lockSummary.Outdated:
-				lockfileUpdate = "policy unchanged since the lockfile was written; `reconc refresh .` updates the file"
-			}
+			lockfileOutdated = snapshot.lockSummary.Outdated
 			lockfileFresh = true
 			healthy = true
 		}
@@ -274,8 +269,8 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		fmt.Sprintf("%d rules", ruleCount),
 		fmt.Sprintf("%d sources", sourceCount),
 	}
-	if lockfileUpdate != "" {
-		parts = append(parts, lockfileUpdate)
+	if lockfileOutdated {
+		parts = append(parts, "policy unchanged since the lockfile was written; `reconc refresh .` updates the file")
 	} else if lockfileFresh {
 		parts = append(parts, "lockfile fresh")
 	} else if discovery.Discovered {

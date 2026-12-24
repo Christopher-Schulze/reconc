@@ -193,7 +193,7 @@ func resolveCommandExecutable(repoRoot, token string) (string, bool) {
 // the message does not offer it.
 func lockfileBlockMessage(surface string, err error) string {
 	if stderrors.Is(err, compiler.ErrNewerLockfile) {
-		return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". The policy changed since, so commands and edits stay blocked until the person who runs this session updates Reconc."
+		return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". Commands and edits stay blocked until the person who runs this session updates Reconc."
 	}
 	return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". Commands and edits stay blocked until then. " + lockfileRepairHint + "."
 }

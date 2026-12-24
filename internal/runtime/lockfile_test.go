@@ -46,7 +46,8 @@ func validateLockfileFreshness(root string, payload map[string]interface{}, migr
 	if err != nil {
 		return &rerrors.LockfileError{Message: "compute current source digest", Cause: err}
 	}
-	return validateLockfileFreshnessBundle(payload, bundle, currentDigest)
+	_, err = validateLockfileFreshnessSnapshot(&decodedLockfile{payload: payload}, bundle, currentDigest, nil)
+	return err
 }
 
 func decodeActionPlan(payload map[string]interface{}) (*action.CompiledPlan, error) {

@@ -441,10 +441,7 @@ func doctorCheckLockfileFreshness(discovery ingest.DiscoveryResult, analysis *do
 	}
 	if summary.Outdated {
 		check.Status = doctorStatusWarn
-		check.Detail = "policy sources are unchanged and enforced, but the lockfile is not the one this Reconc writes; run `reconc refresh .` and commit it"
-		if summary.Newer {
-			check.Detail = "policy sources are unchanged and enforced, but a newer Reconc wrote the lockfile; run `reconc update`"
-		}
+		check.Detail = "the compiled lockfile is valid and enforced; a refresh would write it differently without changing a rule: run `reconc refresh .` and commit it"
 		return check
 	}
 

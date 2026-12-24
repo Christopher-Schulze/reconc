@@ -20,8 +20,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/action"
@@ -571,10 +573,12 @@ func digestCanonicalJSON(data []byte) string {
 	return hex.EncodeToString(digest[:])
 }
 
-// ValidateEmbeddedRules binds the compiled rule payload back to the parsed
-// policy sources. This preserves fail-closed behavior for legacy lockfiles
-// that acquire a self-digest during an in-memory format migration.
-func ValidateEmbeddedRules(payload map[string]interface{}, parsed *parser.ParsedPolicy) error {
+// ValidateEmbeddedRules binds the rules, the action plan, and the default mode
+// of a lockfile back to the parsed policy sources. A valid self-digest alone
+// would accept a lockfile whose rules somebody edited. With moved, the line of an
+// inline block that a rule names may be an older one. The digest of a custom
+// runtime is compared where that runtime is used.
+func ValidateEmbeddedRules(payload map[string]interface{}, parsed *parser.ParsedPolicy, moved bool) error {
 	expected := make([]interface{}, 0, len(parsed.Rules))
 	for _, rule := range parsed.Rules {
 		expected = append(expected, ruleToMap(rule))
@@ -587,7 +591,7 @@ func ValidateEmbeddedRules(payload map[string]interface{}, parsed *parser.Parsed
 	if err != nil {
 		return &rerrors.LockfileError{Message: "encode embedded lockfile rules", Cause: err}
 	}
-	if !bytes.Equal(actualData, expectedData) {
+	if !bytes.Equal(actualData, expectedData) && !(moved && equalRulesOnOtherLines(actualData, expectedData)) {
 		return &rerrors.LockfileError{Message: "compiled lockfile rules do not match the current policy sources"}
 	}
 	expectedActions, err := compileCanonicalActions(parsed)
@@ -613,7 +617,29 @@ func ValidateEmbeddedRules(payload map[string]interface{}, parsed *parser.Parsed
 	if !bytes.Equal(actualActionsData, expectedActionsData) {
 		return &rerrors.LockfileError{Message: "compiled lockfile action plan does not match the current policy sources"}
 	}
+	if mode, _ := payload["default_mode"].(string); mode != string(parsed.DefaultMode) {
+		return &rerrors.LockfileError{Message: "compiled lockfile default_mode does not match the current policy sources"}
+	}
 	return nil
+}
+
+// equalRulesOnOtherLines compares two rule lists apart from the line of the
+// inline block that each rule names.
+func equalRulesOnOtherLines(one, other []byte) bool {
+	withoutLines := func(data []byte) []map[string]json.RawMessage {
+		var rules []map[string]json.RawMessage
+		if json.Unmarshal(data, &rules) != nil {
+			return nil
+		}
+		for _, rule := range rules {
+			delete(rule, "source_block_id")
+		}
+		return rules
+	}
+	rules, others := withoutLines(one), withoutLines(other)
+	return rules != nil && slices.EqualFunc(rules, others, func(rule, other map[string]json.RawMessage) bool {
+		return maps.EqualFunc(rule, other, func(value, other json.RawMessage) bool { return bytes.Equal(value, other) })
+	})
 }
 
 // buildLockPayload assembles the full lockfile object that gets

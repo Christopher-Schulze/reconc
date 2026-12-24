@@ -299,7 +299,7 @@ func BenchmarkRuntimePipelineStages(b *testing.B) {
 	b.Run("embedded-parity", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
-			if err := compiler.ValidateEmbeddedRules(lock.payload, parsed); err != nil {
+			if err := compiler.ValidateEmbeddedRules(lock.payload, parsed, false); err != nil {
 				b.Fatal(err)
 			}
 		}

@@ -41,11 +41,9 @@ type decodedLockfile struct {
 	actions     *action.CompiledPlan
 	envelope    *runtimeEnvelope
 	rules       []policy.Rule
-	// outdated marks a policy compiled in memory because the stored lockfile
-	// no longer states what its unchanged sources compile to.
+	// outdated marks a valid lockfile that a refresh would write differently
+	// although no rule changes.
 	outdated bool
-	// newer marks an outdated lockfile that a newer Reconc wrote.
-	newer bool
 }
 
 // PolicyLockfileSummary contains the bounded metadata needed by status
@@ -55,11 +53,9 @@ type PolicyLockfileSummary struct {
 	RuleCount   int
 	SourceCount int
 	DefaultMode policy.Mode
-	// Outdated reports that the policy is unchanged while the stored lockfile
-	// is not the one this Reconc would write.
+	// Outdated reports a valid lockfile that a refresh would write differently
+	// although no rule changes.
 	Outdated bool
-	// Newer reports that a newer Reconc wrote that lockfile.
-	Newer bool
 }
 
 // ErrNotSetUp means that a repository has neither a policy nor a lockfile, so a
@@ -363,81 +359,64 @@ func decodeStrictJSONArray(decoder *jsontext.Decoder, depth int) ([]interface{},
 	return array, nil
 }
 
-// lockfileFor returns the compiled policy of bundle. The stored lockfile is it
-// as long as it states what its sources compile to. When only the binary or
-// prose changed since it was written, the unchanged sources are compiled in
-// memory instead, so an update never stops running agents. An edited policy
-// source, a damaged lockfile, and a malformed one stay errors.
+// lockfileFor returns the stored lockfile if it states exactly the policy that
+// bundle compiles to. Nothing but a stored lockfile is ever enforced. Its
+// provenance may be older as long as no rule differs, so neither an update of
+// the binary nor prose in an entry document stops running agents. An edited
+// policy source, other rules, a damaged lockfile and one of an unknown format
+// stay errors.
 func lockfileFor(data []byte, bundle *ingest.SourceBundle, currentDigest string, parsed *parser.ParsedPolicy) (*decodedLockfile, error) {
 	lock, err := decodeLockfile(data)
-	if err == nil {
-		err = validateLockfileFreshnessSnapshot(lock.payload, bundle, currentDigest, parsed)
-	}
-	if err == nil {
-		return lock, nil
-	}
-	stored, decodeErr := decodeStrictLockfileJSON(data)
-	if decodeErr != nil {
+	if err != nil {
 		return nil, err
 	}
-	if compiler.WritesLockfileIdentity(stored) {
-		// This binary knows the contract of the stored lockfile, so a violation
-		// of it is damage and not a difference between versions.
-		if lock == nil || compiler.ValidateTemplateProvenance(lock.payload) != nil {
-			return nil, err
-		}
-		if _, planErr := compileRuntimePlanFromLock(lock); planErr != nil {
-			return nil, planErr
-		}
-	}
-	rendered, renderErr := compiler.RenderForUnchangedSources(stored, bundle)
-	if renderErr != nil {
+	outdated, err := validateLockfileFreshnessSnapshot(lock, bundle, currentDigest, parsed)
+	if err != nil {
 		return nil, err
 	}
-	current, decodeErr := decodeLockfile(rendered)
-	if decodeErr != nil {
-		return nil, decodeErr
-	}
-	current.outdated, current.newer = true, stderrors.Is(err, compiler.ErrNewerLockfile)
-	return current, nil
+	lock.outdated = outdated || lock.migrated
+	return lock, nil
 }
 
-func validateLockfileFreshnessBundle(payload map[string]interface{}, bundle *ingest.SourceBundle, currentDigest string) error {
-	return validateLockfileFreshnessSnapshot(payload, bundle, currentDigest, nil)
-}
-
-func validateLockfileFreshnessSnapshot(payload map[string]interface{}, bundle *ingest.SourceBundle, currentDigest string, parsed *parser.ParsedPolicy) error {
-	if int(numAsInt(payload["source_count"])) != len(bundle.Sources) {
-		return &rerrors.LockfileError{Message: "compiled lockfile source_count does not match the current policy sources"}
-	}
+// validateLockfileFreshnessSnapshot compares a lockfile with its sources. It
+// reports whether the lockfile is outdated: valid, but not what a refresh would
+// write.
+func validateLockfileFreshnessSnapshot(lock *decodedLockfile, bundle *ingest.SourceBundle, currentDigest string, parsed *parser.ParsedPolicy) (outdated bool, err error) {
+	payload := lock.payload
 	stored, _ := payload["source_digest"].(string)
 	if len(stored) != 64 {
-		return &rerrors.LockfileError{Message: "compiled lockfile source_digest is missing or invalid"}
-	}
-	if stored != currentDigest {
-		return &rerrors.LockfileError{Message: "compiled lockfile source_digest does not match the current policy sources"}
+		return false, &rerrors.LockfileError{Message: "compiled lockfile source_digest is missing or invalid"}
 	}
 	if err := compiler.ValidateTemplateProvenance(payload); err != nil {
-		return &rerrors.LockfileError{Message: "compiled template provenance is invalid", Cause: err}
+		return false, &rerrors.LockfileError{Message: "compiled template provenance is invalid", Cause: err}
+	}
+	outdated = stored != currentDigest
+	if !outdated && int(numAsInt(payload["source_count"])) != len(bundle.Sources) {
+		return false, &rerrors.LockfileError{Message: "compiled lockfile source_count does not match the current policy sources"}
 	}
 	if parsed == nil {
-		var err error
-		parsed, err = parser.ParseRuleDocuments(bundle)
-		if err != nil {
-			return err
+		if parsed, err = parser.ParseRuleDocuments(bundle); err != nil {
+			return false, err
 		}
 	}
-	if err := compiler.ValidateEmbeddedRules(payload, parsed); err != nil {
-		return err
+	if outdated && compiler.ValidateUnchangedSources(payload, bundle, parsed.TemplateDependencies) != nil {
+		return false, &rerrors.LockfileError{Message: "compiled lockfile source_digest does not match the current policy sources"}
 	}
-	lockedMode, _ := payload["default_mode"].(string)
-	if string(parsed.DefaultMode) != lockedMode {
-		return &rerrors.LockfileError{Message: "compiled lockfile default_mode does not match the current policy sources"}
+	if err := compiler.ValidateEmbeddedRules(payload, parsed, outdated); err != nil {
+		// A rule that violates the contract of lockfiles says more than its
+		// difference from the sources.
+		if _, planErr := compileRuntimePlanFromLock(lock); planErr != nil {
+			return false, planErr
+		}
+		if version, _ := payload["compiler_version"].(string); outdated && version != "" {
+			return false, &rerrors.LockfileError{Message: "Reconc " + version + " compiled other rules into the lockfile than this one does from the same policy sources"}
+		}
+		return false, err
 	}
 	if int(numAsInt(payload["rule_count"])) != len(parsed.Rules) {
-		return &rerrors.LockfileError{Message: "compiled lockfile rule_count does not match the current policy sources"}
+		return false, &rerrors.LockfileError{Message: "compiled lockfile rule_count does not match the current policy sources"}
 	}
-	return nil
+	return outdated, nil
 }
 
 // ValidatePolicyLockfileSnapshotSummary verifies one already identity-bound
@@ -482,7 +461,7 @@ func ValidatePolicyLockfileSnapshotSummaryWithSourceDigest(root string, bundle *
 	}
 	return PolicyLockfileSummary{
 		RuleCount: len(plan.rules), SourceCount: plan.sourceCount, DefaultMode: plan.defaultMode,
-		Outdated: lock.outdated || lock.migrated, Newer: lock.newer,
+		Outdated: lock.outdated,
 	}, nil
 }
 

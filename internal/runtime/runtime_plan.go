@@ -68,8 +68,6 @@ type runtimePlanCacheEntry struct {
 	gen            uint64
 	plan           *runtimePlan
 	bytes          uint64
-	// outdated marks a plan compiled from sources instead of the lockfile.
-	outdated bool
 }
 
 type runtimePlanLoad struct {
@@ -434,24 +432,10 @@ func (e *Evaluator) loadRuntimePlanOwned(ctx context.Context, root string, gen u
 	}
 	e.cacheRuntimePlan(root, runtimePlanCacheEntry{
 		lockHash: lockHash, freshness: freshness, freshnessValid: true,
-		gen: gen, plan: plan, bytes: plan.memoryBytes, outdated: lock.outdated,
+		gen: gen, plan: plan, bytes: plan.memoryBytes,
 	})
-	if !lock.outdated {
-		e.storePlanFreshness(root, lockHash, freshness, bundle.PolicyIncludePatterns())
-	}
+	e.storePlanFreshness(root, lockHash, freshness, bundle.PolicyIncludePatterns())
 	return plan, nil
-}
-
-// EnforcesLockfile reports whether the plan this evaluator last loaded for root
-// is the stored lockfile, not its unchanged sources compiled in memory.
-func (e *Evaluator) EnforcesLockfile(root string) bool {
-	if e == nil {
-		return false
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	entry, ok := e.plans[root]
-	return ok && !entry.outdated
 }
 
 func (e *Evaluator) runLoadHook(stage runtimePlanLoadStage) {

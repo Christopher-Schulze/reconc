@@ -370,8 +370,6 @@ func runStopPolicyCheckLockedAttempt(
 	if err != nil {
 		return stopPolicyCheckResult{}, err
 	}
-	// The cache binds the inputs that the rules of the stored lockfile name.
-	cacheable = cacheable && evaluator.EnforcesLockfile(repoRoot)
 	reportHash, err := hashCheckReport(report)
 	if err != nil {
 		return stopPolicyCheckResult{}, fmt.Errorf("hash Stop policy report: %w", err)

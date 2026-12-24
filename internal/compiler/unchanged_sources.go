@@ -9,18 +9,8 @@ import (
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/presets"
-	"reconc.dev/reconc/internal/schema"
 	"reconc.dev/reconc/internal/templates"
 )
-
-// WritesLockfileIdentity reports whether stored names the exact lockfile
-// contract this binary writes.
-func WritesLockfileIdentity(stored map[string]interface{}) bool {
-	formatVersion, _ := stored["format_version"].(string)
-	schemaURL, _ := stored["$schema"].(string)
-	return formatVersion == LockfileFormatVersion &&
-		schema.AcceptsVersion(schema.PolicyLock, LockfileFormatVersion, schemaURL)
-}
 
 // policyInput is the part of one source record that decides which rules
 // compile from it.
@@ -28,30 +18,19 @@ type policyInput struct {
 	kind, path, block, digest string
 }
 
-// RenderForUnchangedSources compiles bundle in memory when stored describes
-// exactly its policy. stored must carry a valid self-digest, and every policy
-// text the repository or the user owns must be the one it was compiled from.
-// Two things may differ: prose around the policy blocks of an entry document,
-// and what the running binary supplies itself, which is the lockfile format,
-// the compiler, and its bundled presets and templates. The result is what a
-// refresh would write, so an update of the binary changes no decision that a
-// refresh would not change. An edited policy source is never compiled here.
-func RenderForUnchangedSources(stored map[string]interface{}, bundle *ingest.SourceBundle) ([]byte, error) {
-	storedDigest, _ := stored["lock_digest"].(string)
-	computedDigest, err := ComputeLockDigest(stored)
-	if err != nil {
-		return nil, fmt.Errorf("compute stored lockfile digest: %w", err)
-	}
-	if storedDigest == "" || storedDigest != computedDigest {
-		return nil, errors.New("stored lockfile digest does not match its contents")
-	}
-	storedSources, ok := stored["sources"].([]interface{})
+// ValidateUnchangedSources reports a policy text that is not the one the
+// lockfile payload was compiled from. Only texts that the repository or the user
+// owns count. The prose around the policy blocks of an entry document, their
+// position in it, and the text of bundled presets and templates may differ:
+// they decide nothing beyond the rules, which ValidateEmbeddedRules compares.
+func ValidateUnchangedSources(payload map[string]interface{}, bundle *ingest.SourceBundle, current []templates.Dependency) error {
+	storedSources, ok := payload["sources"].([]interface{})
 	if !ok {
-		return nil, errors.New("stored lockfile sources must contain a list")
+		return errors.New("lockfile sources must contain a list")
 	}
 	before, err := policyInputs(storedSources)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	currentSources := make([]interface{}, len(bundle.Sources))
 	for index, source := range bundle.Sources {
@@ -59,33 +38,22 @@ func RenderForUnchangedSources(stored map[string]interface{}, bundle *ingest.Sou
 	}
 	now, err := policyInputs(currentSources)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !slices.Equal(before, now) {
-		return nil, errors.New("policy sources changed since the lockfile was compiled")
+		return errors.New("policy sources changed since the lockfile was compiled")
 	}
-	version, _ := stored["compiler_version"].(string)
-	_, body, err := renderPolicyBundle(bundle, version)
+	if len(current) > 0 && payload["template_dependencies"] == nil {
+		return errors.New("lockfile states no template provenance")
+	}
+	storedTemplates, err := storedUserTemplates(payload["template_dependencies"])
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var rendered struct {
-		TemplateDependencies []templates.Dependency `json:"template_dependencies"`
+	if !slices.Equal(storedTemplates, userTemplates(current)) {
+		return errors.New("user templates changed since the lockfile was compiled")
 	}
-	if err := json.Unmarshal(body, &rendered); err != nil {
-		return nil, fmt.Errorf("decode rendered template dependencies: %w", err)
-	}
-	if len(rendered.TemplateDependencies) > 0 && stored["template_dependencies"] == nil {
-		return nil, errors.New("stored lockfile states no template provenance")
-	}
-	storedTemplates, err := storedUserTemplates(stored["template_dependencies"])
-	if err != nil {
-		return nil, err
-	}
-	if !slices.Equal(storedTemplates, userTemplates(rendered.TemplateDependencies)) {
-		return nil, errors.New("user templates changed since the lockfile was compiled")
-	}
-	return body, nil
+	return nil
 }
 
 // policyInputs lists the policy texts behind source records. Entry documents
