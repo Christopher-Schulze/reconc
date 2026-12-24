@@ -153,12 +153,8 @@ func TestCommandRemediationKeepsStagedNextCandidateBinding(t *testing.T) {
 	writeCommandRemediationSource(t, repo, "staged")
 	gitCommand(t, repo, "add", "source.go")
 	var stdout, stderr bytes.Buffer
-	if err := Run([]string{"exec", repo, "--", "go", "version"}, "test", &stdout, &stderr); err != nil {
-		t.Fatal(err)
-	}
-	stdout.Reset()
-	if err := Run([]string{"ci", repo, "--staged"}, "test", &stdout, &stderr); ExitCode(err) != 2 || !strings.Contains(stdout.String(), "index-bound") {
-		t.Fatalf("session evidence satisfied staged gate: %v %s", err, &stdout)
+	if err := Run([]string{"ci", repo, "--staged"}, "test", &stdout, &stderr); ExitCode(err) != 2 || !strings.Contains(stdout.String(), "exec "+repo+" --staged ") {
+		t.Fatalf("untested staged content passed: %v %s", err, &stdout)
 	}
 	stdout.Reset()
 	if err := Run([]string{"next", repo, "--json"}, "test", &stdout, &stderr); ExitCode(err) != 2 {
@@ -169,7 +165,7 @@ func TestCommandRemediationKeepsStagedNextCandidateBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"reconc", "exec", repo, "--staged", "--shell", "--", "go version"}
-	if len(remediation.Actions) != 1 || !reflect.DeepEqual(remediation.Actions[0].Argv, want) || !strings.Contains(remediation.RecommendedAction, "index-bound") {
+	if len(remediation.Actions) != 1 || !reflect.DeepEqual(remediation.Actions[0].Argv, want) || !strings.HasSuffix(remediation.RecommendedAction, "--shell -- 'go version'") {
 		t.Fatalf("persisted Next lost staged contract: %+v", remediation)
 	}
 	stdout.Reset()
@@ -198,4 +194,37 @@ func TestCommandRemediationKeepsStagedNextCandidateBinding(t *testing.T) {
 	if len(remediation.Actions) != 1 || !reflect.DeepEqual(remediation.Actions[0].Argv, want) {
 		t.Fatalf("next must prove the worktree it judged: %+v", remediation)
 	}
+}
+
+// The staged gate demands a worktree that equals the index, so a run that is
+// bound to the present worktree content proves the commit. Nobody has to run
+// the same tests a second time to commit.
+func TestStagedGateAcceptsTestsOfTheSameContent(t *testing.T) {
+	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
+	repo := makeCheckRepo(t, "rules:\n  - id: command-gate\n    kind: require_command_success\n    when_paths: ['source.go']\n    commands: ['go version']\n    mode: block\n    message: verification required\n")
+	initGitRepo(t, repo)
+	gitCommand(t, repo, "add", ".")
+	gitCommand(t, repo, "commit", "-m", "fixture")
+	if result := agentsession.RunSessionStart(repo, []byte(`{"session_id":"command-remediation"}`)); result.ExitCode != 0 {
+		t.Fatalf("start: %+v", result)
+	}
+	run := func(want int, args ...string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if err := Run(args, "test", &stdout, &stderr); ExitCode(err) != want {
+			t.Fatalf("%v: %v\n%s%s", args, err, &stdout, &stderr)
+		}
+	}
+	writeCommandRemediationSource(t, repo, "tested")
+	gitCommand(t, repo, "add", "source.go")
+	run(2, "ci", repo, "--staged")
+	run(0, "exec", repo, "--", "go", "version")
+	run(0, "ci", repo, "--staged")
+	run(0, "done", repo)
+	writeCommandRemediationSource(t, repo, "changed after the test")
+	gitCommand(t, repo, "add", "source.go")
+	run(2, "ci", repo, "--staged")
+	writeCommandRemediationSource(t, repo, "tested")
+	gitCommand(t, repo, "add", "source.go")
+	run(0, "ci", repo, "--staged")
 }

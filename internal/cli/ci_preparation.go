@@ -54,9 +54,10 @@ func mergeCIActiveEvidence(staged bool, active runtime.ExecutionInputs, inputs *
 	inputs.ReadPaths = append(inputs.ReadPaths, active.ReadPaths...)
 	inputs.Commands = append(inputs.Commands, active.Commands...)
 	for _, result := range active.CommandResults {
-		// Only successes admitted by the candidate's index-bound proof loader
-		// use ExplicitEvidenceEpoch. Ordinary tool history cannot certify the index.
-		if !staged || result.EvidenceEpoch == runtime.ExplicitEvidenceEpoch && result.Outcome == runtime.CommandOutcomeSuccess {
+		// The staged worktree equals its index, so a receipt that is bound to the
+		// present worktree content speaks for the index as well. Tool history
+		// without such a binding cannot certify the index.
+		if !staged || result.Content != nil || result.EvidenceEpoch == runtime.ExplicitEvidenceEpoch && result.Outcome == runtime.CommandOutcomeSuccess {
 			inputs.CommandResults = append(inputs.CommandResults, result)
 		}
 	}

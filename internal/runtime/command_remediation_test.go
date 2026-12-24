@@ -11,9 +11,9 @@ func TestCommandAdviceIsReadyToPaste(t *testing.T) {
 	}{
 		{"one", []string{"go test ./..."}, false, "Run: reconc exec . --shell -- 'go test ./...'"},
 		{"no quotes needed", []string{"make"}, false, "Run: reconc exec . --shell -- make"},
-		{"alternatives", []string{"make", "go test"}, false, "Run one of: reconc exec . --shell -- make; reconc exec . --shell -- 'go test'"},
-		{"special characters", []string{"echo '$x'", "a;b"}, false, `Run one of: reconc exec . --shell -- 'echo '"'"'$x'"'"''; reconc exec . --shell -- 'a;b'`},
-		{"staged", []string{"make"}, true, "Run: reconc exec . --staged --shell -- make (index-bound: a session result does not prove staged content)"},
+		{"alternatives", []string{"make", "go test"}, false, "Run: reconc exec . --shell -- make"},
+		{"special characters", []string{"echo '$x'", "a;b"}, false, `Run: reconc exec . --shell -- 'echo '"'"'$x'"'"''`},
+		{"staged", []string{"make"}, true, "Run: reconc exec . --staged --shell -- make"},
 	} {
 		if got := commandRecommendedAction(test.commands, ".", test.staged); got != test.want {
 			t.Errorf("%s: %s, want %s", test.name, got, test.want)

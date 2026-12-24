@@ -42,27 +42,24 @@ func commandRemediationArgv(command, repoRoot string, staged bool) []string {
 // missingCommandsAction advises commands of a rule that combines several
 // requirements.
 func missingCommandsAction(commands []string, anySuffices bool) string {
-	action := commandRecommendedAction(commands, ".", false)
-	if anySuffices {
-		return action
+	if anySuffices || len(commands) < 2 {
+		return commandRecommendedAction(commands, ".", false)
 	}
-	return strings.Replace(action, "Run one of:", "Run each of:", 1)
-}
-
-func commandRecommendedAction(commands []string, repoRoot string, staged bool) string {
 	collector := newViolationTextCollector(maxViolationListBytes, "; ", "commands")
 	for _, command := range commands {
+		collector.add(renderCommandLine(commandRemediationArgv(command, ".", false)))
+	}
+	return "Run each of: " + collector.text()
+}
+
+// commandRecommendedAction names the first of the commands, any of which is
+// enough, so that the text after "Run:" is one command to paste.
+func commandRecommendedAction(commands []string, repoRoot string, staged bool) string {
+	collector := newViolationTextCollector(maxViolationListBytes, "; ", "commands")
+	for _, command := range commands[:min(len(commands), 1)] {
 		collector.add(renderCommandLine(commandRemediationArgv(command, repoRoot, staged)))
 	}
-	action := "Run: "
-	if len(commands) > 1 {
-		action = "Run one of: "
-	}
-	action += collector.text()
-	if staged {
-		return action + " (index-bound: a session result does not prove staged content)"
-	}
-	return action
+	return "Run: " + collector.text()
 }
 
 // renderCommandLine quotes only what a shell would change.

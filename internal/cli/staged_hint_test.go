@@ -36,7 +36,7 @@ func TestAnnotateStagedCommandViolationsNamesTheProofCommand(t *testing.T) {
 	if !strings.Contains(commandAction, "reconc exec /workspace/repo --staged --shell -- 'scripts/check-source.sh build'") {
 		t.Fatalf("staged hint must name the exact proof command, got %q", commandAction)
 	}
-	if !strings.Contains(commandAction, "index-bound") {
+	if !strings.Contains(commandAction, " --staged ") {
 		t.Fatalf("staged hint must explain the evidence contract, got %q", commandAction)
 	}
 	if strings.Contains(report.Violations[1].RecommendedAction, "reconc exec") {
@@ -49,7 +49,7 @@ func TestAnnotateStagedCommandViolationsNamesTheProofCommand(t *testing.T) {
 	runtime.AttachStagedCommandRemediation(report)
 	commandAction = report.Violations[0].RecommendedAction
 	if len(commandAction) > runtime.MaxViolationTextBytes || !utf8.ValidString(commandAction) ||
-		!strings.Contains(commandAction, "index-bound") || commandAction != report.Actions[0] || commandAction != report.NextAction {
+		!strings.Contains(commandAction, " --staged ") || commandAction != report.Actions[0] || commandAction != report.NextAction {
 		t.Fatalf("bounded staged hint = %d bytes, valid=%t, actions=%t, next=%t", len(commandAction), utf8.ValidString(commandAction), commandAction == report.Actions[0], commandAction == report.NextAction)
 	}
 

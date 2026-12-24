@@ -130,8 +130,8 @@ func TestWorkspaceCoverEdges(t *testing.T) {
 		lab.edit("p/a/x.js", "one\n")
 		lab.hostRun(hostCall{command: "turbo run test"})
 		lab.expect(false)
-		if text, _ := lab.doneText(); !strings.Contains(text, "pnpm -r test") {
-			t.Errorf("done does not name the root command:\n%s", text)
+		if text, _ := lab.doneText(); !strings.Contains(text, "'pnpm --filter a --filter b --filter c test'\n") {
+			t.Errorf("done does not name the missing tests:\n%s", text)
 		}
 	})
 	t.Run("new dependency through the shell", func(t *testing.T) {

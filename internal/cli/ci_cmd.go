@@ -150,6 +150,9 @@ func writeLegacyCIReport(format policyReportFormat, outputPath string, stdout io
 		if err := enc.Encode(payload); err != nil {
 			return &CLIError{ExitCode: 1, Message: "reconc ci: json encode: " + err.Error()}
 		}
+	} else if gitMeta.Mode == runtime.GitModeStaged && len(report.Violations) == 0 {
+		// The Git hook prints this at every commit.
+		fmt.Fprintf(out, "reconc: commit checked, %d file(s), no open rule.\n", gitMeta.WritePathCount)
 	} else {
 		fmt.Fprintf(out, "Git:       %s (%d path(s))\n", gitMeta.GitCommand, gitMeta.WritePathCount)
 		renderCheckText(report, out)
