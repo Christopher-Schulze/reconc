@@ -215,3 +215,42 @@ func TestTheIndexIsReadOnceForAnyNumberOfPaths(t *testing.T) {
 		t.Fatalf("the identity does not cover the complete listing: %v", err)
 	}
 }
+
+// A listing made next to Git status answers like one made after it, for any
+// paths, and is dropped when the index moved meanwhile.
+func TestEarlyIndexListingAnswersLikeALaterOne(t *testing.T) {
+	repo, _ := commitComparisonLab(t)
+	listings := countGitIndexListings(t)
+	for _, paths := range [][]string{nil, {"edited"}, {"sub"}, {"a[1].txt", "mode", "missing"}} {
+		identity, entries, err := listGitIndex(repo, paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scan := &stopPolicyScanCache{}
+		scan.listIndexEarly(repo)
+		before := listings()
+		earlyIdentity, earlyEntries, err := listGitIndexWithScan(repo, paths, scan)
+		if err != nil || earlyIdentity != identity || !maps.Equal(earlyEntries, entries) {
+			t.Fatalf("%q: early listing %s %v (%v), want %s %v", paths, earlyIdentity, earlyEntries, err, identity, entries)
+		}
+		_, others, err := listGitIndexWithScan(repo, []string{"staged"}, scan)
+		if err != nil || len(others) != 1 || listings()-before > 1 {
+			t.Fatalf("the whole listing did not answer for another path: %v (%v) after %d listings", others, err, listings()-before)
+		}
+	}
+
+	scan := &stopPolicyScanCache{}
+	scan.listIndexEarly(repo)
+	kept := <-scan.earlyListing
+	if kept == nil {
+		t.Fatal("no early listing of an unchanged index")
+	}
+	delivered := make(chan *stopIndexListing, 1)
+	delivered <- kept
+	scan.earlyListing = delivered
+	runGitGuardTestCommand(t, "-C", repo, "add", "untracked")
+	_, entries, err := listGitIndexWithScan(repo, []string{"untracked"}, scan)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("the listing of an earlier index answered: %v (%v)", entries, err)
+	}
+}

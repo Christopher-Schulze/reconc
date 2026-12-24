@@ -202,6 +202,8 @@ type stopPolicyScanCache struct {
 	dirtyIdentities  map[string]stopCachedDirtyIdentity
 	policyIdentities map[string]stopCachedPolicyIdentity
 	indexListing     *stopIndexListing
+	// earlyListing delivers a listing that runs next to Git status.
+	earlyListing <-chan *stopIndexListing
 	// differences keeps the paths that differ from other commits, by commit,
 	// for the Git observation and content that differencesOf identifies.
 	differences   map[string]commitDifference

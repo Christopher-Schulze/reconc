@@ -227,6 +227,9 @@ func runStopPolicyCheckLockedAttempt(
 		return stopPolicyCheckResult{}, err
 	}
 	state = currentState
+	if len(state.WritePaths) > 0 {
+		scanCache.listIndexEarly(repoRoot)
+	}
 	git := observeStopPolicyGit(repoRoot)
 	scope := newSessionScope(repoRoot, state.SessionID)
 	if scope.known {

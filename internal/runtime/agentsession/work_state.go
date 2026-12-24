@@ -484,33 +484,64 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 	for _, epoch := range inputs.WriteEpochs {
 		latest = max(latest, epoch)
 	}
-	// The newest receipts choose the commits worth a comparison.
-	heads := map[string]struct{}{current.state.Head: {}}
-	for _, proof := range slices.Backward(proofs) {
-		if len(heads) <= maxProofHeads {
-			heads[proof.State.Head] = struct{}{}
-		}
-	}
-	current.compareWith(root, slices.Collect(maps.Keys(heads)))
-	for _, proof := range proofs {
-		if _, compared := heads[proof.State.Head]; !compared {
-			continue
-		}
-		stale, err := changedSince(root, proof.State, current)
-		if err != nil {
-			continue
-		}
-		binding := &runtime.ContentBinding{ChangedSince: stale, ChangedDuringRun: proof.ChangedDuringRun}
+	for _, receipt := range currentReceipts(root, proofs, current) {
+		binding := &runtime.ContentBinding{ChangedSince: receipt.stale, ChangedDuringRun: receipt.proof.ChangedDuringRun}
 		epoch := uint64(0)
-		if len(stale) == 0 && len(proof.ChangedDuringRun) == 0 {
+		if receipt.proven() {
 			epoch = latest
 		}
 		inputs.CommandResults = append(inputs.CommandResults, runtime.CommandResult{
-			Command: proof.Command, Outcome: proof.Outcome, EvidenceEpoch: epoch, Content: binding, CompletedAt: proof.CompletedAt,
+			Command: receipt.proof.Command, Outcome: receipt.proof.Outcome, EvidenceEpoch: epoch, Content: binding, CompletedAt: receipt.proof.CompletedAt,
 		})
 	}
 	sortByCompletion(inputs.CommandResults)
 	return nil
+}
+
+// comparedReceipt is a receipt with the paths that changed since its run.
+type comparedReceipt struct {
+	proof commandreceipt.WorktreeProof
+	stale []string
+}
+
+// proven reports whether the run saw exactly the present content.
+func (receipt comparedReceipt) proven() bool {
+	return len(receipt.stale) == 0 && len(receipt.proof.ChangedDuringRun) == 0
+}
+
+// currentReceipts compares receipts, which are in order of completion, with the
+// present content. The last run of a command on current content decides, so a
+// success on exactly the present content settles its command: older receipts
+// of it are left out and need no comparison with their commits. The newest of
+// the others choose the commits worth one.
+func currentReceipts(root string, proofs []commandreceipt.WorktreeProof, current observedWorkState) []comparedReceipt {
+	settled, heads := map[string]bool{}, map[string]struct{}{}
+	var open []commandreceipt.WorktreeProof
+	for _, proof := range slices.Backward(proofs) {
+		if settled[proof.Command] {
+			continue
+		}
+		if proof.State.Head != current.state.Head {
+			if len(heads) < maxProofHeads {
+				heads[proof.State.Head] = struct{}{}
+			}
+		} else if proof.Outcome == runtime.CommandOutcomeSuccess {
+			stale, err := changedSince(root, proof.State, current)
+			settled[proof.Command] = err == nil && comparedReceipt{proof: proof, stale: stale}.proven()
+		}
+		open = append(open, proof)
+	}
+	current.compareWith(root, slices.Collect(maps.Keys(heads)))
+	receipts := make([]comparedReceipt, 0, len(open))
+	for _, proof := range slices.Backward(open) {
+		if _, compared := heads[proof.State.Head]; !compared && proof.State.Head != current.state.Head {
+			continue
+		}
+		if stale, err := changedSince(root, proof.State, current); err == nil {
+			receipts = append(receipts, comparedReceipt{proof: proof, stale: stale})
+		}
+	}
+	return receipts
 }
 
 // worktreeProofGeneration identifies the receipts an evaluation could read.

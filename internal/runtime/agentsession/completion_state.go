@@ -96,6 +96,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		applyEvidenceTaint(&state, *taint)
 	}
 
+	scanCache.listIndexEarly(root)
 	gitSnapshot := completionPolicyGitSnapshotFor(root)
 	gitAvailable := gitSnapshot.StatusOK || gitMetadataPresent(root)
 	gitIndexHash := ""

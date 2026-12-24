@@ -402,14 +402,32 @@ func isRenameOrCopyStatus(x, y byte) bool {
 // listGitIndex reads the index once. It returns the identity of the complete
 // listing and the entries of the given paths and of what lies below them.
 func listGitIndex(repoRoot string, paths []string) (string, map[string]string, error) {
+	entries, selection := selectIndexEntries(paths)
+	identity := sha256.New()
+	if err := streamGitIndex(repoRoot, io.MultiWriter(identity, selection)); err != nil {
+		return "", nil, err
+	}
+	return hex.EncodeToString(identity.Sum(nil)), entries, nil
+}
+
+func streamGitIndex(repoRoot string, output io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), boundedWait(gitCommandTimeout))
 	defer cancel()
+	return runGit(ctx, repoRoot, output, "ls-files", "-s", "-z")
+}
+
+// selectIndexEntries returns a writer for an index listing and the map it
+// fills with the entries of the given paths and of what lies below them.
+func selectIndexEntries(paths []string) (map[string]string, io.Writer) {
+	entries := make(map[string]string, len(paths))
+	if len(paths) == 0 {
+		return entries, io.Discard
+	}
 	wanted := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
 		wanted[strings.TrimSuffix(filepath.ToSlash(path), "/")] = struct{}{}
 	}
-	entries := make(map[string]string, len(paths))
-	selection := &recordWriter{each: func(record []byte) {
+	return entries, &recordWriter{each: func(record []byte) {
 		tab := bytes.IndexByte(record, '\t')
 		if tab < 0 || tab == len(record)-1 {
 			return
@@ -426,19 +444,14 @@ func listGitIndex(repoRoot string, paths []string) (string, map[string]string, e
 			name = name[:cut]
 		}
 	}}
-	identity := sha256.New()
-	output := io.Writer(identity)
-	if len(wanted) > 0 {
-		output = io.MultiWriter(identity, selection)
-	}
-	if err := runGit(ctx, repoRoot, output, "ls-files", "-s", "-z"); err != nil {
-		return "", nil, err
-	}
-	return hex.EncodeToString(identity.Sum(nil)), entries, nil
 }
 
 // maxGitIndexBytes bounds the index whose listing an attempt reuses.
 const maxGitIndexBytes = 1 << 30
+
+// maxEarlyIndexBytes bounds the index that is listed before the changed files
+// are known, because its whole listing stays in memory.
+const maxEarlyIndexBytes = 1 << 20
 
 // stopIndexListing is one index listing of a Stop attempt together with the
 // index snapshot Git listed. A listing depends only on that index, so the
@@ -448,6 +461,52 @@ type stopIndexListing struct {
 	paths    string
 	entries  map[string]string
 	identity string
+	// all is the whole listing of a small index. It answers for any paths.
+	all []byte
+}
+
+// entriesOf returns the entries of the paths, or false when the listing was
+// made for others.
+func (listing *stopIndexListing) entriesOf(paths []string) (map[string]string, bool) {
+	key := strings.Join(paths, "\x00")
+	if listing.entries != nil && listing.paths == key {
+		return listing.entries, true
+	}
+	if listing.all == nil {
+		return nil, false
+	}
+	entries, selection := selectIndexEntries(paths)
+	_, _ = selection.Write(listing.all)
+	listing.paths, listing.entries = key, entries
+	return entries, true
+}
+
+// listIndexEarly lists a small index while Git still looks for changed files.
+// The listing passes the same checks as a later one before it is used.
+func (c *stopPolicyScanCache) listIndexEarly(repoRoot string) {
+	if c == nil || c.indexListing != nil || c.earlyListing != nil {
+		return
+	}
+	path, ok := gitexec.IndexFile(repoRoot)
+	if !ok {
+		return
+	}
+	if info, err := os.Lstat(path); err != nil || info.Size() > maxEarlyIndexBytes {
+		return
+	}
+	early := make(chan *stopIndexListing, 1)
+	c.earlyListing = early
+	go func() {
+		defer close(early)
+		before, readable := snapshotGitIndex(repoRoot)
+		var all bytes.Buffer
+		if !readable || streamGitIndex(repoRoot, &all) != nil {
+			return
+		}
+		if after, ok := snapshotGitIndex(repoRoot); ok && after == before {
+			early <- &stopIndexListing{index: before, identity: hashBytes(all.Bytes()), all: all.Bytes()}
+		}
+	}()
 }
 
 // gitIndexSnapshot names the index bytes together with the file generation
@@ -468,17 +527,21 @@ func listGitIndexWithScan(repoRoot string, paths []string, scanCache *stopPolicy
 	if scanCache == nil {
 		return listGitIndex(repoRoot, paths)
 	}
-	key := strings.Join(paths, "\x00")
+	if scanCache.earlyListing != nil {
+		scanCache.indexListing, scanCache.earlyListing = <-scanCache.earlyListing, nil
+	}
 	before, readable := snapshotGitIndex(repoRoot)
-	if listing := scanCache.indexListing; readable && listing != nil && listing.index == before && listing.paths == key {
-		return listing.identity, listing.entries, nil
+	if listing := scanCache.indexListing; readable && listing != nil && listing.index == before {
+		if entries, ok := listing.entriesOf(paths); ok {
+			return listing.identity, entries, nil
+		}
 	}
 	identity, entries, err := listGitIndex(repoRoot, paths)
 	if err != nil || !readable {
 		return identity, entries, err
 	}
 	if after, ok := snapshotGitIndex(repoRoot); ok && after == before {
-		scanCache.indexListing = &stopIndexListing{index: before, paths: key, entries: entries, identity: identity}
+		scanCache.indexListing = &stopIndexListing{index: before, paths: strings.Join(paths, "\x00"), entries: entries, identity: identity}
 	}
 	return identity, entries, nil
 }

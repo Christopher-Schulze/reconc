@@ -9,6 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"reconc.dev/reconc/internal/commandreceipt"
+	"reconc.dev/reconc/internal/workstate"
 )
 
 // commitComparisonLab builds commits whose files change in every way Git
@@ -209,5 +213,96 @@ func TestEachCommitIsComparedOncePerObservation(t *testing.T) {
 		if _, err := changedSince(repo, missing.state, later); err == nil {
 			t.Fatal("a missing commit was compared")
 		}
+	}
+}
+
+// Results of one command are judged in order of completion and the last one on
+// current content decides. Only a receipt that cannot decide may be left out.
+func TestReceiptsBeforeAProvenSuccessNeedNoComparison(t *testing.T) {
+	repo, commits := commitComparisonLab(t)
+	present, err := captureWorkState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Now()
+	receipt := func(command, outcome string, state workstate.State, changed ...string) commandreceipt.WorktreeProof {
+		clock = clock.Add(time.Second)
+		return commandreceipt.WorktreeProof{Command: command, Outcome: outcome, State: state, ChangedDuringRun: changed, CompletedAt: clock}
+	}
+	at := func(commit int) workstate.State { return workstate.State{Head: commits[commit]} }
+	calls := countGitCalls(t, "diff", "diff-tree")
+	for _, test := range []struct {
+		name     string
+		receipts []commandreceipt.WorktreeProof
+		// kept are the indexes of the receipts that stay, in their order.
+		kept []int
+		// commits is the number of other commits that need a comparison.
+		commits int
+	}{
+		{"older runs of the proven command", []commandreceipt.WorktreeProof{
+			receipt("test", "success", at(0)), receipt("test", "failure", at(1)), receipt("test", "failure", present.state), receipt("test", "success", present.state),
+		}, []int{3}, 0},
+		{"another command", []commandreceipt.WorktreeProof{
+			receipt("lint", "success", at(1)), receipt("test", "success", at(0)), receipt("test", "success", present.state),
+		}, []int{0, 2}, 1},
+		{"a later run at another commit", []commandreceipt.WorktreeProof{
+			receipt("test", "success", present.state), receipt("test", "failure", at(1)),
+		}, []int{0, 1}, 1},
+		{"a failure on the present content", []commandreceipt.WorktreeProof{
+			receipt("test", "success", at(1)), receipt("test", "failure", present.state),
+		}, []int{0, 1}, 1},
+		{"a run that changed files", []commandreceipt.WorktreeProof{
+			receipt("test", "success", at(1)), receipt("test", "success", present.state, "edited"),
+		}, []int{0, 1}, 1},
+		{"a success on earlier content", []commandreceipt.WorktreeProof{
+			receipt("test", "success", at(1)), receipt("test", "success", at(2)),
+		}, []int{0, 1}, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			current, err := captureWorkState(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := calls()
+			got := currentReceipts(repo, test.receipts, current)
+			compared := map[string]struct{}{}
+			for head := range current.differs {
+				compared[head] = struct{}{}
+			}
+			if len(compared) != test.commits || (calls() > before) != (test.commits > 0) {
+				t.Fatalf("compared %d commits with %d Git processes, want %d commits", len(compared), calls()-before, test.commits)
+			}
+			if len(got) != len(test.kept) {
+				t.Fatalf("%d receipts left, want %d: %+v", len(got), len(test.kept), got)
+			}
+			for index, kept := range test.kept {
+				want := test.receipts[kept]
+				stale, err := changedSince(repo, want.State, current)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !got[index].proof.CompletedAt.Equal(want.CompletedAt) || !slices.Equal(got[index].stale, stale) {
+					t.Fatalf("receipt %d = %+v, want %+v changed since in %q", index, got[index], want, stale)
+				}
+			}
+		})
+	}
+}
+
+// The commits worth a comparison are those of receipts that can still decide.
+func TestSettledReceiptsDoNotUseUpTheComparedCommits(t *testing.T) {
+	repo, commits := commitComparisonLab(t)
+	present, err := captureWorkState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipts := []commandreceipt.WorktreeProof{{Command: "lint", Outcome: "success", State: workstate.State{Head: commits[0]}}}
+	for index := range maxProofHeads {
+		receipts = append(receipts, commandreceipt.WorktreeProof{Command: "test", Outcome: "success", State: workstate.State{Head: strings.Repeat(strconv.Itoa(index+1), 40)}})
+	}
+	receipts = append(receipts, commandreceipt.WorktreeProof{Command: "test", Outcome: "success", State: present.state})
+	got := currentReceipts(repo, receipts, present)
+	if len(got) != 2 || got[0].proof.Command != "lint" || !slices.Contains(got[0].stale, "edited") {
+		t.Fatalf("the older run of the other command was not judged: %+v", got)
 	}
 }
