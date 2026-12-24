@@ -1692,7 +1692,9 @@ agent-session, memory-worktree, alias, or runtime-diff evidence is constructed
 by `internal/gitexec`. That boundary removes every ambient `GIT_*` variable,
 pins system/global config, prompts, optional locks, pager, hooks, fsmonitor,
 untracked cache, and locale to inert values, then binds repository discovery to
-the requested working directory. Repository Sync uses the same contract and is
+the requested working directory. The status of a checkout with a large index is
+the one exception for the untracked cache: Git validates that record of
+directories by their file identities and times, like tracked files. Repository Sync uses the same contract and is
 the only caller allowed to add its explicit ephemeral object directories. On
 macOS, when `git` resolves to the `/usr/bin/git` xcrun shim, the boundary runs
 the git that shim would execute directly: the toolchain or `usr/bin` git of

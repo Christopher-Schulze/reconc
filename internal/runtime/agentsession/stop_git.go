@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,37 +25,67 @@ import (
 	"reconc.dev/reconc/internal/runtime"
 )
 
-// gitCommandOutput returns Git's stdout only. Porcelain parsers must never see
+const gitCommandTimeout = 30 * time.Second
+
+// gitCommandOutput returns the output of one Git command. Status paths are
+// relative to repoRoot.
+func gitCommandOutput(repoRoot string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), boundedWait(gitCommandTimeout))
+	defer cancel()
+	output, err := gitOutput(ctx, repoRoot, args...)
+	if err == nil && gitSubcommand(args) == "status" {
+		return policyRootGitStatus(repoRoot, output)
+	}
+	return output, err
+}
+
+// gitSubcommand skips the settings in front of a Git command.
+func gitSubcommand(args []string) string {
+	for len(args) > 2 && args[0] == "-c" {
+		args = args[2:]
+	}
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
+}
+
+func gitOutput(ctx context.Context, repoRoot string, args ...string) (string, error) {
+	stdout, err := boundedexec.NewBuffer(maxStopGitOutputBytes)
+	if err != nil {
+		return "", err
+	}
+	err = runGit(ctx, repoRoot, stdout, args...)
+	if stdout.Truncated() {
+		err = errors.Join(err, fmt.Errorf("%w: maximum %d bytes per stream", boundedexec.ErrOutputLimit, maxStopGitOutputBytes))
+	}
+	return stdout.String(), err
+}
+
+// runGit streams Git's stdout only. Porcelain parsers must never see
 // diagnostics: a warning such as an unreadable directory would otherwise merge
 // into the first record, hiding a real dirty path behind a phantom one. A
 // successful command that still wrote diagnostics reports them as an error,
 // so callers treat the observation as unverified instead of complete.
-func gitCommandOutput(repoRoot string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), boundedWait(30*time.Second))
-	defer cancel()
-	cmd := gitexec.CommandContext(ctx, repoRoot, nil, args...)
+func runGit(ctx context.Context, repoRoot string, stdout io.Writer, args ...string) error {
 	stderr, err := boundedexec.NewBuffer(maxStopGitOutputBytes)
 	if err != nil {
-		return "", err
+		return err
 	}
-	cmd.Stderr = stderr
-	out, err := boundedexec.Output(cmd, maxStopGitOutputBytes)
+	cmd := gitexec.CommandContext(ctx, repoRoot, nil, args...)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	err = cmd.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return string(out), fmt.Errorf("git %s timed out", strings.Join(args, " "))
+		return fmt.Errorf("git %s timed out", strings.Join(args, " "))
 	}
-	if err != nil {
-		if diagnostic := strings.TrimSpace(stderr.String()); diagnostic != "" {
-			err = fmt.Errorf("%w: %s", err, diagnostic)
-		}
-		return string(out), err
+	diagnostic := strings.TrimSpace(stderr.String())
+	switch {
+	case err != nil && diagnostic != "":
+		return fmt.Errorf("%w: %s", err, diagnostic)
+	case err == nil && diagnostic != "":
+		return fmt.Errorf("git %s reported diagnostics: %s", gitSubcommand(args), diagnostic)
 	}
-	if diagnostic := strings.TrimSpace(stderr.String()); diagnostic != "" {
-		return string(out), fmt.Errorf("git %s reported diagnostics: %s", args[0], diagnostic)
-	}
-	if len(args) > 0 && args[0] == "status" {
-		return policyRootGitStatus(repoRoot, string(out))
-	}
-	return string(out), nil
+	return err
 }
 
 // gitHeadFingerprint reads Git's HEAD and referenced object directly. Stop
@@ -325,153 +356,150 @@ func indexedDirtyPaths(paths []string, status string) []string {
 	return indexed
 }
 
+// indexedDirtyPaths lists the changed paths that Git's index can name.
+func (snapshot stopPolicyGitSnapshot) indexedDirtyPaths() []string {
+	if !snapshot.StatusOK {
+		return nil
+	}
+	return indexedDirtyPaths(dirtyPathsFromStatus(snapshot.Status), snapshot.Status)
+}
+
 func untrackedStatusPaths(status string) map[string]struct{} {
 	untracked := map[string]struct{}{}
-	records := strings.Split(status, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		if len(record) < 4 || record[2] != ' ' {
-			continue
-		}
-		if record[0] == '?' && record[1] == '?' {
-			untracked[filepath.ToSlash(record[3:])] = struct{}{}
-		} else if isRenameOrCopyStatus(record[0], record[1]) {
-			// The origin path follows as its own field without a status.
-			i++
+	for origin, record := range statusRecords(status) {
+		if path, found := strings.CutPrefix(record, "?? "); found && !origin && path != "" {
+			untracked[filepath.ToSlash(path)] = struct{}{}
 		}
 	}
 	return untracked
+}
+
+// statusRecords yields the fields of a porcelain -z status and whether a field
+// is the origin of the rename or copy before it, which has no status letters.
+func statusRecords(status string) iter.Seq2[bool, string] {
+	return func(yield func(bool, string) bool) {
+		origin := false
+		for record := range strings.SplitSeq(status, "\x00") {
+			if record == "" {
+				continue
+			}
+			if !yield(origin, record) {
+				return
+			}
+			origin = !origin && len(record) >= 4 && record[2] == ' ' && isRenameOrCopyStatus(record[0], record[1])
+		}
+	}
+}
+
+func nulRecords(output string) []string {
+	return strings.FieldsFunc(output, func(letter rune) bool { return letter == 0 })
 }
 
 func isRenameOrCopyStatus(x, y byte) bool {
 	return x == 'R' || x == 'C' || y == 'R' || y == 'C'
 }
 
-// gitIndexBatchBytes bounds the path arguments passed to a single
-// `git ls-files` invocation. Path arguments are appended to argv, and a
-// large session can accumulate thousands of multi-kilobyte paths whose
-// combined size exceeds the platform ARG_MAX (about 2 MiB on Linux), which
-// would fail the spawn with E2BIG. Batching by total argument bytes keeps
-// every invocation well under that limit while merging all index entries.
-const gitIndexBatchBytes = 128 * 1024
-
-// maxListedIndexPaths is where one reading of the whole index gets cheaper: Git
-// compares every entry with every path it is given.
-const maxListedIndexPaths = 32
-
-// filteredGitIndex reads the whole index and keeps the given paths and what
-// lies below them. It reports false when the listing fails or is too large.
-func filteredGitIndex(repoRoot string, paths []string) (map[string]string, bool) {
-	all := map[string]string{}
-	mergeGitIndexEntries(all, repoRoot, nil)
-	if len(all) == 0 {
-		return nil, false
-	}
-	wanted := make(map[string]bool, len(paths))
+// listGitIndex reads the index once. It returns the identity of the complete
+// listing and the entries of the given paths and of what lies below them.
+func listGitIndex(repoRoot string, paths []string) (string, map[string]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), boundedWait(gitCommandTimeout))
+	defer cancel()
+	wanted := make(map[string]struct{}, len(paths))
 	for _, path := range paths {
-		wanted[strings.TrimSuffix(filepath.ToSlash(path), "/")] = true
+		wanted[strings.TrimSuffix(filepath.ToSlash(path), "/")] = struct{}{}
 	}
 	entries := make(map[string]string, len(paths))
-	for path, entry := range all {
-		for name := path; ; {
-			if wanted[name] {
-				entries[path] = entry
-				break
+	selection := &recordWriter{each: func(record []byte) {
+		tab := bytes.IndexByte(record, '\t')
+		if tab < 0 || tab == len(record)-1 {
+			return
+		}
+		for name := record[tab+1:]; ; {
+			if _, found := wanted[string(name)]; found {
+				entries[string(record[tab+1:])] = string(record[:tab])
+				return
 			}
-			cut := strings.LastIndexByte(name, '/')
+			cut := bytes.LastIndexByte(name, '/')
 			if cut < 0 {
-				break
+				return
 			}
 			name = name[:cut]
 		}
+	}}
+	identity := sha256.New()
+	output := io.Writer(identity)
+	if len(wanted) > 0 {
+		output = io.MultiWriter(identity, selection)
 	}
-	return entries, true
+	if err := runGit(ctx, repoRoot, output, "ls-files", "-s", "-z"); err != nil {
+		return "", nil, err
+	}
+	return hex.EncodeToString(identity.Sum(nil)), entries, nil
 }
 
-func gitIndexEntries(repoRoot string, paths []string) map[string]string {
-	entries := map[string]string{}
-	if len(paths) == 0 {
-		return entries
-	}
-	if len(paths) > maxListedIndexPaths {
-		if entries, complete := filteredGitIndex(repoRoot, paths); complete {
-			return entries
-		}
-	}
-	batch := []string{}
-	batchBytes := 0
-	flush := func() {
-		if len(batch) == 0 {
-			return
-		}
-		mergeGitIndexEntries(entries, repoRoot, batch)
-		batch = nil
-		batchBytes = 0
-	}
-	for _, path := range paths {
-		if len(batch) > 0 && batchBytes+len(path) > gitIndexBatchBytes {
-			flush()
-		}
-		batch = append(batch, path)
-		batchBytes += len(path)
-	}
-	flush()
-	return entries
-}
-
-// maxReusedIndexBytes bounds the index a Stop attempt keeps to reuse a
-// listing; reading a larger index twice costs about as much as listing it.
-const maxReusedIndexBytes = 4 << 20
+// maxGitIndexBytes bounds the index whose listing an attempt reuses.
+const maxGitIndexBytes = 1 << 30
 
 // stopIndexListing is one index listing of a Stop attempt together with the
-// index snapshot Git listed. A listing of the same literal paths depends only
-// on that index, so the attempt reuses it while the index keeps the snapshot.
+// index snapshot Git listed. A listing depends only on that index, so the
+// attempt reuses it while the index keeps the snapshot.
 type stopIndexListing struct {
-	index   gitIndexSnapshot
-	paths   string
-	entries map[string]string
+	index    gitIndexSnapshot
+	paths    string
+	entries  map[string]string
+	identity string
 }
 
-// gitIndexSnapshot is the index bytes together with the file generation they
-// were read under. Git replaces the index by rename, which gives it a new
+// gitIndexSnapshot names the index bytes together with the file generation
+// they were read under. Git replaces the index by rename, which gives it a new
 // inode, and any in-place write changes its change time, so two equal
 // snapshots prove the index stayed the same file between them.
 type gitIndexSnapshot struct {
 	generation string
-	body       []byte
+	digest     [sha256.Size]byte
 }
 
-func (snapshot gitIndexSnapshot) equal(other gitIndexSnapshot) bool {
-	return snapshot.generation == other.generation && bytes.Equal(snapshot.body, other.body)
-}
-
-// gitIndexEntriesWithScan lists the index entries of paths once per attempt
-// for the same index. The index is snapshotted before and after a listing,
-// and only a listing both snapshots agree on is kept, so a kept listing is
-// never bound to an index Git may not have read, even when another index was
-// swapped in and the old bytes restored during the listing.
-func gitIndexEntriesWithScan(repoRoot string, paths []string, scanCache *stopPolicyScanCache) map[string]string {
-	if scanCache == nil || len(paths) == 0 {
-		return gitIndexEntries(repoRoot, paths)
+// listGitIndexWithScan lists the index once per attempt for the same index.
+// The index is snapshotted before and after a listing, and only a listing both
+// snapshots agree on is kept, so a kept listing is never bound to an index Git
+// may not have read, even when another index was swapped in and the old bytes
+// restored during the listing.
+func listGitIndexWithScan(repoRoot string, paths []string, scanCache *stopPolicyScanCache) (string, map[string]string, error) {
+	if scanCache == nil {
+		return listGitIndex(repoRoot, paths)
 	}
 	key := strings.Join(paths, "\x00")
-	before, readable := readReusableGitIndex(repoRoot)
-	if listing := scanCache.indexListing; readable && listing != nil && listing.paths == key && listing.index.equal(before) {
-		return listing.entries
+	before, readable := snapshotGitIndex(repoRoot)
+	if listing := scanCache.indexListing; readable && listing != nil && listing.index == before && listing.paths == key {
+		return listing.identity, listing.entries, nil
 	}
-	entries := gitIndexEntries(repoRoot, paths)
-	if !readable || gitIndexEntriesFailed(entries) {
-		return entries
+	identity, entries, err := listGitIndex(repoRoot, paths)
+	if err != nil || !readable {
+		return identity, entries, err
 	}
-	if after, ok := readReusableGitIndex(repoRoot); ok && after.equal(before) {
-		scanCache.indexListing = &stopIndexListing{index: before, paths: key, entries: entries}
+	if after, ok := snapshotGitIndex(repoRoot); ok && after == before {
+		scanCache.indexListing = &stopIndexListing{index: before, paths: key, entries: entries, identity: identity}
+	}
+	return identity, entries, nil
+}
+
+func gitIndexEntriesWithScan(repoRoot string, paths []string, scanCache *stopPolicyScanCache) map[string]string {
+	if len(paths) == 0 {
+		return map[string]string{}
+	}
+	_, entries, err := listGitIndexWithScan(repoRoot, paths, scanCache)
+	if err != nil {
+		entries = make(map[string]string, len(paths))
+		for _, path := range paths {
+			entries[path] = "error:" + err.Error()
+		}
 	}
 	return entries
 }
 
-// readReusableGitIndex reads the index between two generation samples, so
-// its bytes belong to the generation it reports.
-func readReusableGitIndex(repoRoot string) (gitIndexSnapshot, bool) {
+// snapshotGitIndex reads the index between two generation samples, so its
+// bytes belong to the generation it reports.
+func snapshotGitIndex(repoRoot string) (gitIndexSnapshot, bool) {
 	path, ok := gitexec.IndexFile(repoRoot)
 	if !ok {
 		return gitIndexSnapshot{}, false
@@ -480,14 +508,19 @@ func readReusableGitIndex(repoRoot string) (gitIndexSnapshot, bool) {
 	if !ok {
 		return gitIndexSnapshot{}, false
 	}
-	body, err := boundedio.ReadRegularFile(path, maxReusedIndexBytes)
-	if err != nil {
+	hash := sha256.New()
+	if err := boundedio.WithRegularFileSnapshot(path, maxGitIndexBytes, func(file *os.File, _ os.FileInfo) error {
+		buffer := contentHashBuffers.Get().(*[]byte)
+		defer contentHashBuffers.Put(buffer)
+		_, err := io.CopyBuffer(hash, io.LimitReader(file, maxGitIndexBytes), *buffer)
+		return err
+	}); err != nil {
 		return gitIndexSnapshot{}, false
 	}
 	if after, ok := gitIndexGeneration(path); !ok || after != generation {
 		return gitIndexSnapshot{}, false
 	}
-	return gitIndexSnapshot{generation: generation, body: body}, true
+	return gitIndexSnapshot{generation: generation, digest: [sha256.Size]byte(hash.Sum(nil))}, true
 }
 
 func gitIndexGeneration(path string) (string, bool) {
@@ -496,39 +529,6 @@ func gitIndexGeneration(path string) (string, bool) {
 		return "", false
 	}
 	return platformFileGeneration(path, info)
-}
-
-func gitIndexEntriesFailed(entries map[string]string) bool {
-	for _, entry := range entries {
-		if strings.HasPrefix(entry, "error:") {
-			return true
-		}
-	}
-	return false
-}
-
-func mergeGitIndexEntries(entries map[string]string, repoRoot string, paths []string) {
-	args := append([]string{"ls-files", "-s", "-z", "--"}, paths...)
-	out, err := gitCommandOutput(repoRoot, args...)
-	if err != nil {
-		for _, path := range paths {
-			if _, seen := entries[path]; !seen {
-				entries[path] = "error:" + err.Error()
-			}
-		}
-		return
-	}
-	for _, record := range strings.Split(out, "\x00") {
-		if record == "" {
-			continue
-		}
-		tab := strings.IndexByte(record, '\t')
-		if tab < 0 || tab == len(record)-1 {
-			continue
-		}
-		path := filepath.ToSlash(record[tab+1:])
-		entries[path] = record[:tab]
-	}
 }
 
 func worktreePathHashWithScan(repoRoot string, path, indexEntry string, scanCache *stopPolicyScanCache) string {

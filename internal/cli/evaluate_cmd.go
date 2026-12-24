@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -30,44 +31,51 @@ func runCheck(args []string, reconcVersion string, stdout, stderr io.Writer) (re
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc check: " + err.Error()}
 	}
-	candidate, err := capturePolicyDecisionCandidate(options.repo)
-	if err != nil {
-		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("capture candidate: %w", err))
-	}
 	hypothetical := hasExplicitEvidence(options.inputs)
-	if !candidate.SessionReportTrusted && candidate.SessionID != "" && !hypothetical {
-		if err := agentsession.RewriteSessionReport(candidate.RepoRoot, candidate.SessionID); err != nil {
-			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("rewrite session report: %w", err))
-		}
-		if candidate, err = capturePolicyDecisionCandidate(options.repo); err != nil {
+	record := !hypothetical && len(options.automaticClaims) == 0
+	for attempt := 1; ; attempt++ {
+		candidate, err := capturePolicyDecisionCandidate(options.repo)
+		if err != nil {
 			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("capture candidate: %w", err))
 		}
+		if !candidate.SessionReportTrusted && candidate.SessionID != "" && !hypothetical {
+			if err := agentsession.RewriteSessionReport(candidate.RepoRoot, candidate.SessionID); err != nil {
+				return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("rewrite session report: %w", err))
+			}
+			if candidate, err = capturePolicyDecisionCandidate(options.repo); err != nil {
+				return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("capture candidate: %w", err))
+			}
+		}
+		start := time.Now()
+		var report *runtime.CheckReport
+		if hypothetical {
+			options.inputs.Claims = append(options.inputs.Claims, options.automaticClaims...)
+			report, err = evaluateHypothetical(candidate.RepoRoot, options.inputs)
+		} else {
+			candidate.Inputs.Claims = append(candidate.Inputs.Claims, options.automaticClaims...)
+			report, err = evaluateCandidate(candidate)
+		}
+		if err != nil {
+			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, err)
+		}
+		if record {
+			err := persistPolicyDecision("check", candidate, report)
+			if errors.Is(err, errCandidateMoved) && attempt < agentsession.ObservationAttempts {
+				continue
+			}
+			if err != nil {
+				return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("persist decision proof: %w", err))
+			}
+		}
+		return finishCheckDecision(reconcVersion, options, format, stdout, candidate, report, start)
 	}
-	start := time.Now()
-	var report *runtime.CheckReport
-	if hypothetical {
-		options.inputs.Claims = append(options.inputs.Claims, options.automaticClaims...)
-		report, err = evaluateHypothetical(candidate.RepoRoot, options.inputs)
-	} else {
-		candidate.Inputs.Claims = append(candidate.Inputs.Claims, options.automaticClaims...)
-		report, err = evaluateCandidate(candidate)
-	}
-	if err != nil {
-		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, err)
-	}
-	return finishCheckDecision(reconcVersion, options, format, stdout, candidate, report, start, !hypothetical && len(options.automaticClaims) == 0)
 }
 
 func hasExplicitEvidence(inputs runtime.ExecutionInputs) bool {
 	return len(inputs.ReadPaths)+len(inputs.WritePaths)+len(inputs.Commands)+len(inputs.CommandResults)+len(inputs.Claims) > 0
 }
 
-func finishCheckDecision(reconcVersion string, options checkOptions, format policyReportFormat, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, report *runtime.CheckReport, start time.Time, record bool) error {
-	if record {
-		if err := persistPolicyDecision("check", candidate, report); err != nil {
-			return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("persist decision proof: %w", err))
-		}
-	}
+func finishCheckDecision(reconcVersion string, options checkOptions, format policyReportFormat, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, report *runtime.CheckReport, start time.Time) error {
 	if err := maybeAudit("check", report, reconcVersion, start); err != nil {
 		return writeCINativeFailure("check", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("append audit evidence: %w", err))
 	}

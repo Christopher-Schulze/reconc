@@ -18,7 +18,7 @@ func TestCompletionObservesTheRepositoryOnlyAsOftenAsNeeded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for command, want := range map[string]int{"done": 3, "next": 2} {
+	for command, want := range map[string]int{"check": 2, "done": 2, "next": 2} {
 		t.Run(command, func(t *testing.T) {
 			lab := newContentLab(t)
 			lab.edit("src/a.txt", "one\n")

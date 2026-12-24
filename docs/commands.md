@@ -792,7 +792,9 @@ diagnostic checks: hook-runtime compatibility, native Grok hook trust/loading,
 Grok leader steering protocol/extension compatibility, lockfile freshness,
 the compiled MCP side-effect contract and redacted observation state,
 audit-log size, preset/template reference resolution, session-claim age, and
-static rule conflicts. Deep mode exits 1 when any check is `FAIL`, 0 when all
+static rule conflicts. A repository with more than about 20,000 files whose
+index lacks Git's record of its directories gets one more row with the commands
+that create it. Deep mode exits 1 when any check is `FAIL`, 0 when all
 rows are `OK` or `WARN`. The hook-runtime row is `WARN` for every installed
 platform that is not `configured` or still carries a host remediation, such
 as Reconc hooks Codex skips until they are approved under `/hooks`. The MCP
@@ -857,10 +859,10 @@ action; JSON emits the full completion report. Exit 0 = done, 2 = blocked,
 1 = runtime/input error. Open warnings follow `done` as one line each and keep
 exit 0; `--strict` makes them block. `--require-clean-git` adds a clean-tree
 check.
-Elapsed time never proves completion. If the before/after candidate snapshots
-drift, the gate takes one fresh retry; persistent drift returns an exact
-retry-limit diagnostic after two coherent attempts while preserving a typed
-retry-exhaustion and final drift cause for Go callers.
+Elapsed time never proves completion. If the candidate changes during the
+evaluation, the gate judges the present one from the beginning, at most three
+times; then it names what kept changing and exits 1. `check` and `ci` do the
+same. Go callers get a typed retry-exhaustion with the final drift cause.
 
 ### `reconc proof [repo] [--format json|markdown] [--output PATH]`
 Exports the current completion state as a deterministic, portable proof bundle.

@@ -43,6 +43,65 @@ func recordGitStatusCalls(t *testing.T) func() []string {
 	}
 }
 
+// A new directory is named as a whole by the status of a Stop. Listing its files
+// takes no second look at the repository.
+func TestANewDirectoryCostsNoFurtherGitStatus(t *testing.T) {
+	repo := setupPolicyRepo(t)
+	gitInitHelper(t, repo)
+	if result := RunSessionStart(repo, []byte(`{"session_id":"fresh","source":"startup"}`)); result.ExitCode != 0 {
+		t.Fatalf("session start: %+v", result)
+	}
+	recordSuccessForRecapture(t, repo, "make check")
+	writeFixtureFile(t, filepath.Join(repo, "package", "inner", "a.txt"), "new\n")
+	if _, err := MutateSessionState(repo, "fresh", func(state SessionState) SessionState {
+		state.Claims = append(state.Claims, "ci-green")
+		return AppendWritePath(state, filepath.Join(repo, "package", "inner", "a.txt"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	statusCalls := recordGitStatusCalls(t)
+	if result := RunStop(repo, []byte(`{"session_id":"fresh"}`)); result.ExitCode != 0 || result.Stdout != "" {
+		t.Fatalf("Stop = %+v", result)
+	}
+	if calls := statusCalls(); len(calls) != 2 {
+		t.Fatalf("Stop observed Git status %d times, want 2: %q", len(calls), calls)
+	}
+}
+
+// Git's short listing says nothing about the files in a directory that replaced
+// a tracked file. A Stop judges them all the same.
+func TestStopJudgesFilesInADirectoryThatReplacedAFile(t *testing.T) {
+	repo := setupPolicyRepo(t)
+	gitInitHelper(t, repo)
+	writeFixtureFile(t, filepath.Join(repo, "src"), "one tracked file\n")
+	runGitGuardTestCommand(t, "-C", repo, "add", "src")
+	runGitGuardTestCommand(t, "-C", repo, "commit", "--quiet", "-m", "file")
+	if result := RunSessionStart(repo, []byte(`{"session_id":"replaced","source":"startup"}`)); result.ExitCode != 0 {
+		t.Fatalf("session start: %+v", result)
+	}
+	if err := os.Remove(filepath.Join(repo, "src")); err != nil {
+		t.Fatal(err)
+	}
+	inner := filepath.Join(repo, "src", "a.go")
+	writeFixtureFile(t, inner, "package src\n")
+	if _, err := MutateSessionState(repo, "replaced", func(state SessionState) SessionState {
+		return AppendWritePath(state, inner)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if result := RunStop(repo, []byte(`{"session_id":"replaced"}`)); !strings.Contains(result.Stdout, "require-ci-green") {
+		t.Fatalf("the write was not judged: %+v", result)
+	}
+	root, err := ResolveRepoRoot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed, err := workStateFromSnapshot(root, gitSnapshotFor(root, "normal"), nil)
+	if err != nil || observed.state.Paths["src/a.go"] == "" {
+		t.Fatalf("the content is not bound: %+v, %v", observed.state, err)
+	}
+}
+
 func TestStopObservesGitStatusOnlyAtEvaluationBarriers(t *testing.T) {
 	repo := setupPolicyRepo(t)
 	gitInitHelper(t, repo)

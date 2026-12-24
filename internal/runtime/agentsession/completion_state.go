@@ -18,7 +18,56 @@ import (
 	"reconc.dev/reconc/internal/tasklifecycle"
 )
 
+// CaptureCompletionState returns a stable, content-bound snapshot without
+// evaluating policy or mutating repository/session state. Callers must observe
+// again with RecaptureCompletionState after evaluation and require the
+// fingerprints to match, which closes the candidate-mutation race across HEAD,
+// dirty index/worktree entries, policy bytes, active-session evidence, and the
+// saved session report.
 func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
+	return captureCompletionState(repoRoot, &stopPolicyScanCache{})
+}
+
+// RecaptureCompletionState observes the repository of an earlier snapshot of
+// the same command again. It reads everything the fingerprint covers and only
+// skips work whose inputs are proven unchanged since that snapshot.
+func RecaptureCompletionState(before CompletionStateSnapshot) (CompletionStateSnapshot, error) {
+	return captureCompletionState(before.RepoRoot, before.scanCache.next())
+}
+
+// ObservationAttempts bounds how often one command judges a repository that
+// other work, such as a second agent, changes at the same time.
+const ObservationAttempts = 3
+
+// Moved names what differs between two observations of one repository, for the
+// person who has to find the cause. It is empty for the same candidate.
+func (before CompletionStateSnapshot) Moved(after CompletionStateSnapshot) string {
+	if before.Fingerprint == after.Fingerprint {
+		return ""
+	}
+	parts := []string{}
+	for _, part := range []struct {
+		name  string
+		moved bool
+	}{
+		{"HEAD", before.GitHead != after.GitHead},
+		{"the index", before.GitIndexHash != after.GitIndexHash},
+		{"files", before.WorktreeHash != after.WorktreeHash},
+		{"the compiled policy", before.PolicyLockHash != after.PolicyLockHash},
+		{"the active session", before.SessionID != after.SessionID || before.SessionEvidenceHash != after.SessionEvidenceHash ||
+			before.SessionReportHash != after.SessionReportHash},
+	} {
+		if part.moved {
+			parts = append(parts, part.name)
+		}
+	}
+	if len(parts) == 0 {
+		return "recorded results or policy inputs"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (CompletionStateSnapshot, error) {
 	root, err := ResolveRepoRoot(repoRoot)
 	if err != nil {
 		return CompletionStateSnapshot{}, err
@@ -51,9 +100,10 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 	gitAvailable := gitSnapshot.StatusOK || gitMetadataPresent(root)
 	gitIndexHash := ""
 	if gitAvailable {
-		gitIndexHash, err = gitIndexFingerprint(root)
+		// The same listing answers for the changed files below.
+		gitIndexHash, _, err = listGitIndexWithScan(root, gitSnapshot.indexedDirtyPaths(), scanCache)
 		if err != nil {
-			return CompletionStateSnapshot{}, fmt.Errorf("fingerprint Git index: %w", err)
+			return CompletionStateSnapshot{}, fmt.Errorf("fingerprint Git index: git ls-files --stage: %w", err)
 		}
 	}
 	taskSnapshot, err := captureStopTaskSnapshot(root)
@@ -68,7 +118,6 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 		policyDigest = "error:" + err.Error()
 		policyCount = 0
 	}
-	scanCache := &stopPolicyScanCache{}
 	fingerprintInput := stopPolicyFingerprintInputForSnapshotWithScan(root, state, gitSnapshot, taskSnapshot, stopGenerationCapture{
 		PolicySourceDigest: policyDigest,
 		PolicySourceCount:  policyCount,
@@ -171,6 +220,7 @@ func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
 		WorktreeHash: hashBytes(worktreeBody), WorktreeTrusted: worktreeTrusted,
 		WorktreeMatchesIndex: worktreeMatchesIndex,
 		DirtyPaths:           dirtyPaths, Inputs: inputs,
+		scanCache: scanCache,
 	}, nil
 }
 
@@ -278,11 +328,11 @@ func gitMetadataPresent(repoRoot string) bool {
 }
 
 func gitIndexFingerprint(repoRoot string) (string, error) {
-	entries, err := gitCommandOutput(repoRoot, "ls-files", "-s", "-z")
+	identity, _, err := listGitIndex(repoRoot, nil)
 	if err != nil {
 		return "", fmt.Errorf("git ls-files --stage: %w", err)
 	}
-	return hashBytes([]byte(entries)), nil
+	return identity, nil
 }
 
 func gitWorktreeMatchesIndex(status string) bool {

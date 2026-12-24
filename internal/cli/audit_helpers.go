@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -52,13 +53,17 @@ func claimRemediationContext(repo string) runtime.ClaimRemediationContext {
 	return runtime.SessionClaimRemediation(repo, sessionID)
 }
 
+// errCandidateMoved means that a decision describes a state that is gone. The
+// next attempt judges the present one from the beginning.
+var errCandidateMoved = errors.New("repository, policy, or active-session state changed during policy evaluation")
+
 func persistPolicyDecision(event string, before agentsession.CompletionStateSnapshot, report *runtime.CheckReport) error {
-	after, err := agentsession.CaptureCompletionState(before.RepoRoot)
+	after, err := agentsession.RecaptureCompletionState(before)
 	if err != nil {
 		return err
 	}
-	if before.Fingerprint != after.Fingerprint {
-		return fmt.Errorf("repository, policy, or active-session state changed during policy evaluation; retry")
+	if moved := before.Moved(after); moved != "" {
+		return fmt.Errorf("%w (%s); retry", errCandidateMoved, moved)
 	}
 	return policyproof.Store(before.RepoRoot, event, before.Fingerprint, report)
 }

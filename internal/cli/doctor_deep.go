@@ -125,6 +125,12 @@ func buildDoctorDeepReport(repo string) (*doctorDeepReport, error) {
 			doctorCheckConflictCount(discovery, analysis),
 		},
 	}
+	if discovery.Discovered && agentsession.LacksDirectoryRecord(discovery.RepoRoot) {
+		report.Checks = append(report.Checks, doctorCheck{
+			Name: "large repository", Status: doctorStatusWarn,
+			Detail: "Git opens every directory each time Reconc looks for changes; `git config core.untrackedCache true && git update-index --untracked-cache` lets it skip unchanged ones",
+		})
+	}
 	return report, nil
 }
 

@@ -178,31 +178,40 @@ func TestEvaluatedStopListsTheIndexOnceWhileItIsUnchanged(t *testing.T) {
 	}
 }
 
-func TestManyPathsReadTheIndexOnce(t *testing.T) {
+func TestTheIndexIsReadOnceForAnyNumberOfPaths(t *testing.T) {
 	repo := setupStopBenchmarkRepo(t)
-	for index := range 3 * maxListedIndexPaths {
+	for index := range 100 {
 		writeFixtureFile(t, filepath.Join(repo, "many", fmt.Sprintf("%d [x].txt", index)), "x\n")
 	}
+	writeFixtureFile(t, filepath.Join(repo, ":(top)odd"), "x\n")
 	stopGenerationGit(t, repo, "add", "-A")
 	stopGenerationGit(t, repo, "commit", "-qm", "many")
-	paths := []string{"src/a.go", "missing.txt", "many/untracked", "src/"}
-	for index := range 2 * maxListedIndexPaths {
+	paths := []string{"src/a.go", "missing.txt", "many/untracked", "src/", ":(top)odd"}
+	for index := range 60 {
 		paths = append(paths, fmt.Sprintf("many/%d [x].txt", index))
 	}
-	listed, complete := filteredGitIndex(repo, paths)
-	if !complete || len(listed) < 2*maxListedIndexPaths+1 {
-		t.Fatalf("listing of %d entries, complete %t", len(listed), complete)
-	}
-	single := map[string]string{}
-	for _, path := range paths {
-		mergeGitIndexEntries(single, repo, []string{path})
-	}
-	if !maps.Equal(listed, single) {
-		t.Fatalf("the listing differs from Git's own selection: %d and %d entries", len(listed), len(single))
-	}
 	calls := countGitCalls(t, "ls-files")
-	gitIndexEntries(repo, paths)
-	if count := calls(); count != 1 {
-		t.Fatalf("%d index readings", count)
+	identity, listed, err := listGitIndex(repo, paths)
+	if err != nil || calls() != 1 || len(listed) < 62 {
+		t.Fatalf("%d entries in %d index readings, %v", len(listed), calls(), err)
+	}
+	expected := map[string]string{}
+	for _, path := range paths {
+		output, err := gitCommandOutput(repo, "ls-files", "-s", "-z", "--", ":(literal)"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, record := range strings.Split(strings.TrimSuffix(output, "\x00"), "\x00") {
+			if entry, name, found := strings.Cut(record, "\t"); found {
+				expected[name] = entry
+			}
+		}
+	}
+	if !maps.Equal(listed, expected) {
+		t.Fatalf("the listing differs from Git's own selection: %d and %d entries", len(listed), len(expected))
+	}
+	complete, err := gitCommandOutput(repo, "ls-files", "-s", "-z")
+	if err != nil || identity != hashBytes([]byte(complete)) {
+		t.Fatalf("the identity does not cover the complete listing: %v", err)
 	}
 }

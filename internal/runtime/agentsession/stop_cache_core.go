@@ -147,6 +147,10 @@ type CompletionStateSnapshot struct {
 	WorktreeMatchesIndex   bool                    `json:"worktree_matches_index"`
 	DirtyPaths             []string                `json:"dirty_paths"`
 	Inputs                 runtime.ExecutionInputs `json:"inputs"`
+
+	// scanCache lets the closing observation of the same command skip work
+	// whose inputs did not change.
+	scanCache *stopPolicyScanCache
 }
 
 type completionStateFingerprintInput struct {
@@ -655,9 +659,15 @@ func stopPathDirtyOrUnderDirtyDir(rel string, dirty map[string]struct{}) bool {
 	if _, ok := dirty[rel]; ok {
 		return true
 	}
-	segments := strings.Split(rel, "/")
-	for i := 1; i < len(segments); i++ {
-		if _, ok := dirty[strings.Join(segments[:i], "/")+"/"]; ok {
+	for index, letter := range rel {
+		if letter != '/' {
+			continue
+		}
+		if _, ok := dirty[rel[:index+1]]; ok {
+			return true
+		}
+		// A changed file above the path means that a directory replaced it.
+		if _, ok := dirty[rel[:index]]; ok {
 			return true
 		}
 	}

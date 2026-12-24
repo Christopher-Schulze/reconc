@@ -22,16 +22,15 @@ import (
 
 const FormatVersion = "1"
 
-const completionEvaluationAttempts = 2
-
-const completionRetryExhaustedFormat = "repository, policy, or active-session state changed during completion evaluation after %d attempts; retry limit exhausted"
-
 // RetryableStateDriftError identifies a completion attempt whose before and
 // after snapshots no longer describe one coherent candidate.
-type RetryableStateDriftError struct{}
+type RetryableStateDriftError struct {
+	// Moved names what changed.
+	Moved string
+}
 
 func (e *RetryableStateDriftError) Error() string {
-	return "repository, policy, or active-session state changed during completion evaluation; retry"
+	return "repository, policy, or active-session state changed during completion evaluation (" + e.Moved + "); retry"
 }
 
 // RetryExhaustedError identifies completion evaluation that consumed every
@@ -43,7 +42,12 @@ type RetryExhaustedError struct {
 }
 
 func (e *RetryExhaustedError) Error() string {
-	return fmt.Sprintf(completionRetryExhaustedFormat, e.attempts)
+	message := fmt.Sprintf("repository, policy, or active-session state changed during completion evaluation after %d attempts", e.attempts)
+	var drift *RetryableStateDriftError
+	if errors.As(e.cause, &drift) {
+		message += " (" + drift.Moved + ")"
+	}
+	return message + "; retry limit exhausted"
 }
 
 func (e *RetryExhaustedError) Unwrap() error {
@@ -54,8 +58,6 @@ func (e *RetryExhaustedError) Unwrap() error {
 func (e *RetryExhaustedError) Attempts() int {
 	return e.attempts
 }
-
-type completionStateCapture func(string) (agentsession.CompletionStateSnapshot, error)
 
 type Status string
 
@@ -142,8 +144,8 @@ type reportPayload struct {
 	PolicyReport  *runtime.CheckReport `json:"policy_report,omitempty"`
 }
 
-// Evaluate runs the complete non-destructive gate. A single retry is reserved
-// for typed candidate drift; every attempt captures fresh state and builds a
+// Evaluate runs the complete non-destructive gate. Only typed candidate drift is
+// tried again; every attempt captures fresh state and builds a
 // fresh report. PersistDecision writes only the tamper-evident latest policy
 // receipt under RECONC_HOME; governed worktree content is never changed.
 func Evaluate(repo string, options Options) (*Report, error) {
@@ -156,7 +158,7 @@ func Evaluate(repo string, options Options) (*Report, error) {
 
 func evaluateWithRetries(attempt func() (*Report, error)) (*Report, error) {
 	var lastDrift error
-	for number := 1; number <= completionEvaluationAttempts; number++ {
+	for number := 1; number <= agentsession.ObservationAttempts; number++ {
 		report, err := attempt()
 		if err == nil {
 			return report, nil
@@ -166,11 +168,11 @@ func evaluateWithRetries(attempt func() (*Report, error)) (*Report, error) {
 			return nil, err
 		}
 		lastDrift = err
-		if number == completionEvaluationAttempts {
+		if number == agentsession.ObservationAttempts {
 			return nil, &RetryExhaustedError{attempts: number, cause: lastDrift}
 		}
 	}
-	return nil, &RetryExhaustedError{attempts: completionEvaluationAttempts, cause: lastDrift}
+	return nil, &RetryExhaustedError{attempts: agentsession.ObservationAttempts, cause: lastDrift}
 }
 
 func evaluateOnce(repo string, options Options) (*Report, error) {
@@ -330,12 +332,12 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 		add("compat/window", StatusWarn, "--window is retained for compatibility but elapsed time never proves completion", "")
 	}
 
-	stateAfter, err := agentsession.CaptureCompletionState(stateBefore.RepoRoot)
+	stateAfter, err := agentsession.RecaptureCompletionState(stateBefore)
 	if err != nil {
 		return nil, err
 	}
-	if stateAfter.Fingerprint != stateBefore.Fingerprint {
-		return nil, &RetryableStateDriftError{}
+	if moved := stateBefore.Moved(stateAfter); moved != "" {
+		return nil, &RetryableStateDriftError{Moved: moved}
 	}
 	if proofErr == nil {
 		confirmed, confirmedFound, confirmErr := policyproof.LoadLatest(stateBefore.RepoRoot)
@@ -362,39 +364,14 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 			if event == "" {
 				event = "done"
 			}
-			if err := persistDecisionAtStableCandidate(
-				stateAfter, event, stateBefore.Fingerprint, policyReport, agentsession.CaptureCompletionState,
-			); err != nil {
+			// The record names the candidate that both observations agree on.
+			// It says nothing about a repository that changes from here on.
+			if err := policyproof.Store(stateBefore.RepoRoot, event, stateBefore.Fingerprint, policyReport); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return report, nil
-}
-
-// persistDecisionAtStableCandidate stores the decision for the candidate it was
-// made on. confirmed is the state observed at the end of the evaluation.
-func persistDecisionAtStableCandidate(
-	confirmed agentsession.CompletionStateSnapshot,
-	event, fingerprint string,
-	report *runtime.CheckReport,
-	capture completionStateCapture,
-) error {
-	repo := confirmed.RepoRoot
-	if confirmed.Fingerprint != fingerprint {
-		return &RetryableStateDriftError{}
-	}
-	if err := policyproof.Store(repo, event, fingerprint, report); err != nil {
-		return err
-	}
-	after, err := capture(repo)
-	if err != nil {
-		return fmt.Errorf("confirm completion candidate after policy proof publication: %w", err)
-	}
-	if after.Fingerprint != fingerprint {
-		return &RetryableStateDriftError{}
-	}
-	return nil
 }
 
 func completionInputs(state agentsession.CompletionStateSnapshot) (runtime.ExecutionInputs, error) {

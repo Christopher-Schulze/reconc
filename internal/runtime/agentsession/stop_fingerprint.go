@@ -202,7 +202,26 @@ type stopPolicyScanCache struct {
 	dirtyIdentities  map[string]stopCachedDirtyIdentity
 	policyIdentities map[string]stopCachedPolicyIdentity
 	indexListing     *stopIndexListing
-	metrics          stopPolicyAttemptMetrics
+	// differences keeps the paths that differ from other commits, by commit,
+	// for the Git observation and content that differencesOf identifies.
+	differences   map[string]commitDifference
+	differencesOf string
+	// expanded lists the files of the untracked directories in collapsed.
+	collapsed, expanded stopPolicyGitSnapshot
+	metrics             stopPolicyAttemptMetrics
+}
+
+// next returns the cache for another observation of the same repository by one
+// command. Everything it keeps is checked against the present index, file
+// generation or content before use; the policy scan is not, so it starts new.
+func (c *stopPolicyScanCache) next() *stopPolicyScanCache {
+	if c == nil {
+		return &stopPolicyScanCache{}
+	}
+	return &stopPolicyScanCache{
+		dirtyIdentities: c.dirtyIdentities, policyIdentities: c.policyIdentities,
+		indexListing: c.indexListing, differences: c.differences, differencesOf: c.differencesOf,
+	}
 }
 
 type stopCachedDirtyIdentity struct {
@@ -680,27 +699,21 @@ func stopPolicyGitSnapshotFor(repoRoot string) stopPolicyGitSnapshot {
 	default:
 		mode = "normal"
 	}
-	raw, err := gitCommandOutput(repoRoot, "status", "--porcelain=v1", "-z", "--ignore-submodules=none", "--untracked-files="+mode)
-	status := filterStopPolicyGitStatus(raw)
-	if err != nil {
-		status = "error:" + err.Error() + "\n" + status
-	}
-	return stopPolicyGitSnapshot{
-		Head:       gitHeadFingerprint(repoRoot),
-		Status:     status,
-		StatusMode: mode,
-		StatusOK:   err == nil,
-	}
+	return gitSnapshotFor(repoRoot, mode)
 }
 
 func completionPolicyGitSnapshotFor(repoRoot string) stopPolicyGitSnapshot {
-	raw, err := gitCommandOutput(repoRoot, "status", "--porcelain=v1", "-z", "--ignore-submodules=none", "--untracked-files=all")
+	return gitSnapshotFor(repoRoot, "all")
+}
+
+func gitSnapshotFor(repoRoot, untracked string) stopPolicyGitSnapshot {
+	raw, err := repositoryStatus(repoRoot, untracked)
 	status := filterStopPolicyGitStatus(raw)
 	if err != nil {
 		status = "error:" + err.Error() + "\n" + status
 	}
 	return stopPolicyGitSnapshot{
-		Head: gitHeadFingerprint(repoRoot), Status: status, StatusMode: "all", StatusOK: err == nil,
+		Head: gitHeadFingerprint(repoRoot), Status: status, StatusMode: untracked, StatusOK: err == nil,
 	}
 }
 
@@ -739,9 +752,3 @@ func stopPolicyEvidenceInputFor(state SessionState) stopPolicyEvidenceInput {
 		CommandResults: append([]CommandResult{}, state.CommandResults...),
 	}
 }
-
-// CaptureCompletionState returns a stable, content-bound snapshot without
-// evaluating policy or mutating repository/session state. Callers must capture
-// again after evaluation and require the fingerprints to match, which closes
-// the candidate-mutation race across HEAD, dirty index/worktree entries,
-// policy bytes, active-session evidence, and the saved session report.

@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"reconc.dev/reconc/internal/commandproof"
@@ -31,11 +33,20 @@ const maxComparedPathBytes = 24 * 1024
 type observedWorkState struct {
 	state     workstate.State
 	untracked map[string]struct{}
-	// differs keeps the paths that differ from another commit, by commit. It
-	// belongs to this observation, which one evaluation reads in sequence.
-	differs map[string][]string
+	// uncertain holds the tracked paths that Git reports as changed but that
+	// may still hold the content of HEAD, because the index holds another one.
+	uncertain map[string]struct{}
+	// differs keeps the comparison with other commits, by commit. One command
+	// reads it in sequence.
+	differs map[string]commitDifference
 	// scanCache keeps the hashes of files that several receipts name.
 	scanCache *stopPolicyScanCache
+}
+
+// commitDifference is what comparing the observed content with a commit gave.
+type commitDifference struct {
+	paths []string
+	err   error
 }
 
 // captureWorkState observes HEAD and the exact content of every changed path
@@ -44,21 +55,22 @@ func captureWorkState(root string) (observedWorkState, error) {
 	return workStateFromSnapshot(root, completionPolicyGitSnapshotFor(root), nil)
 }
 
-// workStateFromSnapshot reuses a Git observation the caller already made. An
-// observation that collapsed untracked files is taken again in full.
+// workStateFromSnapshot reuses a Git observation the caller already made and
+// lists the files of untracked directories that it names only as a whole.
 func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) (observedWorkState, error) {
 	if !snapshot.StatusOK {
 		return observedWorkState{}, errors.New("git status is unavailable")
 	}
-	paths := dirtyPathsFromStatus(snapshot.Status)
-	if snapshot.StatusMode != "all" && (snapshot.StatusMode == "no" || hasCollapsedDirectory(paths)) {
-		return captureWorkState(root)
-	}
-	if len(paths) > workstate.MaxPaths {
-		return observedWorkState{}, fmt.Errorf("bind content: %s", tooManyPaths(len(paths)))
-	}
 	if scanCache == nil {
 		scanCache = &stopPolicyScanCache{}
+	}
+	snapshot, complete := scanCache.withUntrackedFiles(root, snapshot)
+	if !complete {
+		return captureWorkState(root)
+	}
+	paths := dirtyPathsFromStatus(snapshot.Status)
+	if len(paths) > workstate.MaxPaths {
+		return observedWorkState{}, fmt.Errorf("bind content: %s", tooManyPaths(len(paths)))
 	}
 	head, err := headObjectID(snapshot.Head)
 	if err != nil {
@@ -67,13 +79,32 @@ func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCach
 	observed := observedWorkState{
 		state:     workstate.State{Head: head, Paths: make(map[string]string, len(paths))},
 		untracked: untrackedStatusPaths(snapshot.Status),
-		differs:   map[string][]string{},
+		uncertain: map[string]struct{}{},
 		scanCache: scanCache,
+	}
+	for origin, record := range statusRecords(snapshot.Status) {
+		if !origin && (len(record) < 4 || record[0] != ' ' && record[1] != ' ') {
+			observed.uncertain[filepath.ToSlash(record[min(3, len(record)):])] = struct{}{}
+		}
 	}
 	for _, path := range paths {
 		observed.state.Paths[path] = contentIdentity(root, path, scanCache)
 	}
+	digest, err := observed.state.Digest()
+	if err != nil {
+		return observedWorkState{}, err
+	}
+	observed.differs = scanCache.differencesFor(snapshot.Status + "\x00" + digest)
 	return observed, nil
+}
+
+// differencesFor returns the comparisons with other commits that belong to one
+// observation. Another status or other content starts anew.
+func (c *stopPolicyScanCache) differencesFor(observation string) map[string]commitDifference {
+	if identity := hashBytes([]byte(observation)); c.differences == nil || c.differencesOf != identity {
+		c.differences, c.differencesOf = map[string]commitDifference{}, identity
+	}
+	return c.differences
 }
 
 // tooManyPaths tells that no result can be bound to the present content.
@@ -92,13 +123,25 @@ func contentLimit(status string) string {
 	return tooManyPaths(count)
 }
 
-func hasCollapsedDirectory(paths []string) bool {
-	for _, path := range paths {
-		if strings.HasSuffix(path, "/") {
-			return true
-		}
+// withUntrackedFiles returns the observation that lists every untracked file.
+// It asks Git once per attempt; the identity of each new directory's content is
+// part of what an attempt compares at its end.
+func (c *stopPolicyScanCache) withUntrackedFiles(root string, snapshot stopPolicyGitSnapshot) (stopPolicyGitSnapshot, bool) {
+	switch {
+	case snapshot.StatusMode == "all":
+		return snapshot, true
+	case snapshot.StatusMode != "normal":
+		return snapshot, false
+	case c.collapsed == snapshot && c.expanded.StatusMode == "all":
+		return c.expanded, true
 	}
-	return false
+	status, ok := listUntrackedFiles(root, snapshot.Status)
+	if !ok {
+		return snapshot, false
+	}
+	c.collapsed, c.expanded = snapshot, snapshot
+	c.expanded.Status, c.expanded.StatusMode = status, "all"
+	return c.expanded, true
 }
 
 func headObjectID(fingerprint string) (string, error) {
@@ -129,7 +172,7 @@ func contentIdentity(root, path string, scanCache *stopPolicyScanCache) string {
 		return "error:" + err.Error()
 	}
 	if info.IsDir() {
-		entries := gitIndexEntries(root, []string{path})
+		entries := gitIndexEntriesWithScan(root, []string{path}, nil)
 		if strings.HasPrefix(entries[path], "160000 ") {
 			return submoduleContentHash(full)
 		}
@@ -160,21 +203,15 @@ func trustedContentIdentity(identity string) bool {
 // changedSince lists the paths whose present content is not proven equal to
 // the recorded state. It fails when the recorded commit cannot be compared.
 func changedSince(root string, recorded workstate.State, current observedWorkState) ([]string, error) {
-	var differs []string
 	if recorded.Head != current.state.Head {
-		known := false
-		if differs, known = current.differs[recorded.Head]; !known {
-			paths, err := pathsDifferingFromCommit(root, recorded.Head, current)
-			if err != nil {
-				return nil, err
-			}
-			current.differs[recorded.Head] = paths
-			differs = paths
+		current.compareWith(root, []string{recorded.Head})
+		if err := current.differs[recorded.Head].err; err != nil {
+			return nil, err
 		}
 	}
 	return workstate.Changed(recorded, workstate.Observation{
 		Current:         current.state,
-		DiffersFromHead: differs,
+		DiffersFromHead: current.differs[recorded.Head].paths,
 		Untracked: func(path string) bool {
 			_, untracked := current.untracked[path]
 			return untracked
@@ -184,44 +221,80 @@ func changedSince(root string, recorded workstate.State, current observedWorkSta
 	}), nil
 }
 
+// compareWith compares the observed content with every commit that is not
+// compared yet, each in its own Git processes at the same time.
+func (current observedWorkState) compareWith(root string, heads []string) {
+	compared := make([]commitDifference, len(heads))
+	var comparisons sync.WaitGroup
+	for index, head := range heads {
+		if _, known := current.differs[head]; !known && head != current.state.Head {
+			comparisons.Go(func() {
+				paths, err := pathsDifferingFromCommit(root, head, current)
+				compared[index] = commitDifference{paths: paths, err: err}
+			})
+		}
+	}
+	comparisons.Wait()
+	for index, head := range heads {
+		if _, known := current.differs[head]; !known && head != current.state.Head {
+			current.differs[head] = compared[index]
+		}
+	}
+}
+
 // pathsDifferingFromCommit lists the tracked paths whose observed content
-// differs from another commit. Only paths Git reported as changed can differ
-// from HEAD, so the two commits and those paths answer it without reading the
-// rest of the worktree again.
+// differs from another commit. A path outside of what Git reports as changed
+// holds the content of HEAD, so the two commits decide. A changed path differs
+// from HEAD and so from a commit with the same content as HEAD; only the
+// others are compared with their files.
 func pathsDifferingFromCommit(root, head string, current observedWorkState) ([]string, error) {
 	base, err := comparableTree(root, head)
 	if err != nil {
 		return nil, err
-	}
-	dirty, size := []string{}, 0
-	for path := range current.state.Paths {
-		if _, untracked := current.untracked[path]; !untracked {
-			dirty = append(dirty, ":(literal)"+path)
-			size += len(":(literal)") + len(path) + 3
-		}
-	}
-	if size > maxComparedPathBytes {
-		return differingPaths(root, "diff", base, "--")
 	}
 	tree, err := comparableTree(root, current.state.Head)
 	if err != nil {
 		return nil, err
 	}
 	between, err := differingPaths(root, "diff-tree", "-r", base, tree, "--")
-	if err != nil || len(dirty) == 0 {
-		return between, err
-	}
-	slices.Sort(dirty)
-	differs, err := differingPaths(root, "diff", append([]string{base, "--"}, dirty...)...)
 	if err != nil {
 		return nil, err
 	}
+	differs, open := map[string]struct{}{}, map[string]struct{}{}
 	for _, path := range between {
-		if _, changed := current.state.Paths[path]; !changed {
-			differs = append(differs, path)
+		if _, changed := current.state.Paths[path]; changed {
+			open[path] = struct{}{}
+		} else {
+			differs[path] = struct{}{}
 		}
 	}
-	return differs, nil
+	files, size := []string{}, 0
+	for path := range current.state.Paths {
+		if _, untracked := current.untracked[path]; untracked {
+			continue
+		}
+		_, committed := open[path]
+		if _, uncertain := current.uncertain[path]; !committed && !uncertain {
+			differs[path] = struct{}{}
+			continue
+		}
+		files = append(files, ":(literal)"+path)
+		size += len(":(literal)") + len(path) + 3
+	}
+	if size > maxComparedPathBytes {
+		return differingPaths(root, "diff", base, "--")
+	}
+	if len(files) > 0 {
+		slices.Sort(files)
+		compared, err := differingPaths(root, "diff", append([]string{base, "--"}, files...)...)
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range compared {
+			differs[path] = struct{}{}
+		}
+	}
+	return sortedKeys(differs), nil
 }
 
 // comparableTree returns an object Git can compare for a recorded HEAD.
@@ -418,6 +491,7 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 			heads[proof.State.Head] = struct{}{}
 		}
 	}
+	current.compareWith(root, slices.Collect(maps.Keys(heads)))
 	for _, proof := range proofs {
 		if _, compared := heads[proof.State.Head]; !compared {
 			continue

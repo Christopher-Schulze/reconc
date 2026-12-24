@@ -2117,11 +2117,15 @@ concrete targets selected by dynamic evidence and freshness templates, their
 trusted filesystem identities, native-assurance authority observations, and
 the current temporal freshness verdict. Policy evaluation consumes that
 captured input rather than rebuilding it. Candidate state and every dynamic
-identity are captured before and after evaluation; a changed candidate gets one
-fresh retry, while persistent drift aborts after two coherent attempts with an
-exact retry-limit diagnostic. Programmatic callers can distinguish that terminal
-condition with `errors.As` to `completiongate.RetryExhaustedError`; its unwrap
-chain retains the final `RetryableStateDriftError` cause.
+identity are captured before and after evaluation. A candidate that changed
+meanwhile, for example because another agent works in the repository, is judged
+again from the beginning, at most three times in one command; `check` and `ci`
+do the same. Then the command fails and names what kept changing: HEAD, the
+index, files, the compiled policy, or the active session. A decision is stored
+only for a candidate that both observations agree on. Programmatic callers can
+distinguish that terminal condition with `errors.As` to
+`completiongate.RetryExhaustedError`; its unwrap chain retains the final
+`RetryableStateDriftError` cause.
 A blocking `check` or `ci` decision for the
 same candidate remains unresolved until a later non-blocking decision clears its
 tamper-evident receipt. A decision the current evaluation repeats is listed
@@ -3421,7 +3425,7 @@ content of its changed files.
 - **When it is observed.** At PreToolUse and PostToolUse for a command the
   compiled policy expects, and at process start and end for `reconc exec`. The
   two events are paired by the host's tool-use ID, or by the command text when
-  the host sends none. Each observation is one `git status`; other commands
+  the host sends none. Each observation is one Git status; other commands
   start no Git process for it.
 - **When it is valid.** No path under the rule's `when_paths` may differ from
   the content the command ran on. Without `when_paths`, every path counts. A
@@ -6851,14 +6855,38 @@ bindings; equality checks compare those phase snapshots rather than mixing
 individual fields captured at different times.
 Each boundary's Git status runs on its own goroutine while the boundary's
 policy-source identity and TASK state, which do not depend on Git, are
-captured, so a boundary waits for the slower side rather than for both. Index
-entries of dirty tracked paths are listed once per attempt: the
-post-evaluation fingerprint reuses that listing while the index file Git reads
-keeps the exact bytes and file generation (device, inode, and change time; on
-Windows file ID and change time) it had before and after the listing, for
-indexes up to 4 MiB. An index swapped and restored during the listing changes
-its generation even when its bytes return, so it and any other index are
-listed again.
+captured, so a boundary waits for the slower side rather than for both. The
+index is listed once per attempt and read as a stream: one listing gives its
+identity and the entries of the dirty tracked paths. The post-evaluation
+fingerprint reuses that listing while the index file Git reads keeps the exact
+bytes and file generation (device, inode, and change time; on Windows file ID
+and change time) it had before and after the listing. An index swapped and
+restored during the listing changes its generation even when its bytes return,
+so it and any other index are listed again.
+
+**Large repositories.** To find untracked files Git opens every directory,
+which takes most of the time of a status once a repository has some ten
+thousand files. A repository can keep a record of its directories in the index:
+
+```bash
+git config core.untrackedCache true
+git update-index --untracked-cache
+```
+
+Reconc uses that record when the index holds more than about 20,000 files. Git
+then opens only the directories whose change time, identity, or ignore file is
+another one than recorded, so the answer stays exact; every tracked file is
+compared as before. Git's file system monitor stays off, because its answer
+rests on another process. A new directory appears as one entry in the status of
+a Stop; its files are then listed in that directory only, without a second look
+at the repository. The same holds for a directory that replaced a tracked file,
+whose new files Git's short listing leaves out.
+
+**The closing observation.** `check`, `ci`, `next` and `done` observe the
+repository before and after the evaluation. The second observation reads the
+status, the session, the policy sources and every other bound input again, but
+it reuses the index listing, content hashes and comparisons with other commits
+whose inputs are proven unchanged, so it usually costs one Git status.
 
 A stored report additionally carries the instant its own inputs stop describing
 it. `require_fresh_file` can turn a clean report stale from wall-clock time

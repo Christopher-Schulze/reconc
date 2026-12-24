@@ -84,41 +84,51 @@ func commitComparisonLab(t *testing.T) (repo string, commits []string) {
 // comparison has to agree with it for every path Git tracks.
 func TestCommitComparisonMatchesTheWholeWorktreeDiff(t *testing.T) {
 	repo, commits := commitComparisonLab(t)
-	empty, err := comparableTree(repo, "unborn")
+	for _, root := range []string{repo, filepath.Join(repo, "sub")} {
+		if compared := requireCommitComparison(t, root, commits); compared == 0 {
+			t.Fatal("nothing differs in the lab")
+		}
+	}
+}
+
+func requireCommitComparison(t *testing.T, root string, commits []string) int {
+	t.Helper()
+	empty, err := comparableTree(root, "unborn")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, root := range []string{repo, filepath.Join(repo, "sub")} {
-		current, err := captureWorkState(root)
+	current, err := captureWorkState(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	differing := 0
+	for _, head := range append([]string{"unborn"}, commits...) {
+		base := head
+		if head == "unborn" {
+			base = empty
+		}
+		want, err := differingPaths(root, "diff", base, "--")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, head := range append([]string{"unborn"}, commits...) {
-			base := head
-			if head == "unborn" {
-				base = empty
-			}
-			want, err := differingPaths(root, "diff", base, "--")
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := pathsDifferingFromCommit(root, head, current)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tracked := func(paths []string) []string {
-				paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
-					_, untracked := current.untracked[path]
-					return untracked
-				})
-				slices.Sort(paths)
-				return paths
-			}
-			if got, want := tracked(got), tracked(want); !slices.Equal(got, want) || len(want) == 0 {
-				t.Errorf("%s from %.8s:\n got %q\nwant %q", filepath.Base(root), head, got, want)
-			}
+		got, err := pathsDifferingFromCommit(root, head, current)
+		if err != nil {
+			t.Fatal(err)
 		}
+		tracked := func(paths []string) []string {
+			paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
+				_, untracked := current.untracked[path]
+				return untracked
+			})
+			slices.Sort(paths)
+			return paths
+		}
+		if got, want := tracked(got), tracked(want); !slices.Equal(got, want) {
+			t.Errorf("%s from %.8s:\n got %q\nwant %q", filepath.Base(root), head, got, want)
+		}
+		differing += len(want)
 	}
+	return differing
 }
 
 // Many changed paths do not fit on one command line; the answer stays the same.
@@ -174,8 +184,9 @@ func TestEachCommitIsComparedOncePerObservation(t *testing.T) {
 			}
 		}
 	}
-	if calls() != 4 {
-		t.Fatalf("%d comparisons for two commits, want two each", calls())
+	// Only the first commit shares a changed path with HEAD, whose file decides.
+	if calls() != 3 {
+		t.Fatalf("%d comparisons for two commits, want one each and one of files", calls())
 	}
 
 	// A later observation must see what changed since the first one.

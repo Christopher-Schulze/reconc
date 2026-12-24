@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,6 +67,55 @@ func TestEvaluateBlocksStaleLockfile(t *testing.T) {
 	writeCompletionFile(t, repo, "policies/rules.yml", "rules:\n  - id: changed\n    kind: deny_write\n    paths: ['x']\n    mode: block\n    message: changed\n")
 	report := evaluateCompletion(t, repo, completiongate.Options{})
 	assertFailedCheck(t, report, "policy/lockfile")
+}
+
+// A decision is stored only for a candidate that was the same before and after
+// the evaluation, here disturbed by the policy's own script.
+func TestADecisionIsStoredOnlyForAStableCandidate(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("the policy script is a POSIX shell script")
+	}
+	const policyText = "rules:\n  - id: check\n    kind: require_script\n    mode: block\n    when_paths: ['src/**']\n    script: check.sh\n    message: check\n"
+	for name, test := range map[string]struct {
+		script string
+		stable bool
+	}{
+		"the script changes files every time": {"#!/bin/sh\necho x >> src/generated\nexit 1\n", false},
+		"the script changes files once":       {"#!/bin/sh\necho x > src/generated\nexit 1\n", true},
+		"the script only reads":               {"#!/bin/sh\nexit 1\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := completionRepo(t, policyText, map[string]string{"check.sh": test.script})
+			if err := os.Chmod(filepath.Join(repo, "check.sh"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			initCompletionGit(t, repo)
+			writeCompletionFile(t, repo, "src/a.txt", "changed\n")
+			report, err := completiongate.Evaluate(repo, completiongate.Options{PersistDecision: true})
+			root, rootErr := agentsession.ResolveRepoRoot(repo)
+			if rootErr != nil {
+				t.Fatal(rootErr)
+			}
+			record, found, loadErr := policyproof.LoadLatest(root)
+			if loadErr != nil {
+				t.Fatal(loadErr)
+			}
+			if !test.stable {
+				var exhausted *completiongate.RetryExhaustedError
+				if !errors.As(err, &exhausted) || found {
+					t.Fatalf("decision for a moving candidate: found %t, error %v", found, err)
+				}
+				return
+			}
+			if err != nil || !found || record.CandidateFingerprint != report.Candidate.Fingerprint {
+				t.Fatalf("stable candidate: found %t, error %v", found, err)
+			}
+			current, err := agentsession.CaptureCompletionState(repo)
+			if err != nil || current.Fingerprint != record.CandidateFingerprint {
+				t.Fatalf("the stored decision does not name the present candidate: %v", err)
+			}
+		})
+	}
 }
 
 func TestCurrentBlockRequiresExplicitCorrectedPass(t *testing.T) {

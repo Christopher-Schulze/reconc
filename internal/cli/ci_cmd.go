@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -42,18 +43,31 @@ func runCI(args []string, reconcVersion string, stdout, stderr io.Writer) (resul
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc ci: " + err.Error()}
 	}
-	prepared, exitCode, err := prepareCIEvaluation(options.repo, options.staged, options.base, options.head, options.inputs)
-	if err != nil {
-		return writeCINativeFailureCode("ci", reconcVersion, options.repo, format, options.outputPath, stdout, prepared.candidate, exitCode, err)
+	for attempt := 1; ; attempt++ {
+		prepared, exitCode, err := prepareCIEvaluation(options.repo, options.staged, options.base, options.head, options.inputs)
+		if err != nil {
+			return writeCINativeFailureCode("ci", reconcVersion, options.repo, format, options.outputPath, stdout, prepared.candidate, exitCode, err)
+		}
+		candidate := prepared.candidate
+		start := time.Now()
+		report, err := runtime.CheckRepoPolicy(candidate.RepoRoot, prepared.inputs)
+		if err != nil {
+			return writeCINativeFailure("ci", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, err)
+		}
+		decisionEvent := "ci"
+		if options.staged {
+			runtime.AttachStagedCommandRemediation(report)
+			decisionEvent = stagedCIDecisionEvent
+		}
+		err = persistPolicyDecision(decisionEvent, candidate, report)
+		if errors.Is(err, errCandidateMoved) && attempt < agentsession.ObservationAttempts {
+			continue
+		}
+		if err != nil {
+			return writeCINativeFailure("ci", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, fmt.Errorf("persist decision proof: %w", err))
+		}
+		return finishCIDecision(reconcVersion, options.repo, format, options.outputPath, stdout, candidate, prepared.git, report, start)
 	}
-	candidate, inputs, gitMeta := prepared.candidate, prepared.inputs, prepared.git
-
-	startCI := time.Now()
-	report, err := runtime.CheckRepoPolicy(candidate.RepoRoot, inputs)
-	if err != nil {
-		return writeCINativeFailure("ci", reconcVersion, options.repo, format, options.outputPath, stdout, candidate, err)
-	}
-	return finishCIDecision(reconcVersion, options.repo, format, options.outputPath, options.staged, stdout, candidate, gitMeta, report, startCI)
 }
 
 func resolveCIFormat(options ciOptions) (policyReportFormat, error) {
@@ -87,15 +101,7 @@ func writeCIStatement(version, head, outputPath string, stdout io.Writer, candid
 	return writeProofExport(body, outputPath, stdout)
 }
 
-func finishCIDecision(reconcVersion, repo string, format policyReportFormat, outputPath string, staged bool, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, gitMeta runtime.GitDiffMetadata, report *runtime.CheckReport, start time.Time) error {
-	decisionEvent := "ci"
-	if staged {
-		runtime.AttachStagedCommandRemediation(report)
-		decisionEvent = stagedCIDecisionEvent
-	}
-	if err := persistPolicyDecision(decisionEvent, candidate, report); err != nil {
-		return writeCINativeFailure("ci", reconcVersion, repo, format, outputPath, stdout, candidate, fmt.Errorf("persist decision proof: %w", err))
-	}
+func finishCIDecision(reconcVersion, repo string, format policyReportFormat, outputPath string, stdout io.Writer, candidate agentsession.CompletionStateSnapshot, gitMeta runtime.GitDiffMetadata, report *runtime.CheckReport, start time.Time) error {
 	if err := maybeAudit("ci", report, reconcVersion, start); err != nil {
 		return writeCINativeFailure("ci", reconcVersion, repo, format, outputPath, stdout, candidate, fmt.Errorf("append audit evidence: %w", err))
 	}
