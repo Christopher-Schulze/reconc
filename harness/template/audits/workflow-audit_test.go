@@ -294,19 +294,6 @@ func TestAuditReconcBinaryFreshnessFailsClosedOnMalformedProvenance(t *testing.T
 	}
 }
 
-func TestWorkflowAuditRunnerTracksBuildProvenanceDependency(t *testing.T) {
-	content, err := os.ReadFile("run-workflow-audit")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(content), "find tools/reconc/buildprovenance -type f -name '*.go'") {
-		t.Fatal("workflow audit cache must rebuild when shared build provenance changes")
-	}
-	if !strings.Contains(string(content), `find "$harness/audits" -type f -name '*.go'`) {
-		t.Fatal("workflow audit cache must rebuild when any shared audit library changes")
-	}
-}
-
 func writeReconcProvenanceFixture(t *testing.T, root string) {
 	t.Helper()
 	writeFile(t, root, "tools/reconc/go.mod", "module example.test/reconc\n\ngo 1.26\n")

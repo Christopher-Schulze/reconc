@@ -256,15 +256,15 @@
     {
       "path": "tools/reconc/harness/template/audits/run-workflow-audit",
       "mode": 493,
-      "size": 3694,
-      "sha256": "fa56d09b783a384f0f3342b09b0023d95802474ae1f8752f8e02379aff7691a1",
+      "size": 3170,
+      "sha256": "7c5f7ae71c4b44a875a3696499af23fb3c536e89fc9ad9652fab876feed10893",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/audits/runner_cache_test.go",
       "mode": 420,
-      "size": 3275,
-      "sha256": "6872b934afb4060f267afc0b261b9e04a5d59f49e09c633570d32388478aee6f",
+      "size": 4718,
+      "sha256": "625f5a1c624ee65429dc33edfff4e36ed5cf734ddcb346fe1b0d0d80b4bdb4ef",
       "ownership": "pack-file"
     },
     {
@@ -361,8 +361,8 @@
     {
       "path": "tools/reconc/harness/template/audits/workflow-audit_test.go",
       "mode": 420,
-      "size": 52408,
-      "sha256": "3d5e3d2deb25615e6c88c9d31742633e8f3f0ac5101afde4e7ecff404638a232",
+      "size": 51881,
+      "sha256": "ece37248301156365dfea7b7cbf909c21fa392f37782a5de2e928331d2007470",
       "ownership": "pack-file"
     },
     {
@@ -744,6 +744,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 782213,
-  "digest": "a221d2a8f77b38585f4846153ee2fdf96aa04aa4bd605e3b3c6daaa0c8932047"
+  "total_bytes": 782605,
+  "digest": "bed0e87309d81a9c89743e05abfad3189de7f32dc07afd9b06e17622ab7140f2"
 }

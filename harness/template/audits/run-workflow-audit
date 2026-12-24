@@ -32,47 +32,18 @@ ensure_real_dir() {
 ensure_real_dir ".reconc"
 ensure_real_dir "$cache_dir"
 
-source_digest() {
-  sources="$(mktemp "$cache_dir/.workflow-audit-sources.XXXXXX")"
-  manifest="$(mktemp "$cache_dir/.workflow-audit-manifest.XXXXXX")"
+source_digest() (
+  sources="$(mktemp "$cache_dir/.workflow-audit-sources.XXXXXX")" || exit 1
+  trap 'rm -f "$sources"' EXIT
   for src in "$harness/go.mod" "$harness/go.sum"; do
-    [ -f "$src" ] && printf '%s\n' "$src" >>"$sources"
+    [ ! -f "$src" ] || printf '%s\n' "$src" >>"$sources" || exit 1
   done
-  if ! find "$harness/audits" -type f -name '*.go' ! -name '*_test.go' -print >>"$sources"; then
-    rm -f "$sources" "$manifest"
-    return 1
-  fi
-  if ! find tools/reconc/buildprovenance -type f -name '*.go' ! -name '*_test.go' -print >>"$sources"; then
-    rm -f "$sources" "$manifest"
-    return 1
-  fi
-  if ! LC_ALL=C sort -u "$sources" -o "$sources"; then
-    rm -f "$sources" "$manifest"
-    return 1
-  fi
-  : >"$manifest"
-  failed=0
-  while IFS= read -r src; do
-    if ! hash="$(git hash-object -- "$src")"; then
-      failed=1
-      break
-    fi
-    if ! printf '%s\0%s\n' "$src" "$hash" >>"$manifest"; then
-      failed=1
-      break
-    fi
-  done <"$sources"
-  if [ "$failed" -ne 0 ]; then
-    rm -f "$sources" "$manifest"
-    return 1
-  fi
-  digest="$(git hash-object -- "$manifest")" || {
-    rm -f "$sources" "$manifest"
-    return 1
-  }
-  rm -f "$sources" "$manifest"
-  printf '%s\n' "$digest"
-}
+  find "$harness/audits" tools/reconc/buildprovenance -type f -name '*.go' ! -name '*_test.go' -print >>"$sources" || exit 1
+  LC_ALL=C sort -u "$sources" -o "$sources" || exit 1
+  # One process hashes every file; the list and the hashes have the same order.
+  hashes="$(git hash-object --stdin-paths <"$sources")" || exit 1
+  { cat "$sources" && printf '%s\n' "$hashes"; } | git hash-object --stdin
+)
 
 needs_rebuild() {
   if [ -L "$bin" ] || [ ! -f "$bin" ] || [ ! -x "$bin" ]; then

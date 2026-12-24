@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,8 +60,23 @@ chmod 755 "$out"
 `)
 	writeRunnerFixture(t, filepath.Join(fakeBin, "go"), fakeGo, 0o755)
 
+	// More sources must not mean more processes: every audit rule starts the
+	// runner.
+	for index := range 12 {
+		writeRunnerFixture(t, filepath.Join(auditsDir, "lib", fmt.Sprintf("file %d.go", index)), []byte("package lib\n"), 0o644)
+	}
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitCalls := filepath.Join(root, "git-calls")
+	writeRunnerFixture(t, filepath.Join(fakeBin, "git"), []byte("#!/bin/sh\necho x >>'"+gitCalls+"'\nexec '"+gitPath+"' \"$@\"\n"), 0o755)
+
 	run := func() {
 		t.Helper()
+		if err := os.RemoveAll(gitCalls); err != nil {
+			t.Fatal(err)
+		}
 		command := exec.Command("sh", runner, "all")
 		command.Dir = root
 		command.Env = append(os.Environ(), "PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_GO_COUNT="+countPath)
@@ -93,6 +109,24 @@ chmod 755 "$out"
 	run()
 	if got := buildCount(); got != "2" {
 		t.Fatalf("unchanged sources rebuilt cache: got %s builds, want 2", got)
+	}
+	if calls, err := os.ReadFile(gitCalls); err != nil || strings.Count(string(calls), "x") != 2 {
+		t.Fatalf("Git calls for an unchanged runner: %q, %v; want 2", calls, err)
+	}
+	if left, err := filepath.Glob(filepath.Join(root, ".reconc", "cache", ".workflow-audit-*")); err != nil || len(left) != 0 {
+		t.Fatalf("temporary files stayed: %q, %v", left, err)
+	}
+	if err := os.Rename(filepath.Join(auditsDir, "lib", "file 3.go"), filepath.Join(auditsDir, "lib", "file 30.go")); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if got := buildCount(); got != "3" {
+		t.Fatalf("a renamed library source built %s times, want 3", got)
+	}
+	writeRunnerFixture(t, filepath.Join(provenanceDir, "provenance.go"), []byte("package buildprovenance\n\nconst Changed = true\n"), 0o644)
+	run()
+	if got := buildCount(); got != "4" {
+		t.Fatalf("changed build provenance built %s times, want 4", got)
 	}
 }
 
