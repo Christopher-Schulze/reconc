@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -15,6 +17,20 @@ import (
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
+
+// missingSeparator repeats an invocation with the -- it lacks before the
+// command, which starts at the first word or after the repository.
+func missingSeparator(args []string, first int) string {
+	command := first
+	if info, err := os.Stat(args[first]); err == nil && info.IsDir() && (args[first] == "." || strings.ContainsRune(args[first], filepath.Separator)) {
+		command++
+	}
+	if command == len(args) {
+		return "command required after --"
+	}
+	words := slices.Concat([]string{"reconc", "exec"}, args[:command], []string{"--"}, args[command:])
+	return "put the command after --: `" + renderDirectCommand(words) + "`"
+}
 
 func runExec(args []string, stdout, stderr io.Writer) error {
 	repo := repositoryRoot(".")
@@ -35,6 +51,9 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc exec: unknown flag %q", arg)}
+			}
+			if !slices.Contains(args, "--") {
+				return &CLIError{ExitCode: 1, Message: "reconc exec: " + missingSeparator(args, index)}
 			}
 			if repoSet {
 				return &CLIError{ExitCode: 1, Message: "reconc exec: pass at most one repo before --"}

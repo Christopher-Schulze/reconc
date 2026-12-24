@@ -42,9 +42,7 @@ type uninstallMutation struct {
 func Uninstall(kind, repoRoot string) (*UninstallReport, error) {
 	definition, ok := lookupPlatformDefinition(kind)
 	if !ok {
-		return nil, &rerrors.PolicySourceError{
-			Message: fmt.Sprintf("unknown uninstallable hook kind: %q (supported: %v)", kind, InstallableKinds()),
-		}
+		return nil, fmt.Errorf("unknown uninstallable hook kind: %q (supported: %v)", kind, InstallableKinds())
 	}
 	if definition.Kind == KindKimiCode {
 		return uninstallKimiCode()

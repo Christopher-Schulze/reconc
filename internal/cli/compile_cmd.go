@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/ingest"
 )
 
 // runCompile implements `reconc compile [repo] [--json]`.
@@ -83,9 +84,9 @@ func runCompileCommand(command string, args []string, version string, stdout, st
 		compiled.RuleCount, compiled.SourceCount, compiled.LockfilePath, compiled.RepoRoot)
 	fmt.Fprintf(out, "Default mode:  %s\n", compiled.DefaultMode)
 	fmt.Fprintf(out, "Source digest: %s\n", compiled.SourceDigest)
-	if len(compiled.Warnings) > 0 {
-		fmt.Fprintf(out, "Warnings (%d):\n", len(compiled.Warnings))
-		for _, w := range compiled.Warnings {
+	if warnings := ingest.NotableWarnings(compiled.Warnings); len(warnings) > 0 {
+		fmt.Fprintf(out, "Warnings (%d):\n", len(warnings))
+		for _, w := range warnings {
 			fmt.Fprintf(out, "  - %s\n", w)
 		}
 	}

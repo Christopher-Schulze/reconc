@@ -97,6 +97,9 @@ func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
 		return &CLIError{ExitCode: 1, Message: "reconc hook install: kimi-code is user-global and does not accept a repo path"}
 	}
 	report, installErr := hooks.Install(kind, repo, force)
+	if report == nil && installErr != nil && !jsonOut {
+		return &CLIError{ExitCode: 1, Message: "reconc hook install: " + installErr.Error()}
+	}
 	out, closeOutput, err := teeToFile(stdout, outputPath)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc hook install: open output file: " + err.Error()}
@@ -145,10 +148,6 @@ func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
 			fmt.Fprintf(out, "Error:   %s\n", installErr)
 		}
 		fmt.Fprintf(out, "Next:    %s\n", report.NextAction)
-	} else if installErr != nil {
-		fmt.Fprintln(out, "Hook installation failed")
-		fmt.Fprintln(out, "Status:  failed")
-		fmt.Fprintf(out, "Error:   %s\n", installErr)
 	}
 	if installErr != nil {
 		return commitOutput(closeOutput, &CLIError{ExitCode: 1, Message: "reconc hook install: " + installErr.Error()})

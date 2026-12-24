@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 )
 
@@ -39,6 +40,13 @@ const (
 	lockfileMissingWarning        = "compiled lockfile not found at " + LockfilePath
 	policyFragmentsMissingWarning = "no policy fragments discovered under policies/*.yml or policies/*.yaml"
 )
+
+// NotableWarnings leaves out what is normal for a repository whose rules all
+// stand in its configuration. A person who reads it with every command would
+// overlook the others.
+func NotableWarnings(warnings []string) []string {
+	return slices.DeleteFunc(slices.Clone(warnings), func(warning string) bool { return warning == policyFragmentsMissingWarning })
+}
 
 // DiscoveryResult is the full discovery outcome.
 //

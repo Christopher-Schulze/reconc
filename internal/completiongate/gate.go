@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"reconc.dev/reconc/internal/compiler"
+	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/jsonhash"
 	"reconc.dev/reconc/internal/policyproof"
 	"reconc.dev/reconc/internal/runtime"
@@ -232,11 +234,7 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 	lockfileValid := true
 	if err := evaluator.ValidatePolicyLockfile(stateBefore.RepoRoot); err != nil {
 		lockfileValid = false
-		next := "Run `reconc refresh .`, then rerun the blocked policy check and `reconc done .`."
-		if errors.Is(err, runtime.ErrNotSetUp) {
-			next = "Run `reconc init .`."
-		}
-		add("policy/lockfile", StatusFail, err.Error(), next)
+		add("policy/lockfile", StatusFail, err.Error(), lockfileNextStep(err))
 	} else {
 		add("policy/lockfile", StatusPass, "compiled policy lockfile is current", "")
 	}
@@ -454,6 +452,22 @@ func candidateFromState(state agentsession.CompletionStateSnapshot) CandidateBin
 		WorktreeHash: state.WorktreeHash, WorktreeTrusted: state.WorktreeTrusted,
 		DirtyPaths:          append([]string{}, state.DirtyPaths...),
 		SessionEvidenceHash: state.SessionEvidenceHash, SessionReportHash: state.SessionReportHash,
+	}
+}
+
+// lockfileNextStep says how to get a usable lockfile. A refresh repairs only
+// the lockfile itself; a broken source has to be corrected first.
+func lockfileNextStep(err error) string {
+	var lockfile *rerrors.LockfileError
+	switch {
+	case errors.Is(err, runtime.ErrNotSetUp):
+		return "Run `reconc init .`."
+	case errors.Is(err, compiler.ErrNewerLockfile):
+		return "Run `reconc update`, then rerun `reconc done .`."
+	case errors.As(err, &lockfile):
+		return "Run `reconc refresh .`, then rerun the blocked policy check and `reconc done .`."
+	default:
+		return "Fix the policy file named above, then run `reconc refresh .` and rerun `reconc done .`."
 	}
 }
 

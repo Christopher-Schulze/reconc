@@ -476,9 +476,9 @@ func renderDoctorText(r ingest.DiscoveryResult, w io.Writer) error {
 	fmt.Fprintf(w, "  config:      %s\n", renderOptional(r.ConfigPath))
 	fmt.Fprintf(w, "  policies:    %d file(s)\n", len(r.PolicyPaths))
 	fmt.Fprintf(w, "  lockfile:    %s\n", renderOptional(r.LockfilePath))
-	if len(r.Warnings) > 0 {
-		fmt.Fprintf(w, "  warnings (%d):\n", len(r.Warnings))
-		for _, wn := range r.Warnings {
+	if warnings := ingest.NotableWarnings(r.Warnings); len(warnings) > 0 {
+		fmt.Fprintf(w, "  warnings (%d):\n", len(warnings))
+		for _, wn := range warnings {
 			fmt.Fprintf(w, "    - %s\n", wn)
 		}
 	}

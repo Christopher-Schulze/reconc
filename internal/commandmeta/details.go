@@ -1,6 +1,9 @@
 package commandmeta
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // EverydayCommand is one line of the short help.
 type EverydayCommand struct {
@@ -38,6 +41,23 @@ func SuggestFlag(flags []Flag, name string) string {
 		if distance < bestDistance || distance == bestDistance && best != "" && flag.Name < best {
 			best = flag.Name
 			bestDistance = distance
+		}
+	}
+	return best
+}
+
+// SuggestValue returns the only value that a shortened name is part of,
+// otherwise the one closest to a mistyped name, or "" if none is.
+func SuggestValue(values []string, name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	containing := slices.DeleteFunc(slices.Clone(values), func(value string) bool { return !strings.Contains(value, name) })
+	if len(containing) == 1 {
+		return containing[0]
+	}
+	best, bestDistance := "", min(3, len(name)/2+1)
+	for _, value := range values {
+		if distance := editDistance(name, value); distance < bestDistance {
+			best, bestDistance = value, distance
 		}
 	}
 	return best

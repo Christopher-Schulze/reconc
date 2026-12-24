@@ -204,11 +204,65 @@ func TestErrorsEndWithOneUsableStep(t *testing.T) {
 		{args: []string{"status", "a", "b"}, want: "`reconc help status`"},
 		{args: []string{"check", empty}, want: "`reconc init`"},
 		{args: []string{"audit", "tial"}, want: "`reconc help audit`"},
+		{args: []string{"hook", "install", "claude"}, want: `"claude"; did you mean "claude-code"?; run ` + "`reconc help hook install`"},
+		{args: []string{"hook", "uninstall", "copilot"}, want: `did you mean "github-copilot"?`},
+		{args: []string{"hook", "generate", "codx"}, want: `did you mean "codex"?`},
+		{args: []string{"hook", "install", "unheard"}, want: "claude-code codex"},
+		{args: []string{"exec", "."}, want: "command required after --"},
 	} {
 		_, err := runSurface(t, test.args...)
 		if ExitCode(err) != 1 || !strings.Contains(err.Error(), test.want) || strings.Count(err.Error(), "run `reconc ") != 1 {
 			t.Errorf("%v: %v, want %s", test.args, err, test.want)
 		}
+	}
+}
+
+func TestAMistakeGetsTheAdviceThatRepairsIt(t *testing.T) {
+	lab, _ := newInitLab(t, map[string]string{"go.mod": "module lab\n\ngo 1.24\n"}, "--no-hooks", "--tests", "go vet ./...")
+	t.Chdir(lab.repo)
+	expect := func(want string, args ...string) {
+		t.Helper()
+		output, err := runSurface(t, args...)
+		if err != nil {
+			output += err.Error()
+		}
+		if ExitCode(err) == 0 || !strings.Contains(output, want) {
+			t.Fatalf("reconc %v: %v, want %q:\n%s", args, err, want, output)
+		}
+	}
+	expect("`reconc exec -- go test ./...`", "exec", "go", "test", "./...")
+	expect("`reconc exec --staged . -- go test ./...`", "exec", "--staged", ".", "go", "test", "./...")
+
+	written, err := os.ReadFile(filepath.Join(lab.repo, ".reconc.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := string(written)
+	lab.write(".reconc.yml", policy+"\nrules: [\n")
+	// A refresh cannot read the file either, so it is not the next step.
+	expect("do: Fix the policy file named above, then run `reconc refresh .`", "next")
+	expect("; fix it, then run `reconc refresh`", "check")
+	expect("; fix it, then run `reconc refresh`", "refresh")
+	lab.write(".reconc.yml", policy+"\n# changed\n")
+	expect("do: Run `reconc refresh .`", "next")
+}
+
+func TestANormalSetupGivesNoWarning(t *testing.T) {
+	lab, _ := newInitLab(t, map[string]string{"go.mod": "module lab\n\ngo 1.24\n"}, "--no-hooks", "--tests", "go vet ./...")
+	t.Chdir(lab.repo)
+	for _, command := range []string{"refresh", "doctor"} {
+		output, err := runSurface(t, command)
+		if err != nil || strings.Contains(output, "arnings (") {
+			t.Fatalf("reconc %s: %v\n%s", command, err, output)
+		}
+	}
+	// The machine-readable result keeps the complete list.
+	if output, err := runSurface(t, "doctor", "--json"); err != nil || !strings.Contains(output, "no policy fragments discovered") {
+		t.Fatalf("doctor --json: %v\n%s", err, output)
+	}
+	lab.write(".reconc.yaml", "default_mode: warn\n")
+	if output, err := runSurface(t, "doctor"); err != nil || !strings.Contains(output, "warnings (1)") || !strings.Contains(output, "multiple compiler config files") {
+		t.Fatalf("a real warning is lost: %v\n%s", err, output)
 	}
 }
 

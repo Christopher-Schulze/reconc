@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/commandmeta"
+	"reconc.dev/reconc/internal/hooks"
 )
 
 func isHelpFlag(value string) bool {
@@ -226,10 +227,20 @@ func withNextStep(argv []string, err error) error {
 			}
 		}
 		message += "; run `reconc help " + strings.Join(path, " ") + "`"
+	case strings.Contains(message, "hook kind: "):
+		unknown, _, _ := strings.Cut(message, " (")
+		_, name, _ := strings.Cut(unknown, "hook kind: ")
+		if suggestion := commandmeta.SuggestValue(hooks.SupportedKinds(), strings.Trim(name, `"`)); suggestion != "" {
+			message = unknown + fmt.Sprintf("; did you mean %q?", suggestion)
+		}
+		message += "; run `reconc help " + strings.Join(path, " ") + "`"
 	case strings.Contains(message, "no policy markers") || strings.Contains(message, "compiler config, or policy fragments found"):
 		message += "; run `reconc init` to set up this repository"
 	case strings.Contains(message, "rule '") && strings.Contains(message, "not found"):
 		message += "; run `reconc tui` to list the rules"
+	case strings.Contains(message, "rule validation: "):
+		// The message names the file and what is wrong with it.
+		message += "; fix it, then run `reconc refresh`"
 	case command.Name == "exec":
 		return err
 	case command.Name != "doctor" && strings.Contains(command.Synopsis, "[repo]") && containsAny(message, "lockfile", "policy", "session", "state"):
