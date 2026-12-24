@@ -3636,7 +3636,7 @@ The compiled policy `.reconc/policy.lock.json` has to be in the commit.
 |---|---|---|
 | `version` | release of the used tag, else the latest | Reconc release |
 | `base`, `head` | from the event | compared commits |
-| `run-tests` | `false` | run each required command once and use its result |
+| `run-tests` | `false` | run each required command once and use its result; the judged commit must be checked out |
 | `strict` | `false` | fail also on warnings and unchecked rules |
 | `summary` | `true` | write the job summary |
 | `attest` | `false` | write an in-toto statement; combine it with `run-tests` |
@@ -3646,7 +3646,9 @@ Outputs: `decision`, `violations`, `report-path`, `statement-path`.
 - **What CI can know.** An agent session leaves nothing in CI. A rule that needs a
   read, a command, or a claim from the session is reported as "not checked here",
   never as passed, and the decision is `unchecked`. With `run-tests: true` the
-  required commands run in the job, and their result decides.
+  required commands run in the job, and their result decides. A failed command is
+  not run again. If a rule names several spellings of one test, the next one runs
+  only if the one before could not start.
 - **Decision.** `block` fails the job. `warn` and `unchecked` fail it only with
   `strict: true`.
 - **Commits.** The action works with the default shallow checkout and fetches one

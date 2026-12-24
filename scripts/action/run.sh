@@ -102,13 +102,16 @@ synthetic_commit() {
 # A shallow clone lacks the history between them. An unreferenced commit with
 # the tree of head and the parent base has the same difference without it.
 choose_range() {
-  local wanted=$RECONC_INPUT_BASE ancestor
+  local wanted=$RECONC_INPUT_BASE ancestor parents
   head=$(commit "${RECONC_INPUT_HEAD:-HEAD}") || fail "head \"$RECONC_INPUT_HEAD\" is no commit of this repository"
   if [ -z "$wanted" ] && [ -n "$RECONC_EVENT_PR_BASE$RECONC_EVENT_QUEUE_BASE" ]; then
     wanted=${RECONC_EVENT_PR_BASE:-$RECONC_EVENT_QUEUE_BASE}
-    # The merge commit of a pull request has the current base as first parent.
-    if [ "$(git cat-file commit "$head" | sed '/^$/q' | grep -c '^parent ')" -eq 2 ]; then
-      wanted=$(git cat-file commit "$head" | sed -n 's/^parent //p' | head -n 1)
+    # The merge commit GitHub makes has the current base as first parent and the
+    # head of the pull request as second one. A branch that merged its base
+    # itself also ends in a merge commit, and its first parent is no base.
+    parents=$(git cat-file commit "$head" | sed '/^$/q' | sed -n 's/^parent //p' | tr '\n' ' ')
+    if [ "$parents" = "$wanted ${parents#* }" ] || [ -n "$RECONC_EVENT_PR_HEAD" ] && [ "$parents" = "${parents%% *} $RECONC_EVENT_PR_HEAD " ]; then
+      wanted=${parents%% *}
       base=$(commit "$wanted") || fail "the base commit $wanted could not be fetched"
       head=$(synthetic_commit "$head^{tree}" -p "$base")
       return
@@ -146,12 +149,17 @@ evaluate() {
   fi
 }
 
-# run_required runs each required command once, until no untried one is left.
+# run_required runs the required commands. The commands of one rule are
+# spellings of the same test, so another one is tried only if the first could
+# not start: a second run must not turn a failed test into a passed one.
 run_required() {
   local command code token
   printf '[]' > "$work/tried"
-  while command=$(jq -er --slurpfile tried "$work/tried" \
-    'first(.report.violations[].required_commands[]? | select(. as $c | $tried[0] | index($c) | not))' "$report"); do
+  printf '[]' > "$work/failed"
+  while command=$(jq -er --slurpfile tried "$work/tried" --slurpfile failed "$work/failed" \
+    'first(.report.violations[] | (.required_commands // [])
+      | select(any(.[]; . as $c | $failed[0] | index($c)) | not)
+      | .[] | select(. as $c | $tried[0] | index($c) | not))' "$report"); do
     jq -c --arg command "$command" '. + [$command]' "$work/tried" > "$work/next"
     mv -f "$work/next" "$work/tried"
     printf '::group::Reconc runs: %s\n' "$(escape_data "$command")"
@@ -165,6 +173,10 @@ run_required() {
       evidence+=(--command-success "$command")
     else
       evidence+=(--command-failure "$command")
+      if [ "$code" -ne 126 ] && [ "$code" -ne 127 ]; then
+        jq -c --arg command "$command" '. + [$command]' "$work/failed" > "$work/next"
+        mv -f "$work/next" "$work/failed"
+      fi
     fi
     evaluate
   done
@@ -186,6 +198,8 @@ statement=""
 printf '[]' > "$work/tried"
 evaluate
 if [ "$RUN_TESTS" = true ]; then
+  [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$head^{tree}")" ] \
+    || fail "run-tests would test the checked-out commit, not head. Check out head, or leave out one of the two inputs."
   run_required
 fi
 

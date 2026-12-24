@@ -10,7 +10,7 @@ trap 'rm -rf "${work:?}"' EXIT
 export RUNNER_TEMP="$work" GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null
 export RECONC_ACTION_REF='' RECONC_INPUT_VERSION='' RECONC_INPUT_BASE='' RECONC_INPUT_HEAD=''
 export RECONC_INPUT_RUN_TESTS=false RECONC_INPUT_STRICT=false RECONC_INPUT_SUMMARY=true RECONC_INPUT_ATTEST=false
-export RECONC_EVENT_BEFORE='' RECONC_EVENT_PR_BASE='' RECONC_EVENT_QUEUE_BASE=''
+export RECONC_EVENT_BEFORE='' RECONC_EVENT_PR_BASE='' RECONC_EVENT_PR_HEAD='' RECONC_EVENT_QUEUE_BASE=''
 now() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 
 for kind in cold warm; do

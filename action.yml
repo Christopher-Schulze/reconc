@@ -16,7 +16,7 @@ inputs:
     description: Commit or ref to judge. Default is the checked-out commit.
     default: ""
   run-tests:
-    description: Run each command that the policy requires once and use its result.
+    description: Run each command that the policy requires once and use its result. The commit to judge must be checked out.
     default: "false"
   strict:
     description: Fail also on warnings and on rules that could not be checked here.
@@ -59,4 +59,5 @@ runs:
         RECONC_INPUT_ATTEST: ${{ inputs.attest }}
         RECONC_EVENT_BEFORE: ${{ github.event.before }}
         RECONC_EVENT_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        RECONC_EVENT_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         RECONC_EVENT_QUEUE_BASE: ${{ github.event.merge_group.base_sha }}

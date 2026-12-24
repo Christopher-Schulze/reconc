@@ -51,7 +51,7 @@ action() {
       GITHUB_STEP_SUMMARY="$run/summary" RECONC_RELEASE_BASE="file://$lab/release" \
       RECONC_ACTION_REF= RECONC_INPUT_VERSION=1.2.3 RECONC_INPUT_BASE= RECONC_INPUT_HEAD= \
       RECONC_INPUT_RUN_TESTS=false RECONC_INPUT_STRICT=false RECONC_INPUT_SUMMARY=true RECONC_INPUT_ATTEST=false \
-      RECONC_EVENT_BEFORE= RECONC_EVENT_PR_BASE= RECONC_EVENT_QUEUE_BASE= "$@" \
+      RECONC_EVENT_BEFORE= RECONC_EVENT_PR_BASE= RECONC_EVENT_PR_HEAD= RECONC_EVENT_QUEUE_BASE= "$@" \
       bash "$root/scripts/action/run.sh"
   ) > "$run/log" 2>&1 || code=$?
 }
@@ -191,15 +191,59 @@ git clone -q --depth 1 "file://$hub" "$lab/pull"
   git fetch -q --depth 1 origin refs/pull/1/merge
   git checkout -q FETCH_HEAD
 )
-action "$lab/pull" RECONC_EVENT_PR_BASE="$old"
+action "$lab/pull" RECONC_EVENT_PR_BASE="$old" RECONC_EVENT_PR_HEAD="$(commit_of "$lab/fork" HEAD)"
 expect "a shallow pull request sees only its own change" 0 unchecked "file=src/fork.txt"
 git clone -q --depth 1 "file://$lab/fork" "$lab/branch"
-action "$lab/branch" RECONC_EVENT_PR_BASE="$old"
+action "$lab/branch" RECONC_EVENT_PR_BASE="$old" RECONC_EVENT_PR_HEAD="$(commit_of "$lab/branch" HEAD)"
 expect "a shallow pull request branch" 0 unchecked "file=src/fork.txt"
 change "$hub" notes.md
 git clone -q --depth 1 "file://$hub" "$lab/push"
 action "$lab/push" RECONC_EVENT_BEFORE="$old"
 expect "a shallow push of several commits" 1 block "vendor/later.txt"
+
+# The branch itself merged main last, and an earlier commit of it breaks a rule.
+repository own
+own="$lab/own"
+(cd "$own" && git checkout -q -b feature)
+change "$own" vendor/evil.txt
+(cd "$own" && git checkout -q main)
+change "$own" notes.md
+(cd "$own" && git checkout -q feature && git merge -q --no-edit main)
+action "$own" RECONC_EVENT_PR_BASE="$(commit_of "$own" main)" RECONC_EVENT_PR_HEAD="$(commit_of "$own" HEAD)"
+expect "a branch that merged its base is judged as a whole" 1 block "file=vendor/evil.txt"
+action "$own" RECONC_EVENT_QUEUE_BASE="$(commit_of "$own" main)"
+expect "a queued merge is judged against its base" 1 block "file=vendor/evil.txt"
+
+# Two spellings of one test that fails only the first time.
+repository twice
+twice="$lab/twice"
+(
+  cd "$twice"
+  sed -i.bak 's/commands: .*/commands: ["sh check.sh", "sh .\/check.sh"]/' .reconc.yml
+  rm .reconc.yml.bak
+  printf 'test -f "$HOME/seen" || { : > "$HOME/seen"; exit 1; }\n' > check.sh
+  "$binary" refresh . > /dev/null
+  git add -A
+  git commit -qm spellings
+)
+change "$twice" src/b.txt
+action "$twice" RECONC_INPUT_RUN_TESTS=true
+expect "a failed test is not run again" 1 block "The required command failed."
+(
+  cd "$twice"
+  sed -i.bak 's/commands: .*/commands: ["absent-runner", "sh check.sh"]/' .reconc.yml
+  rm .reconc.yml.bak
+  printf 'true\n' > check.sh
+  "$binary" refresh . > /dev/null
+  git add -A
+  git commit -qm runner
+)
+change "$twice" src/c.txt
+action "$twice" RECONC_INPUT_RUN_TESTS=true
+expect "another spelling helps if the first cannot start" 0 pass
+
+action "$main" RECONC_INPUT_BASE="$base" RECONC_INPUT_HEAD="$base" RECONC_INPUT_RUN_TESTS=true
+expect "run-tests needs the judged commit" 1 "" "Check out head"
 
 repository bare
 (cd "$lab/bare" && git rm -q .reconc/policy.lock.json && git commit -qm none)
