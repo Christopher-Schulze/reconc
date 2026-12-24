@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"time"
 	"unicode"
@@ -82,8 +83,8 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 	}
 	command.Dir = discovery.RepoRoot
 	command.Stdin = os.Stdin
-	command.Stdout = stdout
-	command.Stderr = stderr
+	command.Stdout = childOutput(stdout)
+	command.Stderr = childOutput(stderr)
 	var binding agentsession.CommandExecution
 	if staged {
 		binding, err = agentsession.CaptureStagedCommandExecution(discovery.RepoRoot, snapshot.Head)
@@ -94,7 +95,7 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 		return &CLIError{ExitCode: 1, Message: "reconc exec: record active-session evidence: capture start binding: " + err.Error()}
 	}
 	startedAt := time.Now().UTC()
-	runErr := command.Run()
+	runErr := runForeground(command)
 	completedAt := time.Now().UTC()
 	exitCode := commandExitCode(runErr)
 	outcome := "success"
@@ -134,6 +135,45 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "reconc exec: recorded; run `reconc done`")
 	}
 	return nil
+}
+
+// childOutput hands the command the stream of this process itself. A pipe in
+// between would take its terminal away, and the wait for its end would last as
+// long as any background process that the command leaves behind.
+func childOutput(output io.Writer) io.Writer {
+	if file := wrappedFile(output); file != nil {
+		return file
+	}
+	return output
+}
+
+// runForeground runs the command and stays until it ends, so that a signal
+// neither orphans the command nor loses its result.
+func runForeground(command *exec.Cmd) error {
+	signals := make(chan os.Signal, 4)
+	signal.Notify(signals, execSignals...)
+	defer signal.Stop(signals)
+	if err := command.Start(); err != nil {
+		return err
+	}
+	ended := make(chan struct{})
+	defer close(ended)
+	// A terminal sends an interrupt to the command as well. Many test runners
+	// take a second one as the order to stop at once.
+	terminal := inputIsTerminal(os.Stdin)
+	go func() {
+		for {
+			select {
+			case received := <-signals:
+				if received != os.Interrupt || !terminal {
+					_ = command.Process.Signal(received)
+				}
+			case <-ended:
+				return
+			}
+		}
+	}()
+	return command.Wait()
 }
 
 func commandExitCode(err error) int {
