@@ -32,6 +32,18 @@ func TestVerifyPATHReceiptIdentityRejectsAuthorityDrift(t *testing.T) {
 			},
 			want: "checksum changed",
 		},
+		{
+			name: "binary replaced with an old modification time",
+			mutate: func(t *testing.T, owned string) {
+				t.Helper()
+				writeIdentityExecutable(t, owned, "replacement")
+				past := time.Now().Add(-time.Hour)
+				if err := os.Chtimes(owned, past, past); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "checksum changed",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

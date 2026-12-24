@@ -112,86 +112,11 @@ func mergeReconcNestedEventHooks(dest, reconcPart map[string]interface{}, opts M
 	if _, configured := destHooks["enabled"]; !configured {
 		destHooks["enabled"] = true
 	}
-	nested := mergeReconcNestedEventMaps(destEvents, reconcEvents, opts)
+	nested := mergeReconcHookMaps(destEvents, reconcEvents, opts)
 	diff.Removed = append(diff.Removed, nested.Removed...)
 	diff.Kept = append(diff.Kept, nested.Kept...)
 	diff.Blocked = append(diff.Blocked, nested.Blocked...)
 	return finalizeMergeDiff(diff)
-}
-
-func mergeReconcNestedEventMaps(destEvents, reconcEvents map[string]interface{}, opts MergeOptions) MergeDiff {
-	var diff MergeDiff
-	for event, generatedRaw := range reconcEvents {
-		generatedEntries, _ := generatedRaw.([]interface{})
-		var existingEntries []interface{}
-		shapeIssue := ""
-		if existingRaw, configured := destEvents[event]; configured {
-			existingEntries, shapeIssue = hookEntryArray(existingRaw)
-		}
-		if shapeIssue != "" {
-			issue := event + ": " + shapeIssue
-			if !opts.Force {
-				diff.Blocked = append(diff.Blocked, issue)
-				continue
-			}
-			diff.Removed = append(diff.Removed, strings.Replace(issue, "preserved", "overwritten", 1))
-		}
-		canonical := hookSignatureSet(generatedEntries)
-		filtered := make([]interface{}, 0, len(existingEntries))
-		for _, entry := range existingEntries {
-			if containsExactHookEntry(generatedEntries, entry) {
-				continue
-			}
-			preserved, removed, kept := filterReconcEntry(entry, canonical, generatedEntries, opts.KeepUserEdits)
-			for _, command := range removed {
-				diff.Removed = append(diff.Removed, event+": "+command)
-			}
-			for _, command := range kept {
-				diff.Kept = append(diff.Kept, event+": "+command)
-			}
-			if preserved != nil {
-				filtered = append(filtered, preserved)
-			}
-		}
-		filtered = append(filtered, generatedEntries...)
-		destEvents[event] = filtered
-	}
-	for event, existingRaw := range destEvents {
-		if _, generated := reconcEvents[event]; generated {
-			continue
-		}
-		existingEntries, ok := existingRaw.([]interface{})
-		if !ok {
-			continue
-		}
-		filtered := make([]interface{}, 0, len(existingEntries))
-		for _, entry := range existingEntries {
-			preserved, removed, kept := filterReconcProcesses(entry, nil, opts.KeepUserEdits)
-			for _, command := range removed {
-				diff.Removed = append(diff.Removed, event+": "+command)
-			}
-			for _, command := range kept {
-				diff.Kept = append(diff.Kept, event+": "+command)
-			}
-			if preserved != nil {
-				filtered = append(filtered, preserved)
-			}
-		}
-		if len(filtered) == 0 {
-			delete(destEvents, event)
-		} else {
-			destEvents[event] = filtered
-		}
-	}
-	return finalizeMergeDiff(diff)
-}
-
-func hookEntryArray(raw interface{}) ([]interface{}, string) {
-	entries, ok := raw.([]interface{})
-	if !ok {
-		return nil, "(non-array " + describeJSONType(raw) + " preserved)"
-	}
-	return entries, ""
 }
 
 // filterReconcProcesses removes canonical and replaceable Reconc commands from

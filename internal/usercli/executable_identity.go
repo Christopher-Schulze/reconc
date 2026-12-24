@@ -2,6 +2,7 @@ package usercli
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 
 	"reconc.dev/reconc/internal/pathidentity"
@@ -46,10 +47,11 @@ func verifyExecutableReceiptIdentity(resolveExecutable func() (string, error)) (
 	}
 	var identity *ExecutableReceiptIdentity
 	err = withReceiptReadLock(paths, func() error {
-		receipt, err := loadReceiptFile(paths.receipt)
+		snapshot, err := loadReceiptSnapshot(paths.receipt)
 		if err != nil {
 			return fmt.Errorf("load installation receipt %s: %w", paths.receipt, err)
 		}
+		receipt := snapshot.receipt
 		if receipt.GOOS != runtime.GOOS || receipt.GOARCH != runtime.GOARCH {
 			return fmt.Errorf("installation receipt targets %s/%s, not this %s/%s host", receipt.GOOS, receipt.GOARCH, runtime.GOOS, runtime.GOARCH)
 		}
@@ -64,9 +66,14 @@ func verifyExecutableReceiptIdentity(resolveExecutable func() (string, error)) (
 		if !samePath(executablePath, receiptPath) {
 			return fmt.Errorf("executable %s is not the receipt-owned binary %s", executablePath, receiptPath)
 		}
-		digest, info, err := fileSHA256Snapshot(receipt.BinaryPath)
-		if err != nil {
-			return err
+		// Every writer of the receipt hashes the binary first. One that did not
+		// change since then needs no second pass over its content.
+		digest := receipt.ArtifactSHA256
+		info, err := os.Lstat(receipt.BinaryPath)
+		if err != nil || !info.Mode().IsRegular() || !pathidentity.UnchangedSince(info, snapshot.identity.ModTime()) {
+			if digest, info, err = fileSHA256Snapshot(receipt.BinaryPath); err != nil {
+				return err
+			}
 		}
 		if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
 			return fmt.Errorf("receipt-owned executable is not executable: %s", receipt.BinaryPath)

@@ -45,6 +45,14 @@ func TestCustomRuntimeFixturesBridgePolicyEndToEnd(t *testing.T) {
 			if response.Decision != customruntime.DecisionBlock || response.Runtime != "custom:"+fixture.name {
 				t.Fatalf("unexpected response: %+v", response)
 			}
+			if !strings.Contains(stderr.String(), "gen/**") {
+				t.Fatalf("a blocked call does not say which rule blocked it: %q", stderr.String())
+			}
+			stderr.Reset()
+			broken := strings.Replace(fixture.toolPayload, `"input":{"file_path":"gen/out.txt","content":"x"}`, `"input":"x"`, 1)
+			if err := runHookBridge([]string{fixture.name, fixture.toolEvent, repo}, strings.NewReader(broken), &bytes.Buffer{}, &stderr); !errors.As(err, &cliErr) || !strings.Contains(stderr.String(), "tool_input must be an object") {
+				t.Fatalf("a refused payload does not name its fault: %v %q", err, stderr.String())
+			}
 			var statusOut bytes.Buffer
 			if err := runHookStatus([]string{repo, "--json"}, &statusOut); err != nil {
 				t.Fatal(err)

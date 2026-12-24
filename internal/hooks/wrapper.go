@@ -78,8 +78,9 @@ grok_output_is_single_line() {
 }
 
 grok_pre_tool_decision_valid() {
+  [ "$1" != '{"decision":"allow"}' ] || return 0
   grok_output_is_single_line "$1" || return 1
-  printf '%s\n' "$1" | grep -Eq '^\{"decision":"allow"\}$|^\{"decision":"deny","reason":"([^"\\]|\\(["\\/bfnrt]|u[0-9A-Fa-f]{4}))*"\}$'
+  printf '%s\n' "$1" | grep -Eq '^\{"decision":"deny","reason":"([^"\\]|\\(["\\/bfnrt]|u[0-9A-Fa-f]{4}))*"\}$'
 }
 
 grok_stop_decision_valid() {

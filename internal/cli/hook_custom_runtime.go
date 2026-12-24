@@ -190,20 +190,22 @@ func runHookBridge(args []string, input io.Reader, stdout, stderr io.Writer) err
 	if reasons := route.DegradedReasons(); len(reasons) > 0 {
 		return writeCustomRuntimeResponse(manifest, route, customruntime.BuildResponse(manifest, route, 0, "", "", nil, false), stdout)
 	}
-	body, err := agentsession.ReadPayload(input)
-	if err != nil {
+	refuse := func(err error) error {
+		fmt.Fprintln(stderr, "reconc hook bridge: "+err.Error())
 		response := customruntime.BuildResponse(manifest, route, 0, "", "", err, false)
 		return writeCustomRuntimeDecision(manifest, route, response, stdout)
+	}
+	body, err := agentsession.ReadPayload(input)
+	if err != nil {
+		return refuse(err)
 	}
 	_, payload, err := customruntime.NormalizeHostPayload(manifest, route, body)
 	if err != nil {
-		response := customruntime.BuildResponse(manifest, route, 0, "", "", err, false)
-		return writeCustomRuntimeDecision(manifest, route, response, stdout)
+		return refuse(err)
 	}
 	handler, ok := customRuntimeHandler(route.Event)
 	if !ok {
-		response := customruntime.BuildResponse(manifest, route, 0, "", "", fmt.Errorf("neutral event %q has no executable handler", route.Event), false)
-		return writeCustomRuntimeDecision(manifest, route, response, stdout)
+		return refuse(fmt.Errorf("neutral event %q has no executable handler", route.Event))
 	}
 	result := agentsession.HookRequest{
 		Root: root, Handler: handler, RuntimeEvent: manifest.Runtime() + "-" + string(route.Event), Payload: payload, Evaluator: evaluator,
@@ -215,7 +217,13 @@ func runHookBridge(args []string, input io.Reader, stdout, stderr io.Writer) err
 		result.Stderr += "reconc custom runtime liveness (warn): " + err.Error()
 	}
 	response := customruntime.BuildResponse(manifest, route, result.ExitCode, result.Stdout, result.Stderr, nil, false)
-	if response.Reason != "" && response.Decision != customruntime.DecisionBlock && response.Decision != customruntime.DecisionContinue {
+	if response.Decision == customruntime.DecisionBlock || response.Decision == customruntime.DecisionContinue {
+		// The neutral reason is a fixed sentence that points here: stderr says
+		// which rule blocked and what satisfies it.
+		if _, detail := customruntime.ResultDecision(result.ExitCode, result.Stdout, result.Stderr); detail != "" {
+			fmt.Fprintln(stderr, truncateUTF8(detail, route.MaxOutputBytes))
+		}
+	} else if response.Reason != "" {
 		fmt.Fprintln(stderr, response.Reason)
 	}
 	if result.Notice != "" {

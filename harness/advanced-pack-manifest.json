@@ -508,8 +508,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.dsh/reconc.mjs",
       "mode": 420,
-      "size": 26689,
-      "sha256": "d957d5ee8f7cd9928946b3e919317f5013b3b01be9cfd635137f39c8e6986f34",
+      "size": 27278,
+      "sha256": "ae02b825866fac61c9a1ea5d86fc5311e46b00f8c5575a2cb673eae6cfc45597",
       "ownership": "pack-file"
     },
     {
@@ -557,29 +557,29 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.kilo/plugin/reconc.js",
       "mode": 420,
-      "size": 38587,
-      "sha256": "8bdc1adc0a4fd877d79602133441fa89af6f67f3320e195ddd296d2fa8b2cc9f",
+      "size": 38922,
+      "sha256": "d2d5ecfa7e04d24e76116e169c37cba32a491d8d0613d7d0b3504df9f0851f1e",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.omp/extensions/reconc.ts",
       "mode": 420,
-      "size": 33622,
-      "sha256": "51734f80402a20b59550b6e11478e922c5f9ebc0e6ef270bc33f358a6ae3db1b",
+      "size": 33714,
+      "sha256": "cc88020ed48e51cbae664747d7ebc9dd5240300210e658022019e4fb135fc496",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.opencode/plugins/reconc.js",
       "mode": 420,
-      "size": 44623,
-      "sha256": "c97698e4b53bd534ecf70294dae72f2dff6c91acbc75df96bdf8166d602ba5a3",
+      "size": 44958,
+      "sha256": "12e0fae0253ac16b5d26939cdf453af404c5d1ae21faec352e064097e20d3134",
       "ownership": "pack-file"
     },
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.pi/extensions/reconc.ts",
       "mode": 420,
-      "size": 38233,
-      "sha256": "4b1c4b95c4519e666ab5c63198507a55d194f9f013a64749b7b1d47a0bae5e06",
+      "size": 38130,
+      "sha256": "07864fe505ddd0d7711693a232afd1c48fa1381f1b93e24eeca7665ea428ee93",
       "ownership": "pack-file"
     },
     {
@@ -744,6 +744,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 782605,
-  "digest": "bed0e87309d81a9c89743e05abfad3189de7f32dc07afd9b06e17622ab7140f2"
+  "total_bytes": 783853,
+  "digest": "505a639106a293df589e1a78b7eb6d15bc53d02bfe0ef440ddf9cfcfb38ed39b"
 }

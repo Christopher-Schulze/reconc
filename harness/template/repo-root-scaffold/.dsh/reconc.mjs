@@ -208,7 +208,7 @@ class WorkerTransport {
     })
   }
 
-  async start(signal) {
+  async start(signal, milliseconds = 2500) {
     if (this.closed) throw new Error('Reconc DSH extension is disposing')
     if (signal?.aborted) throw new Error('Reconc worker request canceled')
     if (this.child) return
@@ -219,11 +219,15 @@ class WorkerTransport {
     child.stdout.on('data', chunk => this.receive(chunk, child))
     child.stdout.on('error', error => this.fail(error, child))
     child.stdin.on('error', error => this.fail(error, child))
-    child.stderr.on('data', () => {})
+    // The wrapper names a missing binary and how to install it on stderr.
+    let diagnostic = ''
+    child.stderr.on('data', chunk => { diagnostic = (diagnostic + chunk).slice(0, 2048) })
     child.stderr.on('error', error => this.fail(error, child))
     child.on('error', error => this.fail(error, child))
-    child.on('exit', () => this.fail(new Error('Reconc worker exited'), child))
-    const response = await this.exchange('ping', {}, 2500, signal)
+    const ended = () => this.fail(new Error(text(diagnostic, 'Reconc worker exited')), child)
+    child.on('close', ended)
+    child.on('exit', () => this.pending ? setTimeout(ended, 100) : ended())
+    const response = await this.exchange('ping', {}, milliseconds, signal)
     if (response.code !== 0 || response.stdout || response.stderr || response.error) {
       this.fail(new Error('Reconc worker handshake was not clean'))
       throw new Error('Reconc worker handshake was not clean')
@@ -289,7 +293,7 @@ class WorkerTransport {
       const [entry] = this.queue.splice(Math.max(0, urgent), 1)
       this.active = entry
       try {
-        await this.start(entry.controller.signal)
+        await this.start(entry.controller.signal, Math.max(1, entry.deadline - performance.now()))
         const response = await this.send(entry.frame, entry.id, Math.max(1, entry.deadline - performance.now()), entry.controller.signal)
         if (response.error || response.code !== 0) throw new Error(text(response.error || response.stderr, `Reconc ${entry.event} failed`))
         if (response.stderr) this.report(entry.event, response.stderr)
@@ -399,6 +403,9 @@ export function apply(ctx) {
     diagnostics.report(kind, reason)
   }
   const transport = new WorkerTransport(report)
+  // A Stop gate may run policy scripts for many seconds. Tool calls of other
+  // agents do not wait for it, because it has a worker of its own.
+  const stopTransport = new WorkerTransport(report)
 
   const startSession = (identity) => {
     let pending = started.get(identity.session)
@@ -571,7 +578,7 @@ export function apply(ctx) {
       const active = continued.has(agent) && continued.get(agent) === turn
       const output = await withinRouteDeadline('dsh-stop', signal, async stopSignal => {
         await waitForSession({ session: header.id, cwd: header.cwd }, stopSignal)
-        return transport.run('dsh-stop', {
+        return stopTransport.run('dsh-stop', {
           hook_event_name: 'agent/turn-stopping', session_id: header.id, cwd: header.cwd,
           agent_id: agent.id, stop_hook_active: active,
         }, stopSignal)
@@ -611,7 +618,7 @@ export function apply(ctx) {
     pre()
     preStep()
     context()
-    await transport.close()
+    await Promise.all([transport.close(), stopTransport.close()])
     await Promise.allSettled(observations)
     started.clear()
   }, 'reconc.dsh.worker')

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 const maxProspectiveResolverAncestors = 1 << 15
@@ -521,6 +522,14 @@ func sameChangeTime(left, right os.FileInfo) bool {
 	leftTime, leftOK := changeTime(left)
 	rightTime, rightOK := changeTime(right)
 	return leftOK == rightOK && leftTime == rightTime
+}
+
+// UnchangedSince proves that neither the content nor the inode of a file
+// changed at or after instant. It reports false where the platform has no inode
+// change time, which a program cannot set back like a modification time.
+func UnchangedSince(info os.FileInfo, instant time.Time) bool {
+	changed, known := changeTime(info)
+	return known && changed < instant.UnixNano() && info.ModTime().Before(instant)
 }
 
 // ResolveExisting returns the absolute operating-system identity of an

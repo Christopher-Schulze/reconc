@@ -69,7 +69,7 @@ func BuildResponse(manifest Manifest, route Route, exitCode int, stdout, stderr 
 		}
 		return response
 	}
-	blocked, reason := resultDecision(exitCode, stdout, stderr)
+	blocked, reason := ResultDecision(exitCode, stdout, stderr)
 	if route.Response == ResponseObservation {
 		response.Decision = DecisionObserve
 		response.ExitCode = 0
@@ -180,7 +180,9 @@ func MarshalResponse(response NeutralResponse) ([]byte, error) {
 	return append(body, '\n'), nil
 }
 
-func resultDecision(exitCode int, stdout, stderr string) (bool, string) {
+// ResultDecision reads the runtime's result: whether it blocks, and the reason
+// it gives.
+func ResultDecision(exitCode int, stdout, stderr string) (bool, string) {
 	reason := strings.TrimSpace(stderr)
 	var object map[string]interface{}
 	if json.Unmarshal([]byte(strings.TrimSpace(stdout)), &object) == nil {
