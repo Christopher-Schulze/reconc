@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
@@ -25,10 +27,13 @@ const (
 // observes the same lockfile and the same freshness compiles the plan without
 // re-reading and re-digesting the sources, exactly as a warm evaluator reuses
 // its cached plan. The freshness observation still hashes every source file,
-// so any content change falls back to the full validation.
+// so any content change falls back to the full validation. Checker is the
+// binary that validated: its parser and bundled presets decide what the
+// sources compile to.
 type planFreshnessRecord struct {
 	FormatVersion   int      `json:"format_version"`
 	Root            string   `json:"root"`
+	Checker         string   `json:"checker"`
 	LockSHA256      string   `json:"lock_sha256"`
 	FreshnessSHA256 string   `json:"freshness_sha256"`
 	IncludePatterns []string `json:"include_patterns"`
@@ -77,6 +82,19 @@ func (e *Evaluator) planFromPersistedFreshness(ctx context.Context, root string,
 	return plan, freshness, true, nil
 }
 
+// checkerIdentity names the running binary by its file. An unreadable one
+// matches no other process, because the result carries the process ID.
+var checkerIdentity = sync.OnceValue(func() string {
+	path, err := os.Executable()
+	if err == nil {
+		var info os.FileInfo
+		if info, err = os.Stat(path); err == nil {
+			return fmt.Sprintf("%s:%d:%d", path, info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	return fmt.Sprintf("process:%d", os.Getpid())
+})
+
 func (e *Evaluator) readPlanFreshness(root string, lockHash [sha256.Size]byte) (planFreshnessRecord, bool) {
 	path := e.planFreshnessPath(root)
 	if path == "" {
@@ -90,7 +108,7 @@ func (e *Evaluator) readPlanFreshness(root string, lockHash [sha256.Size]byte) (
 	decoder.DisallowUnknownFields()
 	var record planFreshnessRecord
 	if err := decoder.Decode(&record); err != nil || record.FormatVersion != planFreshnessRecordVersion ||
-		record.Root != root || record.LockSHA256 != hex.EncodeToString(lockHash[:]) ||
+		record.Root != root || record.Checker != checkerIdentity() || record.LockSHA256 != hex.EncodeToString(lockHash[:]) ||
 		len(record.FreshnessSHA256) != 2*sha256.Size || len(record.IncludePatterns) == 0 {
 		return planFreshnessRecord{}, false
 	}
@@ -110,7 +128,7 @@ func (e *Evaluator) storePlanFreshness(root string, lockHash, freshness [sha256.
 		return
 	}
 	body, err := json.MarshalIndent(planFreshnessRecord{
-		FormatVersion: planFreshnessRecordVersion, Root: root,
+		FormatVersion: planFreshnessRecordVersion, Root: root, Checker: checkerIdentity(),
 		LockSHA256:      hex.EncodeToString(lockHash[:]),
 		FreshnessSHA256: hex.EncodeToString(freshness[:]),
 		IncludePatterns: patterns,

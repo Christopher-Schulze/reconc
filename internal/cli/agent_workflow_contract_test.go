@@ -19,6 +19,9 @@ func TestAgentReadOnlyEntryPreservesUninitializedAndStaleRepositories(t *testing
 			repo := t.TempDir()
 			if stale {
 				repo = makeCheckRepo(t, "rules: []\n")
+				if err := os.WriteFile(filepath.Join(repo, "policies", "rules.yml"), []byte("# changed\nrules: []\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("# Review only\n"), 0o644); err != nil {
 				t.Fatal(err)

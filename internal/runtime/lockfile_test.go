@@ -21,6 +21,14 @@ func lockfileDefaultMode(payload map[string]interface{}) (policy.Mode, error) {
 	return policy.Mode(raw), nil
 }
 
+func readLockfile(root string) (*decodedLockfile, error) {
+	data, err := readLockfileBytes(root)
+	if err != nil {
+		return nil, err
+	}
+	return decodeLockfile(data)
+}
+
 func loadLockfile(root string) (map[string]interface{}, error) {
 	lock, err := readLockfile(root)
 	if err != nil {
@@ -38,7 +46,7 @@ func validateLockfileFreshness(root string, payload map[string]interface{}, migr
 	if err != nil {
 		return &rerrors.LockfileError{Message: "compute current source digest", Cause: err}
 	}
-	return validateLockfileFreshnessBundle(payload, migrated, bundle, currentDigest)
+	return validateLockfileFreshnessBundle(payload, bundle, currentDigest)
 }
 
 func decodeActionPlan(payload map[string]interface{}) (*action.CompiledPlan, error) {

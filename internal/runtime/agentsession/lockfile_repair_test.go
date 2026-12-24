@@ -71,15 +71,22 @@ func TestPreToolUseAdmitsLockfileRepairWhileStale(t *testing.T) {
 	if blocked.ExitCode == 0 {
 		t.Fatal("an ordinary command must stay blocked while the lockfile is stale")
 	}
-	for _, phrase := range []string{"reconc refresh .", "this gate admits", "revert the policy source"} {
+	for _, phrase := range []string{"reconc refresh .", "this gate admits", "not piped or chained"} {
 		if !strings.Contains(blocked.Stderr, phrase) {
 			t.Fatalf("stale-lockfile block %q is missing %q", blocked.Stderr, phrase)
 		}
 	}
-	for _, phrase := range []string{"only executable command", "without piping"} {
-		if !strings.Contains(blocked.Stderr, phrase) {
-			t.Fatalf("stale-lockfile block %q is missing repair-only guidance %q", blocked.Stderr, phrase)
+	rooted := RunPreToolUse(repo, preToolUsePayload(t, "Bash", map[string]interface{}{"command": "cd " + repo + " && reconc refresh ."}))
+	if rooted.ExitCode != 0 {
+		t.Fatalf("a repair after entering the repository root must be admitted: %s", rooted.Stderr)
+	}
+	for _, command := range []string{"cd " + repo, "cd " + repo + " && git status && reconc refresh .", "cd " + t.TempDir() + " && reconc refresh .", "git checkout .reconc.yml"} {
+		if result := RunPreToolUse(repo, preToolUsePayload(t, "Bash", map[string]interface{}{"command": command})); result.ExitCode == 0 {
+			t.Fatalf("%q was admitted while the lockfile is stale", command)
 		}
+	}
+	if strings.Contains(blocked.Stderr, "revert") {
+		t.Fatalf("the block offers an escape this gate refuses: %s", blocked.Stderr)
 	}
 
 	write := RunPreToolUse(repo, preToolUsePayload(t, "Write", map[string]interface{}{"file_path": filepath.Join(repo, "notes.md"), "content": "x"}))
@@ -204,10 +211,8 @@ func TestLockfileBlockMessageNamesAReachableEscape(t *testing.T) {
 		}
 		for _, phrase := range []string{
 			"reconc refresh .",
-			"only executable command",
-			"without piping",
 			"this gate admits",
-			"revert the policy source",
+			"not piped or chained",
 		} {
 			if !strings.Contains(message, phrase) {
 				t.Fatalf("message %q is missing %q", message, phrase)

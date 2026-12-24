@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -249,13 +250,14 @@ func TestMigrateLockfileMissingVersionErrors(t *testing.T) {
 }
 
 func TestMigrateLockfileUnknownVersionErrors(t *testing.T) {
-	payload := map[string]interface{}{"format_version": "99"}
-	_, _, err := MigrateLockfile(payload)
-	if err == nil {
-		t.Fatal("expected error for unknown version")
-	}
-	if !strings.Contains(err.Error(), "no migration registered") {
-		t.Errorf("error should mention missing migration; got %v", err)
+	for version, want := range map[string]string{"0": "no migration registered", "next": "no migration registered", "99": "run `reconc update`"} {
+		_, _, err := MigrateLockfile(map[string]interface{}{"format_version": version})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("format %q: error should mention %q; got %v", version, want, err)
+		}
+		if errors.Is(err, ErrNewerLockfile) != (version == "99") {
+			t.Errorf("format %q is taken for a newer one: %v", version, err)
+		}
 	}
 }
 

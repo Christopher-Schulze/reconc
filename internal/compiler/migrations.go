@@ -3,15 +3,53 @@ package compiler
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"reconc.dev/reconc/internal/action"
+	"reconc.dev/reconc/internal/boundedio"
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/schema"
 )
+
+// ErrNewerLockfile marks a lockfile of a format that this build does not know
+// yet. Only a newer Reconc can judge or replace it.
+var ErrNewerLockfile = errors.New("run `reconc update`")
+
+// newerLockfile returns the error for a format above the current one, or nil.
+func newerLockfile(format string) error {
+	stored, err := strconv.Atoi(format)
+	current, currentErr := strconv.Atoi(LockfileFormatVersion)
+	if err != nil || currentErr != nil || stored <= current {
+		return nil
+	}
+	return &rerrors.LockfileError{
+		Message: fmt.Sprintf("the policy was compiled by a newer Reconc (lockfile format %d, this one reads up to %d)", stored, current),
+		Cause:   ErrNewerLockfile,
+	}
+}
+
+// refuseNewerLockfile keeps an older Reconc from writing the lockfile of a team
+// back to an earlier format. Any other state of the file may be replaced.
+func refuseNewerLockfile(repoRoot string) error {
+	data, err := boundedio.ReadRegularFile(filepath.Join(repoRoot, filepath.FromSlash(LockfileRelativePath)), MaxLockfileBytes)
+	if err != nil {
+		return nil
+	}
+	var stored struct {
+		FormatVersion string `json:"format_version"`
+	}
+	if json.Unmarshal(data, &stored) != nil {
+		return nil
+	}
+	return newerLockfile(stored.FormatVersion)
+}
 
 // Migration is one step in the lockfile format evolution. Each entry
 // knows which `format_version` it reads, which it writes, and the
@@ -403,6 +441,9 @@ func MigrateLockfile(payload map[string]interface{}) (map[string]interface{}, []
 			}
 		}
 		if !found {
+			if err := newerLockfile(got); err != nil {
+				return nil, applied, err
+			}
 			return nil, applied, &rerrors.LockfileError{
 				Message: fmt.Sprintf("no migration registered from format_version %s to %s", got, LockfileFormatVersion),
 			}

@@ -67,6 +67,8 @@ type runtimePlanCacheEntry struct {
 	gen            uint64
 	plan           *runtimePlan
 	bytes          uint64
+	// outdated marks a plan compiled from sources instead of the lockfile.
+	outdated bool
 }
 
 type runtimePlanLoad struct {
@@ -378,7 +380,7 @@ func (e *Evaluator) loadRuntimePlanOwned(ctx context.Context, root string, gen u
 		return nil, &rerrors.LockfileError{Message: "compute current source digest", Cause: err}
 	}
 
-	lock, err := decodeLockfile(data)
+	lock, err := lockfileFor(data, bundle, currentDigest, nil)
 	if err != nil {
 		return e.failRuntimePlanLoad(root, gen, err)
 	}
@@ -386,9 +388,6 @@ func (e *Evaluator) loadRuntimePlanOwned(ctx context.Context, root string, gen u
 		return nil, err
 	}
 	lock.byteHash = lockHash
-	if err := validateLockfileFreshnessBundle(lock.payload, lock.migrated, bundle, currentDigest); err != nil {
-		return e.failRuntimePlanLoad(root, gen, err)
-	}
 	plan, err := compileRuntimePlanFromLockForRoot(lock, root)
 	if err != nil {
 		return e.failRuntimePlanLoad(root, gen, err)
@@ -434,10 +433,24 @@ func (e *Evaluator) loadRuntimePlanOwned(ctx context.Context, root string, gen u
 	}
 	e.cacheRuntimePlan(root, runtimePlanCacheEntry{
 		lockHash: lockHash, freshness: freshness, freshnessValid: true,
-		gen: gen, plan: plan, bytes: plan.memoryBytes,
+		gen: gen, plan: plan, bytes: plan.memoryBytes, outdated: lock.outdated,
 	})
-	e.storePlanFreshness(root, lockHash, freshness, bundle.PolicyIncludePatterns())
+	if !lock.outdated {
+		e.storePlanFreshness(root, lockHash, freshness, bundle.PolicyIncludePatterns())
+	}
 	return plan, nil
+}
+
+// EnforcesLockfile reports whether the plan this evaluator last loaded for root
+// is the stored lockfile, not its unchanged sources compiled in memory.
+func (e *Evaluator) EnforcesLockfile(root string) bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	entry, ok := e.plans[root]
+	return ok && !entry.outdated
 }
 
 func (e *Evaluator) runLoadHook(stage runtimePlanLoadStage) {

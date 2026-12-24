@@ -22,7 +22,6 @@ import (
 	"io"
 	"path"
 	"path/filepath"
-	"reflect"
 	"strings"
 
 	"reconc.dev/reconc/internal/action"
@@ -152,6 +151,9 @@ func compileRepoPolicyWithDiscovery(discovery ingest.DiscoveryResult, compilerVe
 	if bundle == nil || bundle.RepoRoot != discovery.RepoRoot {
 		return nil, errors.New("repository policy root changed while acquiring the compile lock; retry refresh")
 	}
+	if err := refuseNewerLockfile(bundle.RepoRoot); err != nil {
+		return nil, err
+	}
 	compiled, body, err := renderPolicyBundle(bundle, compilerVersion)
 	if err != nil {
 		return nil, err
@@ -169,6 +171,9 @@ func compileRepoPolicyWithDiscovery(discovery ingest.DiscoveryResult, compilerVe
 func RenderRepoPolicy(repoStartPath, compilerVersion string) (*CompiledPolicy, []byte, error) {
 	bundle, err := ingest.LoadPolicySources(repoStartPath)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := refuseNewerLockfile(bundle.RepoRoot); err != nil {
 		return nil, nil, err
 	}
 	return renderPolicyBundle(bundle, compilerVersion)
@@ -601,7 +606,15 @@ func ValidateEmbeddedRules(payload map[string]interface{}, parsed *parser.Parsed
 	if err != nil {
 		return &rerrors.LockfileError{Message: "normalize action plan parsed from current policy sources", Cause: err}
 	}
-	if !reflect.DeepEqual(actualActions, expectedActionsValue) {
+	expectedActionsData, err := encodeCanonicalJSON(expectedActionsValue)
+	if err != nil {
+		return &rerrors.LockfileError{Message: "encode action plan parsed from current policy sources", Cause: err}
+	}
+	actualActionsData, err := encodeCanonicalJSON(actualActions)
+	if err != nil {
+		return &rerrors.LockfileError{Message: "encode embedded lockfile action plan", Cause: err}
+	}
+	if !bytes.Equal(actualActionsData, expectedActionsData) {
 		return &rerrors.LockfileError{Message: "compiled lockfile action plan does not match the current policy sources"}
 	}
 	return nil

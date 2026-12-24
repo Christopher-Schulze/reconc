@@ -41,6 +41,11 @@ type decodedLockfile struct {
 	actions     *action.CompiledPlan
 	envelope    *runtimeEnvelope
 	rules       []policy.Rule
+	// outdated marks a policy compiled in memory because the stored lockfile
+	// no longer states what its unchanged sources compile to.
+	outdated bool
+	// newer marks an outdated lockfile that a newer Reconc wrote.
+	newer bool
 }
 
 // PolicyLockfileSummary contains the bounded metadata needed by status
@@ -49,6 +54,12 @@ type decodedLockfile struct {
 type PolicyLockfileSummary struct {
 	RuleCount   int
 	SourceCount int
+	DefaultMode policy.Mode
+	// Outdated reports that the policy is unchanged while the stored lockfile
+	// is not the one this Reconc would write.
+	Outdated bool
+	// Newer reports that a newer Reconc wrote that lockfile.
+	Newer bool
 }
 
 // ErrNotSetUp means that a repository has neither a policy nor a lockfile, so a
@@ -56,7 +67,7 @@ type PolicyLockfileSummary struct {
 var ErrNotSetUp = stderrors.New("this repository is not set up for Reconc; run `reconc init .`")
 
 func lockfileRefreshRequired(err error) error {
-	if stderrors.Is(err, ErrNotSetUp) {
+	if stderrors.Is(err, ErrNotSetUp) || stderrors.Is(err, compiler.ErrNewerLockfile) {
 		return err
 	}
 	var lockErr *rerrors.LockfileError
@@ -64,22 +75,9 @@ func lockfileRefreshRequired(err error) error {
 		return err
 	}
 	return &rerrors.LockfileError{
-		Message: lockErr.Message + "; explicit refresh required; run `reconc refresh .`",
+		Message: strings.TrimSuffix(lockErr.Message, "; re-run `reconc refresh`") + "; explicit refresh required; run `reconc refresh .`",
 		Cause:   lockErr.Cause,
 	}
-}
-
-func readLockfile(root string) (*decodedLockfile, error) {
-	data, err := readLockfileBytes(root)
-	if err != nil {
-		return nil, err
-	}
-	lock, err := decodeLockfile(data)
-	if err != nil {
-		return nil, err
-	}
-	lock.byteHash = sha256.Sum256(data)
-	return lock, nil
 }
 
 func readLockfileBytes(root string) ([]byte, error) {
@@ -365,11 +363,50 @@ func decodeStrictJSONArray(decoder *jsontext.Decoder, depth int) ([]interface{},
 	return array, nil
 }
 
-func validateLockfileFreshnessBundle(payload map[string]interface{}, migrated bool, bundle *ingest.SourceBundle, currentDigest string) error {
-	return validateLockfileFreshnessSnapshot(payload, migrated, bundle, currentDigest, nil)
+// lockfileFor returns the compiled policy of bundle. The stored lockfile is it
+// as long as it states what its sources compile to. When only the binary or
+// prose changed since it was written, the unchanged sources are compiled in
+// memory instead, so an update never stops running agents. An edited policy
+// source, a damaged lockfile, and a malformed one stay errors.
+func lockfileFor(data []byte, bundle *ingest.SourceBundle, currentDigest string, parsed *parser.ParsedPolicy) (*decodedLockfile, error) {
+	lock, err := decodeLockfile(data)
+	if err == nil {
+		err = validateLockfileFreshnessSnapshot(lock.payload, bundle, currentDigest, parsed)
+	}
+	if err == nil {
+		return lock, nil
+	}
+	stored, decodeErr := decodeStrictLockfileJSON(data)
+	if decodeErr != nil {
+		return nil, err
+	}
+	if compiler.WritesLockfileIdentity(stored) {
+		// This binary knows the contract of the stored lockfile, so a violation
+		// of it is damage and not a difference between versions.
+		if lock == nil || compiler.ValidateTemplateProvenance(lock.payload) != nil {
+			return nil, err
+		}
+		if _, planErr := compileRuntimePlanFromLock(lock); planErr != nil {
+			return nil, planErr
+		}
+	}
+	rendered, renderErr := compiler.RenderForUnchangedSources(stored, bundle)
+	if renderErr != nil {
+		return nil, err
+	}
+	current, decodeErr := decodeLockfile(rendered)
+	if decodeErr != nil {
+		return nil, decodeErr
+	}
+	current.outdated, current.newer = true, stderrors.Is(err, compiler.ErrNewerLockfile)
+	return current, nil
 }
 
-func validateLockfileFreshnessSnapshot(payload map[string]interface{}, migrated bool, bundle *ingest.SourceBundle, currentDigest string, parsed *parser.ParsedPolicy) error {
+func validateLockfileFreshnessBundle(payload map[string]interface{}, bundle *ingest.SourceBundle, currentDigest string) error {
+	return validateLockfileFreshnessSnapshot(payload, bundle, currentDigest, nil)
+}
+
+func validateLockfileFreshnessSnapshot(payload map[string]interface{}, bundle *ingest.SourceBundle, currentDigest string, parsed *parser.ParsedPolicy) error {
 	if int(numAsInt(payload["source_count"])) != len(bundle.Sources) {
 		return &rerrors.LockfileError{Message: "compiled lockfile source_count does not match the current policy sources"}
 	}
@@ -383,10 +420,6 @@ func validateLockfileFreshnessSnapshot(payload map[string]interface{}, migrated 
 	if err := compiler.ValidateTemplateProvenance(payload); err != nil {
 		return &rerrors.LockfileError{Message: "compiled template provenance is invalid", Cause: err}
 	}
-	if !migrated {
-		return nil
-	}
-
 	if parsed == nil {
 		var err error
 		parsed, err = parser.ParseRuleDocuments(bundle)
@@ -435,32 +468,22 @@ func ValidatePolicyLockfileSnapshotSummaryWithSourceDigest(root string, bundle *
 	if filepath.Clean(root) != filepath.Clean(bundle.RepoRoot) {
 		return PolicyLockfileSummary{}, fmt.Errorf("policy source bundle belongs to a different repository")
 	}
-	lock, err := readLockfile(root)
+	data, err := readLockfileBytes(root)
 	if err != nil {
 		return PolicyLockfileSummary{}, lockfileRefreshRequired(err)
 	}
-	if err := validateLockfileFreshnessSnapshot(lock.payload, lock.migrated, bundle, currentDigest, parsed); err != nil {
+	lock, err := lockfileFor(data, bundle, currentDigest, parsed)
+	if err != nil {
 		return PolicyLockfileSummary{}, lockfileRefreshRequired(err)
 	}
-	if _, err := compileRuntimePlanFromLock(lock); err != nil {
+	plan, err := compileRuntimePlanFromLock(lock)
+	if err != nil {
 		return PolicyLockfileSummary{}, lockfileRefreshRequired(err)
-	}
-	if lock.envelope != nil {
-		return PolicyLockfileSummary{RuleCount: lock.envelope.RuleCount, SourceCount: lock.envelope.SourceCount}, nil
 	}
 	return PolicyLockfileSummary{
-		RuleCount:   int(numAsInt(lock.payload["rule_count"])),
-		SourceCount: int(numAsInt(lock.payload["source_count"])),
+		RuleCount: len(plan.rules), SourceCount: plan.sourceCount, DefaultMode: plan.defaultMode,
+		Outdated: lock.outdated || lock.migrated, Newer: lock.newer,
 	}, nil
-}
-
-// ValidatePolicyLockfileSnapshot verifies one already identity-bound policy
-// source snapshot without rediscovering or rereading it. The complete typed
-// runtime plan is still compiled, so callers share I/O without weakening the
-// ordinary lockfile trust boundary.
-func ValidatePolicyLockfileSnapshot(root string, bundle *ingest.SourceBundle, parsed *parser.ParsedPolicy) error {
-	_, err := ValidatePolicyLockfileSnapshotSummary(root, bundle, parsed)
-	return err
 }
 
 // LoadFreshCustomRuntimeManifestDigests returns only the validated compiled
@@ -476,7 +499,7 @@ func LoadFreshCustomRuntimeManifestDigests(startPath string) (map[string]string,
 	if err != nil {
 		return nil, err
 	}
-	lock, err := readLockfile(bundle.RepoRoot)
+	data, err := readLockfileBytes(bundle.RepoRoot)
 	if err != nil {
 		return nil, lockfileRefreshRequired(err)
 	}
@@ -484,7 +507,8 @@ func LoadFreshCustomRuntimeManifestDigests(startPath string) (map[string]string,
 	if err != nil {
 		return nil, lockfileRefreshRequired(&rerrors.LockfileError{Message: "compute current source digest", Cause: err})
 	}
-	if err := validateLockfileFreshnessBundle(lock.payload, lock.migrated, bundle, currentDigest); err != nil {
+	lock, err := lockfileFor(data, bundle, currentDigest, nil)
+	if err != nil {
 		return nil, lockfileRefreshRequired(err)
 	}
 	envelope := lock.envelope

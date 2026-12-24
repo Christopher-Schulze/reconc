@@ -432,8 +432,17 @@ func doctorCheckLockfileFreshness(discovery ingest.DiscoveryResult, analysis *do
 	// The snapshot validator reparses only on this already-failing path so its
 	// established refresh-required error context remains unchanged.
 	parsed, _ := analysis.parsedPolicy()
-	if err := runtime.ValidatePolicyLockfileSnapshot(discovery.RepoRoot, analysis.bundle, parsed); err != nil {
+	summary, err := runtime.ValidatePolicyLockfileSnapshotSummary(discovery.RepoRoot, analysis.bundle, parsed)
+	if err != nil {
 		check.Detail = err.Error()
+		return check
+	}
+	if summary.Outdated {
+		check.Status = doctorStatusWarn
+		check.Detail = "policy sources are unchanged and enforced, but the lockfile is not the one this Reconc writes; run `reconc refresh .` and commit it"
+		if summary.Newer {
+			check.Detail = "policy sources are unchanged and enforced, but a newer Reconc wrote the lockfile; run `reconc update`"
+		}
 		return check
 	}
 

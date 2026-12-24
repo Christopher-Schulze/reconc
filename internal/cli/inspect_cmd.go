@@ -1,20 +1,16 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
-	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/parser"
-	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 	"reconc.dev/reconc/internal/tui"
 	"reconc.dev/reconc/internal/usercli"
@@ -201,28 +197,31 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 	ruleCount := 0
 	sourceCount := 0
 	lockfileFresh := false
+	lockfileUpdate := ""
 	defaultMode := ""
 	issues := []string{}
 
 	if !discovery.Discovered {
 		issues = append(issues, "no policy markers found; run `reconc init .`")
 	} else {
-		validation, err := validatePolicyReadOnly(discovery.RepoRoot)
+		snapshot, err := inspectSessionPolicy(discovery)
+		if snapshot != nil && snapshot.validation != nil {
+			sourceCount = snapshot.validation.sourceCount
+		}
 		if err != nil {
 			issues = append(issues, err.Error())
 		} else {
-			sourceCount = validation.sourceCount
-			if err := runtime.ValidatePolicyLockfile(discovery.RepoRoot); err != nil {
-				issues = append(issues, err.Error())
-			} else if payload, err := readLockfileSummary(discovery.RepoRoot); err != nil {
-				issues = append(issues, err.Error())
-			} else {
-				ruleCount = int(jsonNumberAsIntDefault(payload["rule_count"], 0))
-				sourceCount = int(jsonNumberAsIntDefault(payload["source_count"], 0))
-				defaultMode, _ = payload["default_mode"].(string)
-				lockfileFresh = true
-				healthy = true
+			ruleCount = snapshot.lockSummary.RuleCount
+			sourceCount = snapshot.lockSummary.SourceCount
+			defaultMode = string(snapshot.lockSummary.DefaultMode)
+			switch {
+			case snapshot.lockSummary.Newer:
+				lockfileUpdate = "policy unchanged, but a newer Reconc wrote the lockfile; run `reconc update`"
+			case snapshot.lockSummary.Outdated:
+				lockfileUpdate = "policy unchanged since the lockfile was written; `reconc refresh .` updates the file"
 			}
+			lockfileFresh = true
+			healthy = true
 		}
 		if _, session, err := agentsession.InspectActiveSessionState(discovery.RepoRoot); err == nil && session.UncertifiedTermination {
 			issues = append(issues, "the last Stop released work without proof; run `reconc done .`")
@@ -265,7 +264,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		fmt.Sprintf("%d rules", ruleCount),
 		fmt.Sprintf("%d sources", sourceCount),
 	}
-	if lockfileFresh {
+	if lockfileUpdate != "" {
+		parts = append(parts, lockfileUpdate)
+	} else if lockfileFresh {
 		parts = append(parts, "lockfile fresh")
 	} else if discovery.Discovered {
 		parts = append(parts, "lockfile stale or missing")
@@ -338,28 +339,6 @@ func runTUI(args []string, stdout, stderr io.Writer) (resultErr error) {
 	return nil
 }
 
-func readLockfileSummary(repoRoot string) (map[string]interface{}, error) {
-	path := filepath.Join(repoRoot, ingest.LockfilePath)
-	data, err := boundedio.ReadRegularFile(path, maxCLILockfileBytes)
-	if err != nil {
-		return nil, err
-	}
-	var payload map[string]interface{}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	if err := dec.Decode(&payload); err != nil {
-		return nil, fmt.Errorf("lockfile is not valid JSON: %w", err)
-	}
-	if payload == nil {
-		return nil, fmt.Errorf("lockfile must contain a JSON object")
-	}
-	migrated, _, err := compiler.MigrateLockfile(payload)
-	if err != nil {
-		return nil, err
-	}
-	return migrated, nil
-}
-
 type readOnlyPolicyValidation struct {
 	ruleCount    int
 	sourceCount  int
@@ -397,20 +376,6 @@ func validatePolicyReadOnlySnapshot(bundle *ingest.SourceBundle, parsed *parser.
 		sourceDigest: sourceDigest,
 		conflicts:    len(conflicts),
 	}, nil
-}
-
-func jsonNumberAsIntDefault(v interface{}, def int64) int64 {
-	switch n := v.(type) {
-	case json.Number:
-		if i, err := n.Int64(); err == nil {
-			return i
-		}
-	case float64:
-		return int64(n)
-	case int:
-		return int64(n)
-	}
-	return def
 }
 
 func renderDoctorText(r ingest.DiscoveryResult, w io.Writer) error {

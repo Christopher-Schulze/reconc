@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reconc.dev/reconc/internal/compiler"
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/shellcommand"
@@ -24,7 +25,7 @@ var lockfileRepairSubcommands = map[string]bool{
 
 // The remediation the gate prints must be a command the gate admits. This is
 // the exact invocation form named in that message.
-const lockfileRepairHint = "run `reconc refresh .` as the only executable command, without piping it to another command or chaining unrelated work; this gate admits that repair even while the lockfile is stale, or revert the policy source to its committed state"
+const lockfileRepairHint = "Run `reconc refresh .` on its own; this gate admits it now, but not piped or chained with other work"
 
 // isLockfileError reports whether the failure is the lockfile contract itself
 // rather than a policy violation, so callers can distinguish "policy says no"
@@ -56,12 +57,31 @@ func isLockfileRepairCommand(repoRoot, command string) bool {
 	if incomplete != shellcommand.IncompleteNone || len(invocations) == 0 {
 		return false
 	}
+	repairs := false
 	for _, invocation := range invocations {
+		if entersRepositoryRoot(repoRoot, invocation.Words) {
+			continue
+		}
 		if !isLockfileRepairInvocation(repoRoot, invocation.Words) {
 			return false
 		}
+		repairs = true
 	}
-	return true
+	return repairs
+}
+
+// entersRepositoryRoot reports a `cd` to the absolute repository root. Agents
+// put it before most commands, and it changes nothing.
+func entersRepositoryRoot(repoRoot string, words []string) bool {
+	if repoRoot == "" || len(words) != 2 || words[0] != "cd" || !filepath.IsAbs(words[1]) {
+		return false
+	}
+	target, err := pathidentity.ResolveExisting(words[1])
+	if err != nil {
+		return false
+	}
+	root, err := pathidentity.ResolveExisting(repoRoot)
+	return err == nil && target == root
 }
 
 func isLockfileRepairInvocation(repoRoot string, words []string) bool {
@@ -169,8 +189,11 @@ func resolveCommandExecutable(repoRoot, token string) (string, bool) {
 }
 
 // lockfileBlockMessage renders a stale-lockfile refusal that names an escape
-// the gate actually admits. The pre-fix message prescribed `reconc refresh .`
-// while refusing that exact command, which left no reachable recovery.
+// the gate actually admits. The gate refuses to revert the policy source, so
+// the message does not offer it.
 func lockfileBlockMessage(surface string, err error) string {
-	return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". Policy cannot be enforced from a lockfile that no longer describes its sources, so gated work stays blocked; " + lockfileRepairHint + "."
+	if stderrors.Is(err, compiler.ErrNewerLockfile) {
+		return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". The policy changed since, so commands and edits stay blocked until the person who runs this session updates Reconc."
+	}
+	return "reconc hook (" + surface + "): " + truncateBytes(err.Error(), stopFailureDetailMaxBytes) + ". Commands and edits stay blocked until then. " + lockfileRepairHint + "."
 }

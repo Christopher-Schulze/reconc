@@ -377,12 +377,17 @@ func isSelfAdministrationCommand(repoRoot, command string) bool {
 	if incomplete != shellcommand.IncompleteNone || len(invocations) == 0 {
 		return false
 	}
+	diagnoses := false
 	for _, invocation := range invocations {
+		if entersRepositoryRoot(repoRoot, invocation.Words) {
+			continue
+		}
 		if !isSelfAdministrationInvocation(repoRoot, invocation) {
 			return false
 		}
+		diagnoses = true
 	}
-	return true
+	return diagnoses
 }
 
 func isSelfAdministrationInvocation(repoRoot string, invocation shellcommand.Invocation) bool {

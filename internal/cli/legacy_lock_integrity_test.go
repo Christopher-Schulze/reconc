@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,7 +14,7 @@ import (
 	"reconc.dev/reconc/internal/ingest"
 )
 
-func TestReadLockfileSummaryRejectsTamperedV1Sources(t *testing.T) {
+func TestStatusRejectsTamperedV1Sources(t *testing.T) {
 	repo := t.TempDir()
 	payload := cliLegacyV1Payload(t)
 	payload["sources"].([]interface{})[0].(map[string]interface{})["path"] = "CLAUDE.md"
@@ -28,8 +29,15 @@ func TestReadLockfileSummaryRejectsTamperedV1Sources(t *testing.T) {
 	if err := os.WriteFile(path, body, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readLockfileSummary(repo); err == nil || !strings.Contains(err.Error(), "source_digest") {
-		t.Fatalf("CLI summary accepted tampered format-1 sources: %v", err)
+	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("# project\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if err := Run([]string{"status", repo}, "test", &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "[ISSUE]") || !strings.Contains(out.String(), "source_digest") {
+		t.Fatalf("status accepted tampered format-1 sources: %s", out.String())
 	}
 }
 
