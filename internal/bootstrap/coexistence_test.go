@@ -28,6 +28,8 @@ func existingRepository(t *testing.T, files map[string]string) string {
 		}
 	}
 	testGit(t, repo, "init", "-q")
+	testGit(t, repo, "config", "user.name", "t")
+	testGit(t, repo, "config", "user.email", "t@example.com")
 	return repo
 }
 
