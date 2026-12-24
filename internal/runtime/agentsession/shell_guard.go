@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,10 @@ func forbiddenGitInvocationReason(repoRoot string, invocation shellcommand.Invoc
 			return "reconc blocked destructive git clean before execution. Use a dry-run (`git clean -nd`) and get explicit user approval before deleting untracked files."
 		}
 	case "reset":
+		if end := slices.Index(args, "--"); end >= 0 {
+			// Only paths follow, however they are spelled.
+			dynamicArgs = dynamicArgs[:end]
+		}
 		if hasGitHardReset(args) || anyDynamicWord(dynamicArgs) {
 			return "reconc blocked git reset --hard or dynamically configured git reset before execution. Preserve user work and use literal non-destructive reset arguments, or ask for explicit approval before hard-resetting tracked changes."
 		}

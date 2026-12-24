@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -96,6 +97,10 @@ func knownReadOnlyInvocation(words []string) bool {
 		return false
 	}
 	name := filepath.Base(words[0])
+	if directory := filepath.Dir(words[0]); words[0] != name && !slices.Contains([]string{"/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"}, directory) {
+		// Only the name is known of a program somewhere else.
+		return false
+	}
 	switch name {
 	case "cat", "echo", "false", "grep", "head", "ls", "pwd", "tail", "test", "true", "which", "command":
 		return true

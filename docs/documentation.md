@@ -3972,10 +3972,18 @@ content of script files are not visible before the command runs.
 An executable word may use a variable that the same command assigned before with
 a literal value: `S=tools; $S/check` is analyzed as `tools/check`. The value
 counts only where it is certain. An assignment inside a condition, loop,
-subshell, or background job, after a command that can fail, or as a prefix
-(`S=x $S`), a later `read`, `unset`, `eval`, `source`, or function, and a value
-with spaces or pattern characters leave the word dynamic, as do `$HOME/bin/x` and
-`$(which go)`. Brace expansion runs first, so `{git,clean,-fdx}` is `git clean`.
+subshell, or background job, after a command other than a literal `cd` that can
+fail, or as a prefix (`S=x $S`), a later `read`, `unset`, `eval`, `source`, or
+function, and a value with spaces or pattern characters leave the word dynamic, as
+does `$(which go)`. Brace expansion runs first, so `{git,clean,-fdx}` is
+`git clean`.
+
+A path keeps its last name even if its directory is unknown: `"$DIR/git" clean`,
+`$HOME/bin/git clean`, and `$S/git clean` are judged as `git clean`. Without quotes
+this needs a variable that holds one path: `HOME`, `PWD`, `TMPDIR`, and similar
+ones, or one that the command assigns only plain paths. A rule that names a path
+stays undecided for such a program and refuses it, and it never proves a success.
+A script file behind a shell may have an unknown directory as well.
 
 GNU
 Parallel's static command template is reparsed through the bounded shell
@@ -3990,8 +3998,9 @@ Ordinary literal
 arguments such as `echo git clean` never become executable-command matches.
 An unqualified rule executable matches the basename of an absolute executable
 path; explicitly path-qualified rules remain exact.
-Every dynamic `find` expression argument is treated as structurally unknown and
-fails closed, including dynamic paths or predicates before, inside, or after a
+A dynamic `find` argument is allowed where it cannot become an operator: a path in
+front of the expression, and the quoted operand of a test such as `-name`. Every
+other one is structurally unknown and fails closed, also inside or after a
 command-running action.
 During shell PreToolUse, a positive composite violation blocks only when the
 current command itself hits a direct `forbid_command`, so historical results

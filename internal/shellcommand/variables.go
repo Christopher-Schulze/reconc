@@ -13,6 +13,15 @@ import (
 // its use stays an unknown word.
 type variables struct {
 	scopes []variableScope
+	// directories holds the names whose every assignment is a plain path.
+	// Without a certain value such a name still cannot split into several words.
+	directories map[string]bool
+}
+
+// wordScope is what is known where a word stands.
+type wordScope struct {
+	values      map[string]string
+	directories map[string]bool
 }
 
 type variableScope struct {
@@ -20,22 +29,21 @@ type variableScope struct {
 	values     map[string]string
 }
 
-func (known variables) at(node syntax.Node) map[string]string {
-	if len(known.scopes) == 0 {
-		return nil
-	}
+func (known variables) at(node syntax.Node) wordScope {
+	found := wordScope{directories: known.directories}
 	offset := node.Pos().Offset()
 	for _, scope := range known.scopes {
 		if offset >= scope.start && offset < scope.end {
-			return scope.values
+			found.values = scope.values
+			break
 		}
 	}
-	return nil
+	return found
 }
 
 // literalVariables walks the outermost statements in order.
 func literalVariables(file *syntax.File) variables {
-	tracker := variableTracker{values: map[string]string{}}
+	tracker := variableTracker{variables: variables{directories: directoryVariables(file)}, values: map[string]string{}}
 	for _, statement := range file.Stmts {
 		tracker.list(statement)
 		if tracker.lost {
@@ -79,7 +87,7 @@ func (tracker *variableTracker) list(statement *syntax.Stmt) {
 			}
 			continue
 		}
-		certain = false
+		certain = certain && changesToLiteralDirectory(part)
 		if tracker.statement(part); tracker.lost {
 			return
 		}
@@ -87,6 +95,104 @@ func (tracker *variableTracker) list(statement *syntax.Stmt) {
 	for _, name := range doubtful {
 		delete(tracker.values, name)
 	}
+}
+
+// changesToLiteralDirectory reports `cd DIR`. If it failed, the command would do
+// its whole work in the wrong place, so what follows counts as reached.
+func changesToLiteralDirectory(statement *syntax.Stmt) bool {
+	call, isCall := statement.Cmd.(*syntax.CallExpr)
+	if !isCall || len(call.Args) != 2 || len(call.Assigns) > 0 || !plainStatement(statement) {
+		return false
+	}
+	name, static := staticWordParts(call.Args[0].Parts)
+	_, target := staticWordParts(call.Args[1].Parts)
+	return static && target && name == "cd"
+}
+
+// environmentDirectories are variables that hold one path by convention.
+var environmentDirectories = []string{"HOME", "PWD", "OLDPWD", "TMPDIR", "GOPATH", "GOBIN", "GOROOT", "CARGO_HOME", "VIRTUAL_ENV", "CLAUDE_PROJECT_DIR"}
+
+// directoryVariables looks at every assignment of a command, wherever it is.
+func directoryVariables(file *syntax.File) map[string]bool {
+	directories := map[string]bool{}
+	for _, name := range environmentDirectories {
+		directories[name] = true
+	}
+	other, hidden := map[string]bool{}, false
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch node := node.(type) {
+		case *syntax.Assign:
+			if node.Name == nil || node.Value == nil && node.Naked {
+				return true
+			}
+			if !node.Append && node.Index == nil && node.Array == nil && node.Value != nil && plainPath(node.Value.Parts, directories) {
+				directories[node.Name.Value] = true
+			} else {
+				other[node.Name.Value] = true
+			}
+		case *syntax.WordIter:
+			other[node.Name.Value] = true
+		case *syntax.CallExpr:
+			if len(node.Args) > 1 {
+				name, _ := staticWordParts(node.Args[0].Parts)
+				hidden = hidden || name == "eval"
+				if name == "read" || name == "printf" || name == "mapfile" || name == "readarray" || name == "getopts" {
+					for _, word := range node.Args[1:] {
+						text, _ := staticWordParts(word.Parts)
+						other[text] = true
+					}
+				}
+			}
+		}
+		return true
+	})
+	if hidden || other["IFS"] || directories["IFS"] {
+		// Words would split at other characters, or an assignment is not visible.
+		return nil
+	}
+	for name := range other {
+		delete(directories, name)
+	}
+	return directories
+}
+
+// plainPath reports a value that is one path without white space or patterns:
+// literal text, a directory variable, or the answer of a command that prints one.
+func plainPath(parts []syntax.WordPart, directories map[string]bool) bool {
+	for _, part := range parts {
+		switch part := part.(type) {
+		case *syntax.Lit:
+			if strings.ContainsAny(part.Value, " \t\r\n*?[]{}\\") {
+				return false
+			}
+		case *syntax.SglQuoted:
+			if part.Dollar || strings.ContainsAny(part.Value, " \t\r\n*?[]{}\\") {
+				return false
+			}
+		case *syntax.DblQuoted:
+			if !plainPath(part.Parts, directories) {
+				return false
+			}
+		case *syntax.ParamExp:
+			if !plainParameter(part) || !directories[part.Param.Value] {
+				return false
+			}
+		case *syntax.CmdSubst:
+			if len(part.Stmts) != 1 {
+				return false
+			}
+			call, isCall := part.Stmts[0].Cmd.(*syntax.CallExpr)
+			if !isCall || len(call.Args) == 0 {
+				return false
+			}
+			if name, static := staticWordParts(call.Args[0].Parts); !static || !slices.Contains([]string{"pwd", "mktemp", "dirname", "realpath"}, name) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return len(parts) > 0
 }
 
 func plainStatement(statement *syntax.Stmt) bool {
@@ -198,10 +304,55 @@ func (tracker *variableTracker) builtin(call *syntax.CallExpr) {
 
 // literalParameter returns the value of `$name` or `${name}`.
 func literalParameter(parameter *syntax.ParamExp, values map[string]string) (string, bool) {
-	if parameter.Param == nil || parameter.Flags != nil || parameter.Excl || parameter.Length || parameter.Width || parameter.IsSet || parameter.NestedParam != nil ||
-		parameter.Index != nil || len(parameter.Modifiers) > 0 || parameter.Slice != nil || parameter.Repl != nil || parameter.Names != 0 || parameter.Exp != nil {
+	if !plainParameter(parameter) {
 		return "", false
 	}
 	value, known := values[parameter.Param.Value]
 	return value, known
+}
+
+func plainParameter(parameter *syntax.ParamExp) bool {
+	return parameter.Param != nil && parameter.Flags == nil && !parameter.Excl && !parameter.Length && !parameter.Width && !parameter.IsSet && parameter.NestedParam == nil &&
+		parameter.Index == nil && len(parameter.Modifiers) == 0 && parameter.Slice == nil && parameter.Repl == nil && parameter.Names == 0 && parameter.Exp == nil
+}
+
+// unknownDirectory stands for the part of a program path that only the shell
+// knows. The name of the program behind it is certain.
+const unknownDirectory = "$DIRECTORY/"
+
+// pathShape describes a dynamic word: whether it stays one word, whether it is a
+// path, and the certain name at the end of that path.
+func pathShape(word *syntax.Word, directories map[string]bool) (single, isPath bool, name string) {
+	tail, dynamic := "", false
+	single = true
+	var walk func(parts []syntax.WordPart, quoted bool)
+	walk = func(parts []syntax.WordPart, quoted bool) {
+		for _, part := range parts {
+			switch part := part.(type) {
+			case *syntax.Lit:
+				text := unescapeShellLiteral(part.Value, quoted)
+				single = single && (quoted || !strings.ContainsAny(part.Value, "*?["))
+				tail += text
+			case *syntax.SglQuoted:
+				tail += part.Value
+			case *syntax.DblQuoted:
+				walk(part.Parts, true)
+			case *syntax.ParamExp:
+				single = single && plainParameter(part) && (quoted && part.Param.Value != "@" || directories[part.Param.Value])
+				isPath = isPath || plainParameter(part) && directories[part.Param.Value]
+				tail, dynamic = "", true
+			default:
+				single, tail, dynamic = single && quoted, "", true
+			}
+		}
+	}
+	walk(word.Parts, false)
+	slash := strings.LastIndexByte(tail, '/')
+	if !single || !dynamic {
+		return single, false, ""
+	}
+	if slash >= 0 {
+		return true, true, tail[slash+1:]
+	}
+	return true, isPath && tail == "", ""
 }

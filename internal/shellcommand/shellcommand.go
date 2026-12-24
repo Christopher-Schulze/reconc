@@ -180,6 +180,11 @@ func matchInvocation(invocation, target Invocation, prefix, foldExecutable, gitS
 	if len(invocation.DynamicWords) > 0 && invocation.DynamicWords[0] {
 		return false, true
 	}
+	// The same name in an unknown directory may or may not be the expected
+	// program. It never proves a success and never escapes a rule with a path.
+	if name, unknown := strings.CutPrefix(invocation.Words[0], unknownDirectory); unknown && (!foldExecutable || strings.Contains(target.Words[0], "/")) {
+		return false, equalCommandWord(name, baseName(target.Words[0]), foldExecutable)
+	}
 	// The executable is compared once; every later word is literal.
 	if !executableWordMatches(invocation.Words[0], target.Words[0], foldExecutable) && invocation.Words[0] != target.Words[0] {
 		return false, false
@@ -577,6 +582,10 @@ type commandWord struct {
 	// glob is true when unquoted pattern characters let the shell put file
 	// names in place of the word.
 	glob bool
+	// For a dynamic word: single is true if it cannot split, path if it is a
+	// path, and program is the certain name at the end of that path.
+	single, path bool
+	program      string
 }
 
 func shellNestingNode(node syntax.Node) bool {
@@ -588,18 +597,22 @@ func shellNestingNode(node syntax.Node) bool {
 	}
 }
 
-// commandWords resolves the words of one command. values holds the variables
-// whose value is certain at this place.
-func commandWords(words []*syntax.Word, values map[string]string) []commandWord {
+// commandWords resolves the words of one command with what is known at its
+// place.
+func commandWords(words []*syntax.Word, scope wordScope) []commandWord {
 	result := make([]commandWord, 0, len(words))
 	for _, word := range words {
 		expanded, bounded := braceWords(word)
 		for _, word := range expanded {
-			value, static := staticWordPartsIn(word.Parts, false, values)
-			if static = static && bounded; !static {
-				value = renderedWord(word)
+			value, static := staticWordPartsIn(word.Parts, false, scope.values)
+			resolved := commandWord{value: value, glob: hasPattern(word.Parts)}
+			if !static || !bounded {
+				resolved.value, resolved.dynamic = renderedWord(word), true
+				if bounded {
+					resolved.single, resolved.path, resolved.program = pathShape(word, scope.directories)
+				}
 			}
-			result = append(result, commandWord{value: value, dynamic: !static, glob: hasPattern(word.Parts)})
+			result = append(result, resolved)
 		}
 	}
 	return result
@@ -861,6 +874,10 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 	wrapped := false
 	last := -1
 	for index < len(words) {
+		if words[index].dynamic && words[index].program != "" {
+			words = slices.Clone(words)
+			words[index] = commandWord{value: unknownDirectory + words[index].program}
+		}
 		if words[index].dynamic || words[index].glob {
 			return nil, wrapped, false
 		}
@@ -1030,8 +1047,9 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 			return words[index:], wrapped, true
 		}
 	}
-	if last >= 0 && (baseName(words[last].value) == "env" || words[last].value == "exec" && last == len(words)-1) {
-		// `exec >log` only moves the output of the shell itself.
+	if last >= 0 && (baseName(words[last].value) == "env" || last == len(words)-1 && slices.Contains([]string{"exec", "arch", "caffeinate"}, words[last].value)) {
+		// `exec >log` only moves the output of the shell itself, and `arch`
+		// prints the architecture.
 		return words[last:], last > 0, true
 	}
 	return nil, wrapped, true
@@ -1276,7 +1294,7 @@ func skipTimeOptions(words []commandWord, index int) (int, bool) {
 			index += 2
 			continue
 		}
-		if strings.HasPrefix(word, "--output=") || strings.HasPrefix(word, "--format=") || word == "-a" || word == "--append" || word == "-p" || word == "--portability" || word == "-v" || word == "--verbose" || word == "-q" || word == "--quiet" {
+		if strings.HasPrefix(word, "--output=") || strings.HasPrefix(word, "--format=") || word == "-a" || word == "--append" || word == "-p" || word == "--portability" || word == "-l" || word == "-h" || word == "-lp" || word == "-v" || word == "--verbose" || word == "-q" || word == "--quiet" {
 			index++
 			continue
 		}
@@ -1334,7 +1352,7 @@ func shellCommandArgument(words []commandWord) (string, bool) {
 		return "", false
 	case index >= len(words):
 		return "", !isCommand
-	case words[index].dynamic:
+	case isCommand && words[index].dynamic:
 		return "", false
 	case isCommand:
 		return words[index].value, true
@@ -1346,8 +1364,9 @@ func skipShellOptions(words []commandWord) (index int, isCommand, known bool) {
 	for index < len(words) {
 		word := words[index]
 		if word.dynamic {
-			// After -c it is the program text, before it perhaps an option.
-			return index, isCommand, isCommand
+			// After -c it is the program text. Before it a path is the script
+			// file, and any other word perhaps an option.
+			return index, isCommand, isCommand || word.path
 		}
 		switch text := word.value; {
 		case text == "--" || text == "-":
@@ -1426,6 +1445,10 @@ func shellInput(file *syntax.File) map[*syntax.CallExpr]string {
 	return bodies
 }
 
+// findOperandTests are the tests of find that take exactly one operand.
+var findOperandTests = []string{"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex", "-newer", "-anewer", "-cnewer", "-samefile",
+	"-maxdepth", "-mindepth", "-mtime", "-mmin", "-size", "-type", "-user", "-group", "-perm"}
+
 func launcherCommands(words []commandWord) ([][]commandWord, bool) {
 	if len(words) == 0 {
 		return nil, true
@@ -1434,15 +1457,17 @@ func launcherCommands(words []commandWord) ([][]commandWord, bool) {
 	case "find":
 		var commands [][]commandWord
 		complete := true
+		expression := false
 		for index := 1; index < len(words); index++ {
 			if words[index].dynamic {
 				// A dynamic find argument can become a path, predicate,
-				// expression operator, or launcher at runtime. Without
-				// evaluating shell expansion, the expression structure is not
-				// enumerable, so do not claim complete command discovery.
-				complete = false
+				// expression operator, or launcher at runtime. Only a path in
+				// front of the expression and the one operand of a test cannot.
+				operand := slices.Contains(findOperandTests, words[index-1].value) && words[index].single
+				complete = complete && (operand || !expression && words[index].path)
 				continue
 			}
+			expression = expression || strings.HasPrefix(words[index].value, "-") || words[index].value == "(" || words[index].value == "!"
 			if words[index].value != "-exec" && words[index].value != "-execdir" && words[index].value != "-ok" && words[index].value != "-okdir" {
 				continue
 			}

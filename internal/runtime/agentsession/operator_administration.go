@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -253,7 +254,7 @@ func operatorOnlyCommandReason(command string) string {
 			continue
 		}
 		command, commandIndex := nextOperand(words, 1)
-		if wordIsDynamic(invocation, commandIndex) {
+		if wordIsDynamic(invocation, commandIndex) && slices.ContainsFunc(words, func(word string) bool { return operatorOnlyHookSubcommands[word] }) {
 			return operatorOnlyMessage("reconc with a dynamic subcommand")
 		}
 		if command != "hook" {

@@ -86,7 +86,7 @@ func collectWriteTargets(state *parserState, command string, depth int, targets 
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch typed := node.(type) {
 		case *syntax.Redirect:
-			collectRedirectTarget(typed, known.at(typed), targets)
+			collectRedirectTarget(typed, known.at(typed).values, targets)
 		case *syntax.CallExpr:
 			if len(typed.Args) > 0 {
 				for _, launched := range collect(commandWords(typed.Args, known.at(typed)), bodies[typed], true) {
