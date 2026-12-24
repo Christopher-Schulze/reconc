@@ -50,7 +50,7 @@ func runLiveHookVerification(options hookVerifyOptions, surfaces []hooks.Verific
 		return writeLiveHookVerificationResult(result, false, options.jsonOutput, stdout)
 	}
 	if len(liveHookHostCandidates(options.host, options.surface)) > 0 {
-		identityContext, identityCancel := context.WithTimeout(ctx, 15*time.Second)
+		identityContext, identityCancel := context.WithTimeout(ctx, hookVerificationStepLimit)
 		host, identityErr := discoverLiveHookHost(identityContext, options.host, options.surface)
 		identityCancel()
 		result.Host, result.HostAvailable = host, boolPointer(identityErr == nil)

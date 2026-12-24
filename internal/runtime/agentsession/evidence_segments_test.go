@@ -368,7 +368,7 @@ func TestEvidenceSegmentAggregateBudgetPersistsCapacityTaint(t *testing.T) {
 func TestEvidenceMergerIgnoresEpochsWithoutWritePaths(t *testing.T) {
 	state := emptyState("/repo", "merge-epochs")
 	merger := newEvidenceMerger(&state)
-	if err := merger.merge(nil, []string{"a.go"}, map[string]uint64{"a.go": 3, "ghost.go": 9}, nil, nil, nil); err != nil {
+	if err := merger.merge(nil, []string{"a.go"}, map[string]uint64{"a.go": 3, "ghost.go": 9}, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, exists := state.WriteEpochs["ghost.go"]; exists {
@@ -424,7 +424,7 @@ func writeEvidenceChainFixtureWith(t testing.TB, repo, sessionID string, count i
 		segment.SessionID = sessionID
 		segment.Index = uint64(index)
 		segment.PreviousDigest = previous
-		if err := validateEvidenceSegmentShape(segment); err != nil {
+		if err := validateEvidenceSegmentShape(&segment); err != nil {
 			t.Fatalf("fixture segment %d shape: %v", index, err)
 		}
 		segment.Digest, err = evidenceSegmentDigest(segment)

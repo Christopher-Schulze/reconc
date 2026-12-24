@@ -461,8 +461,6 @@ var platformRegistry = []platformDefinition{
 	},
 }
 
-var runtimeRouteIndex = buildRuntimeRouteIndex()
-
 func capability(event Event, native string, support SupportMode, errors, timeouts FailurePolicy, timeoutSeconds int, runtimeEvents ...string) Capability {
 	bindings := make([]NativeBinding, 0, len(runtimeEvents))
 	if len(runtimeEvents) == 0 && native != "" {
@@ -710,8 +708,8 @@ func BootstrapKinds() []string {
 // Reconc runtime event, the shortest one when several hosts share the event.
 func RuntimeEventTimeout(event string) (time.Duration, bool) {
 	shortest := 0
-	for _, platform := range Platforms() {
-		for _, capability := range platform.Capabilities {
+	for _, definition := range platformRegistry {
+		for _, capability := range definition.Capabilities {
 			for _, binding := range capability.Bindings {
 				if binding.RuntimeEvent == event && capability.TimeoutSeconds > 0 &&
 					(shortest == 0 || capability.TimeoutSeconds < shortest) {
@@ -838,36 +836,26 @@ type RuntimeRoute struct {
 }
 
 // RuntimeEvent resolves a generated runtime route back to its platform-neutral
-// event without cloning the full platform registry entry.
+// event. It reads the registry in place: a hook process looks up one event and
+// would build an index of every route for it.
 func RuntimeEvent(name string) (RuntimeRoute, bool) {
-	route, ok := runtimeRouteIndex[name]
-	return route, ok
-}
-
-func buildRuntimeRouteIndex() map[string]RuntimeRoute {
-	count := 0
-	for _, definition := range platformRegistry {
-		for _, capability := range definition.Capabilities {
-			for _, binding := range capability.Bindings {
-				if binding.RuntimeEvent != "" {
-					count++
-				}
-			}
-		}
+	if name == "" {
+		return RuntimeRoute{}, false
 	}
-	index := make(map[string]RuntimeRoute, count)
-	for _, definition := range platformRegistry {
-		for _, capability := range definition.Capabilities {
+	for index := range platformRegistry {
+		definition := &platformRegistry[index]
+		for capabilityIndex := range definition.Capabilities {
+			capability := &definition.Capabilities[capabilityIndex]
 			for _, binding := range capability.Bindings {
-				if binding.RuntimeEvent != "" {
-					route := runtimeRoute(definition.Kind, capability)
+				if binding.RuntimeEvent == name {
+					route := runtimeRoute(definition.Kind, *capability)
 					route.NativeEvent = binding.NativeEvent
-					index[binding.RuntimeEvent] = route
+					return route, true
 				}
 			}
 		}
 	}
-	return index
+	return RuntimeRoute{}, false
 }
 
 func runtimeRoute(kind string, capability Capability) RuntimeRoute {

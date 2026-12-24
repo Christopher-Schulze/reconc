@@ -225,13 +225,14 @@ func normalizedStrings(values []string, maxItems, maxBytes, maxItemBytes int) bo
 }
 
 func normalizedCommandResults(results []CommandResult, encodedBytes int64) bool {
-	retainedBytes, ok := normalizedCommandResultBytes(results)
+	retainedBytes, ok := normalizedCommandResultBytes(results, nil)
 	return ok && encodedBytes == retainedBytes
 }
 
 // normalizedCommandResultBytes returns the encoded size of results, or false
-// when normalizing them could change one.
-func normalizedCommandResultBytes(results []CommandResult) (int64, bool) {
+// when normalizing them could change one. sizes, when it has an element per
+// result, receives the size of each.
+func normalizedCommandResultBytes(results []CommandResult, sizes []int) (int64, bool) {
 	if results == nil || len(results) > maxCommandResultItems {
 		return 0, false
 	}
@@ -239,27 +240,41 @@ func normalizedCommandResultBytes(results []CommandResult) (int64, bool) {
 	if len(results) > 0 {
 		seen = make(map[commandResultKey]struct{}, len(results))
 	}
-	retainedBytes := int64(0)
-	for _, result := range results {
+	// The size json.Marshal would produce, without keeping each encoding.
+	var encoded encodedByteCounter
+	encoder := json.NewEncoder(&encoded)
+	for index := range results {
+		result := &results[index]
 		if result.Command == "" || strings.TrimSpace(result.Command) != result.Command || len(result.Command) > maxCommandBytes ||
 			len(result.Error) > maxResultErrorBytes || len(result.ToolUseID) > maxToolUseIDBytes {
 			return 0, false
 		}
-		key := commandResultIdentity(result)
+		key := commandResultIdentity(*result)
 		if _, duplicate := seen[key]; duplicate {
 			return 0, false
 		}
 		seen[key] = struct{}{}
-		encoded, err := json.Marshal(result)
-		if err != nil {
+		before := encoded
+		if err := encoder.Encode(result); err != nil {
 			return 0, false
 		}
-		retainedBytes += int64(len(encoded))
-		if retainedBytes > maxCommandResultBytes {
+		encoded-- // the newline Encode adds
+		if index < len(sizes) {
+			sizes[index] = int(encoded - before)
+		}
+		if encoded > maxCommandResultBytes {
 			return 0, false
 		}
 	}
-	return retainedBytes, true
+	return int64(encoded), true
+}
+
+// encodedByteCounter is a writer that only counts.
+type encodedByteCounter int64
+
+func (count *encodedByteCounter) Write(data []byte) (int, error) {
+	*count += encodedByteCounter(len(data))
+	return len(data), nil
 }
 
 func normalizedPendingToolCalls(calls map[string]PendingToolCall) bool {

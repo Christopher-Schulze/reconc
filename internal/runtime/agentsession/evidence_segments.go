@@ -48,6 +48,9 @@ type evidenceSegment struct {
 	CommandResults []CommandResult   `json:"command_results"`
 	MaterialEvents uint64            `json:"material_events,omitempty"`
 	Digest         string            `json:"digest"`
+	// resultSizes holds the encoded size of each command result that
+	// validation measured, or nothing.
+	resultSizes []int
 }
 
 type verifiedEvidenceSegment struct {
@@ -456,7 +459,7 @@ func mergedSessionEvidence(
 			})
 		}
 		if err := merger.merge(segment.ReadPaths, segment.WritePaths, segment.WriteEpochs,
-			segment.Commands, segment.Claims, segment.CommandResults); err != nil {
+			segment.Commands, segment.Claims, segment.CommandResults, segment.resultSizes); err != nil {
 			return SessionState{}, evidenceCapacityFailure(cache, repoRoot, state, err)
 		}
 		previousDigest = segment.Digest
@@ -472,7 +475,7 @@ func mergedSessionEvidence(
 		return SessionState{}, evidenceLoadFailure(cache, repoRoot, state,
 			errors.New("evidence segment identity changed during complete-chain load"))
 	}
-	if cacheable {
+	if cacheable && (cache != nil || captured != nil) {
 		prefixSnapshot := snapshotEvidence(complete)
 		prefix := verifiedEvidencePrefix{
 			base: base, count: state.EvidenceSegmentCount, head: state.EvidenceSegmentDigest,
@@ -486,7 +489,7 @@ func mergedSessionEvidence(
 		cache.dropVerifiedEvidencePrefix(repoRoot, state.SessionID)
 	}
 	if err := merger.merge(state.ReadPaths, state.WritePaths, state.WriteEpochs,
-		state.Commands, state.Claims, state.CommandResults); err != nil {
+		state.Commands, state.Claims, state.CommandResults, nil); err != nil {
 		return SessionState{}, evidenceCapacityFailure(cache, repoRoot, state, err)
 	}
 	return complete, nil
@@ -634,7 +637,7 @@ func decodeEvidenceSegment(repoRoot, sessionID string, index uint64, body []byte
 		segment.SessionID != sessionID || segment.Index != index {
 		return evidenceSegment{}, &evidenceIntegrityError{cause: fmt.Errorf("evidence segment %d identity mismatch", index)}
 	}
-	if err := validateEvidenceSegmentShape(segment); err != nil {
+	if err := validateEvidenceSegmentShape(&segment); err != nil {
 		return evidenceSegment{}, &evidenceIntegrityError{cause: fmt.Errorf("evidence segment %d shape mismatch: %w", index, err)}
 	}
 	if storedEvidenceSegmentDigestHolds(body, segment.Digest) {
@@ -650,7 +653,7 @@ func decodeEvidenceSegment(repoRoot, sessionID string, index uint64, body []byte
 	return segment, nil
 }
 
-func validateEvidenceSegmentShape(segment evidenceSegment) error {
+func validateEvidenceSegmentShape(segment *evidenceSegment) error {
 	if segment.ReadPaths == nil || segment.WritePaths == nil || segment.Commands == nil ||
 		segment.Claims == nil || segment.CommandResults == nil {
 		return errors.New("evidence collections must be arrays")
@@ -660,8 +663,10 @@ func validateEvidenceSegmentShape(segment evidenceSegment) error {
 		EvidenceEpoch: segment.EvidenceEpoch, Commands: segment.Commands, Claims: segment.Claims,
 		CommandResults: segment.CommandResults,
 	}
-	if evidenceSegmentCollectionsNormalized(state) {
-		return validateEvidenceSegmentOutcomes(segment)
+	sizes := make([]int, len(segment.CommandResults))
+	if evidenceSegmentCollectionsNormalized(state, sizes) {
+		segment.resultSizes = sizes
+		return validateEvidenceSegmentOutcomes(*segment)
 	}
 	normalized := normalizeSessionState(state)
 	if normalized.EvidenceOverflow || !reflect.DeepEqual(normalized.ReadPaths, segment.ReadPaths) ||
@@ -672,14 +677,15 @@ func validateEvidenceSegmentShape(segment evidenceSegment) error {
 		!equalWriteEpochs(normalized.WriteEpochs, segment.WriteEpochs) {
 		return errors.New("evidence collections are not canonical and bounded")
 	}
-	return validateEvidenceSegmentOutcomes(segment)
+	return validateEvidenceSegmentOutcomes(*segment)
 }
 
 // evidenceSegmentCollectionsNormalized reports whether normalizing the
 // segment's collections would change nothing. A segment stores neither the
-// derived result byte count nor approval identities.
-func evidenceSegmentCollectionsNormalized(state SessionState) bool {
-	if _, ok := normalizedCommandResultBytes(state.CommandResults); !ok {
+// derived result byte count nor approval identities. sizes receives the encoded
+// size of each command result.
+func evidenceSegmentCollectionsNormalized(state SessionState, sizes []int) bool {
+	if _, ok := normalizedCommandResultBytes(state.CommandResults, sizes); !ok {
 		return false
 	}
 	state.ConsumedApprovalIdentities = []string{}
@@ -775,6 +781,7 @@ func (m *evidenceMerger) merge(
 	writeEpochs map[string]uint64,
 	commands, claims []string,
 	results []CommandResult,
+	resultSizes []int,
 ) error {
 	if !m.appendStrings(&m.state.ReadPaths, reads, m.reads) ||
 		!m.appendStrings(&m.state.WritePaths, writes, m.writes) {
@@ -799,7 +806,8 @@ func (m *evidenceMerger) merge(
 		!m.appendStrings(&m.state.Claims, claims, m.claims) {
 		return fmt.Errorf("complete evidence exceeds %d merged bytes", maxCompleteEvidenceBytes)
 	}
-	for _, result := range results {
+	m.state.CommandResults = slices.Grow(m.state.CommandResults, len(results))
+	for index, result := range results {
 		key := commandResultIdentity(result)
 		if _, found := m.results[key]; found {
 			repeated := slices.IndexFunc(m.state.CommandResults, func(current CommandResult) bool {
@@ -808,7 +816,12 @@ func (m *evidenceMerger) merge(
 			m.state.CommandResults = moveResultToEnd(m.state.CommandResults, repeated)
 			continue
 		}
-		encodedBytes := commandResultEncodedBytes(result)
+		encodedBytes := 0
+		if index < len(resultSizes) {
+			encodedBytes = resultSizes[index]
+		} else {
+			encodedBytes = commandResultEncodedBytes(result)
+		}
 		resultBytes := encodedBytes + mergedResultOverheadBytes
 		if encodedBytes <= 0 || m.retainedBytes+resultBytes > maxCompleteEvidenceBytes {
 			return fmt.Errorf("complete evidence exceeds %d merged bytes", maxCompleteEvidenceBytes)

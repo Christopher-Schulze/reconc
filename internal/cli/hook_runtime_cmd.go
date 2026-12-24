@@ -123,6 +123,11 @@ func runKimiCodeRuntime(args []string, stdout, stderr io.Writer) error {
 // runHookRuntime is the single enforcement point for those contracts.
 func runHookRuntime(args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 {
+		if isObservationOnlyHookEvent(args[0]) {
+			// A process cannot raise its priority again. Only one that ends with
+			// this event may lower it; a resident worker decides later calls too.
+			lowerObservationHookPriorityBestEffort()
+		}
 		defer beginHookRequestBudget(args[0])()
 	}
 	return runHookRuntimeWithInput(args, os.Stdin, stdout, stderr)
@@ -208,9 +213,6 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 	defer func() {
 		timing.finish(exitCode)
 	}()
-	if isObservationOnlyHookEvent(event) {
-		lowerObservationHookPriorityBestEffort()
-	}
 
 	payload, err := agentsession.ReadPayload(input)
 	if err != nil {

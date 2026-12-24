@@ -123,7 +123,7 @@ func TestObserveSessionStateChecksCanonicalUUIDPath(t *testing.T) {
 	if err := os.WriteFile(canonical, []byte("{broken\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := observeSessionStateResolved(state.RepoRoot, sessionID); err == nil {
+	if _, err := observeSessionStateResolved(state.RepoRoot, sessionID); err == nil {
 		t.Fatal("passive observation skipped malformed canonical UUID state")
 	}
 }

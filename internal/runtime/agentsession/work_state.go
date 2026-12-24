@@ -343,9 +343,16 @@ func observeCommandStart(root string, payload *HookPayload, evaluator *runtime.E
 	if payload == nil || !payload.IsCommandTool() || payload.SessionID == "" {
 		return
 	}
-	compiled, _, err := evaluator.CurrentCompiledPolicyEvaluator(root)
+	// The evaluation that admitted the command has just validated the plan.
+	compiled, loaded := evaluator.LoadedCompiledPolicyEvaluator(root)
+	if !loaded {
+		var err error
+		if compiled, _, err = evaluator.CurrentCompiledPolicyEvaluator(root); err != nil {
+			return
+		}
+	}
 	located := startedCommand(root, payload)
-	if err != nil || !compiled.ExpectsCommandSuccess(root, located) {
+	if !compiled.ExpectsCommandSuccess(root, located) {
 		return
 	}
 	epoch := uint64(0)

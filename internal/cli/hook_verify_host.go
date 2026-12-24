@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
+	"sync"
 
 	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/hooks"
@@ -57,13 +57,15 @@ func liveHookHostCandidates(kind, surface string) []string {
 	return nil
 }
 
-var liveHookVersionPatterns = map[string]*regexp.Regexp{
-	hooks.KindCodex:    regexp.MustCompile(`^codex-cli [0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`),
-	hooks.KindDevinCLI: regexp.MustCompile(`^devin [0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?(?: \([a-f0-9]+\))?$`),
-	hooks.KindOMP:      regexp.MustCompile(`^omp/[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`),
-	hooks.KindCursor:   regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[a-f0-9]+$`),
-	hooks.KindDSH:      regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`),
-}
+var liveHookVersionPatterns = sync.OnceValue(func() map[string]*regexp.Regexp {
+	return map[string]*regexp.Regexp{
+		hooks.KindCodex:    regexp.MustCompile(`^codex-cli [0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`),
+		hooks.KindDevinCLI: regexp.MustCompile(`^devin [0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?(?: \([a-f0-9]+\))?$`),
+		hooks.KindOMP:      regexp.MustCompile(`^omp/[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`),
+		hooks.KindCursor:   regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[a-f0-9]+$`),
+		hooks.KindDSH:      regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`),
+	}
+})
 
 func discoverLiveHookHost(ctx context.Context, kind, surface string) (*liveHookHostIdentity, error) {
 	candidates := liveHookHostCandidates(kind, surface)
@@ -107,7 +109,7 @@ func inspectLiveHookHost(ctx context.Context, kind, surface, path string) (*live
 	if len(version) == 0 || len(version) > 256 || strings.ContainsAny(version, "\n\r\x00\x1b") {
 		return nil, fmt.Errorf("host version output is outside its contract")
 	}
-	pattern, known := liveHookVersionPatterns[kind]
+	pattern, known := liveHookVersionPatterns()[kind]
 	if kind == hooks.KindCursor && surface != string(hooks.HostSurfaceCursorCLIInteractive) && surface != string(hooks.HostSurfaceCursorCLIPrint) {
 		known = false
 	}
@@ -136,7 +138,7 @@ func inspectLiveHookHost(ctx context.Context, kind, surface, path string) (*live
 }
 
 func readLiveHookHostMetadata(ctx context.Context, executable, flag string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, hookVerificationStepLimit)
 	defer cancel()
 	command := exec.CommandContext(ctx, executable, flag)
 	configureHookVerificationProcess(command)

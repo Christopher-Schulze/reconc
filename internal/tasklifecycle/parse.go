@@ -124,6 +124,10 @@ func taskBoardIdentity(root string) string {
 	if err != nil {
 		return "config:" + err.Error()
 	}
+	return taskBoardIdentityWith(root, cfg)
+}
+
+func taskBoardIdentityWith(root string, cfg Config) string {
 	if !cfg.Enabled {
 		return "disabled"
 	}

@@ -49,11 +49,35 @@ func InspectRunState(repoRoot string) (RunState, error) {
 // InspectRunStateResolved reads the compact run snapshot from an already
 // canonical repository root.
 func InspectRunStateResolved(root string) (RunState, error) {
+	_, state, err := InspectRunSnapshotResolved(root)
+	return state, err
+}
+
+// InspectRunSnapshotResolved returns the run snapshot together with the
+// configuration it was read with, so a caller that needs both does not load
+// .reconc.yml once more.
+func InspectRunSnapshotResolved(root string) (Config, RunState, error) {
+	cfg, err := LoadConfig(root)
+	for attempt := 1; err != nil && attempt < maxConcurrentReadAttempts && taskBoardIdentity(root) != "config:"+err.Error(); attempt++ {
+		// The configuration changed while it was read.
+		cfg, err = LoadConfig(root)
+	}
+	if err != nil {
+		return Config{}, RunState{}, err
+	}
+	state, err := inspectRunState(root, cfg)
+	return cfg, state, err
+}
+
+func inspectRunState(root string, cfg Config) (RunState, error) {
 	for attempt := 1; ; attempt++ {
-		before := taskBoardIdentity(root)
-		state, ok, err := inspectActiveSectionsRunState(root)
+		before := taskBoardIdentityWith(root, cfg)
+		state, ok, err := inspectActiveSectionsRunState(root, cfg)
 		transient, retry := transientTaskReadFailure(root, err, before)
 		if retry && attempt < maxConcurrentReadAttempts {
+			if current, loadErr := LoadConfig(root); loadErr == nil {
+				cfg = current
+			}
 			continue
 		}
 		if retry {
@@ -129,10 +153,9 @@ func RunStateFromBoard(board *Board) RunState {
 // detail. Queue or terminal states fall back to the complete parser. This
 // keeps the common Stop path independent of archived history size without
 // weakening mutation and terminal validation.
-func inspectActiveSectionsRunState(root string) (RunState, bool, error) {
-	cfg, err := LoadConfig(root)
-	if err != nil || !cfg.Enabled {
-		return RunState{}, false, err
+func inspectActiveSectionsRunState(root string, cfg Config) (RunState, bool, error) {
+	if !cfg.Enabled {
+		return RunState{Disposition: RunAbsent}, true, nil
 	}
 	if cfg.Profile != ProfileAuto && cfg.Profile != ProfileSections {
 		return RunState{}, false, nil
@@ -162,7 +185,9 @@ func inspectActiveSectionsRunState(root string) (RunState, bool, error) {
 	}
 	overview, err := captureTaskFileSnapshot(overviewPath, true)
 	if errors.Is(err, os.ErrNotExist) {
-		return RunState{}, false, nil
+		// Without a configured overview there is no board to read; the complete
+		// parser reports a configured one that is missing.
+		return RunState{Disposition: RunAbsent}, !cfg.Configured, nil
 	}
 	if err != nil {
 		return RunState{}, false, fmt.Errorf("read %s: %w", cfg.OverviewPath, err)

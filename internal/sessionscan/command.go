@@ -4,6 +4,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"reconc.dev/reconc/internal/shellcommand"
 )
@@ -35,7 +36,7 @@ var inert = wordSet(`ls cat bat head tail less more wc stat file du df tree find
 	brew apt apt-get launchctl systemctl osascript screencapture ffmpeg ffprobe magick convert identify sips silphscope graphify`)
 
 // inertSubcommands name the harmless uses of tools that can also write.
-var inertSubcommands = map[string]map[string]bool{
+var inertSubcommands = map[string]func() map[string]bool{
 	"git": wordSet(`status log diff show branch add commit push fetch remote rev-parse rev-list ls-files ls-tree blame tag describe config
 		cat-file check-ignore shortlog reflog grep for-each-ref symbolic-ref hash-object init merge-base name-rev count-objects archive bundle`),
 	"go":      wordSet(`build vet list version env tool doc install clean mod work telemetry`),
@@ -54,12 +55,15 @@ var writers = wordSet(`cp mv rm ln install rsync unzip tar gunzip patch gofmt go
 	sed perl swiftformat clang-format dos2unix python python3 node deno ruby php curl wget git go cargo npm pnpm yarn bun npx bunx pip pip3 uv poetry
 	tsc next vite webpack rollup esbuild hugo terraform docker kubectl rustup mypy pyright staticcheck golangci-lint shellcheck`)
 
-func wordSet(text string) map[string]bool {
-	set := map[string]bool{}
-	for word := range strings.FieldsSeq(text) {
-		set[word] = true
-	}
-	return set
+// wordSet builds a set on first use, because only a scan needs it.
+func wordSet(text string) func() map[string]bool {
+	return sync.OnceValue(func() map[string]bool {
+		set := map[string]bool{}
+		for word := range strings.FieldsSeq(text) {
+			set[word] = true
+		}
+		return set
+	})
 }
 
 var (
@@ -125,7 +129,7 @@ func scriptEffect(words []string, command string) (mayChange, mayTest bool) {
 	if name == "ssh" {
 		return false, testLike().MatchString(command)
 	}
-	if inert[name] {
+	if inert()[name] {
 		return false, false
 	}
 	argument := ""
@@ -137,7 +141,7 @@ func scriptEffect(words []string, command string) (mayChange, mayTest bool) {
 			index++
 		}
 	}
-	if inertSubcommands[name][argument] {
+	if subcommands, known := inertSubcommands[name]; known && subcommands()[argument] {
 		return false, false
 	}
 	switch name {
@@ -164,7 +168,7 @@ func scriptEffect(words []string, command string) (mayChange, mayTest bool) {
 	case "npm", "pnpm", "yarn", "bun", "npx", "bunx", "make", "just", "task":
 		return !checkTarget().MatchString(argument), testLike().MatchString(strings.Join(words, " ")) || name == "make" && len(words) == 1
 	}
-	if writers[name] {
+	if writers()[name] {
 		return true, false
 	}
 	return true, true

@@ -141,15 +141,7 @@ func (builder *turnBuilder) evidence() Evidence {
 	return EvidenceNotRun
 }
 
-var sourceExtensions = sourceExtensionSet()
-
-func sourceExtensionSet() map[string]bool {
-	set := map[string]bool{}
-	for extension := range strings.FieldsSeq(sourceExtensionList) {
-		set[extension] = true
-	}
-	return set
-}
+var sourceExtensions = wordSet(sourceExtensionList)
 
 const sourceExtensionList = `.go .py .pyi .js .jsx .mjs .cjs .ts .tsx .mts .cts .vue .svelte .astro .rs .java .kt .kts .scala
 		.groovy .c .h .cc .cpp .cxx .hpp .hh .m .mm .swift .rb .php .cs .fs .vb .ex .exs .erl .hs .ml .clj .lua .pl .pm .r .jl .dart .zig .nim
@@ -172,7 +164,7 @@ func (work *workspace) enter(directory string) {
 // source reports whether a changed path is a source file of the project.
 func (work *workspace) source(changed string) bool {
 	changed = strings.ReplaceAll(changed, `\`, "/")
-	if !sourceExtensions[strings.ToLower(path.Ext(changed))] {
+	if !sourceExtensions()[strings.ToLower(path.Ext(changed))] {
 		return false
 	}
 	if !path.IsAbs(changed) && !(len(changed) > 2 && changed[1] == ':') {

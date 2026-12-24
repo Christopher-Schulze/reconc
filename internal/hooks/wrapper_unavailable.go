@@ -31,7 +31,8 @@ func shellUnavailable() string {
 	var stops, prompts, messages []string
 	decisions := map[string][]string{}
 	var exitCode []string
-	for name, route := range runtimeRouteIndex {
+	for _, name := range RuntimeEvents() {
+		route, _ := RuntimeEvent(name)
 		if route.ErrorPolicy != FailureBlock {
 			if hostShowsSystemMessage(route) {
 				messages = append(messages, name)

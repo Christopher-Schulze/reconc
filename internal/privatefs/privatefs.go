@@ -211,7 +211,29 @@ func OpenExistingPrivateFile(path string) (*os.File, error) {
 // WritePrivateIfChanged uses the descriptor-safe atomic publisher, then
 // verifies the resulting private file through an opened descriptor.
 func WritePrivateIfChanged(path string, data []byte, mode os.FileMode) (atomicfile.PublicationResult, error) {
-	result, err := atomicfile.WritePrivateIfChanged(path, data, mode)
+	return verifiedPublication(path, data, mode, atomicfile.WritePrivateIfChanged)
+}
+
+// WritePrivateOrderedIfChanged is WritePrivateIfChanged with the ordered syncs
+// of atomicfile.WritePrivateOrderedIfChanged.
+func WritePrivateOrderedIfChanged(path string, data []byte, mode os.FileMode) (atomicfile.PublicationResult, error) {
+	return verifiedPublication(path, data, mode, atomicfile.WritePrivateOrderedIfChanged)
+}
+
+// WritePrivateCacheIfChanged is WritePrivateIfChanged without syncs, for a
+// record whose loss on power failure costs nothing; see
+// atomicfile.WritePrivateCacheIfChanged.
+func WritePrivateCacheIfChanged(path string, data []byte, mode os.FileMode) (atomicfile.PublicationResult, error) {
+	return verifiedPublication(path, data, mode, atomicfile.WritePrivateCacheIfChanged)
+}
+
+func verifiedPublication(
+	path string,
+	data []byte,
+	mode os.FileMode,
+	publish func(string, []byte, os.FileMode) (atomicfile.PublicationResult, error),
+) (atomicfile.PublicationResult, error) {
+	result, err := publish(path, data, mode)
 	if err != nil {
 		return result, err
 	}

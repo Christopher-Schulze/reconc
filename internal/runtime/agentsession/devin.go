@@ -230,7 +230,7 @@ func PayloadLooksLikeDevin(payloadBytes []byte, repoRoot string) bool {
 // Unlike the inherited DEVIN_PROJECT_DIR, which every process started from a
 // Devin shell carries, it proves the event came from Devin.
 func PayloadMarkedDevin(payloadBytes []byte) bool {
-	if len(bytes.TrimSpace(payloadBytes)) == 0 || !containsFoldASCII(payloadBytes, "devin") {
+	if len(bytes.TrimSpace(payloadBytes)) == 0 || !containsDevinFold(payloadBytes) {
 		return false
 	}
 	var raw map[string]interface{}
@@ -244,21 +244,22 @@ func PayloadMarkedDevin(payloadBytes []byte) bool {
 	return strings.Contains(source, "devin")
 }
 
-// containsFoldASCII reports whether haystack contains the lowercase ASCII
-// needle in any letter case, without copying haystack. Folding only ASCII can
-// miss an exotic spelling, which keeps this route enforcing the event.
-func containsFoldASCII(haystack []byte, needle string) bool {
-	for start := 0; start+len(needle) <= len(haystack); start++ {
-		matched := true
-		for offset := 0; offset < len(needle) && matched; offset++ {
-			character := haystack[start+offset]
-			if 'A' <= character && character <= 'Z' {
-				character += 'a' - 'A'
+// containsDevinFold reports whether haystack contains "devin" in any letter
+// case. It searches for the rarest letter, because a payload can carry a whole
+// file.
+func containsDevinFold(haystack []byte) bool {
+	const name, pivot = "devin", 2
+	for _, letter := range []byte{'v', 'V'} {
+		for offset := 0; ; {
+			index := bytes.IndexByte(haystack[offset:], letter)
+			if index < 0 {
+				break
 			}
-			matched = character == needle[offset]
-		}
-		if matched {
-			return true
+			offset += index + 1
+			start := offset - 1 - pivot
+			if start >= 0 && start+len(name) <= len(haystack) && bytes.EqualFold(haystack[start:start+len(name)], []byte(name)) {
+				return true
+			}
 		}
 	}
 	return false

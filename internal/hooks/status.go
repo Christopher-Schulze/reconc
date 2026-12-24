@@ -935,8 +935,11 @@ func tomlSectionBoolean(path, section, key string) (bool, bool, error) {
 	return value.enabled, value.present, nil
 }
 
+// gitPathLimit ends a Git that hangs while it names a path.
+const gitPathLimit = 30 * time.Second
+
 func activeGitPreCommitPath(root string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), gitPathLimit)
 	defer cancel()
 	command := gitexec.ConfigAwareCommandContext(ctx, "-C", root, "rev-parse", "--git-path", "hooks")
 	output, err := boundedexec.Output(command, maxGitPathOutputBytes)
@@ -966,7 +969,7 @@ func gitHookTargetIsRepositoryOwned(root, target string) (bool, error) {
 	if owned {
 		return true, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), gitPathLimit)
 	defer cancel()
 	command := gitexec.ConfigAwareCommandContext(ctx, "-C", root, "rev-parse", "--git-common-dir")
 	output, err := boundedexec.Output(command, maxGitPathOutputBytes)

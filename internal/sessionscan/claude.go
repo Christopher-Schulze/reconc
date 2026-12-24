@@ -225,7 +225,7 @@ func (reader *claudeReader) result(call, block claudeBlock, raw json.RawMessage)
 	case "Bash", "PowerShell":
 		reader.shell(call, block, raw)
 	case "Agent", "Task":
-		if !readOnlyAgents[call.Input.SubagentType] {
+		if !readOnlyAgents()[call.Input.SubagentType] {
 			reader.turn.add(event{mayChange: true, mayTest: true})
 		}
 	default:

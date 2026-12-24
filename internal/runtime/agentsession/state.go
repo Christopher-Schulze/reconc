@@ -36,6 +36,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -64,6 +65,26 @@ var hookRequest atomic.Pointer[hookRequestBound]
 type hookRequestBound struct {
 	ctx      context.Context
 	deadline time.Time
+	// projectDirs keeps, for this request only, the state directory of each
+	// repository root it asked for. Deriving one confirms the stored spelling
+	// of every path component.
+	mu          sync.Mutex
+	projectDirs map[string]string
+}
+
+func (bound *hookRequestBound) projectDir(stateRoot, repoRoot string) string {
+	key := stateRoot + "\x00" + repoRoot
+	bound.mu.Lock()
+	defer bound.mu.Unlock()
+	directory, known := bound.projectDirs[key]
+	if !known {
+		directory = retention.ProjectDir(stateRoot, repoRoot)
+		if bound.projectDirs == nil {
+			bound.projectDirs = make(map[string]string, 1)
+		}
+		bound.projectDirs[key] = directory
+	}
+	return directory
 }
 
 // BeginHookRequest bounds the hook request this process serves next by
@@ -261,6 +282,9 @@ func stateRoot() string {
 }
 
 func projectDir(repoRoot string) string {
+	if bound := hookRequest.Load(); bound != nil {
+		return bound.projectDir(stateRoot(), repoRoot)
+	}
 	return retention.ProjectDir(stateRoot(), repoRoot)
 }
 
@@ -1090,10 +1114,11 @@ func ensureSessionStateResolved(root, sessionID string) (SessionState, error) {
 
 // observeSessionStateResolved validates an existing state without creating a
 // session, refreshing the active-session pointer, or serializing unchanged
-// state. A passive event arriving before SessionStart is liveness only.
-func observeSessionStateResolved(root, sessionID string) error {
+// state. A passive event arriving before SessionStart is liveness only and has
+// no state.
+func observeSessionStateResolved(root, sessionID string) (*SessionState, error) {
 	if err := validateSessionID(sessionID); err != nil {
-		return err
+		return nil, err
 	}
 	canonicalPath := sessionStatePath(root, sessionID)
 	legacyPath := legacySessionStatePath(root, sessionID)
@@ -1110,14 +1135,17 @@ func observeSessionStateResolved(root, sessionID string) error {
 		case errors.Is(err, os.ErrNotExist):
 			continue
 		default:
-			return fmt.Errorf("inspect passive session state: %w", err)
+			return nil, fmt.Errorf("inspect passive session state: %w", err)
 		}
 	}
 	if !present {
-		return nil
+		return nil, nil
 	}
-	_, err := loadSessionStateWithLockResolved(root, sessionID)
-	return err
+	state, err := loadSessionStateWithLockResolved(root, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return &state, nil
 }
 
 func cleanupSessionStateResolved(root, sessionID string) error {

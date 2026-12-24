@@ -98,8 +98,9 @@ func runPreDecisionResolved(
 	}
 	// A one-shot hook has no worker cache. A request-scoped one lets the
 	// evaluation and the publication resample reuse the chain this call
-	// verifies first; they only revalidate its segment identities.
-	if stopCache == nil {
+	// verifies first; they only revalidate its segment identities. A call that
+	// no later event can replay loads the chain once.
+	if stopCache == nil && replayable {
 		stopCache = NewStopDecisionCache()
 	}
 	inputs, cacheable := preDecisionInputs{}, false

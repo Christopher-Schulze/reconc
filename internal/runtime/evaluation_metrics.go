@@ -347,6 +347,22 @@ func (e *Evaluator) CurrentCompiledPolicyEvaluator(startPath string) (*CompiledP
 	return &CompiledPolicyEvaluator{plan: plan}, plan.sourceDigest, nil
 }
 
+// LoadedCompiledPolicyEvaluator returns the plan this evaluator last validated
+// for root without validating it again, for the rest of the request whose
+// evaluation loaded it. It reports false when no plan of root is loaded.
+func (e *Evaluator) LoadedCompiledPolicyEvaluator(root string) (*CompiledPolicyEvaluator, bool) {
+	if e == nil {
+		return nil, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	entry, loaded := e.plans[root]
+	if !loaded || !entry.freshnessValid {
+		return nil, false
+	}
+	return &CompiledPolicyEvaluator{plan: entry.plan}, true
+}
+
 // NormalizeReplayInputs applies production path, command, result, and claim
 // normalization without evaluating a policy.
 func NormalizeReplayInputs(repoRoot string, inputs ExecutionInputs) (ExecutionInputs, error) {

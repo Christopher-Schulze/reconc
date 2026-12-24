@@ -183,8 +183,12 @@ func uniqueVerificationKinds(surfaces []hooks.VerificationSurface) []string {
 	return kinds
 }
 
+// hookVerificationStepLimit ends a verification step that hangs. A step that is
+// only slow, as on a busy machine, says nothing about the hook.
+const hookVerificationStepLimit = time.Minute
+
 func initializeHookVerificationRepo(repo string, stageDeniedPath bool) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hookVerificationStepLimit)
 	defer cancel()
 	command := gitexec.CommandContext(ctx, repo, nil, "init", "-q")
 	if output, err := boundedexec.CombinedOutput(command, maxHookVerificationOutput); err != nil {
@@ -629,7 +633,7 @@ func verifyOfflinePolicyDecision(kind, repo string) syntheticHookDecision {
 }
 
 func verifyOfflineGitDecision(repo string, started time.Time) syntheticHookDecision {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hookVerificationStepLimit)
 	defer cancel()
 	command := gitexec.CommandContext(ctx, repo, nil, "add", "--all", "--", ".")
 	if output, err := boundedexec.CombinedOutput(command, maxHookVerificationOutput); err != nil {
@@ -1191,7 +1195,7 @@ func verifyGeneratedBunAdapter(kind, repo string) (string, string) {
 	if err := os.WriteFile(driverPath, []byte(driver), 0o644); err != nil {
 		return "failed", "write TypeScript adapter driver: " + err.Error()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), hookVerificationStepLimit)
 	defer cancel()
 	command := exec.CommandContext(ctx, bun, driverPath, artifactPath, kind, repo)
 	command.Env = os.Environ()

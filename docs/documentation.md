@@ -2487,6 +2487,13 @@ stable host `tool_use_id`; the receipt identity is consumed once under the
 session lock. A changed policy generation, path identity, effect, or session
 state invalidates the receipt.
 
+A file tool resolves a relative path in the directory that the host reports for
+the call, so Reconc judges and records the file there: inside the repository
+under its name from the policy root, outside of it under its absolute path.
+Without a reported directory a relative path belongs to the policy root. A read
+outside the repository is no evidence; it is dropped and never refuses a later
+call.
+
 Shell commands also meet write policy before they run for every literal
 write target Reconc can read from the parsed command, including nested `sh -c`
 and `eval` bodies and command substitutions: output redirections (`>`, `>>`,
@@ -6819,7 +6826,8 @@ direct/manual calls, and `exec`s the selected Reconc binary so no avoidable shel
 parent remains;
 the Go hook runtime lowers observation-only events (`post/after/session-end`)
 with best-effort Unix process priority while keeping PreToolUse, permission,
-and Stop at normal priority. Before handler execution, one typed failure adapter
+and Stop at normal priority. A resident worker, which also decides the later
+calls of its session, never lowers its priority. Before handler execution, one typed failure adapter
 maps payload-read, repository-resolution, and normalization failures to the
 registry route's exact exit code, stdout decision envelope, or stderr warning;
 Copilot and Grok host-specific fail-closed transports therefore cannot drift

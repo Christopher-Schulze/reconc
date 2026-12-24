@@ -13,7 +13,7 @@ func TestSectionsRunStateFastPathResolvesOverviewRelativeTargets(t *testing.T) {
 		"",
 		"# TASK 001: Current\n\n## Why\n\nRun.\n\n## Acceptance\n\n- Done.\n\n## Sub-Tasks\n\n- [~] Continue safely.\n\n## Notes\n\nNone.\n\n## Deviations\n\nNone.\n",
 	)
-	state, fast, err := inspectActiveSectionsRunState(repo)
+	state, fast, err := inspectActiveSectionsRunState(repo, loadedConfig(t, repo))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestSectionsRunStateFastPathFallsBackOnInvalidOpenDetail(t *testing.T) {
 		"# TASK 001: Current\n\n## Why\n\nRun.\n\n## Acceptance\n\n- Done.\n\n## Sub-Tasks\n\n- [~] Continue safely.\n\n## Notes\n\nNone.\n\n## Deviations\n\nNone.\n",
 	)
 	writeRunStateFile(t, repo, "docs/tasks/002-next.md", "# TASK 002: Next\n\n## Why\n\nWait.\n")
-	if _, fast, err := inspectActiveSectionsRunState(repo); err != nil || fast {
+	if _, fast, err := inspectActiveSectionsRunState(repo, loadedConfig(t, repo)); err != nil || fast {
 		t.Fatalf("invalid queued detail must fall back to full validation: fast=%t err=%v", fast, err)
 	}
 	_, err := InspectRunStateResolved(repo)
@@ -44,7 +44,7 @@ func TestSectionsRunStateFastPathFallsBackOnDuplicateOverviewIdentity(t *testing
 		"# TASK 001: Current\n\n## Why\n\nRun.\n\n## Acceptance\n\n- Done.\n\n## Sub-Tasks\n\n- [~] Continue safely.\n\n## Notes\n\nNone.\n\n## Deviations\n\nNone.\n",
 	)
 	writeRunStateFile(t, repo, "docs/tasks/002-next.md", "# TASK 001: Duplicate\n\n## Why\n\nWait.\n\n## Acceptance\n\n- Ready.\n\n## Sub-Tasks\n\n- [ ] Wait.\n\n## Notes\n\nNone.\n\n## Deviations\n\nNone.\n")
-	if _, fast, err := inspectActiveSectionsRunState(repo); err != nil || fast {
+	if _, fast, err := inspectActiveSectionsRunState(repo, loadedConfig(t, repo)); err != nil || fast {
 		t.Fatalf("duplicate overview identity must fall back: fast=%t err=%v", fast, err)
 	}
 	if _, err := InspectRunStateResolved(repo); err == nil {
@@ -67,7 +67,7 @@ func TestSectionsRunStateFastPathRejectsEveryDuplicateSectionCount(t *testing.T)
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			repo := writeDuplicateSectionsRunStateFixture(t, test.duplicates, test.bodyBytes)
-			if _, fast, err := inspectActiveSectionsRunState(repo); err != nil || fast {
+			if _, fast, err := inspectActiveSectionsRunState(repo, loadedConfig(t, repo)); err != nil || fast {
 				t.Fatalf("duplicate sections reached fast state: fast=%t err=%v", fast, err)
 			}
 			_, err := inspectResolved(repo)
@@ -126,5 +126,34 @@ func writeRunStateFile(t *testing.T, root, relative, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func loadedConfig(t *testing.T, root string) Config {
+	t.Helper()
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func TestRunSnapshotOfARepositoryWithoutABoardLoadsTheConfigurationOnce(t *testing.T) {
+	repo := t.TempDir()
+	cfg, state, err := InspectRunSnapshotResolved(repo)
+	if err != nil || cfg.Configured || state != (RunState{Disposition: RunAbsent}) {
+		t.Fatalf("snapshot = %+v, %+v, %v; want an absent board", cfg, state, err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".reconc.yml"), []byte("task_lifecycle:\n  profile: sections-v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := InspectRunSnapshotResolved(repo); err == nil || !strings.Contains(err.Error(), "overview") {
+		t.Fatalf("a configured board without its overview = %v, want the missing overview", err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".reconc.yml"), []byte("task_lifecycle:\n  enabled: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, state, err := InspectRunSnapshotResolved(repo); err != nil || state != (RunState{Disposition: RunAbsent}) {
+		t.Fatalf("a disabled lifecycle = %+v, %v; want an absent board", state, err)
 	}
 }

@@ -179,13 +179,21 @@ func runPassiveEventResolved(root string, payloadBytes []byte) Result {
 	if err != nil {
 		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (passive, warn): %s", err)}
 	}
-	if err := observeSessionStateResolved(root, payload.SessionID); err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (passive, warn): %s", err)}
+	_, result := observePassiveEvent(root, payload)
+	return result
+}
+
+// observePassiveEvent validates the state of the event's session and returns
+// it, or nil when the session has none.
+func observePassiveEvent(root string, payload *HookPayload) (*SessionState, Result) {
+	state, err := observeSessionStateResolved(root, payload.SessionID)
+	if err == nil {
+		err = recordOMPUserPythonObservationResolved(root, payload)
 	}
-	if err := recordOMPUserPythonObservationResolved(root, payload); err != nil {
-		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (passive, warn): %s", err)}
+	if err != nil {
+		return nil, Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (passive, warn): %s", err)}
 	}
-	return Result{ExitCode: 0}
+	return state, Result{ExitCode: 0}
 }
 
 func logRunStopDecision(repoRoot, branch string, payload *HookPayload, runtime string, before, after repositoryRunState, policyBlocked bool, violationCount int) error {
@@ -953,14 +961,15 @@ func runPreCommandPolicyCheck(evaluator *runtime.Evaluator, paths *pathidentity.
 // hookEvaluationContext shares paths (nil gives the check its own resolver)
 // and has the evaluator drop absolute read evidence outside the repository,
 // which the hooks record for reads anywhere on disk. It ends with the hook
-// request's budget, so a policy script stops with the request.
+// request's budget, so a policy script stops with the request. Before a tool
+// call it inspects recorded reads only when a rule needs them.
 // pendingWrites are the write paths the request decides about; every other
 // write path of the evaluation is recorded evidence.
 func hookEvaluationContext(paths *pathidentity.ProspectiveResolver, pendingWrites []string) context.Context {
 	if paths == nil {
 		paths = pathidentity.NewProspectiveResolver()
 	}
-	ctx := runtime.WithPendingWritePaths(hookRequestContext(), pendingWrites)
+	ctx := runtime.WithReadsOnDemand(runtime.WithPendingWritePaths(hookRequestContext(), pendingWrites))
 	return runtime.WithForeignReadPathsDropped(runtime.WithProspectiveResolver(ctx, paths))
 }
 

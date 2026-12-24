@@ -81,17 +81,15 @@ func clearStopBlocks(state *SessionState) {
 }
 
 func runUserPromptResolved(root string, payloadBytes []byte) Result {
-	result := runPassiveEventResolved(root, payloadBytes)
 	payload, err := ParsePayload(payloadBytes)
-	if err != nil || result.Stderr != "" || injectedStopFeedback(payload.Prompt) {
+	if err != nil {
+		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (passive, warn): %s", err)}
+	}
+	state, result := observePassiveEvent(root, payload)
+	if state == nil || injectedStopFeedback(payload.Prompt) {
 		return result
 	}
-	exists, err := sessionStateExists(root, payload.SessionID)
-	if err != nil || !exists {
-		return result
-	}
-	state, err := readSessionStateResolved(root, payload.SessionID)
-	if err == nil && (!state.UserPromptSeen || state.StopBlocks != 0) {
+	if !state.UserPromptSeen || state.StopBlocks != 0 {
 		_, err = mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
 			state.UserPromptSeen, state.StopBlocks = true, 0
 			return state

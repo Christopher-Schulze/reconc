@@ -31,7 +31,7 @@ func TestSectionsRunStateFastPathAgreesWithTheFullParser(t *testing.T) {
 	}
 	for name, repo := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, fast, err := inspectActiveSectionsRunState(repo); err == nil && fast {
+			if _, fast, err := inspectActiveSectionsRunState(repo, loadedConfig(t, repo)); err == nil && fast {
 				t.Fatal("fast path accepted a board the full parser rejects")
 			}
 			if _, err := Inspect(repo); err == nil {
@@ -41,7 +41,7 @@ func TestSectionsRunStateFastPathAgreesWithTheFullParser(t *testing.T) {
 	}
 	valid := writeParityBoard(t, "- [x] 003 Newer -> tasks/done/003-newer.md\n- [x] 002 Older -> tasks/done/002-older.md\n",
 		map[string]string{"docs/tasks/done/002-older.md": archive, "docs/tasks/done/003-newer.md": archive})
-	if state, fast, err := inspectActiveSectionsRunState(valid); err != nil || !fast || state.Disposition != RunContinue {
+	if state, fast, err := inspectActiveSectionsRunState(valid, loadedConfig(t, valid)); err != nil || !fast || state.Disposition != RunContinue {
 		t.Fatalf("valid board left the fast path: fast=%t state=%+v err=%v", fast, state, err)
 	}
 }

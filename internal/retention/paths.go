@@ -84,9 +84,11 @@ func CanonicalizePathCase(path string) string {
 		canonicalCaseCache.Delete(path)
 	}
 	canonical := filepath.Clean(path)
-	if !storedSpellingIdentity(canonical) {
-		canonical = canonicalizePathCaseUncached(path)
+	if storedSpellingIdentity(canonical) {
+		canonicalCaseCache.Store(path, canonicalCaseEntry{canonical: canonical, identity: canonical})
+		return canonical
 	}
+	canonical = canonicalizePathCaseUncached(path)
 	if entry, ok := newCanonicalCaseEntry(canonical); ok {
 		canonicalCaseCache.Store(path, entry)
 	}

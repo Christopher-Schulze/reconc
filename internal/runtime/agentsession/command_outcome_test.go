@@ -16,7 +16,7 @@ func TestRepeatedResultMovesToTheEnd(t *testing.T) {
 	merged := emptyState(t.TempDir(), "one")
 	merger := newEvidenceMerger(&merged)
 	for _, results := range [][]CommandResult{{success, failure}, {success}} {
-		if err := merger.merge(nil, nil, nil, nil, nil, results); err != nil {
+		if err := merger.merge(nil, nil, nil, nil, nil, results, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

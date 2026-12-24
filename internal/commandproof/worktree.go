@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/commandreceipt"
 	"reconc.dev/reconc/internal/privatefs"
@@ -52,7 +53,9 @@ func SaveWorktreeStart(repoRoot, key string, start WorktreeStart) error {
 	if err != nil {
 		return fmt.Errorf("marshal worktree start: %w", err)
 	}
-	return writeWorktreeFile(repoRoot, worktreeStartPrefix+key+".json", data)
+	// The record ends with its command, which no power failure survives, so it
+	// is not synced: a sync would delay every test command before it starts.
+	return writeWorktreeFile(repoRoot, worktreeStartPrefix+key+".json", data, privatefs.WritePrivateCacheIfChanged)
 }
 
 // LoadWorktreeStart returns the start record of key when one exists.
@@ -99,10 +102,12 @@ func StoreWorktreeProof(proof commandreceipt.WorktreeProof) error {
 	if err != nil {
 		return fmt.Errorf("marshal worktree proof: %w", err)
 	}
-	return writeWorktreeFile(proof.RepoRoot, identity+".json", data)
+	// A receipt lost with the power costs one more run of its command, so it
+	// only has to reach the disk before the session state that relies on it.
+	return writeWorktreeFile(proof.RepoRoot, identity+".json", data, privatefs.WritePrivateOrderedIfChanged)
 }
 
-func writeWorktreeFile(repoRoot, name string, data []byte) error {
+func writeWorktreeFile(repoRoot, name string, data []byte, publish func(string, []byte, os.FileMode) (atomicfile.PublicationResult, error)) error {
 	if len(data) > commandreceipt.WorktreeMaxSize {
 		return fmt.Errorf("%w: more than %d bytes", ErrWorktreeProofTooLarge, commandreceipt.WorktreeMaxSize)
 	}
@@ -110,7 +115,7 @@ func writeWorktreeFile(repoRoot, name string, data []byte) error {
 	if err := privatefs.RepairDirectory(dir); err != nil {
 		return fmt.Errorf("secure worktree proof directory: %w", err)
 	}
-	if _, err := privatefs.WritePrivateIfChanged(filepath.Join(dir, name), data, 0o600); err != nil {
+	if _, err := publish(filepath.Join(dir, name), data, 0o600); err != nil {
 		return fmt.Errorf("write worktree proof: %w", err)
 	}
 	return nil

@@ -190,11 +190,7 @@ func NewStopDecisionCache() *StopDecisionCache {
 }
 
 func captureStopTaskSnapshot(root string) (stopTaskSnapshot, error) {
-	config, err := tasklifecycle.LoadConfig(root)
-	if err != nil {
-		return stopTaskSnapshot{}, err
-	}
-	state, err := tasklifecycle.InspectRunStateResolved(root)
+	config, state, err := tasklifecycle.InspectRunSnapshotResolved(root)
 	if err != nil {
 		return stopTaskSnapshot{}, err
 	}

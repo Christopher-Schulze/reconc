@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Compatibility classifies the relationship between a local schema and the
@@ -98,7 +99,8 @@ type immutableRegistry struct {
 	byFormat          map[registryFormatKey]struct{}
 }
 
-var staticRegistry = buildRegistry()
+// staticRegistry is built on first use: most processes never ask for it.
+var staticRegistry = sync.OnceValue(buildRegistry)
 
 func buildRegistry() immutableRegistry {
 	values := contracts()
@@ -135,8 +137,8 @@ func buildRegistry() immutableRegistry {
 
 // Contracts returns a detached, deterministically ordered registry snapshot.
 func Contracts() []Contract {
-	contracts := make([]Contract, len(staticRegistry.contracts))
-	for index, contract := range staticRegistry.contracts {
+	contracts := make([]Contract, len(staticRegistry().contracts))
+	for index, contract := range staticRegistry().contracts {
 		contracts[index] = cloneContract(contract)
 	}
 	return contracts
@@ -144,41 +146,41 @@ func Contracts() []Contract {
 
 // CurrentContract returns the one schema currently emitted for an artifact.
 func CurrentContract(artifact Artifact) (Contract, bool) {
-	index, ok := staticRegistry.currentByArtifact[artifact]
+	index, ok := staticRegistry().currentByArtifact[artifact]
 	if !ok {
 		return Contract{}, false
 	}
-	return cloneContract(staticRegistry.contracts[index]), true
+	return cloneContract(staticRegistry().contracts[index]), true
 }
 
 // ContractVersion returns one exact artifact schema version.
 func ContractVersion(artifact Artifact, schemaVersion string) (Contract, bool) {
-	index, ok := staticRegistry.byVersion[registryVersionKey{artifact: artifact, schemaVersion: schemaVersion}]
+	index, ok := staticRegistry().byVersion[registryVersionKey{artifact: artifact, schemaVersion: schemaVersion}]
 	if !ok {
 		return Contract{}, false
 	}
-	return cloneContract(staticRegistry.contracts[index]), true
+	return cloneContract(staticRegistry().contracts[index]), true
 }
 
 // Observations returns the detached, path-ordered inherited-schema inventory.
 func Observations() []Observation {
-	return append([]Observation(nil), staticRegistry.observations...)
+	return append([]Observation(nil), staticRegistry().observations...)
 }
 
 // ResolveVersion returns the default or enterprise URL for one exact schema
 // version. Unknown artifact/version pairs resolve to an empty string.
 func ResolveVersion(artifact Artifact, schemaVersion string) string {
-	index, ok := staticRegistry.byVersion[registryVersionKey{artifact: artifact, schemaVersion: schemaVersion}]
+	index, ok := staticRegistry().byVersion[registryVersionKey{artifact: artifact, schemaVersion: schemaVersion}]
 	if !ok {
 		return ""
 	}
-	return resolveContract(staticRegistry.contracts[index])
+	return resolveContract(staticRegistry().contracts[index])
 }
 
 // AcceptsVersion reports whether a URL is a registered default, compatibility
 // alias, or configured enterprise identity for one exact schema version.
 func AcceptsVersion(artifact Artifact, schemaVersion string, value string) bool {
-	index, ok := staticRegistry.byVersion[registryVersionKey{artifact: artifact, schemaVersion: schemaVersion}]
+	index, ok := staticRegistry().byVersion[registryVersionKey{artifact: artifact, schemaVersion: schemaVersion}]
 	if !ok {
 		return false
 	}
@@ -200,8 +202,8 @@ func AcceptsFormat(artifact Artifact, value string, formatVersion string) bool {
 	if !ok {
 		return false
 	}
-	contract := staticRegistry.contracts[index]
-	_, ok = staticRegistry.byFormat[registryFormatKey{
+	contract := staticRegistry().contracts[index]
+	_, ok = staticRegistry().byFormat[registryFormatKey{
 		artifact: contract.Artifact, schemaVersion: contract.SchemaVersion,
 		formatVersion: formatVersion,
 	}]
@@ -211,7 +213,7 @@ func AcceptsFormat(artifact Artifact, value string, formatVersion string) bool {
 // ValidateRegistry verifies the complete static registry before release tools
 // expose it as an asset inventory.
 func ValidateRegistry() error {
-	if err := validateContracts(staticRegistry.contracts); err != nil {
+	if err := validateContracts(staticRegistry().contracts); err != nil {
 		return err
 	}
 	return validateObservations(Observations())
@@ -460,10 +462,10 @@ func containsDuplicate(values []string) bool {
 }
 
 func acceptsContractIndex(index int, value string) bool {
-	if index < 0 || index >= len(staticRegistry.contracts) {
+	if index < 0 || index >= len(staticRegistry().contracts) {
 		return false
 	}
-	matched, ok := lookupContractIndex(staticRegistry.contracts[index].Artifact, value)
+	matched, ok := lookupContractIndex(staticRegistry().contracts[index].Artifact, value)
 	return ok && matched == index
 }
 
@@ -471,7 +473,7 @@ func lookupContractIndex(artifact Artifact, value string) (int, bool) {
 	if value == "" {
 		return 0, false
 	}
-	if index, ok := staticRegistry.byIdentity[value]; ok && staticRegistry.contracts[index].Artifact == artifact {
+	if index, ok := staticRegistry().byIdentity[value]; ok && staticRegistry().contracts[index].Artifact == artifact {
 		return index, true
 	}
 	base := strings.TrimRight(os.Getenv("RECONC_SCHEMA_BASE_URL"), "/")
@@ -479,8 +481,8 @@ func lookupContractIndex(artifact Artifact, value string) (int, bool) {
 		return 0, false
 	}
 	enterprisePath := strings.TrimPrefix(value, base)
-	index, ok := staticRegistry.byEnterprisePath[enterprisePath]
-	if !ok || base+enterprisePath != value || staticRegistry.contracts[index].Artifact != artifact {
+	index, ok := staticRegistry().byEnterprisePath[enterprisePath]
+	if !ok || base+enterprisePath != value || staticRegistry().contracts[index].Artifact != artifact {
 		return 0, false
 	}
 	return index, true

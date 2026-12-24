@@ -76,14 +76,17 @@ func bindParentDepth(path string, createMode os.FileMode, aliasDepth int) (*boun
 		}
 		parent := bound.directory()
 		created := false
-		if err := parent.Mkdir(component, createMode.Perm()); err == nil {
-			created = true
-		} else if !errors.Is(err, os.ErrExist) {
-			return nil, "", errors.Join(
-				fmt.Errorf("create publication parent component %s: %w", component, err), bound.close(),
-			)
-		}
 		before, err := parent.Lstat(component)
+		if errors.Is(err, os.ErrNotExist) {
+			if err := parent.Mkdir(component, createMode.Perm()); err == nil {
+				created = true
+			} else if !errors.Is(err, os.ErrExist) {
+				return nil, "", errors.Join(
+					fmt.Errorf("create publication parent component %s: %w", component, err), bound.close(),
+				)
+			}
+			before, err = parent.Lstat(component)
+		}
 		if err != nil || before.Mode()&os.ModeSymlink != 0 || !before.IsDir() {
 			return nil, "", errors.Join(
 				fmt.Errorf("publication parent component %s must be a non-symlink directory", component),
@@ -130,16 +133,15 @@ func (parent *boundParent) directory() *os.Root {
 	return parent.roots[len(parent.roots)-1]
 }
 
+// validate proves that every component still names the directory opened for
+// it. An open descriptor keeps its directory, so identities, taken from the
+// descriptors when they were opened, still describe them.
 func (parent *boundParent) validate() error {
 	for index, component := range parent.components {
 		current, err := parent.roots[index].Lstat(component)
-		opened, statErr := parent.roots[index+1].Stat(".")
-		if err != nil || statErr != nil || current.Mode()&os.ModeSymlink != 0 ||
-			!current.IsDir() || !opened.IsDir() ||
-			!os.SameFile(parent.identities[index], current) || !os.SameFile(current, opened) {
-			return errors.Join(
-				fmt.Errorf("publication parent component %s changed identity", component), err, statErr,
-			)
+		if err != nil || current.Mode()&os.ModeSymlink != 0 || !current.IsDir() ||
+			!os.SameFile(parent.identities[index], current) {
+			return errors.Join(fmt.Errorf("publication parent component %s changed identity", component), err)
 		}
 	}
 	return nil

@@ -4,23 +4,24 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/policy"
 )
 
-var ruleFields = fieldSet(
+var ruleFields = lazyFieldSet(
 	"id", "kind", "mode", "message", "paths", "exclude_paths", "before_paths", "when_paths",
 	"commands", "claims", "command_match", "challenge", "test_paths", "cover", "required_files", "evidence", "checks",
 	"script", "args", "timeout_sec", "kill_timeout_sec", "cache_inputs", "assurance", "template",
 	"deprecated", "deprecated_reason", "deprecated_since", "deprecated_replaced_by",
 )
 
-var ruleKindFields = buildRuleKindFields()
+var ruleKindFields = sync.OnceValue(buildRuleKindFields)
 
-var checkKindFields = buildCheckKindFields()
+var checkKindFields = sync.OnceValue(buildCheckKindFields)
 
-var checkFields = fieldSet(
+var checkFields = lazyFieldSet(
 	"kind", "optional", "path", "max_age_hours", "file", "must_exist", "must_contain",
 	"must_not_contain", "max_line_count", "claims", "commands", "command_match",
 	"paths", "script", "args", "timeout_sec", "cache_inputs",
@@ -56,7 +57,7 @@ func buildRuleKindFields() map[policy.Kind]map[string]struct{} {
 // validation uses this same matrix so parser and runtime cannot silently
 // disagree about fields that a rule may carry.
 func RuleKindFields(kind policy.Kind) []string {
-	allowed, ok := ruleKindFields[kind]
+	allowed, ok := ruleKindFields()[kind]
 	if !ok {
 		return nil
 	}
@@ -71,7 +72,7 @@ func RuleKindFields(kind policy.Kind) []string {
 // RuleKindFieldAllowed reports whether field is valid in an authoring rule of
 // kind. It is intentionally based on the same immutable matrix as the parser.
 func RuleKindFieldAllowed(kind policy.Kind, field string) bool {
-	allowed, ok := ruleKindFields[kind]
+	allowed, ok := ruleKindFields()[kind]
 	if !ok {
 		return false
 	}
@@ -99,7 +100,7 @@ func buildCheckKindFields() map[policy.Kind]map[string]struct{} {
 }
 
 func validateCheckKindFields(check map[string]interface{}, kind policy.Kind, ruleID, sourcePath string, index int) error {
-	allowed, ok := checkKindFields[kind]
+	allowed, ok := checkKindFields()[kind]
 	if !ok {
 		return nil
 	}
@@ -117,7 +118,7 @@ func validateCheckKindFields(check map[string]interface{}, kind policy.Kind, rul
 }
 
 func validateRuleKindFields(rule map[string]interface{}, kind policy.Kind, id, sourcePath string) error {
-	allowed, ok := ruleKindFields[kind]
+	allowed, ok := ruleKindFields()[kind]
 	if !ok {
 		return nil
 	}
@@ -209,7 +210,7 @@ func validateDocumentFields(src policy.PolicySource, doc map[string]interface{})
 }
 
 func validateRuleFields(rule map[string]interface{}, context string) error {
-	if err := rejectUnknownFields(rule, ruleFields, context); err != nil {
+	if err := rejectUnknownFields(rule, ruleFields(), context); err != nil {
 		return err
 	}
 	if files, ok := rule["required_files"].([]interface{}); ok {
@@ -246,7 +247,7 @@ func validateCheckFields(check map[string]interface{}, context string) error {
 	// Keep unknown-key diagnostics at document validation time. Known-but-
 	// unsupported fields are checked after parseCheck has the rule kind and can
 	// therefore report the precise rule ID, kind, source, and check index.
-	return rejectUnknownFields(check, checkFields, context)
+	return rejectUnknownFields(check, checkFields(), context)
 }
 
 func rejectUnknownFields(mapping map[string]interface{}, allowed map[string]struct{}, context string) error {
@@ -261,6 +262,11 @@ func rejectUnknownFields(mapping map[string]interface{}, allowed map[string]stru
 	}
 	sort.Strings(unknown)
 	return &rerrors.RuleValidationError{Message: fmt.Sprintf("unknown field(s) in %s: %s", context, strings.Join(unknown, ", "))}
+}
+
+// lazyFieldSet builds a set on first use: a hook never parses policy sources.
+func lazyFieldSet(fields ...string) func() map[string]struct{} {
+	return sync.OnceValue(func() map[string]struct{} { return fieldSet(fields...) })
 }
 
 func fieldSet(fields ...string) map[string]struct{} {

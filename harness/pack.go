@@ -17,7 +17,7 @@ const AdvancedTargetPrefix = "tools/reconc/harness/template"
 //go:embed advanced-pack.zip
 var advancedArchive []byte
 
-var developmentIdentity = regexp.MustCompile(`^dev(?:\+[0-9a-f]{12})?(?:-dirty)?$`)
+var developmentIdentity = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^dev(?:\+[0-9a-f]{12})?(?:-dirty)?$`) })
 
 var advancedCache struct {
 	sync.Mutex
@@ -26,7 +26,7 @@ var advancedCache struct {
 }
 
 func Advanced(productVersion string) (*harnesspack.Pack, error) {
-	if !developmentIdentity.MatchString(productVersion) {
+	if !developmentIdentity().MatchString(productVersion) {
 		identity := strings.TrimPrefix(strings.TrimPrefix(productVersion, "reconc-v"), "v")
 		if _, err := semver.Parse(identity); err != nil {
 			return nil, fmt.Errorf("invalid Reconc build identity %q: %w", productVersion, err)

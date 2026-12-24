@@ -33,6 +33,8 @@ const (
 	doctorStatusWarn          = "WARN"
 	doctorStatusFail          = "FAIL"
 	doctorGrokInspectMaxBytes = 4 << 20
+	// doctorHostInspectionLimit ends an inspection of a host that hangs.
+	doctorHostInspectionLimit = 30 * time.Second
 	doctorExternalDetailBytes = 4 << 10
 	doctorExternalErrorBytes  = 1 << 10
 	doctorSourceMaxBytes      = 8 << 20
@@ -236,7 +238,7 @@ func doctorCheckGrokRuntimeWithCapability(discovery ingest.DiscoveryResult, capa
 		return check
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), doctorHostInspectionLimit)
 	defer cancel()
 	output, err := doctorGrokInspect(ctx, discovery.RepoRoot)
 	if err != nil {

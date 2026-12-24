@@ -805,6 +805,9 @@ and byte-compares the notice before checksums and provenance are accepted.
     that second run can still go unnoticed for its later paths; the write
     paths a request decides about keep the per-path revalidation, and the pre-decision sample additionally
     re-resolves every dependency with a fresh resolver.
+    An evaluation before a tool call normalizes the recorded reads only when a
+    rule that can refuse the call needs them, so a long session does not inspect
+    every file it ever read for each call.
     Write-epoch keys use the same resolver and resolve each write path once,
     merging aliases by maximum epoch after normalized containment.
      Action predicate evaluation reuses one immutable materialized context
@@ -1408,8 +1411,8 @@ without reconstructing an absolute path; the legacy rooted rename information
 class remains the fail-closed compatibility fallback.
 
 Session state, evidence segments, complete command texts, Stop reports, the
-active-session pointer, hook liveness, and the stored start content use ordered
-publication: on macOS their file and directory syncs issue
+active-session pointer, hook liveness, the stored start content, and receipts of
+host commands use ordered publication: on macOS their file and directory syncs issue
 `F_BARRIERFSYNC`, which keeps write order without flushing the device cache,
 so a power failure can lose the newest version but never keeps a state whose
 segments or command texts were lost. Other platforms sync them fully.
@@ -1420,7 +1423,8 @@ full directory sync of the final journal removal flushes the device cache with
 them, so a returned append stays durable while a transaction that does not
 rotate pays one full flush instead of one per step.
 Disposable caches skip both syncs and are read as misses when missing or
-malformed.
+malformed. The start record of a running command does so too, because no power
+failure leaves its command running.
 
 Bootstrap create-only publication adds an ordered entry protocol around this
 boundary. It syncs the staged payload and parent, publishes by hard link or

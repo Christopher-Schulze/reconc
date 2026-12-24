@@ -887,7 +887,7 @@ scopes:
 func TestRuleKindFieldMatrixCoversEveryKindAndKnownField(t *testing.T) {
 	union := map[string]struct{}{}
 	for _, kind := range policy.AllKinds() {
-		allowed, ok := ruleKindFields[kind]
+		allowed, ok := ruleKindFields()[kind]
 		if !ok {
 			t.Fatalf("rule kind %q has no field-matrix row", kind)
 		}
@@ -895,14 +895,14 @@ func TestRuleKindFieldMatrixCoversEveryKindAndKnownField(t *testing.T) {
 			union[field] = struct{}{}
 		}
 	}
-	for field := range ruleFields {
+	for field := range ruleFields() {
 		if _, ok := union[field]; !ok {
 			t.Fatalf("known rule field %q is missing from the kind matrix", field)
 		}
 	}
 	for _, kind := range policy.AllKinds() {
-		allowed := ruleKindFields[kind]
-		for field := range ruleFields {
+		allowed := ruleKindFields()[kind]
+		for field := range ruleFields() {
 			if _, supported := allowed[field]; supported {
 				continue
 			}
@@ -915,8 +915,8 @@ func TestRuleKindFieldMatrixCoversEveryKindAndKnownField(t *testing.T) {
 }
 
 func TestCheckKindFieldMatrixCoversEveryKnownField(t *testing.T) {
-	for kind, allowed := range checkKindFields {
-		for field := range checkFields {
+	for kind, allowed := range checkKindFields() {
+		for field := range checkFields() {
 			if _, supported := allowed[field]; supported {
 				continue
 			}

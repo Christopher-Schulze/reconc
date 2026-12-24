@@ -464,11 +464,33 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 	if err := lifecycle.Err(); err != nil {
 		return nil, err
 	}
-	normalized, err := normalizeEvaluationInputWithRootResolver(
-		root, inputs, resolveRoot, prospectiveResolverFrom(lifecycle), foreignReadPathsDropped(lifecycle), recordedWritePath(lifecycle),
-	)
+	ruleIndexes := plan.indexesFor(allowedKinds, phase)
+	normalize := func(inputs ExecutionInputs) (normalizedEvaluationInputSet, error) {
+		return normalizeEvaluationInputWithRootResolver(
+			root, inputs, resolveRoot, prospectiveResolverFrom(lifecycle), foreignReadPathsDropped(lifecycle), recordedWritePath(lifecycle),
+		)
+	}
+	if readsOnDemand(lifecycle, phase) && len(ruleIndexes) == 0 {
+		// No rule judges this call, so only its write boundaries count.
+		inputs = ExecutionInputs{WritePaths: inputs.WritePaths, WriteEpochs: inputs.WriteEpochs}
+	}
+	recorded := inputs
+	deferReads := readsOnDemand(lifecycle, phase) && len(recorded.ReadPaths) > 0
+	if deferReads {
+		inputs.ReadPaths = nil
+	}
+	normalized, err := normalize(inputs)
 	if err != nil {
 		return nil, err
+	}
+	var unjudged map[int]struct{}
+	if deferReads {
+		var needed bool
+		if needed, unjudged = plan.readConsumers(ruleIndexes, normalized.inputs.WritePaths); needed {
+			if normalized, err = normalize(recorded); err != nil {
+				return nil, err
+			}
+		}
 	}
 	report := NewEmptyReport(root, ingest.LockfilePath, plan.defaultMode, normalized.inputs)
 	ctx := &evalContext{
@@ -487,7 +509,6 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 		evidenceMemo:     newEvidenceMatchMemo(),
 		contextMemo:      newMatchContextMemo(normalized.inputs.WritePaths),
 	}
-	ruleIndexes := plan.indexesFor(allowedKinds, phase)
 	ruleCount := len(ruleIndexes)
 	if ruleIndexes == nil {
 		ruleCount = len(plan.rules)
@@ -501,6 +522,9 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 		ruleIndex := index
 		if ruleIndexes != nil {
 			ruleIndex = ruleIndexes[index]
+		}
+		if _, skip := unjudged[ruleIndex]; skip {
+			continue
 		}
 		rule := &plan.rules[ruleIndex]
 		if err := ctx.lifecycleContext().Err(); err != nil {
@@ -535,7 +559,7 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 
 	report.Finalize()
 	report.NextAction = nextActionForViolations(report.Violations)
-	report.cacheableDecision = !ctx.operationalFailure
+	report.cacheableDecision = !ctx.operationalFailure && len(unjudged) == 0
 	report.challenges = ctx.challenges
 	return &report, nil
 }
