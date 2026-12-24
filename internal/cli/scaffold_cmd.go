@@ -8,7 +8,10 @@ import (
 	"os"
 	"strings"
 
+	"reconc.dev/reconc/internal/adopt"
 	reconbootstrap "reconc.dev/reconc/internal/bootstrap"
+	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/hooks"
 )
 
 type initCLIOptions struct {
@@ -123,10 +126,18 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 	installed, err := ensureCurrentUserCLI("init", version)
 	if err != nil {
 		report := failedInitReport(options.request.RepoRoot, version, err.Error())
-		if renderErr := renderInitResult(out, report, options.jsonOut); renderErr != nil {
+		if !options.jsonOut {
+			return commitOutput(closeOutput, err)
+		}
+		if renderErr := renderInitResult(out, report, true); renderErr != nil {
 			return renderErr
 		}
-		return commitOutput(closeOutput, initResultError(options.jsonOut, err))
+		return commitOutput(closeOutput, initResultError(true, err))
+	}
+	if options.request.Tests != "" {
+		if err := addTestsToRecordedPolicy(&options.request, version); err != nil {
+			return commitOutput(closeOutput, initResultError(options.jsonOut, err))
+		}
 	}
 	if !options.jsonOut && inputIsTerminal(os.Stdin) && writerIsTerminal(stdout) {
 		options.request.ConfirmTests = func(rules []reconbootstrap.TestRule) (bool, error) {
@@ -141,6 +152,10 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 		if installed.Notice != "" {
 			report.Notes = append(report.Notes, installed.Notice)
 		}
+		if !options.jsonOut && initErr != nil && report.NextAction == initErr.Error() {
+			// The error is printed once, at the end.
+			report.NextAction = ""
+		}
 	}
 	if err := renderInitResult(out, report, options.jsonOut); err != nil {
 		return err
@@ -150,6 +165,28 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 	}
 	if report.Status != reconbootstrap.InitComplete {
 		return commitOutput(closeOutput, &CLIError{ExitCode: 1, Message: ""})
+	}
+	return nil
+}
+
+// addTestsToRecordedPolicy adds the test rule of `--tests` to the policy of an
+// earlier init that found no test command. Every other line stays, and the
+// setup is then completed as recorded. A policy with such a rule is left to
+// init, which names the rule to edit.
+func addTestsToRecordedPolicy(request *reconbootstrap.InitRequest, version string) error {
+	if _, err := reconbootstrap.LoadRepositoryReceipt(request.RepoRoot); err != nil {
+		return nil
+	}
+	added, err := adopt.AddTestRule(request.RepoRoot, request.Tests)
+	if err != nil {
+		return fmt.Errorf("add the test rule: %w", err)
+	}
+	if !added {
+		return nil
+	}
+	request.Tests = ""
+	if _, err := compiler.CompileRepoPolicy(request.RepoRoot, version); err != nil {
+		return fmt.Errorf("compile the added test rule: %w", err)
 	}
 	return nil
 }
@@ -196,7 +233,9 @@ func renderInitResult(stdout io.Writer, report *reconbootstrap.InitReport, jsonO
 	for _, check := range report.Checks {
 		fmt.Fprintf(stdout, "  %s  %s: %s\n", style.statusTag(check.Status, 4), check.Name, check.Detail)
 	}
-	fmt.Fprintf(stdout, "Next: %s\n", report.NextAction)
+	if report.NextAction != "" {
+		fmt.Fprintf(stdout, "Next: %s\n", report.NextAction)
+	}
 	return nil
 }
 
@@ -234,7 +273,11 @@ func renderCompletedInit(stdout io.Writer, style textStyler, report *reconbootst
 			return
 		}
 	}
-	fmt.Fprintln(stdout, "Next: connect your agent with `reconc hook install claude-code` (or codex, cursor, ...; `reconc hook --help` lists all)")
+	kinds := []string{}
+	for _, platform := range hooks.RepositoryAgentPlatforms() {
+		kinds = append(kinds, platform.Kind)
+	}
+	fmt.Fprintf(stdout, "Next: connect your agent with `reconc hook install AGENT`. AGENT is one of %s, or kimi-code.\n", strings.Join(kinds, ", "))
 }
 
 func testCommandList(rules []reconbootstrap.TestRule) string {

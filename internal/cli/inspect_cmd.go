@@ -205,7 +205,7 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 	issues := []string{}
 
 	if !discovery.Discovered {
-		issues = append(issues, "no policy markers found")
+		issues = append(issues, "no policy markers found; run `reconc init .`")
 	} else {
 		validation, err := validatePolicyReadOnly(discovery.RepoRoot)
 		if err != nil {

@@ -53,7 +53,7 @@ func MergedArtifact(kind string, existing []byte) (content string, merged bool, 
 
 // GitPreCommitTarget reports whether init can install the managed pre-commit
 // hook at its standard path. When another tool runs the Git hooks, it names
-// that tool's hook file or directory.
+// that tool's hook file or directory. A linked worktree has no hook of its own.
 func GitPreCommitTarget(root string) (installable bool, other string, err error) {
 	target, display, err := activeGitPreCommitPath(root)
 	if err != nil {
@@ -70,8 +70,18 @@ func GitPreCommitTarget(root string) (installable bool, other string, err error)
 		}
 		return true, "", nil
 	}
-	if managed {
+	owned, err := gitHookTargetIsRepositoryOwned(root, target)
+	if err != nil {
+		return false, "", fmt.Errorf("resolve the Git hooks of the repository: %w", err)
+	}
+	if managed || owned && !snapshot.exists && !insideRoot(root, target) {
+		// A linked worktree shares the hooks of its repository.
 		return false, "", nil
 	}
 	return false, path.Dir(filepath.ToSlash(display)), nil
+}
+
+func insideRoot(root, target string) bool {
+	relative, err := filepath.Rel(root, target)
+	return err == nil && filepath.IsLocal(relative)
 }

@@ -739,15 +739,22 @@ reconc init . --profile governed --hook codex --json
 Init installs the running build if no `reconc` is callable, inspects, selects,
 plans, applies, records, and verifies through `internal/bootstrap`. A fresh
 repository defaults to `minimal`; one valid recorded transaction reuses its
-selection. A repository with a Reconc policy, lockfile, or receipt but no valid
-recorded transaction requires an explicit profile and receives no repository
-write. Ordinary files are no such state: init appends its marked block to an
+selection. The committed receipt `.reconc/install.lock.json` records a setup for
+everybody: in a fresh clone or linked worktree, and after an upgrade of Reconc,
+init without a selection completes it through the repository sync engine. It
+creates the missing local parts and replaces only bytes the receipt proves to be
+Reconc's own. If a file was changed by hand, init changes nothing and names
+`reconc repo sync plan`. An older Reconc than the recorded one refuses and asks for
+`reconc update`. A clone of the same version stays equal to its origin. A
+repository with a Reconc policy, lockfile, or receipt that is not valid requires
+an explicit profile and receives no repository write. Ordinary files are no such state: init appends its marked block to an
 existing `AGENTS.md`, `.gitignore`, or `.codex/config.toml` and merges its
 entries into existing JSON hook settings exactly as `hook install` does, so
 every existing setting, hook, and file mode stays. It names the changed files.
 Git hooks of another tool, found through `core.hooksPath` or an existing
 `pre-commit`, stay unchanged; init installs the other hooks and names the
-`reconc ci . --staged` line to add there. When one root entry document
+`reconc ci . --staged` line to add there, for Husky in `.husky/pre-commit`. A
+linked worktree uses the Git hooks of its repository. When one root entry document
 (`AGENTS.md`, `CLAUDE.md`, `start.md`) is a symlink to another one, the content
 is read once at its target; any other link is refused before a write. Every
 other difference is drift: hash-addressed candidates are written and no
@@ -1712,8 +1719,15 @@ or as a last resort the `test` target of a `Makefile`) and writes the rule
 `tests-before-done`: `require_command_success`, `mode: block`, triggered by
 sources, tests, and dependency manifests, never by documentation. Several
 stacks get one rule each; modules without a root module get rules scoped to
-their directory, unless a [workspace](#tests-of-dependent-packages) joins them. Missing or ambiguous evidence installs no rule and names the
-reason. Init never runs the tests and never changes an existing policy. Once
+their directory, unless a [workspace](#tests-of-dependent-packages) joins them.
+Go modules below a root module get their own rules too, because `go test ./...`
+does not reach them; other nested packages with tests are named. Modules in
+`testdata`, `fixtures`, `examples`, and `vendor` are input, not projects. Missing
+or ambiguous evidence installs no rule and names the reason; `reconc init --tests
+"COMMAND"` then adds it to the policy and leaves every other line as it is. Init
+never runs the tests and never changes an existing policy otherwise. The adapter
+scripts that Reconc generates for OpenCode, Kilo Code, Oh My Pi, and Pi trigger no
+test rule. Once
 its owner edits the generated policy, later inits leave the file out of their
 plan.
 

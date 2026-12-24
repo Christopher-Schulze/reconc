@@ -100,7 +100,7 @@ func BuildSyncPlan(repoRoot, productVersion string) (*SyncPlan, error) {
 		plan.Actions = append(plan.Actions, action)
 	}
 	for _, artifact := range artifacts {
-		if userOwnedPaths[artifact.path] {
+		if userOwnedPaths[artifact.path] || belongsToMainCheckout(root, artifact.path) {
 			targetPaths[artifact.path] = true
 			continue
 		}
@@ -828,12 +828,14 @@ func planPolicyLockMigration(root string, receipt *RepositoryReceipt, productVer
 		return nil, nil, err
 	}
 	action.CurrentSHA256 = bytesSHA256(body)
-	if action.CurrentSHA256 != generated.SHA256 {
+	if action.CurrentSHA256 != generated.SHA256 && action.CurrentSHA256 != action.DesiredSHA256 && !compiledPolicyLock(body) {
 		action.State = SyncUserDrift
-		action.Reason = "generated policy lock differs from the portable receipt"
+		action.Reason = "generated policy lock differs from the portable receipt and is no lock of the compiler"
 		action.CandidatePath = syncCandidatePath(*action)
 		return action, []SyncMigration{}, nil
 	}
+	// The lock is derived from the policy sources. `reconc refresh` after a rule
+	// change rewrites it, so another lock of the compiler is no work of the user.
 	if action.CurrentSHA256 == action.DesiredSHA256 && modeSatisfies(info.Mode(), 0o644) {
 		action.State = SyncUnchanged
 		action.Reason = "generated policy lock matches the current registered policy sources and compiler"
@@ -853,6 +855,27 @@ func planPolicyLockMigration(root string, receipt *RepositoryReceipt, productVer
 	action.State = SyncReplaceOwned
 	action.Reason = "receipt-owned generated policy can be deterministically rebuilt from the current registered sources"
 	return action, planned, nil
+}
+
+// compiledPolicyLock reports whether body has the form the compiler writes.
+func compiledPolicyLock(body []byte) bool {
+	var lock struct {
+		FormatVersion string            `json:"format_version"`
+		SourceDigest  string            `json:"source_digest"`
+		Rules         []json.RawMessage `json:"rules"`
+	}
+	return json.Unmarshal(body, &lock) == nil && lock.FormatVersion != "" && validSHA256(lock.SourceDigest) && lock.Rules != nil
+}
+
+// belongsToMainCheckout reports a path below .git in a linked worktree or
+// submodule, where .git is a file. Its Git hooks lie in the repository that all
+// of them share.
+func belongsToMainCheckout(root, path string) bool {
+	if !strings.HasPrefix(path, ".git/") {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(root, ".git"))
+	return err == nil && info.Mode().IsRegular()
 }
 
 func migratePolicyLockBytes(body []byte) ([]byte, []compiler.Migration, error) {

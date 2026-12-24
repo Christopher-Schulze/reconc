@@ -10,6 +10,7 @@ import (
 
 	"reconc.dev/reconc/internal/hooks"
 	reconruntime "reconc.dev/reconc/internal/runtime"
+	"reconc.dev/reconc/internal/semver"
 )
 
 type recordedInitState string
@@ -47,6 +48,12 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 		return report, err
 	}
 	report.RepoRoot = root
+	if handled, err := resumeRecordedSetup(request, report, productVersion); handled {
+		if err != nil && report.NextAction == "" {
+			report.NextAction = err.Error()
+		}
+		return report, err
+	}
 	err = withRepositoryTransactionLock(root, func() error {
 		return initializeLocked(request, report, productVersion)
 	})
@@ -54,6 +61,61 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 		report.NextAction = err.Error()
 	}
 	return report, err
+}
+
+// resumeRecordedSetup finishes a setup that the committed receipt describes: in
+// a fresh clone the ignored parts are missing, after an upgrade the generated
+// ones are old. The sync engine replaces only bytes that the receipt proves to
+// be Reconc's own. It reports false when an ordinary init has to decide.
+func resumeRecordedSetup(request InitRequest, report *InitReport, productVersion string) (bool, error) {
+	if request.Profile != "" || len(request.Packs) > 0 || request.HooksExplicit || request.NoHooks || request.Tests != "" || request.NoTests {
+		return false, nil
+	}
+	receipt, err := LoadRepositoryReceipt(report.RepoRoot)
+	if err != nil {
+		return false, nil
+	}
+	recorded, err := inspectRecordedInitPlan(report.RepoRoot)
+	if err != nil || recorded.Plan != nil && receipt.ProductVersion == productVersion {
+		return false, nil
+	}
+	report.Profile = receipt.Profile
+	report.PolicyPacks, report.Hooks = packNames(receipt.PolicyPacks), append([]string{}, receipt.Hooks...)
+	if olderBuild(productVersion, receipt.ProductVersion) {
+		// Completing it here would turn the files of the whole team back.
+		report.NextAction = "reconc update"
+		return true, fmt.Errorf("this repository is set up with Reconc %s, which is newer than this build %s; run `reconc update`, then `reconc init .` again", receipt.ProductVersion, productVersion)
+	}
+	plan, err := BuildSyncPlan(report.RepoRoot, productVersion)
+	if err != nil {
+		return true, fmt.Errorf("compare the recorded setup with this build: %w", err)
+	}
+	if len(plan.BlockingIssues) > 0 {
+		report.Status = InitDrift
+		report.Candidates = append([]string{}, plan.Candidates...)
+		report.Warnings = append(report.Warnings, plan.BlockingIssues...)
+		report.NextAction = "reconc repo sync plan " + quoteBootstrapArgument(report.RepoRoot)
+		return true, nil
+	}
+	applied, err := ApplySyncPlan(plan, plan.PlanDigest, productVersion)
+	if err != nil {
+		return true, fmt.Errorf("complete the recorded setup: %w", err)
+	}
+	report.Status, report.Changed = InitComplete, len(applied.Changed) > 0
+	report.Checks = append(report.Checks, applied.Verification...)
+	report.ReceiptPath = stringPointer(RepositoryReceiptRelativePath)
+	report.NextAction = applied.NextAction
+	if report.Changed {
+		report.Notes = append(report.Notes, "Completed the setup this repository records. Written: "+strings.Join(applied.Changed, ", ")+".")
+	}
+	return true, nil
+}
+
+// olderBuild compares two released versions. A development build has none.
+func olderBuild(running, recorded string) bool {
+	left, leftErr := semver.Parse(running)
+	right, rightErr := semver.Parse(recorded)
+	return leftErr == nil && rightErr == nil && semver.Compare(left, right) < 0
 }
 
 func initializeLocked(request InitRequest, result *InitReport, productVersion string) error {

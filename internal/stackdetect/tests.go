@@ -159,12 +159,15 @@ func (probe testProbe) workspaceCommand(stack string) (TestCommand, bool) {
 	return command, true
 }
 
-// addModules prefers a root module, which speaks for the whole repository.
+// addModules prefers a root module, which speaks for the whole repository. Its
+// tests do not reach a Go module in a subdirectory, so those get rules of their
+// own; other nested packages are named, because only the root script knows them.
 func (probe testProbe) addModules(plan *TestPlan, stack string) {
 	found := []TestCommand{}
 	reasons := []string{}
+	var root *TestCommand
 	for _, module := range probe.detection.Modules {
-		if module.Stack != stack {
+		if module.Stack != stack || testData(module.Root) {
 			continue
 		}
 		commands, reason := probe.moduleCommands(module)
@@ -176,8 +179,8 @@ func (probe testProbe) addModules(plan *TestPlan, stack string) {
 		}
 		command := TestCommand{Stack: stack, Root: module.Root, Commands: commands, WhenPaths: slices.Clone(testGlobs[stack]), Evidence: module.Manifest}
 		if module.Root == "." {
-			plan.Commands = append(plan.Commands, command)
-			return
+			root = &command
+			continue
 		}
 		for index, text := range command.Commands {
 			command.Commands[index] = "cd " + shellDirectory(module.Root) + " && " + text
@@ -187,6 +190,19 @@ func (probe testProbe) addModules(plan *TestPlan, stack string) {
 		}
 		found = append(found, command)
 	}
+	if root != nil {
+		plan.Commands = append(plan.Commands, *root)
+		if len(found) > 0 && (stack != "go" || len(found) >= maxTestModules) {
+			names := make([]string, len(found))
+			for index, command := range found {
+				names[index] = command.Root
+			}
+			plan.Notes = append(plan.Notes, fmt.Sprintf("`%s` may not run the tests in %s", root.Commands[0], strings.Join(names[:min(len(names), maxTestModules)], ", ")))
+		} else {
+			plan.Commands = append(plan.Commands, found...)
+		}
+		return
+	}
 	switch {
 	case len(found) > maxTestModules:
 		plan.Notes = append(plan.Notes, fmt.Sprintf("%d %s modules have tests of their own", len(found), stack))
@@ -195,6 +211,13 @@ func (probe testProbe) addModules(plan *TestPlan, stack string) {
 	default:
 		plan.Notes = append(plan.Notes, reasons...)
 	}
+}
+
+// testData reports a module that only serves as input of tests or as an example.
+func testData(root string) bool {
+	return slices.ContainsFunc(strings.Split(root, "/"), func(directory string) bool {
+		return slices.Contains([]string{"testdata", "fixtures", "__fixtures__", "examples", "example", "vendor", "third_party"}, directory) || strings.HasPrefix(directory, "_")
+	})
 }
 
 func (probe testProbe) moduleCommands(module Module) ([]string, string) {

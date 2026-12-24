@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -885,10 +886,25 @@ func rawCommandsPreservingSyntax(commands []string, results []CommandResult) []s
 	return kept
 }
 
+// GeneratedAdapters are the hook adapters that Reconc writes in a language a
+// test rule may cover. No test of the repository can notice them, so they ask
+// for none; every other rule still judges them.
+var GeneratedAdapters = []string{".kilo/plugin/reconc.js", ".omp/extensions/reconc.ts", ".opencode/plugins/reconc.js", ".pi/extensions/reconc.ts"}
+
+func withoutGeneratedAdapters(paths []string) []string {
+	if !slices.ContainsFunc(paths, func(path string) bool { return slices.Contains(GeneratedAdapters, path) }) {
+		return paths
+	}
+	return slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return slices.Contains(GeneratedAdapters, path) })
+}
+
 func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inputs ExecutionInputs, requireSuccess bool) (*Violation, error) {
 	triggered, err := matchingPathsWithMatchers(ctx.matchers, inputs.WritePaths, stringListField(rule, "when_paths"))
 	if err != nil {
 		return nil, err
+	}
+	if requireSuccess {
+		triggered = withoutGeneratedAdapters(triggered)
 	}
 	if len(triggered) == 0 {
 		return nil, nil

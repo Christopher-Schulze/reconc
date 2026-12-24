@@ -55,7 +55,7 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 		return &CLIError{ExitCode: 1, Message: "reconc exec: " + err.Error()}
 	}
 	if !discovery.Discovered {
-		return &CLIError{ExitCode: 1, Message: "reconc exec: no policy markers found"}
+		return &CLIError{ExitCode: 1, Message: "reconc exec: no policy markers found; run `reconc init .`"}
 	}
 
 	executionMode := "direct"

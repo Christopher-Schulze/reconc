@@ -220,7 +220,11 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 	lockfileValid := true
 	if err := evaluator.ValidatePolicyLockfile(stateBefore.RepoRoot); err != nil {
 		lockfileValid = false
-		add("policy/lockfile", StatusFail, err.Error(), "Run `reconc refresh .`, then rerun the blocked policy check and `reconc done .`.")
+		next := "Run `reconc refresh .`, then rerun the blocked policy check and `reconc done .`."
+		if errors.Is(err, runtime.ErrNotSetUp) {
+			next = "Run `reconc init .`."
+		}
+		add("policy/lockfile", StatusFail, err.Error(), next)
 	} else {
 		add("policy/lockfile", StatusPass, "compiled policy lockfile is current", "")
 	}

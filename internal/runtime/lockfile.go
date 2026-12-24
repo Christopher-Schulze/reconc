@@ -51,7 +51,14 @@ type PolicyLockfileSummary struct {
 	SourceCount int
 }
 
+// ErrNotSetUp means that a repository has neither a policy nor a lockfile, so a
+// refresh has nothing to compile.
+var ErrNotSetUp = stderrors.New("this repository is not set up for Reconc; run `reconc init .`")
+
 func lockfileRefreshRequired(err error) error {
+	if stderrors.Is(err, ErrNotSetUp) {
+		return err
+	}
 	var lockErr *rerrors.LockfileError
 	if !stderrors.As(err, &lockErr) {
 		return err
@@ -83,11 +90,26 @@ func readLockfileBytes(root string) ([]byte, error) {
 	data, err := boundedio.ReadFile(lf, maxLockfileBytes)
 	if err != nil {
 		if os.IsNotExist(err) {
+			if !hasPolicySource(root) {
+				return nil, ErrNotSetUp
+			}
 			return nil, &rerrors.LockfileError{Message: "compiled lockfile not found at " + ingest.LockfilePath}
 		}
 		return nil, &rerrors.LockfileError{Message: "read lockfile", Cause: err}
 	}
 	return data, nil
+}
+
+// hasPolicySource reports a configuration or policy fragment. An entry document
+// such as AGENTS.md alone sets no rule.
+func hasPolicySource(root string) bool {
+	for _, name := range ingest.ConfigCandidates {
+		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
+			return true
+		}
+	}
+	info, err := os.Lstat(filepath.Join(root, "policies"))
+	return err == nil && info.IsDir()
 }
 
 func decodeLockfile(data []byte) (*decodedLockfile, error) {
@@ -493,11 +515,7 @@ func (e *Evaluator) ValidatePolicyLockfile(startPath string) error {
 		return err
 	}
 	if !discovery.Discovered {
-		warning := "no policy markers discovered"
-		if len(discovery.Warnings) > 0 {
-			warning = discovery.Warnings[0]
-		}
-		return fmt.Errorf("%s", warning)
+		return ErrNotSetUp
 	}
 	_, err = e.loadFreshRuntimePlanWithDiscovery(context.Background(), discovery.RepoRoot, &discovery)
 	return err

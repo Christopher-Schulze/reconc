@@ -741,7 +741,7 @@ func TestCheckRejectsPathOutsideRepo(t *testing.T) {
 func TestCheckRequiresExplicitRefreshForMissingLockfile(t *testing.T) {
 	withRECONCHome(t)
 	repo := t.TempDir()
-	writeFile(t, repo, "AGENTS.md", "# project\n")
+	writeFile(t, repo, ".reconc.yml", "rules: []\n")
 
 	_, err := CheckRepoPolicy(repo, Empty())
 	if err == nil || !strings.Contains(err.Error(), "reconc refresh .") {

@@ -22,7 +22,7 @@ func prepareCIEvaluation(repo string, staged bool, base, head string, inputs run
 		return result, 1, err
 	}
 	if !discovery.Discovered {
-		return result, 1, fmt.Errorf("no policy markers found")
+		return result, 1, fmt.Errorf("no policy markers found; run `reconc init .`")
 	}
 	result.candidate, err = agentsession.CaptureCompletionState(discovery.RepoRoot)
 	if err != nil {

@@ -216,6 +216,7 @@ func (scope contentScope) current(content *ContentBinding) (bool, error) {
 }
 
 func (scope contentScope) relevant(paths []string) ([]string, error) {
+	paths = withoutGeneratedAdapters(paths)
 	if len(scope.patterns) == 0 || len(paths) == 0 {
 		return paths, nil
 	}

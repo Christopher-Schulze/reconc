@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -129,7 +130,7 @@ func applySyncPlanLocked(plan *SyncPlan, report *SyncReport, productVersion stri
 			Created: action.State == SyncCreateOwned,
 		})
 	}
-	receiptNeedsAdvance := repositoryReceiptNeedsAdvance(currentReceipt, plan, len(mutations) > 0)
+	receiptNeedsAdvance := repositoryReceiptNeedsAdvance(currentReceipt, plan)
 	var targetReceipt *RepositoryReceipt
 	if receiptNeedsAdvance {
 		targetReceipt, err = advanceRepositoryReceipt(
@@ -236,7 +237,24 @@ func applySyncPlanLocked(plan *SyncPlan, report *SyncReport, productVersion stri
 	return nil
 }
 
-func repositoryReceiptNeedsAdvance(receipt *RepositoryReceipt, plan *SyncPlan, changed bool) bool {
+// repositoryReceiptNeedsAdvance reports whether the receipt describes other
+// bytes than the plan leaves behind. Creating a missing file again, such as the
+// Git hook of a fresh clone, changes nothing in it.
+func repositoryReceiptNeedsAdvance(receipt *RepositoryReceipt, plan *SyncPlan) bool {
+	recorded := map[string]string{}
+	for _, file := range receipt.ManagedFiles {
+		recorded[file.Path] = file.SHA256
+	}
+	for _, block := range receipt.ManagedBlocks {
+		recorded[block.Path] = block.WholeFileSHA256
+	}
+	for _, generated := range receipt.GeneratedArtifacts {
+		recorded[generated.Path] = generated.SHA256
+	}
+	changed := slices.ContainsFunc(plan.Actions, func(action SyncAction) bool {
+		return action.State == SyncUpdateManagedBlock || action.State != SyncUnchanged && recorded[action.Path] != action.DesiredSHA256 ||
+			action.State == SyncUnchanged && action.Component == "policy-lock" && recorded[action.Path] != action.DesiredSHA256
+	})
 	if changed || plan.LegacyReceiptImport ||
 		receipt.ProductVersion != plan.TargetProductVersion ||
 		len(receipt.PolicyPacks) != len(plan.TargetPolicyPacks) ||
@@ -312,6 +330,10 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 		}
 	}
 	for _, file := range receipt.ManagedFiles {
+		if belongsToMainCheckout(root, file.Path) {
+			verification.add("managed-file:"+file.Path, true, "belongs to the main checkout")
+			continue
+		}
 		body, readErr := readRepositoryRegularFile(root, file.Path)
 		if readErr != nil {
 			verification.add("managed-file:"+file.Path, false, readErr.Error())
@@ -395,6 +417,9 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 				statusByKind[status.Kind] = status
 			}
 			for _, kind := range receipt.Hooks {
+				if kind == hooks.KindGitPreCommit && belongsToMainCheckout(root, hooks.GitPreCommitPath) {
+					continue
+				}
 				status := statusByKind[kind]
 				verification.add("hook:"+kind, status.State == hooks.StateConfigured, string(status.State)+": "+status.Detail)
 			}
@@ -503,6 +528,14 @@ func advanceRepositoryReceipt(
 	for _, artifact := range artifacts {
 		artifactPaths[artifact.path] = true
 		if containsString(current.UserOwnedPaths, artifact.path) {
+			continue
+		}
+		if belongsToMainCheckout(root, artifact.path) {
+			for _, file := range current.ManagedFiles {
+				if file.Path == artifact.path {
+					next.ManagedFiles = append(next.ManagedFiles, file)
+				}
+			}
 			continue
 		}
 		body := append([]byte(nil), desiredByPath[artifact.path]...)

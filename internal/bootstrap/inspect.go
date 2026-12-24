@@ -58,7 +58,7 @@ func Inspect(repoRoot string) (*Inspection, error) {
 	for _, relative := range inspectionPaths() {
 		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(relative))); err == nil {
 			existing = append(existing, relative)
-		} else if !os.IsNotExist(err) {
+		} else if !os.IsNotExist(err) && !belongsToMainCheckout(root, relative) {
 			return nil, fmt.Errorf("inspect %s: %w", relative, err)
 		}
 	}

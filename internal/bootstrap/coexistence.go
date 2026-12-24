@@ -29,12 +29,23 @@ func withoutForeignGitHook(report *InitReport, kinds []string, explicit bool) ([
 		return kinds, nil
 	}
 	if explicit && other != "" {
-		return nil, fmt.Errorf("Git hooks: %s belongs to another tool; add `reconc ci . --staged` there and rerun without --hook %s", other, hooks.KindGitPreCommit)
+		return nil, fmt.Errorf("%s Then rerun without --hook %s", foreignGitHookAdvice(other), hooks.KindGitPreCommit)
 	}
-	if other != "" {
-		report.Notes = append(report.Notes, "Git hooks: "+other+" belongs to another tool and is unchanged; add `reconc ci . --staged` there to check commits too.")
+	switch {
+	case other != "":
+		report.Notes = append(report.Notes, foreignGitHookAdvice(other))
+	case belongsToMainCheckout(report.RepoRoot, hooks.GitPreCommitPath):
+		report.Notes = append(report.Notes, "Git hooks: this linked worktree uses those of its repository. `reconc hook install git-pre-commit .` adds the commit check there for every worktree.")
 	}
 	return slices.DeleteFunc(slices.Clone(kinds), func(kind string) bool { return kind == hooks.KindGitPreCommit }), nil
+}
+
+func foreignGitHookAdvice(other string) string {
+	if other == ".husky/_" {
+		// Husky writes that directory again on every install.
+		return "Git hooks: Husky runs them; add `reconc ci . --staged` to .husky/pre-commit to check commits too."
+	}
+	return "Git hooks: " + other + " belongs to another tool and is unchanged; add `reconc ci . --staged` there to check commits too."
 }
 
 // linkedDocuments returns the managed documents that are symlinks. Their

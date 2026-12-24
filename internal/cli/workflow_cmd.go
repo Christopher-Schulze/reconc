@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -240,6 +241,9 @@ func buildSessionBriefing(repoRoot string) map[string]interface{} {
 		} else {
 			out["lockfile_status"] = inspectErr.Error()
 			out["next_action"] = "run `reconc refresh " + discovery.RepoRoot + "`"
+			if errors.Is(inspectErr, runtime.ErrNotSetUp) {
+				out["next_action"] = "run `reconc init " + discovery.RepoRoot + "`"
+			}
 		}
 	} else {
 		out["lockfile_status"] = "fresh"

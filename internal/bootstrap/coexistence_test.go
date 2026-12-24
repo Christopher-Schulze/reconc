@@ -107,7 +107,8 @@ func TestInitializeRefusesToReplaceUnreadableSettings(t *testing.T) {
 
 func TestInitializeKeepsForeignGitHooks(t *testing.T) {
 	for _, test := range []struct{ name, hooksPath, named string }{
-		{"core.hooksPath", ".husky/_", ".husky/_"},
+		{"Husky", ".husky/_", ".husky/pre-commit"},
+		{"core.hooksPath", "hooks", "hooks"},
 		{"existing pre-commit", "", ".git/hooks/pre-commit"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
