@@ -20,6 +20,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     await new Promise(resolve => setTimeout(resolve, 700))
   }
   if (mode === 'route-combined' && request.event) await new Promise(resolve => setTimeout(resolve, 300))
+  if (mode === 'host-stop-overlap' && request.event === 'dsh-stop') await new Promise(resolve => setTimeout(resolve, 1500))
   if (request.payload?.crash) process.exit(17)
   if (process.env.RECONC_DSH_TEST_MODE?.startsWith('session-') && request.event === 'dsh-session-start') {
     await new Promise(resolve => setTimeout(resolve, 400))

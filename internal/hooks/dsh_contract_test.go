@@ -24,7 +24,7 @@ func TestDSHBoundedDiagnosticFindings(t *testing.T) {
 }
 
 func TestDSHWorkerLifecycleAndResourceContracts(t *testing.T) {
-	for _, mode := range []string{"restart", "crash", "cancel", "deadline", "shutdown", "priority", "bytes", "count", "json", "observations", "decision-limit", "session-cancel", "session-limit", "route-setup", "route-evaluation", "route-stop", "route-combined"} {
+	for _, mode := range []string{"restart", "crash", "cancel", "deadline", "shutdown", "priority", "bytes", "count", "json", "observations", "decision-limit", "session-cancel", "session-limit", "route-setup", "route-evaluation", "route-stop", "route-combined", "host-missing-binary", "host-slow-start", "host-stop-overlap"} {
 		t.Run(mode, func(t *testing.T) { runDSHContract(t, mode) })
 	}
 }
@@ -78,9 +78,17 @@ func runDSHContract(t *testing.T, mode string) {
 			t.Fatal("byte fixture did not replace the generated budgets")
 		}
 	}
+	wrapper := "#!/bin/sh\nexec \"$RECONC_DSH_TEST_BUN\" \"$RECONC_DSH_TEST_PEER\"\n"
+	switch mode {
+	case "host-missing-binary":
+		// The real wrapper, started where no candidate exists.
+		wrapper = strings.Replace(GenerateWrapper().Content, "set -eu\n", "set -eu\nPATH=/nonexistent HOME=/nonexistent\n", 1)
+	case "host-slow-start":
+		wrapper = strings.Replace(wrapper, "exec", "sleep 3\nexec", 1)
+	}
 	for path, content := range map[string]string{
 		artifact.TargetPath: content + "\nexport { WorkerTransport, jsonBytes, DSHDiagnostics }\n",
-		WrapperPath:         "#!/bin/sh\nexec \"$RECONC_DSH_TEST_BUN\" \"$RECONC_DSH_TEST_PEER\"\n",
+		WrapperPath:         wrapper,
 	} {
 		target := filepath.Join(repo, filepath.FromSlash(path))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {

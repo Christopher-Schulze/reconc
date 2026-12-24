@@ -58,12 +58,7 @@ const workerTransports = new Map<string, ReturnType<typeof createReconcWorkerTra
 const workerTransport = (repo: string): ReturnType<typeof createReconcWorkerTransport> => {
   const existing = workerTransports.get(repo)
   if (existing) return existing
-  const created = createReconcWorkerTransport(
-    repo,
-    (event: string) => commandFor(repo, event),
-    (event: string, payload: JsonObject, signal?: AbortSignal, timeout?: number) => runOneShot(event, payload, repo, signal, timeout),
-    "Pi canceled the Reconc hook",
-  )
+  const created = createReconcHookClient(repo, "Pi canceled the Reconc hook")
   workerTransports.set(repo, created)
   return created
 }

@@ -61,12 +61,7 @@ export default function ReconcOMPExtension(pi: ExtensionAPI): void {
   const workerTransport = (repo: string): ReturnType<typeof createReconcWorkerTransport> => {
     const existing = workerTransports.get(repo)
     if (existing) return existing
-    const created = createReconcWorkerTransport(
-      repo,
-      (event: string) => commandFor(repo, event),
-      (event: string, payload: JsonObject, signal?: AbortSignal, timeout?: number) => runOneShot(event, payload, repo, signal, timeout),
-      "OMP canceled the Reconc hook",
-    )
+    const created = createReconcHookClient(repo, "OMP canceled the Reconc hook")
     workerTransports.set(repo, created)
     return created
   }
@@ -77,12 +72,17 @@ export default function ReconcOMPExtension(pi: ExtensionAPI): void {
     await Promise.all([...workerTransports.values()].map((transport) => transport.close()))
   }
 
-  const reportedLosses = new Set<string>()
-  const observe = async (event: string, payload: JsonObject, ctx: ExtensionContext): Promise<void> => {
-    const result = await run(event, payload, ctx.cwd)
+  // showNotice passes a line for the person on.
+  const showNotice = (ctx: ExtensionContext, result: RunResult): void => {
     const notice = result.stderr.split("\n").find((line) => line.startsWith("Reconc: "))
     if (notice && ctx.hasUI) ctx.ui.notify(notice, "warning")
     else if (notice) pi.logger.warn(notice)
+  }
+
+  const reportedLosses = new Set<string>()
+  const observe = async (event: string, payload: JsonObject, ctx: ExtensionContext): Promise<void> => {
+    const result = await run(event, payload, ctx.cwd)
+    showNotice(ctx, result)
     if (result.aborted) return
     if (result.code !== 0 || result.timedOut || result.truncated || result.invalidUTF8) {
       const loss = ctx.sessionManager.getSessionId() + "\0" + event
@@ -222,6 +222,7 @@ export default function ReconcOMPExtension(pi: ExtensionAPI): void {
       turn_id: event.turn_id,
       stop_hook_active: event.stop_hook_active,
     }), ctx.cwd, event.signal)
+    if (result.code === 0) showNotice(ctx, result)
     return stopDecision(route, result)
   })
 

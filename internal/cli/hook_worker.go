@@ -59,10 +59,16 @@ type hookWorkerRootCache struct {
 }
 
 func runHookWorker(args []string, input io.Reader, output io.Writer) error {
-	return runHookWorkerWithFrameLimit(args, input, output, agentsession.MaxPayloadBytes+hookWorkerFrameOverhead)
+	return serveHookWorker(args, input, output, agentsession.MaxPayloadBytes+hookWorkerFrameOverhead, startedHookWorkerBinary().restartWhenReplaced)
 }
 
 func runHookWorkerWithFrameLimit(args []string, input io.Reader, output io.Writer, frameLimit int) error {
+	return serveHookWorker(args, input, output, frameLimit, func() {})
+}
+
+// serveHookWorker answers frames in order. betweenCalls runs after an answer
+// while no further frame is buffered.
+func serveHookWorker(args []string, input io.Reader, output io.Writer, frameLimit int, betweenCalls func()) error {
 	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Fprintln(output, "Usage: reconc hook worker   (internal; versioned NDJSON over stdin/stdout)")
 		return nil
@@ -120,6 +126,9 @@ func runHookWorkerWithFrameLimit(args []string, input io.Reader, output io.Write
 		}
 		if stop {
 			return nil
+		}
+		if reader.Buffered() == 0 {
+			betweenCalls()
 		}
 	}
 }

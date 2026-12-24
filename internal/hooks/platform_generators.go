@@ -67,20 +67,17 @@ func generateGitHubCopilot() (*Artifact, error) {
 		// PreToolUse denies on crashes and non-zero exits, and every event is
 		// fail-open on timeout. Each decision route therefore turns a failure
 		// into its exact deny or block envelope with exit 0.
+		subject, envelope := "", ""
 		switch lifecycle {
 		case EventStop, EventSubagentStop:
-			reason := "Reconc could not evaluate this GitHub Copilot stop. Reinstall the GitHub Copilot hook and tools/reconc/bin/hook."
-			fallback := fmt.Sprintf(`{"decision":"block","reason":%q}`, reason)
-			bashCommand += fmt.Sprintf(` || printf '%%s\n' '%s'`, fallback)
-			powershellCommand = fmt.Sprintf(`if (Get-Command sh -ErrorAction SilentlyContinue) { & sh "tools/reconc/bin/hook" "%s" "."; if ($LASTEXITCODE -ne 0) { Write-Output '%s'; exit 0 } } else { Write-Output '%s'; exit 0 }`, event, fallback, fallback)
+			subject, envelope = "stop", `{"decision":"block","reason":%q}`
 		case EventPreToolUse:
-			reason := "Reconc could not evaluate this GitHub Copilot tool call. Reinstall the GitHub Copilot hook and tools/reconc/bin/hook."
-			fallback := fmt.Sprintf(`{"permissionDecision":"deny","permissionDecisionReason":%q}`, reason)
-			bashCommand += fmt.Sprintf(` || printf '%%s\n' '%s'`, fallback)
-			powershellCommand = fmt.Sprintf(`if (Get-Command sh -ErrorAction SilentlyContinue) { & sh "tools/reconc/bin/hook" "%s" "."; if ($LASTEXITCODE -ne 0) { Write-Output '%s'; exit 0 } } else { Write-Output '%s'; exit 0 }`, event, fallback, fallback)
+			subject, envelope = "tool call", `{"permissionDecision":"deny","permissionDecisionReason":%q}`
 		case EventPermissionRequest:
-			reason := "Reconc could not evaluate this GitHub Copilot permission request. Reinstall the GitHub Copilot hook and tools/reconc/bin/hook."
-			fallback := fmt.Sprintf(`{"behavior":"deny","message":%q}`, reason)
+			subject, envelope = "permission request", `{"behavior":"deny","message":%q}`
+		}
+		if envelope != "" {
+			fallback := fmt.Sprintf(envelope, "Reconc could not evaluate this GitHub Copilot "+subject+". Reinstall the GitHub Copilot hook and tools/reconc/bin/hook.")
 			bashCommand += fmt.Sprintf(` || printf '%%s\n' '%s'`, fallback)
 			powershellCommand = fmt.Sprintf(`if (Get-Command sh -ErrorAction SilentlyContinue) { & sh "tools/reconc/bin/hook" "%s" "."; if ($LASTEXITCODE -ne 0) { Write-Output '%s'; exit 0 } } else { Write-Output '%s'; exit 0 }`, event, fallback, fallback)
 		}
@@ -232,7 +229,7 @@ export default { id: "reconc", server: ReconcKiloServer }`
 		"__EXPORT_TAIL__", exportTail,
 		"__PREFIX__", prefix,
 		"__ROUTE_BUDGETS__", routeBudgets,
-		"__WORKER_CLIENT__", hookWorkerClientSource,
+		"__HOOK_CLIENT__", hookClientSource,
 	).Replace(bunAgentPluginTemplate)
 	return &Artifact{Kind: kind, TargetPath: targetPath, Content: content}, nil
 }
@@ -315,6 +312,7 @@ func hookGeneratorError(format string, args ...interface{}) error {
 const bunAgentPluginTemplate = `// Managed by reconc. Project-local __PREFIX__ policy adapter.
 // Policy, session state, and continuation decisions stay in the Go runtime.
 
+__HOOK_CLIENT__
 const fallbackSessionID = globalThis.crypto?.randomUUID?.() ?? "__PREFIX__-" + Date.now()
 const startedSessions = new Set()
 const startingSessions = new Map()
@@ -366,147 +364,7 @@ const normalizeTool = (tool) => {
 
 __EXPORT_HEAD__ async ({ directory, worktree, client }) => {
   const repo = worktree || directory || process.cwd()
-  const wrapper = repo + "/tools/reconc/bin/hook"
-  const binaries = [repo + "/.build/bin/reconc", repo + "/reconc"]
-
-  const commandFor = async (event) => {
-    if (await Bun.file(wrapper).exists()) {
-      if (process.platform === "win32") return ["sh", wrapper, event, repo]
-      return [wrapper, event, repo]
-    }
-    for (const binary of binaries) {
-      if (await Bun.file(binary).exists()) {
-        if (event === "__worker_v1__") return [binary, "hook", "worker"]
-        return [binary, "hook", "runtime", event, repo]
-      }
-    }
-    if (event === "__worker_v1__") return ["reconc", "hook", "worker"]
-    return ["reconc", "hook", "runtime", event, repo]
-  }
-
-  const boundedText = (value, limit) => {
-    const bytes = new TextEncoder().encode(String(value))
-    let end = Math.min(bytes.length, Math.max(0, limit))
-    while (end > 0) {
-      try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(bytes.slice(0, end))
-      } catch {
-        end -= 1
-      }
-    }
-    return ""
-  }
-
-  const readCombined = async (stdout, stderr, limit, signal) => {
-    const marker = new TextEncoder().encode("\n[reconc output truncated]")
-    let remaining = Math.max(0, limit)
-    let truncated = false
-    const drain = async (stream) => {
-      const chunks = []
-      const reader = stream.getReader()
-      while (true) {
-        const { done, value } = await new Promise((resolve, reject) => {
-          const stop = () => {
-            reader.cancel().catch(() => {})
-            resolve({ done: true })
-          }
-          signal.addEventListener("abort", stop, { once: true })
-          reader.read().then(
-            (result) => {
-              signal.removeEventListener("abort", stop)
-              resolve(result)
-            },
-            (error) => {
-              signal.removeEventListener("abort", stop)
-              reject(error)
-            },
-          )
-        })
-        if (done) break
-        const bytes = value instanceof Uint8Array ? value : new Uint8Array(value)
-        const keep = Math.min(remaining, bytes.length)
-        if (keep > 0) {
-          chunks.push(bytes.slice(0, keep))
-          remaining -= keep
-        }
-        if (keep < bytes.length) truncated = true
-      }
-      const size = chunks.reduce((total, chunk) => total + chunk.length, 0)
-      const joined = new Uint8Array(size)
-      let offset = 0
-      for (const chunk of chunks) {
-        joined.set(chunk, offset)
-        offset += chunk.length
-      }
-      return joined
-    }
-    const [stdoutBytes, stderrBytes] = await Promise.all([drain(stdout), drain(stderr)])
-    let stdoutKeep = stdoutBytes.length
-    let stderrKeep = stderrBytes.length
-    if (truncated && limit >= marker.length) {
-      const removeFromStderr = Math.min(stderrKeep, marker.length)
-      stderrKeep -= removeFromStderr
-      stdoutKeep -= Math.min(stdoutKeep, marker.length - removeFromStderr)
-    }
-    let stdoutText
-    let stderrText
-    try {
-      stdoutText = new TextDecoder("utf-8", { fatal: true }).decode(stdoutBytes.slice(0, stdoutKeep))
-      stderrText = new TextDecoder("utf-8", { fatal: true }).decode(stderrBytes.slice(0, stderrKeep))
-    } catch {
-      return {
-        stdout: "",
-        stderr: boundedText("[reconc invalid UTF-8 output]", limit).trim(),
-        truncated,
-        invalidUTF8: true,
-      }
-    }
-    const suffix = truncated && limit >= marker.length ? new TextDecoder().decode(marker) : ""
-    return { stdout: stdoutText.trim(), stderr: (stderrText + suffix).trim(), truncated, invalidUTF8: false }
-  }
-
-  const runOneShot = async (event, payload, signal, timeoutOverride) => {
-    const budget = routeBudgets[event] || { timeoutMilliseconds: 5000, maxOutputBytes: 8192, errorPolicy: "block", timeoutPolicy: "block" }
-    let proc
-    let timeoutID
-    let timedOut = false
-    const outputAbort = new AbortController()
-    const abort = () => {
-      outputAbort.abort()
-      if (proc) killReconcProcessTree(proc)
-    }
-    signal?.addEventListener("abort", abort, { once: true })
-    try {
-      // Bun delivers the payload itself: a hook that exits without reading it
-      // keeps its own exit code and output instead of a broken-pipe error.
-      proc = Bun.spawn(await commandFor(event), {
-        stdin: new TextEncoder().encode(JSON.stringify(payload)),
-        stdout: "pipe",
-        stderr: "pipe",
-        killSignal: "SIGKILL",
-      })
-      if (signal?.aborted) abort()
-      timeoutID = setTimeout(() => {
-        timedOut = true
-        outputAbort.abort()
-        killReconcProcessTree(proc)
-      }, timeoutOverride || budget.timeoutMilliseconds)
-      const [code, output] = await Promise.all([proc.exited, readCombined(proc.stdout, proc.stderr, budget.maxOutputBytes, outputAbort.signal)])
-      return { code, stdout: output.stdout, stderr: output.stderr, timedOut, truncated: output.truncated, invalidUTF8: output.invalidUTF8 }
-    } catch (error) {
-      if (proc) {
-        outputAbort.abort()
-        killReconcProcessTree(proc)
-      }
-      return { code: 1, stdout: "", stderr: boundedText(error, budget.maxOutputBytes), timedOut, truncated: false, invalidUTF8: false }
-    } finally {
-      if (timeoutID) clearTimeout(timeoutID)
-      signal?.removeEventListener("abort", abort)
-    }
-  }
-
-  __WORKER_CLIENT__
-  const workerTransport = createReconcWorkerTransport(repo, commandFor, runOneShot, "Host canceled the Reconc hook")
+  const workerTransport = createReconcHookClient(repo, "Host canceled the Reconc hook")
   const run = (event, payload) => workerTransport.run(event, payload)
 
   // An observation cannot block the tool, so a lost one is told to the person

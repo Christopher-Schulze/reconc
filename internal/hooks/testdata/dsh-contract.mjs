@@ -113,7 +113,7 @@ if (mode === 'diagnostics-timer') {
     diagnostics.report('policy', 'after close')
     assert.equal(output.length, closedLength)
   } finally { diagnostics.close() }
-} else if (mode === 'composition' || mode === 'decisions' || mode === 'observations' || mode === 'decision-limit' || mode.startsWith('session-') || mode.startsWith('route-')) {
+} else if (mode === 'composition' || mode === 'decisions' || mode === 'observations' || mode === 'decision-limit' || mode.startsWith('host-') || mode.startsWith('session-') || mode.startsWith('route-')) {
   module.apply(ctx)
   try {
     if (mode === 'decisions') {
@@ -187,6 +187,19 @@ if (mode === 'diagnostics-timer') {
       if (mode !== 'route-setup') assert.equal(events.filter(event => event === 'session-response').length, 1, 'session response was not sent')
       if (mode !== 'route-setup') assert.ok(events.includes(mode === 'route-stop' ? 'dsh-stop' : 'dsh-pre-tool-use'), 'tested route never reached the worker')
       console.log(JSON.stringify({ mode, elapsedMilliseconds: Math.round(elapsed) }))
+    } else if (mode === 'host-missing-binary') {
+      const answer = await bounded(pre(call('read')))
+      assert.equal(answer.kind, 'deny')
+      assert.match(answer.reason, /no executable Reconc binary found\. Install it: /, 'a missing binary is not named')
+    } else if (mode === 'host-slow-start') {
+      await bounded(allowed(call('read')), 6000)
+    } else if (mode === 'host-stop-overlap') {
+      await allowed(call('read'))
+      const stop = listeners.get('agent/turn-stopping')({ agent, turn: {}, signal: new AbortController().signal })
+      await sleep(100)
+      await bounded(allowed(call('read')), 700)
+      await stop
+      assert.ok(records().some(row => row.event === 'dsh-stop'), 'the Stop gate never ran')
     } else if (mode === 'decision-limit') {
       assert.equal((await pre(call('read'))).kind, 'allow')
       const burst = Array.from({ length: 512 }, () => pre(call('read')))
