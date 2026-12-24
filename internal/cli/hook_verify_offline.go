@@ -190,7 +190,7 @@ const hookVerificationStepLimit = time.Minute
 func initializeHookVerificationRepo(repo string, stageDeniedPath bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), hookVerificationStepLimit)
 	defer cancel()
-	command := gitexec.CommandContext(ctx, repo, nil, "init", "-q")
+	command := gitexec.CommandContext(ctx, repo, nil, "-c", "init.templateDir=", "init", "-q")
 	if output, err := boundedexec.CombinedOutput(command, maxHookVerificationOutput); err != nil {
 		return fmt.Errorf("initialize disposable Git repository: %w: %s", err, strings.TrimSpace(string(output)))
 	}
@@ -210,7 +210,7 @@ func initializeHookVerificationRepo(repo string, stageDeniedPath bool) error {
 		return fmt.Errorf("compile disposable policy: %w", err)
 	}
 	if stageDeniedPath {
-		command = gitexec.CommandContext(ctx, repo, nil, "add", "--", "forbidden.txt")
+		command = gitexec.CommandContext(ctx, repo, nil, "add", "--force", "--", "forbidden.txt")
 		if output, err := boundedexec.CombinedOutput(command, maxHookVerificationOutput); err != nil {
 			return fmt.Errorf("stage disposable denied path: %w: %s", err, strings.TrimSpace(string(output)))
 		}

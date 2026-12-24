@@ -102,6 +102,9 @@ type sessionScope struct {
 	// current has no head when the content cannot be recorded.
 	current  workstate.State
 	observed bool
+	// committed holds what commits made here changed, up to committedAt.
+	committed   map[string]struct{}
+	committedAt string
 }
 
 func newSessionScope(root, sessionID string) *sessionScope {
@@ -174,32 +177,45 @@ func (scope *sessionScope) committedHere(paths []string) []string {
 	if len(paths) == 0 {
 		return nil
 	}
+	if scope.committed == nil || scope.committedAt != scope.snapshot.Head {
+		committed, comparable := scope.localChanges()
+		if !comparable {
+			return paths
+		}
+		scope.committed, scope.committedAt = committed, scope.snapshot.Head
+	}
+	return slices.DeleteFunc(paths, func(path string) bool {
+		_, here := scope.committed[path]
+		return !here
+	})
+}
+
+// localChanges lists what the commits made here since the baseline changed. It
+// reports false when Git cannot compare them.
+func (scope *sessionScope) localChanges() (map[string]struct{}, bool) {
 	since := time.Unix(0, scope.baseline.ObservedAtUnixNano)
 	if scope.baseline.ObservedAtUnixNano == 0 {
 		info, err := os.Lstat(sessionBaselinePath(scope.root, scope.sessionID))
 		if err != nil {
-			return nil
+			return map[string]struct{}{}, true
 		}
 		since = info.ModTime()
 	}
-	changed := map[string]struct{}{}
 	comparisons := localCommits(scope.root, scope.baseline.Head, since)
 	if len(comparisons) > maxReflogComparisons {
-		return paths
+		return nil, false
 	}
+	changed := map[string]struct{}{}
 	for _, comparison := range comparisons {
 		names, err := differingPaths(scope.root, "diff-tree", comparison...)
 		if err != nil {
-			return paths
+			return nil, false
 		}
 		for _, name := range names {
 			changed[name] = struct{}{}
 		}
 	}
-	return slices.DeleteFunc(paths, func(path string) bool {
-		_, here := changed[path]
-		return !here
-	})
+	return changed, true
 }
 
 // localCommits returns the arguments that compare the commits HEAD's reflog

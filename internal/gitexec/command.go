@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -72,13 +73,14 @@ func ConfigAwareCommandContext(ctx context.Context, args ...string) *exec.Cmd {
 // own Git does. The user's configuration decides which files are ignored, how
 // content is converted, and which directories are trusted; without it a clean
 // checkout can look changed. Questions about the configuration itself see only
-// what the repository defines.
+// what the repository defines, and a comparison of two private directories has
+// nothing to do with either.
 func readsUserConfig(args []string) bool {
-	return len(args) > 0 && args[0] != "config"
+	return len(args) > 0 && args[0] != "config" && !slices.Contains(args, "--no-index")
 }
 
 func hermeticEnvironment(directory string, objects *ObjectDirectories, userConfig bool) []string {
-	environment := make([]string, 0, len(os.Environ())+9)
+	environment := make([]string, 0, len(os.Environ())+10)
 	for _, entry := range os.Environ() {
 		key := entry
 		if index := strings.IndexByte(entry, '='); index >= 0 {
@@ -95,6 +97,8 @@ func hermeticEnvironment(directory string, objects *ObjectDirectories, userConfi
 	environment = append(environment,
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_OPTIONAL_LOCKS=0",
+		// Git LFS would load missing content over the network.
+		"GIT_LFS_SKIP_SMUDGE=1",
 		"GIT_PAGER=cat",
 		"LC_ALL=C",
 	)

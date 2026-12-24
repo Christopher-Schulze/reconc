@@ -115,7 +115,11 @@ func requireCommitComparison(t *testing.T, root string, commits []string) int {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := pathsDifferingFromCommit(root, head, current)
+		between, err := pathsBetweenCommits(root, head, current.state.Head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pathsDifferingFromCommit(root, head, between, current)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +156,11 @@ func TestCommitComparisonWithManyChangedPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := pathsDifferingFromCommit(repo, commits[0], current)
+	between, err := pathsBetweenCommits(repo, commits[0], current.state.Head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pathsDifferingFromCommit(repo, commits[0], between, current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +275,9 @@ func TestReceiptsBeforeAProvenSuccessNeedNoComparison(t *testing.T) {
 			got := currentReceipts(repo, test.receipts, current)
 			compared := map[string]struct{}{}
 			for head := range current.differs {
-				compared[head] = struct{}{}
+				if head != current.state.Head {
+					compared[head] = struct{}{}
+				}
 			}
 			if len(compared) != test.commits || (calls() > before) != (test.commits > 0) {
 				t.Fatalf("compared %d commits with %d Git processes, want %d commits", len(compared), calls()-before, test.commits)
@@ -304,5 +314,56 @@ func TestSettledReceiptsDoNotUseUpTheComparedCommits(t *testing.T) {
 	got := currentReceipts(repo, receipts, present)
 	if len(got) != 2 || got[0].proof.Command != "lint" || !slices.Contains(got[0].stale, "edited") {
 		t.Fatalf("the older run of the other command was not judged: %+v", got)
+	}
+}
+
+// A file that left the index still holds what a commit held. Looking for such
+// files costs Git processes only where one can exist, and once per commit.
+func TestFilesGitStoppedTrackingAreComparedOncePerCommit(t *testing.T) {
+	repo, commits := commitComparisonLab(t)
+	current, err := captureWorkState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := countGitCalls(t, "ls-tree", "hash-object")
+	// The second commit added the file, and `git rm --cached` dropped it.
+	for index, want := range []bool{true, false, false} {
+		for range 3 {
+			changed, err := changedSince(repo, workstate.State{Head: commits[index]}, current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(changed, "added") != want || !slices.Contains(changed, "untracked") || !slices.Contains(changed, "staged") {
+				t.Fatalf("changed since commit %d: %q", index, changed)
+			}
+		}
+	}
+	// The first commit lacks the file, so nothing is hashed for it.
+	if calls() != 5 {
+		t.Fatalf("%d Git processes, want one listing for each commit and one hash for two", calls())
+	}
+	if err := os.WriteFile(filepath.Join(repo, "added"), []byte("other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	later, err := captureWorkState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := changedSince(repo, workstate.State{Head: commits[2]}, later); err != nil || !slices.Contains(changed, "added") {
+		t.Fatalf("an edited copy counts as unchanged: %q, %v", changed, err)
+	}
+
+	runGitGuardTestCommand(t, "-C", repo, "add", "-A")
+	runGitGuardTestCommand(t, "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "all")
+	if err := os.WriteFile(filepath.Join(repo, "brand new"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	clean, err := captureWorkState(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := calls()
+	if _, err := changedSince(repo, workstate.State{Head: commits[1]}, clean); err != nil || calls() != before {
+		t.Fatalf("a new file that no commit holds cost %d Git processes (%v)", calls()-before, err)
 	}
 }

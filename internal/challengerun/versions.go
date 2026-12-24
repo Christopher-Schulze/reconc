@@ -91,7 +91,7 @@ func prepareVersions(ctx context.Context, root, store, base string, files []chan
 		}
 	}
 	if len(inBase) > 0 && base != workstate.Unborn {
-		if _, err := runGit(ctx, root, strings.Join(inBase, "\x00"), "--literal-pathspecs", "restore", "--source="+base, "--worktree",
+		if _, err := runGit(ctx, root, strings.Join(inBase, "\x00"), "--literal-pathspecs", "restore", "--source="+base, "--worktree", "--no-recurse-submodules",
 			"--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
 			return nil, err
 		}

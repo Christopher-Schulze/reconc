@@ -36,6 +36,8 @@ type observedWorkState struct {
 	// uncertain holds the tracked paths that Git reports as changed but that
 	// may still hold the content of HEAD, because the index holds another one.
 	uncertain map[string]struct{}
+	// dropped holds the paths of HEAD that are no longer in the index.
+	dropped map[string]struct{}
 	// differs keeps the comparison with other commits, by commit. One command
 	// reads it in sequence.
 	differs map[string]commitDifference
@@ -46,7 +48,10 @@ type observedWorkState struct {
 // commitDifference is what comparing the observed content with a commit gave.
 type commitDifference struct {
 	paths []string
-	err   error
+	// copies are files Git no longer tracks that still hold what the commit
+	// held, as after `git rm --cached` or a mixed reset.
+	copies map[string]struct{}
+	err    error
 }
 
 // captureWorkState observes HEAD and the exact content of every changed path
@@ -80,11 +85,20 @@ func workStateFromSnapshot(root string, snapshot stopPolicyGitSnapshot, scanCach
 		state:     workstate.State{Head: head, Paths: make(map[string]string, len(paths))},
 		untracked: untrackedStatusPaths(snapshot.Status),
 		uncertain: map[string]struct{}{},
+		dropped:   map[string]struct{}{},
 		scanCache: scanCache,
 	}
 	for origin, record := range statusRecords(snapshot.Status) {
-		if !origin && (len(record) < 4 || record[0] != ' ' && record[1] != ' ') {
-			observed.uncertain[filepath.ToSlash(record[min(3, len(record)):])] = struct{}{}
+		if origin {
+			observed.dropped[filepath.ToSlash(record)] = struct{}{}
+			continue
+		}
+		path := filepath.ToSlash(record[min(3, len(record)):])
+		if len(record) < 4 || record[0] != ' ' && record[1] != ' ' {
+			observed.uncertain[path] = struct{}{}
+		}
+		if record[0] == 'D' {
+			observed.dropped[path] = struct{}{}
 		}
 	}
 	for _, path := range paths {
@@ -207,15 +221,14 @@ func trustedContentIdentity(identity string) bool {
 // changedSince lists the paths whose present content is not proven equal to
 // the recorded state. It fails when the recorded commit cannot be compared.
 func changedSince(root string, recorded workstate.State, current observedWorkState) ([]string, error) {
-	if recorded.Head != current.state.Head {
-		current.compareWith(root, []string{recorded.Head})
-		if err := current.differs[recorded.Head].err; err != nil {
-			return nil, err
-		}
+	current.compareWith(root, []string{recorded.Head})
+	difference := current.differs[recorded.Head]
+	if difference.err != nil {
+		return nil, difference.err
 	}
 	changed := workstate.Changed(recorded, workstate.Observation{
 		Current:         current.state,
-		DiffersFromHead: current.differs[recorded.Head].paths,
+		DiffersFromHead: difference.paths,
 		Untracked: func(path string) bool {
 			_, untracked := current.untracked[path]
 			return untracked
@@ -223,93 +236,134 @@ func changedSince(root string, recorded workstate.State, current observedWorkSta
 		Identity: func(path string) string { return contentIdentity(root, path, current.scanCache) },
 		Trusted:  trustedContentIdentity,
 	})
-	return withoutUntrackedCopies(root, recorded, current, changed), nil
-}
-
-// withoutUntrackedCopies drops files that Git no longer tracks and that still
-// hold what the recorded commit held, as after `git rm --cached` or a mixed
-// reset. Whatever cannot be proven equal stays changed.
-func withoutUntrackedCopies(root string, recorded workstate.State, current observedWorkState, changed []string) []string {
-	var candidates []string
-	size := 0
-	for _, path := range changed {
-		_, untracked := current.untracked[path]
-		if _, known := recorded.Paths[path]; untracked && !known && trustedContentIdentity(current.state.Paths[path]) {
-			candidates = append(candidates, path)
-			size += len(path) + 3
-		}
-	}
-	if len(candidates) == 0 || size > maxComparedPathBytes || recorded.Head == workstate.Unborn {
-		return changed
-	}
-	listing, err := gitCommandOutput(root, append([]string{"ls-tree", "-z", recorded.Head, "--"}, candidates...)...)
-	if err != nil || listing == "" {
-		return changed
-	}
-	committed := map[string]string{}
-	var files []string
-	for _, record := range strings.Split(listing, "\x00") {
-		entry, path, found := strings.Cut(record, "\t")
-		fields := strings.Fields(entry)
-		if !found || len(fields) != 3 || fields[1] != "blob" || strings.ContainsAny(path, "\r\n") {
-			continue
-		}
-		if executable := strings.HasPrefix(current.state.Paths[path], "executable:"); fields[0] == "100755" && executable || fields[0] == "100644" && !executable && !strings.HasPrefix(current.state.Paths[path], "symlink:") {
-			committed[path] = fields[2]
-			files = append(files, path)
-		}
-	}
-	if len(files) == 0 {
-		return changed
-	}
-	hashes, err := gitCommandOutput(root, append([]string{"hash-object", "--"}, files...)...)
-	present := strings.Fields(hashes)
-	if err != nil || len(present) != len(files) {
-		return changed
-	}
-	equal := map[string]bool{}
-	for index, path := range files {
-		equal[path] = present[index] == committed[path]
-	}
-	return slices.DeleteFunc(changed, func(path string) bool { return equal[path] })
+	return slices.DeleteFunc(changed, func(path string) bool {
+		_, known := recorded.Paths[path]
+		_, copied := difference.copies[path]
+		return copied && !known
+	}), nil
 }
 
 // compareWith compares the observed content with every commit that is not
 // compared yet, each in its own Git processes at the same time.
 func (current observedWorkState) compareWith(root string, heads []string) {
 	compared := make([]commitDifference, len(heads))
+	unknown := func(head string) bool {
+		_, known := current.differs[head]
+		return !known && (head != current.state.Head || len(current.untrackedAmong(nil)) > 0)
+	}
 	var comparisons sync.WaitGroup
 	for index, head := range heads {
-		if _, known := current.differs[head]; !known && head != current.state.Head {
-			comparisons.Go(func() {
-				paths, err := pathsDifferingFromCommit(root, head, current)
-				compared[index] = commitDifference{paths: paths, err: err}
-			})
+		if unknown(head) {
+			comparisons.Go(func() { compared[index] = current.differenceFrom(root, head) })
 		}
 	}
 	comparisons.Wait()
 	for index, head := range heads {
-		if _, known := current.differs[head]; !known && head != current.state.Head {
+		if unknown(head) {
 			current.differs[head] = compared[index]
 		}
 	}
 }
 
+func (current observedWorkState) differenceFrom(root, head string) commitDifference {
+	var between, paths []string
+	if head != current.state.Head {
+		var err error
+		if between, err = pathsBetweenCommits(root, head, current.state.Head); err == nil {
+			paths, err = pathsDifferingFromCommit(root, head, between, current)
+		}
+		if err != nil {
+			return commitDifference{err: err}
+		}
+	}
+	return commitDifference{paths: paths, copies: current.copiesOf(root, head, current.untrackedAmong(between))}
+}
+
+// untrackedAmong returns the untracked files that another commit can hold: Git
+// tracked them in HEAD, or the two commits differ there.
+func (current observedWorkState) untrackedAmong(between []string) []string {
+	var candidates []string
+	for _, paths := range [][]string{between, slices.Collect(maps.Keys(current.dropped))} {
+		for _, path := range paths {
+			if _, untracked := current.untracked[path]; untracked {
+				candidates = append(candidates, path)
+			}
+		}
+	}
+	slices.Sort(candidates)
+	return slices.Compact(candidates)
+}
+
+// copiesOf returns the candidates that hold exactly what the commit holds. A
+// link and whatever cannot be proven equal is left out.
+func (current observedWorkState) copiesOf(root, head string, candidates []string) map[string]struct{} {
+	candidates = slices.DeleteFunc(candidates, func(path string) bool {
+		identity := current.state.Paths[path]
+		return strings.HasPrefix(identity, "symlink:") || !trustedContentIdentity(identity)
+	})
+	size := 0
+	for _, path := range candidates {
+		size += len(path) + 3
+	}
+	if len(candidates) == 0 || size > maxComparedPathBytes || head == workstate.Unborn {
+		return nil
+	}
+	listing, err := gitCommandOutput(root, append([]string{"--literal-pathspecs", "ls-tree", "-z", head, "--"}, candidates...)...)
+	if err != nil {
+		return nil
+	}
+	committed := map[string]string{}
+	var files []string
+	for _, record := range nulRecords(listing) {
+		entry, path, _ := strings.Cut(record, "\t")
+		fields := strings.Fields(entry)
+		mode := "100644"
+		if strings.HasPrefix(current.state.Paths[path], "executable:") {
+			mode = "100755"
+		}
+		if len(fields) == 3 && fields[0] == mode && !strings.ContainsAny(path, "\r\n") {
+			committed[path] = fields[2]
+			files = append(files, path)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	output, err := gitCommandOutput(root, append([]string{"hash-object", "--"}, files...)...)
+	present := strings.Fields(output)
+	if err != nil || len(present) != len(files) {
+		return nil
+	}
+	copies := map[string]struct{}{}
+	for index, path := range files {
+		if present[index] == committed[path] {
+			copies[path] = struct{}{}
+		}
+	}
+	return copies
+}
+
+// pathsBetweenCommits lists the paths that differ between two commits.
+func pathsBetweenCommits(root, one, other string) ([]string, error) {
+	base, err := comparableTree(root, one)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := comparableTree(root, other)
+	if err != nil {
+		return nil, err
+	}
+	return differingPaths(root, "diff-tree", "-r", base, tree, "--")
+}
+
 // pathsDifferingFromCommit lists the tracked paths whose observed content
-// differs from another commit. A path outside of what Git reports as changed
+// differs from another commit, between which and HEAD the given paths differ. A
+// path outside of what Git reports as changed
 // holds the content of HEAD, so the two commits decide. A changed path differs
 // from HEAD and so from a commit with the same content as HEAD; only the
 // others are compared with their files.
-func pathsDifferingFromCommit(root, head string, current observedWorkState) ([]string, error) {
+func pathsDifferingFromCommit(root, head string, between []string, current observedWorkState) ([]string, error) {
 	base, err := comparableTree(root, head)
-	if err != nil {
-		return nil, err
-	}
-	tree, err := comparableTree(root, current.state.Head)
-	if err != nil {
-		return nil, err
-	}
-	between, err := differingPaths(root, "diff-tree", "-r", base, tree, "--")
 	if err != nil {
 		return nil, err
 	}
@@ -643,11 +697,8 @@ func CommitCommandResults(root, commit string, recorded []runtime.CommandResult)
 			if len(differs) > maxProofHeads {
 				continue
 			}
-			base, treeErr := comparableTree(root, proof.State.Head)
-			if treeErr == nil {
-				between, treeErr = differingPaths(root, "diff-tree", "-r", base, commit, "--")
-			}
-			if treeErr != nil {
+			var compareErr error
+			if between, compareErr = pathsBetweenCommits(root, proof.State.Head, commit); compareErr != nil {
 				continue
 			}
 			differs[proof.State.Head] = between

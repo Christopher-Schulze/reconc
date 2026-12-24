@@ -38,6 +38,7 @@ func TestCommandContextSanitizesAmbientGitEnvironment(t *testing.T) {
 	want := map[string]string{
 		"GIT_TERMINAL_PROMPT": "0",
 		"GIT_OPTIONAL_LOCKS":  "0",
+		"GIT_LFS_SKIP_SMUDGE": "1",
 		"GIT_PAGER":           "cat",
 		"LC_ALL":              "C",
 	}
@@ -78,9 +79,11 @@ func gitArgument(args []string, index int) string {
 }
 
 func TestConfigurationIsReadFromTheRepositoryAlone(t *testing.T) {
-	environment := environmentMap(CommandContext(context.Background(), t.TempDir(), nil, "config", "--get", "alias.x").Env)
-	if environment["GIT_CONFIG_NOSYSTEM"] != "1" || environment["GIT_CONFIG_GLOBAL"] != os.DevNull {
-		t.Fatalf("a question about the configuration sees the user's one: %v", environment)
+	for _, args := range [][]string{{"config", "--get", "alias.x"}, {"diff", "--no-index", "old", "new"}} {
+		environment := environmentMap(CommandContext(context.Background(), t.TempDir(), nil, args...).Env)
+		if environment["GIT_CONFIG_NOSYSTEM"] != "1" || environment["GIT_CONFIG_GLOBAL"] != os.DevNull {
+			t.Fatalf("git %v sees the configuration of the user: %v", args, environment)
+		}
 	}
 }
 
