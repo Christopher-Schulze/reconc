@@ -1,6 +1,10 @@
 package agentsession
 
-import "reconc.dev/reconc/internal/runtime"
+import (
+	"strings"
+
+	"reconc.dev/reconc/internal/runtime"
+)
 
 // HookHandler identifies one normalized agent-session operation. Platform
 // adapters select the handler after normalizing their payload; this package
@@ -55,7 +59,7 @@ type HookRequest struct {
 // Run executes the request.
 func (request HookRequest) Run() Result {
 	result := request.dispatch()
-	if result.ExitCode != 0 && hookRequestBudgetElapsed() {
+	if result.ExitCode != 0 && hookRequestBudgetElapsed() && !strings.Contains(result.Stderr, hostLimitHint) {
 		result.Stderr = joinStderr(result.Stderr, "Reconc stopped this hook when its host time budget ran out: "+
 			"a session lock held by another Reconc process, Git, or a policy script did not finish in time. Retry the action.")
 	}

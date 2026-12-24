@@ -38,6 +38,11 @@ const (
 	MaxScriptOutputBytes = 64 * 1024 // captured stdout/stderr cap per stream
 )
 
+// callerKillGrace is the SIGTERM-to-SIGKILL grace that may outlast the caller's
+// limit. A host kills a hook shortly after that limit, so a longer grace would
+// outlast the answer.
+const callerKillGrace = 500 * time.Millisecond
+
 // ScriptOutcome is the structured result of one require_script run.
 //
 // Status:
@@ -137,6 +142,9 @@ func runScriptContext(caller context.Context, repoRoot, scriptPath string, args 
 	cmd.Stdin = bytes.NewReader(stdinJSON)
 
 	killGrace := normalizedScriptKillTimeout(killTimeoutSec)
+	if limit, ok := caller.Deadline(); ok {
+		killGrace = min(killGrace, max(time.Until(limit)-timeout, callerKillGrace))
+	}
 
 	stdoutBuf, err := boundedexec.NewBuffer(MaxScriptOutputBytes)
 	if err != nil {

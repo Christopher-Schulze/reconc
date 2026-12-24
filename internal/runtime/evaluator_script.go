@@ -119,7 +119,7 @@ func evaluateBatchedRequireScripts(ctx *evalContext, rules []policy.Rule, ruleIn
 		}
 		outcome, err := RunScriptContext(ctx.lifecycleContext(), ctx.repoRoot, key.scriptPath, args, input, key.timeoutSec, key.killTimeoutSec)
 		if outcome.Canceled {
-			return results, err
+			return results, fmt.Errorf("script %s: %w", key.scriptPath, err)
 		}
 		evaluation := classifyScriptOutcome(outcome, err, key.timeoutSec)
 		if outcome.TimedOut {

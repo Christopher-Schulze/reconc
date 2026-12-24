@@ -3,8 +3,10 @@ package agentsession
 import (
 	stderrors "errors"
 	"fmt"
+	"syscall"
 
 	rerrors "reconc.dev/reconc/internal/errors"
+	"reconc.dev/reconc/internal/filelock"
 )
 
 // errStopInputsUnstable marks a Stop whose inputs kept changing across the
@@ -23,6 +25,8 @@ const (
 	policySourceRepairHint = "Policy cannot be enforced while its source is invalid, and agents cannot change it in that state. Ask the operator to fix the file or restore it from Git, then run `reconc refresh .`."
 
 	movingInputsHint = "A concurrent process or a check that rewrites its own inputs can cause this. Wait until other work finishes, or ask the operator to fix the check, then stop again."
+
+	hostLimitHint = "Reconc stopped it when its host time budget ran out: a policy script, Git, or a session lock needed longer. `reconc done .` checks without that limit; if a policy script is too slow, ask the operator to shorten it."
 
 	// stopFailureDetailMaxBytes bounds one failure detail that reaches the agent.
 	stopFailureDetailMaxBytes = 1024
@@ -67,11 +71,13 @@ func unverifiableStopResult(root string, payload *HookPayload, runtimeName, mess
 	if payload.StrictContinuation {
 		return held
 	}
-	if _, err := ensureSessionStateResolved(root, payload.SessionID); err != nil {
-		return held
+	release := false
+	_, err := ensureSessionStateResolved(root, payload.SessionID)
+	if err == nil {
+		release, err = settleStop(root, payload.SessionID, unverifiableStopMarker)
 	}
-	release, err := settleStop(root, payload.SessionID, unverifiableStopMarker)
-	if err != nil || !release {
+	// Without durable state only the host knows that it already continued.
+	if !release && (err == nil || !payload.StopHookActive) {
 		return held
 	}
 	notice := ReleaseNoticePrefix + " Reconc could not evaluate the policy."
@@ -113,5 +119,21 @@ func stopCheckFailureResult(root string, payload *HookPayload, runtimeName strin
 	case stopInputsMoving(err):
 		return unverifiableStopResult(root, payload, runtimeName, fmt.Sprintf("reconc hook (stop): %s. %s", detail, movingInputsHint))
 	}
-	return Result{ExitCode: 2, Stderr: "reconc hook (stop): check failed: " + detail}
+	return stopFailureResult(root, payload, runtimeName, "check failed", err)
+}
+
+// stopFailureResult holds a Stop that failed. Damaged state stays closed until
+// someone repairs it. A machine that is too slow, too busy, or out of space is
+// nothing the agent can answer for, so that hold ends like every other one.
+func stopFailureResult(root string, payload *HookPayload, runtimeName, step string, err error) Result {
+	message := "reconc hook (stop): " + step + ": " + truncateBytes(err.Error(), stopFailureDetailMaxBytes)
+	if hookRequestBudgetElapsed() {
+		return unverifiableStopResult(root, payload, runtimeName, message+". "+hostLimitHint)
+	}
+	for _, cause := range []error{filelock.ErrLockTimeout, syscall.ENOSPC, syscall.EDQUOT, syscall.EROFS} {
+		if stderrors.Is(err, cause) {
+			return unverifiableStopResult(root, payload, runtimeName, message)
+		}
+	}
+	return Result{ExitCode: 2, Stderr: message}
 }

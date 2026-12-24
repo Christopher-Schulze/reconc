@@ -303,7 +303,7 @@ func runCheckRequireScript(ctx *evalContext, c policy.Check, args []string, capt
 	}
 	outcome, err := RunScriptContext(ctx.lifecycleContext(), ctx.repoRoot, c.Script, args, input, c.TimeoutSec, 0)
 	if outcome.Canceled {
-		return scriptCheckResult{err: err}, true
+		return scriptCheckResult{err: fmt.Errorf("script %s: %w", c.Script, err)}, true
 	}
 	evaluation := classifyScriptOutcome(outcome, err, c.TimeoutSec)
 	switch evaluation.disposition {

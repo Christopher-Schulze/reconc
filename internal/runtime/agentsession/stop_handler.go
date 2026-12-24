@@ -100,7 +100,7 @@ func runStopResolvedClosing(
 	}
 
 	if err := settleEvidenceGaps(root, payload.SessionID); err != nil {
-		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): %s", err)}
+		return stopFailureResult(root, payload, runtimeName, "read the session", err)
 	}
 
 	taskSnapshot, err := captureStopTaskSnapshot(root)
@@ -108,7 +108,7 @@ func runStopResolvedClosing(
 		if isPolicySourceError(err) {
 			return unverifiableStopResult(root, payload, runtimeName, policySourceBlockMessage("stop", err))
 		}
-		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): capture TASK snapshot: %s", err)}
+		return stopFailureResult(root, payload, runtimeName, "capture TASK snapshot", err)
 	}
 	taskState := repositoryRunTaskState{RunState: taskSnapshot.State}
 	checkpointDue := false
@@ -149,7 +149,7 @@ func runStopResolvedClosing(
 
 	state, err := ensureSessionStateResolved(root, payload.SessionID)
 	if err != nil {
-		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): %s", err)}
+		return stopFailureResult(root, payload, runtimeName, "read the session", err)
 	}
 	if state.EvidenceOverflow {
 		if runApplies {
@@ -165,7 +165,7 @@ func runStopResolvedClosing(
 	}
 	state, _, err = loadedEvidence.load(root, state, stopCache)
 	if err != nil {
-		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): load evidence chain: %s", err)}
+		return stopFailureResult(root, payload, runtimeName, "load evidence chain", err)
 	}
 
 	if payload.StopHookActive && !payload.StrictContinuation && !checkpointDue {

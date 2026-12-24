@@ -2,12 +2,15 @@ package agentsession
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/runtime"
@@ -66,6 +69,88 @@ func unstableStopRepo(t *testing.T, sessionID string) string {
 		t.Fatal(err)
 	}
 	return repo
+}
+
+func slowScriptStopRepo(t *testing.T, sessionID, script string) string {
+	t.Helper()
+	repo := unstableStopRepo(t, sessionID)
+	if err := os.WriteFile(filepath.Join(repo, ".reconc", "scripts", "mutate.sh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+// A check that needs longer than the host gives the hook can never pass there.
+func TestStopHoldsOnceForAScriptBeyondTheHostLimit(t *testing.T) {
+	for name, script := range map[string]string{
+		"ends on SIGTERM": "#!/bin/sh\nexec sleep 30\n",
+		"ignores SIGTERM": "#!/bin/sh\ntrap '' TERM\nsleep 30 & sleep 31\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := slowScriptStopRepo(t, "slow", script)
+			root, err := ResolveRepoRootRef(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop := func(active bool) (Result, time.Duration) {
+				started := time.Now()
+				defer BeginHookRequest(started.Add(2 * time.Second))()
+				result := HookRequest{
+					Root: root, Handler: HookHandlerStop, RuntimeEvent: "claude-stop",
+					Payload: stopPayload(t, "slow", map[string]interface{}{"stop_hook_active": active}),
+				}.Run()
+				return result, time.Since(started)
+			}
+			first, took := stop(false)
+			if first.ExitCode != 2 || !strings.Contains(first.Stderr, "rule unstable-script: script .reconc/scripts/mutate.sh") {
+				t.Fatalf("the first Stop must hold and name the script: %+v", first)
+			}
+			if took > 4*time.Second {
+				t.Fatalf("the Stop answered after %s, long after its 2s limit", took)
+			}
+			if second, _ := stop(true); second.ExitCode != 0 || !strings.HasPrefix(second.Notice, ReleaseNoticePrefix) {
+				t.Fatalf("a Stop that can never pass must end instead of looping: %+v", second)
+			}
+			if !uncertified(t, repo, "slow") {
+				t.Fatal("the release must be recorded as uncertified")
+			}
+		})
+	}
+}
+
+// Without durable state only the host knows that Reconc already held the turn.
+func TestStopOnAFullDiskHoldsOnce(t *testing.T) {
+	repo := unstableStopRepo(t, "sealed")
+	root := mustResolve(t, repo)
+	locks := filepath.Join(projectDir(root), "locks")
+	if err := os.RemoveAll(locks); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(locks, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := func(active bool, cause error) Result {
+		payload := &HookPayload{SessionID: "sealed", StopHookActive: active}
+		return stopCheckFailureResult(root, payload, "claude", 0, &os.PathError{Op: "open", Path: "lock", Err: cause})
+	}
+	if first := stop(false, syscall.ENOSPC); first.ExitCode != 2 {
+		t.Fatalf("the first Stop must hold: %+v", first)
+	}
+	if second := stop(true, syscall.ENOSPC); second.ExitCode != 0 || !strings.HasPrefix(second.Notice, ReleaseNoticePrefix) {
+		t.Fatalf("the continued Stop must end with a notice: %+v", second)
+	}
+	if damaged := stop(true, errors.New("state does not match its digest")); damaged.ExitCode != 2 {
+		t.Fatalf("damaged state must stay closed: %+v", damaged)
+	}
+}
+
+func mustResolve(t *testing.T, repo string) string {
+	t.Helper()
+	root, err := ResolveRepoRoot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
 }
 
 func invalidPolicyRepo(t *testing.T, sessionID string) string {

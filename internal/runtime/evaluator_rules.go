@@ -284,7 +284,7 @@ func evalRequireScript(ctx *evalContext, rule *policy.Rule, defaultMode policy.M
 		}
 		outcome, err := RunScriptContext(ctx.lifecycleContext(), ctx.repoRoot, scriptPath, substArgs, input, timeoutSec, killTimeoutSec)
 		if outcome.Canceled {
-			return nil, err
+			return nil, fmt.Errorf("rule %s: script %s: %w", ruleIDOf(rule), scriptPath, err)
 		}
 		if err == nil && rule.RecipeContract != "" && !outcome.TimedOut {
 			expected := "pass"
