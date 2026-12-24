@@ -116,10 +116,11 @@ reconc ci . --staged \
   --read docs/documentation.md
 ```
 
-`exec --staged` publishes command success only when the real exit code is zero
-and HEAD plus the staged index remain unchanged. Do not substitute mutable
-agent-hook outcomes or `ci --command-success` for a staged proof.
-Stage the intended candidate before recording this proof. A later relevant
+Tests that passed on exactly the staged content already prove the commit, whether
+`reconc exec` or the agent hook recorded them, so do not repeat them. Without such
+a run, stage the intended candidate and use `exec --staged`: it publishes command
+success only when the real exit code is zero and HEAD plus the staged index remain
+unchanged. `ci --command-success` proves no commit. A later relevant
 write, restage, or commit requires evidence for the new candidate. Manual
 `check` flags are inputs to that evaluation, not command execution receipts.
 

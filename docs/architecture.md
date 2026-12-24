@@ -1759,13 +1759,15 @@ is upgraded fail-closed by placing its writes one epoch ahead. Explicit
 `--command-success` evidence uses the maximum epoch because it asserts the
 complete evaluation snapshot.
 
-Staged commit gates use a stricter boundary. `reconc exec --staged` owns the
+Staged commit gates judge the staged candidate. They require a readable Git
+status and, as soon as a rule asks anything about the staged paths, a worktree
+that equals the index. A run whose recorded content is the present content
+therefore proves the commit as it proves Stop and `done`; a session outcome
+without such a binding never does. `reconc exec --staged` owns the
 real child process and publishes a tamper-evident success receipt bound to the
 canonical repository, HEAD, index tree, exact command, execution mode, exit
-code, and timestamps. `ci --staged` accepts only a current receipt for that
-same Git candidate and ignores mutable agent-session command outcomes. It also
-requires readable Git status and an index-matching worktree with no unstaged or
-untracked changes, so live content gates evaluate the staged candidate. Parallel
+code, and timestamps, which `ci --staged` accepts for that same Git candidate
+without any session. Parallel
 snapshot capture is cross-process serialized and transient Git index locks are
 retried within a five-second total deadline. Before process start, `reconc exec` captures the active
 session identity, its generation, and causal epoch. It records the outcome at

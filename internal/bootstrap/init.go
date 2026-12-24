@@ -202,11 +202,11 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 	if err != nil {
 		return err
 	}
-	plan, err := BuildPlan(Request{
+	plan, err := buildPlan(result.RepoRoot, Request{
 		RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
 		TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules,
 		KeepPaths: keepPaths, MergeHooks: mergeHooks,
-	}, productVersion)
+	}, productVersion, inspection)
 	if err != nil {
 		result.Status = InitRefused
 		result.Profile = profile
@@ -259,11 +259,11 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 			result.Notes = append(result.Notes, "Added the Reconc entries to "+strings.Join(accepted.Updated, ", ")+"; everything else in there is unchanged.")
 		}
 		acceptedPlan := plan
-		plan, err = BuildPlan(Request{
+		plan, err = buildPlan(result.RepoRoot, Request{
 			RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
 			TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules,
 			KeepPaths: keepPaths, MergeHooks: mergeHooks,
-		}, productVersion)
+		}, productVersion, inspection)
 		if err != nil {
 			result.Status = InitDrift
 			result.NextAction = initVerificationDriftNext(acceptedPlan, err.Error())

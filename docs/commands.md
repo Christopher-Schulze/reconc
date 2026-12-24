@@ -965,10 +965,10 @@ source deletion and destination creation regardless of Git rename settings.
 When the policy root is inside a larger Git checkout, paths are relative to
 that policy root and changes outside it do not enter its write-rule evidence.
 It inherits recorded read paths, commands, and claims from the active agent
-session. In `--staged`
-mode, successful-command rules accept only current `reconc exec --staged`
-proofs bound to the exact HEAD and index; mutable active-session command
-outcomes are not commit evidence. The CLI and its help reject explicit
+session. In `--staged` mode, successful-command rules accept a run whose recorded
+content is the present one, and current `reconc exec --staged` proofs bound to the
+exact HEAD and index; a session outcome without recorded content is not commit
+evidence. The CLI and its help reject explicit
 `--command-success` and `--command-failure` flags with `--staged`; they remain
 available for `--base`/`--head` CI ranges.
 Missing or stale lockfiles fail closed without writing and require

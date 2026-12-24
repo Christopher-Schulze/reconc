@@ -1752,11 +1752,12 @@ its version and digest into the plan and receipt, and requires no toolkit copy.
 
 A new policy requires the repository's own tests. Init derives the command from
 the manifests (`go.mod`, `Cargo.toml`, a real `test` script in `package.json`
-with the package manager of its lockfile, pytest by configuration or by its test
-files, `unittest`, Django, Gradle, Maven, sbt, a .NET project, `mix.exs`,
+with the package manager of its lockfile, for a Python project pytest by
+configuration or by its test files, `unittest` or Django, Gradle, Maven, sbt, a
+.NET project, `mix.exs`,
 `build.zig`, `Package.swift` with tests, Dart and Flutter, a Deno `test` task, a
 Composer test script, PHPUnit, Pest, RSpec, Rails, Rake, or as a last resort the
-`test` or `check` target of a `Makefile` or the `test` task of `just` or `task`)
+`test` target of a `Makefile` or the `test` task of `just` or `task`)
 and writes the rule
 `tests-before-done`: `require_command_success`, `mode: block`, triggered by
 sources, tests, and dependency manifests, never by documentation. Several
@@ -1771,7 +1772,8 @@ subdirectories. Missing or ambiguous evidence installs no rule and names the
 reason and a likely command; `reconc init --tests
 "COMMAND"` then adds it to the policy and leaves every other line as it is. A
 named command covers all sources, because detection does not know every language.
-A runner that the test script or the `make` recipe consists of counts like it. Init
+A runner that the test script consists of counts like it, and so does `make test`
+when its recipe runs the detected command and fails with it. Init
 never runs the tests and never changes an existing policy otherwise. The adapter
 scripts that Reconc generates for OpenCode, Kilo Code, Oh My Pi, and Pi trigger no
 test rule. Once
@@ -2850,13 +2852,13 @@ An oversized or boundary-escaping input fails closed before evaluation.
 The managed target-repository block uses these exact rules. It ignores mutable
 runtime state while explicitly re-including `.reconc/install.lock.json`,
 `.reconc/policy.lock.json`, and the hook wrapper, which every clone needs even
-when the repository ignores each `bin` directory. Init names any other file of
-the setup that Git ignores:
+when the repository ignores each `bin` directory. `reconc init` and
+`reconc hook install` name any other file of the setup that Git ignores:
 
 - `!/tools/reconc/bin/`
+- `/tools/reconc/bin/*`
 - `!/tools/reconc/bin/hook`
 - `/tools/reconc/dist/`
-- `/tools/reconc/bin/hook-target`
 - `.reconc/*`
 - `!.reconc/`
 - `!.reconc/policy.lock.json`
@@ -4063,8 +4065,9 @@ pipelines, expansions and redirects without reparsing it. Session success
 requirements still accept authoritative host outcomes, including consistent
 structured Codex exit metadata and Claude command results. Output text alone
 does not certify execution or success. `--staged` additionally binds success to
-HEAD and the exact index; it is required for staged commit proof rather than
-ordinary session evidence. Later relevant changes invalidate a success, and
+HEAD and the exact index, so it proves a commit without any session; a run that
+was recorded on exactly the staged content does so as well. Later relevant changes
+invalidate a success, and
 candidate changes invalidate staged proof. Presence-only command rules
 retain their existing ordering semantics.
 

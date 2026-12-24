@@ -185,6 +185,10 @@ func recoverWriteNewHardlinks(parent *boundParent, target, path string) (err err
 	return nil
 }
 
+// IsTemporaryName reports whether name is a file that this package writes before
+// it publishes target. Only a killed process leaves one behind.
+func IsTemporaryName(target, name string) bool { return isWriteNewTemporaryName(target, name) }
+
 func isWriteNewTemporaryName(target, name string) bool {
 	prefix := "." + target + "."
 	if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".tmp") {

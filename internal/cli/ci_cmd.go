@@ -45,6 +45,11 @@ func runCI(args []string, reconcVersion string, stdout, stderr io.Writer) (resul
 	}
 	for attempt := 1; ; attempt++ {
 		prepared, exitCode, err := prepareCIEvaluation(options.repo, options.staged, options.base, options.head, options.inputs)
+		if errors.Is(err, errCommitWithoutPolicy) {
+			// The Git hook serves every branch of the repository.
+			fmt.Fprintf(stderr, "reconc ci: %s\n", err)
+			return nil
+		}
 		if err != nil {
 			return writeCINativeFailureCode("ci", reconcVersion, options.repo, format, options.outputPath, stdout, prepared.candidate, exitCode, err)
 		}

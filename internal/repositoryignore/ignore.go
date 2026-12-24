@@ -22,9 +22,9 @@ const (
 // fails in another clone.
 func Body() string {
 	return fmt.Sprintf(`!/tools/reconc/bin/
+/tools/reconc/bin/*
 !/tools/reconc/bin/hook
 /tools/reconc/dist/
-/tools/reconc/bin/hook-target
 .reconc/*
 !.reconc/
 !%s

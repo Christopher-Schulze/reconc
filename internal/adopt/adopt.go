@@ -362,15 +362,11 @@ func Enforce(r Report) Report {
 // AddTestRule adds the blocking rule for a named test command to .reconc.yml. It
 // reports false when the policy already asks for a command.
 func AddTestRule(repoRoot, command string) (bool, error) {
-	detection, err := stackdetect.DetectForSetup(repoRoot)
-	if err != nil {
-		return false, err
-	}
 	config, err := boundedio.ReadRegularFile(filepath.Join(repoRoot, ".reconc.yml"), maxAdoptConfigBytes)
 	if err != nil || strings.Contains(string(config), "require_command_success") {
 		return false, nil
 	}
-	report := Enforce(Report{RepoRoot: repoRoot, tests: []stackdetect.TestCommand{stackdetect.ExplicitTests(command, detection)}})
+	report := Enforce(Report{RepoRoot: repoRoot, tests: []stackdetect.TestCommand{stackdetect.ExplicitTests(command)}})
 	added, err := Apply(repoRoot, report)
 	return len(added) > 0, err
 }

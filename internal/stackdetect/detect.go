@@ -77,10 +77,15 @@ func detectForSetup(root string, budget int) (Result, error) {
 	if !errors.Is(err, errEntryBudget) {
 		return result, err
 	}
-	if result, err = detect(root, 2, budget); err != nil {
+	read := "the root and its direct subdirectories were read"
+	if result, err = detect(root, 2, budget); errors.Is(err, errEntryBudget) {
+		read = "the root was read"
+		result, err = detect(root, 1, budget)
+	}
+	if err != nil {
 		return Result{}, err
 	}
-	result.Ambiguities = append(result.Ambiguities, "the repository is too large for a complete inspection; only the root and its direct subdirectories were read")
+	result.Ambiguities = append(result.Ambiguities, "the repository is too large for a complete inspection; only "+read)
 	return result, nil
 }
 

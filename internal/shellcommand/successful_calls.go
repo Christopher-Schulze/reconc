@@ -29,11 +29,12 @@ type Call struct {
 // select them.
 var testEnvironment = []string{"CI", "FORCE_COLOR", "NO_COLOR", "NODE_ENV", "RUST_BACKTRACE"}
 
-// shellStateBuiltins change what a later call of the same shell runs or what
-// the shell itself reports.
+// shellStateBuiltins of bash, dash and zsh change what a later call of the same
+// shell runs or what the shell itself reports.
 var shellStateBuiltins = []string{
 	"pushd", "popd", "eval", "source", ".", "exec", "exit", "return", "set", "export", "unset", "alias",
 	"builtin", "command", "enable", "getopts", "hash", "let", "mapfile", "read", "readarray", "shopt", "trap", "unalias", "wait",
+	"autoload", "disable", "emulate", "setopt", "unsetopt", "vared", "zmodload",
 }
 
 // SuccessfulCalls returns the calls that must have succeeded when the whole
@@ -135,7 +136,8 @@ func (walk *callWalk) call(call *syntax.CallExpr, end uint) {
 		if !static {
 			// An argument the shell computes, for example of echo, changes
 			// neither the directory nor the outcome of the other calls.
-			walk.lost = len(words) == 0 || words[0] == "cd" || changesShellState(words)
+			unknownOption := len(words) == 1 && words[0] == "printf"
+			walk.lost = len(words) == 0 || words[0] == "cd" || unknownOption || changesShellState(words)
 			return
 		}
 		words = append(words, value)

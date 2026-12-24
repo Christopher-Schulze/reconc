@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/bmatcuk/doublestar/v4"
 )
 
 func detectTestsIn(t *testing.T, files map[string]string) TestPlan {
@@ -45,11 +47,18 @@ func TestDetectTestsFindsTheUsualCommandOfEachStack(t *testing.T) {
 		{"swift", map[string]string{"Package.swift": "", "Tests/ATests/a.swift": ""}, []string{"swift test"}},
 		{"flutter", map[string]string{"pubspec.yaml": "dev_dependencies:\n  flutter_test:\n", "test/a_test.dart": ""}, []string{"flutter test"}},
 		{"deno", map[string]string{"deno.json": `{"tasks":{"test":"deno test"}}`}, []string{"deno task test"}},
-		{"pytest by its test files", map[string]string{"tests/test_a.py": "def test_a():\n    pass\n"}, []string{"pytest", "python -m pytest", "python3 -m pytest"}},
-		{"unittest", map[string]string{"test_a.py": "import unittest\n"}, []string{"python -m unittest", "python3 -m unittest"}},
+		{"pytest by its test files", map[string]string{"setup.py": "", "tests/test_a.py": "def test_a():\n    pass\n"}, []string{"pytest", "python -m pytest", "python3 -m pytest"}},
+		{"unittest", map[string]string{"setup.py": "", "test_a.py": "import unittest\n"}, []string{"python -m unittest", "python3 -m unittest"}},
+		{"a script that looks like a test", map[string]string{"test_connection.py": "def test_connection():\n    pass\n"}, nil},
 		{"django", map[string]string{"requirements.txt": "django\n", "manage.py": "from django.core import management\n"}, []string{"python manage.py test", "python3 manage.py test"}},
 		{"make with several targets", map[string]string{"Makefile": ".PHONY: test\ncheck test:\n\t./t\n"}, []string{"make test"}},
-		{"make check", map[string]string{"GNUmakefile": "check:\n\t./t\n"}, []string{"make check"}},
+		{"make check may only lint", map[string]string{"GNUmakefile": "check:\n\t./t\n"}, nil},
+		{"make tests another directory", map[string]string{"go.mod": "module x\n", "Makefile": "test:\n\tcd tools && \\\n\tgo test ./...\n"}, []string{"go test ./..."}},
+		{"make can skip the tests", map[string]string{"go.mod": "module x\n", "Makefile": "test:\n\t[ -n \"$(SKIP)\" ] || \\\n\tgo test ./...\n"}, []string{"go test ./..."}},
+		{"make ignores failures", map[string]string{"go.mod": "module x\n", "Makefile": ".IGNORE:\ntest:\n\tgo test ./...\n"}, []string{"go test ./..."}},
+		{"make runs one shell", map[string]string{"go.mod": "module x\n", "Makefile": ".ONESHELL:\ntest:\n\tgo test ./...\n\techo done\n"}, []string{"go test ./..."}},
+		{"task", map[string]string{"Taskfile.yml": "version: 3\ntasks:\n  test:\n    cmds: [./t]\n"}, []string{"task test"}},
+		{"a variable of task", map[string]string{"Taskfile.yml": "vars:\n  test: x\ntasks:\n  build: ls\n"}, nil},
 		{"a make variable", map[string]string{"Makefile": "test := 1\n"}, nil},
 		{"make calls the detected command", map[string]string{"go.mod": "module x\n", "Makefile": "test: vet\n\t@go test -race ./...\n"}, []string{"go test ./...", "make test"}},
 		{"make calls less", map[string]string{"go.mod": "module x\n", "Makefile": "test:\n\tgo test ./cmd\n"}, []string{"go test ./..."}},
@@ -75,6 +84,8 @@ func TestDetectTestsNamesALikelyCommand(t *testing.T) {
 		"npm test":               {"package.json": `{"scripts":{"test":"jest"}}`},
 		"pnpm run test:unit":     {"package.json": `{"scripts":{"test:unit":"jest"}}`, "pnpm-lock.yaml": ""},
 		"ctest --test-dir build": {"CMakeLists.txt": "enable_testing()\n"},
+		"make check":             {"Makefile": "check:\n\truff check .\n"},
+		"pytest":                 {"test_connection.py": "def test_connection():\n    pass\n"},
 	} {
 		if plan := detectTestsIn(t, files); plan.Example != want || len(plan.Commands) > 0 {
 			t.Errorf("plan %+v, want example %q", plan, want)
@@ -82,14 +93,35 @@ func TestDetectTestsNamesALikelyCommand(t *testing.T) {
 	}
 }
 
-// A named command may test languages that detection does not know, so what was
-// detected never narrows the rule.
-func TestExplicitTestsCoverUndetectedLanguages(t *testing.T) {
-	command := ExplicitTests("ctest", Result{Stacks: []string{"cpp", "python"}})
-	for _, glob := range append(slices.Clone(testGlobs["make"]), testGlobs["python"]...) {
-		if !slices.Contains(command.WhenPaths, glob) {
-			t.Errorf("rule for a named command misses %s", glob)
+// A named command may test any language, so its rule covers whatever a detected
+// one would, and languages that detection does not know.
+func TestExplicitTestsCoverEveryLanguage(t *testing.T) {
+	command := ExplicitTests("ctest")
+	covers := func(file string) bool {
+		return slices.ContainsFunc(command.WhenPaths, func(glob string) bool { return doublestar.MatchUnvalidated(glob, file) })
+	}
+	files := []string{"a/Main.hs", "a.jl", "core.clj", "x.nim", "s.R", "main.tf", "a.proto", "app.tsx", "lib/w.dart"}
+	for _, globs := range testGlobs {
+		for _, glob := range globs {
+			glob = strings.NewReplacer("**", "dir", "*", "x").Replace(glob)
+			before, rest, braces := strings.Cut(glob, "{")
+			if !braces {
+				files = append(files, glob)
+				continue
+			}
+			names, after, _ := strings.Cut(rest, "}")
+			for name := range strings.SplitSeq(names, ",") {
+				files = append(files, before+name+after)
+			}
 		}
+	}
+	for _, file := range files {
+		if !covers(file) {
+			t.Errorf("a change of %s does not ask for the named command", file)
+		}
+	}
+	if covers("README.md") || covers("docs/a.txt") {
+		t.Error("documentation asks for the named command")
 	}
 }
 
@@ -121,5 +153,12 @@ func TestDetectForSetupReadsTheTopOfAVeryLargeRepository(t *testing.T) {
 	result, err := detectForSetup(root, budget)
 	if err != nil || !slices.Equal(result.Stacks, []string{"go", "javascript"}) || len(result.Ambiguities) != 1 {
 		t.Fatalf("result: %+v, %v", result, err)
+	}
+	for file := range 40 {
+		writeDetectionFile(t, root, filepath.Join("images", strconv.Itoa(file)+".png"), "")
+	}
+	result, err = detectForSetup(root, budget)
+	if err != nil || !slices.Equal(result.Stacks, []string{"go"}) || len(result.Ambiguities) != 1 {
+		t.Fatalf("result with a full subdirectory: %+v, %v", result, err)
 	}
 }

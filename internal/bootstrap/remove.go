@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -169,10 +168,20 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 	mutations := []removalMutation{}
 	candidates := []removalCandidate{}
 
+	hostFiles := map[string]bool{}
+	for _, platform := range hooks.RepositoryAgentPlatforms() {
+		hostFiles[platform.TargetPath] = true
+	}
+	owned := map[string]bool{}
 	for _, file := range receipt.ManagedFiles {
 		mutation, preserved, err := planPortableFileRemoval(
 			plan.RepoRoot, file.Path, file.SHA256, file.Mode,
 		)
+		if err == nil && preserved != "" && hostFiles[file.Path] {
+			// The user added settings to the file that the setup created.
+			continue
+		}
+		owned[file.Path] = true
 		appendPortableRemovalResult(report, &mutations, file.Path, mutation, preserved, err)
 	}
 	for _, artifact := range receipt.GeneratedArtifacts {
@@ -188,7 +197,7 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 			candidates = append(candidates, *candidate)
 		}
 	}
-	appendMergedHookRemovals(receipt, plan.RepoRoot, report, &mutations)
+	appendHostHookRemovals(owned, plan.RepoRoot, report, &mutations)
 	appendPrivateLifecycleRemoval(plan, report, &mutations)
 
 	receiptPath, err := safeBootstrapTarget(plan.RepoRoot, RepositoryReceiptRelativePath)
@@ -321,30 +330,35 @@ func appendPortableRemovalResult(
 	}
 }
 
-// appendMergedHookRemovals takes the Reconc entries out of host settings that
-// belong to the user. Left behind, they call the removed wrapper, and a host
-// that blocks on a failed hook refuses every tool.
-func appendMergedHookRemovals(receipt *RepositoryReceipt, root string, report *RemovalReport, mutations *[]removalMutation) {
+// appendHostHookRemovals takes Reconc out of the host files that the receipt does
+// not own: settings that belong to the user, and hooks installed after the setup.
+// Left behind, they call the removed wrapper, and a host that blocks on a failed
+// hook refuses every tool.
+func appendHostHookRemovals(owned map[string]bool, root string, report *RemovalReport, mutations *[]removalMutation) {
 	for _, platform := range hooks.RepositoryAgentPlatforms() {
-		if slices.ContainsFunc(receipt.ManagedFiles, func(file ManagedFile) bool { return file.Path == platform.TargetPath }) {
+		changes, err := hooks.PlanArtifactRemoval(platform.Kind, root)
+		if err != nil && !owned[platform.TargetPath] {
+			appendPortableRemovalResult(report, mutations, platform.TargetPath, nil, "", err)
 			continue
 		}
-		relative, after, changed, err := hooks.SettingsWithoutEntries(platform.Kind, root)
-		if err != nil || !changed {
-			appendPortableRemovalResult(report, mutations, relative, nil, "", err)
-			continue
+		for _, change := range changes {
+			if owned[change.Path] {
+				continue
+			}
+			target, err := safeBootstrapTarget(root, change.Path)
+			if err != nil {
+				appendPortableRemovalResult(report, mutations, change.Path, nil, "", err)
+				continue
+			}
+			body, mode, info, err := readRemovalSnapshot(target, maxHookSettingsBytes)
+			if err != nil {
+				appendPortableRemovalResult(report, mutations, change.Path, nil, "", err)
+				continue
+			}
+			appendPortableRemovalResult(report, mutations, change.Path, &removalMutation{
+				relative: change.Path, path: target, before: body, after: change.After, mode: mode, remove: change.Remove, identity: info,
+			}, "", nil)
 		}
-		target, err := safeBootstrapTarget(root, relative)
-		if err != nil {
-			appendPortableRemovalResult(report, mutations, relative, nil, "", err)
-			continue
-		}
-		body, mode, info, err := readRemovalSnapshot(target, maxHookSettingsBytes)
-		mutation := &removalMutation{relative: relative, path: target, before: body, after: after, mode: mode, identity: info}
-		if err != nil {
-			mutation = nil
-		}
-		appendPortableRemovalResult(report, mutations, relative, mutation, "", err)
 	}
 }
 

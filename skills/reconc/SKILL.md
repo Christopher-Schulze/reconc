@@ -31,8 +31,9 @@ reconc done .
 ```
 
 On a block, stop the write, read `violations[].recommended_action`, and run
-`reconc next .`. Use `reconc exec . --staged -- <command>` and
-`reconc ci . --staged` for commit-bound command proof. Run
+`reconc next .`. Tests that passed on exactly the staged content also prove the
+commit; otherwise use `reconc exec . --staged -- <command>`, and check with
+`reconc ci . --staged`. Run
 `reconc proof . --format markdown` when a portable reviewer record is needed.
 After a green test run, `reconc challenge .` asks whether any test notices the
 change. On `unnoticed`, add a test that fails without it, or say that the

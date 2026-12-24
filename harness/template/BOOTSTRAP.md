@@ -434,6 +434,9 @@ Then merge `.gitignore.excerpt` into `.gitignore` without deleting existing entr
 
 Required Reconc runtime ignores:
 
+- `!/tools/reconc/bin/`
+- `/tools/reconc/bin/*`
+- `!/tools/reconc/bin/hook`
 - `/tools/reconc/dist/`
 - `.reconc/*`
 - `!.reconc/`
@@ -630,8 +633,9 @@ source-controlled twin selected once `core.hooksPath` points at `.githooks`;
 rather than writing an inactive `.git/hooks` copy. It runs `reconc ci --staged` so that
 commits made via Bash (not just agent-runtime hooks) are also gated by the
 compiled policy lockfile. This closes the gap where an agent could `git commit`
-before the agent-runtime Stop hook fires. Required successful commands first
-run through `reconc exec . --staged -- COMMAND`; bounded receipts are tied to
+before the agent-runtime Stop hook fires. A required command that passed on
+exactly the staged content proves the commit. Otherwise it runs through
+`reconc exec . --staged -- COMMAND`; bounded receipts are tied to
 the exact HEAD and staged index independently of agent-runtime PostToolUse
 coverage.
 

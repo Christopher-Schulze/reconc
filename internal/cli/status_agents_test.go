@@ -68,7 +68,34 @@ func TestStatusNamesTheConnectedAgents(t *testing.T) {
 	if err := os.Remove(filepath.Join(repo, filepath.FromSlash(hooks.WrapperPath))); err != nil {
 		t.Fatal(err)
 	}
-	status(false, "hook does not work: configuration is complete but tools/reconc/bin/hook is missing", "reconc init .")
+	status(false, "hook does not work: configuration is complete but tools/reconc/bin/hook is missing", "reconc hook install claude-code .")
+}
+
+// The first init of an ordinary repository knows no agent. Once one is connected,
+// neither a later init nor one in a clone asks for it again.
+func TestInitNoticesTheConnectedAgent(t *testing.T) {
+	t.Setenv("KIMI_CODE_HOME", t.TempDir())
+	t.Setenv("RECONC_HOME", t.TempDir())
+	t.Setenv("RECONC_CLAUDE_STATE_DIR", t.TempDir())
+	lab := &contentLab{t: t, repo: t.TempDir(), session: "one"}
+	lab.sh("git init -q")
+	expect := func(want string) {
+		t.Helper()
+		if output := lab.init(); !strings.Contains(output, want) {
+			t.Fatalf("init does not say %q:\n%s", want, output)
+		}
+	}
+	expect("Next: connect your agent")
+	if output, stderr, code := runWithStdin(t, "", "hook", "install", hooks.KindClaudeCode, lab.repo); code != 0 {
+		t.Fatalf("install: %s%s", output, stderr)
+	}
+	expect("You are done. Start your agent.")
+	if err := os.Remove(filepath.Join(lab.repo, filepath.FromSlash(hooks.WrapperPath))); err != nil {
+		t.Fatal(err)
+	}
+	if output, _, _ := runWithStdin(t, "", "status", lab.repo); !strings.Contains(output, "run `reconc hook install claude-code .`") {
+		t.Fatalf("status names no repair: %s", output)
+	}
 }
 
 func TestEventAge(t *testing.T) {

@@ -101,24 +101,38 @@ func Uninstall(kind, repoRoot string) (*UninstallReport, error) {
 	return report, nil
 }
 
-// SettingsWithoutEntries returns the settings file of a host as Uninstall would
-// leave it. It writes nothing, and it reports no change for a host whose file
-// Reconc owns completely.
-func SettingsWithoutEntries(kind, root string) (path string, after []byte, changed bool, err error) {
+// ArtifactChange is what Uninstall would do to one file of a host.
+type ArtifactChange struct {
+	Path   string
+	After  []byte
+	Remove bool
+}
+
+// PlanArtifactRemoval returns the changes Uninstall would make to the files of a
+// host in the repository. It writes nothing.
+func PlanArtifactRemoval(kind, root string) ([]ArtifactChange, error) {
 	definition, ok := lookupPlatformDefinition(kind)
 	if !ok {
-		return "", nil, false, fmt.Errorf("unknown hook kind %q", kind)
-	}
-	switch definition.InstallMode {
-	case InstallNestedJSON, InstallNestedEventsJSON, InstallFlatJSON, InstallOwnedJSON:
-	default:
-		return definition.TargetPath, nil, false, nil
+		return nil, fmt.Errorf("unknown hook kind %q", kind)
 	}
 	mutations, _, _, _, err := planPlatformUninstall(root, definition)
-	if err != nil || len(mutations) != 1 {
-		return definition.TargetPath, nil, false, err
+	if err != nil {
+		return nil, err
 	}
-	return definition.TargetPath, mutations[0].after, true, nil
+	if kind == KindDSH {
+		patch, err := planDSHPatchRemoval(root)
+		if err != nil {
+			return nil, err
+		}
+		if patch != nil {
+			mutations = append(mutations, *patch)
+		}
+	}
+	changes := make([]ArtifactChange, 0, len(mutations))
+	for _, mutation := range mutations {
+		changes = append(changes, ArtifactChange{Path: mutation.display, After: mutation.after, Remove: mutation.remove})
+	}
+	return changes, nil
 }
 
 func planPlatformUninstall(root string, definition platformDefinition) ([]uninstallMutation, string, string, int, error) {
@@ -132,6 +146,11 @@ func planPlatformUninstall(root string, definition platformDefinition) ([]uninst
 	}
 	if err != nil {
 		return nil, display, "", 0, &rerrors.PolicySourceError{Message: "read " + display, Cause: err}
+	}
+	if !bytes.Contains(data, []byte("reconc")) {
+		// Every hook of Reconc names it. Anything else belongs to the user, also
+		// a file in a form that only its host understands.
+		return nil, display, "unchanged", 0, nil
 	}
 	info, err := os.Lstat(target)
 	if err != nil {

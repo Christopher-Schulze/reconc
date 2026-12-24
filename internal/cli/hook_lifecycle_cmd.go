@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	reconbootstrap "reconc.dev/reconc/internal/bootstrap"
 	"reconc.dev/reconc/internal/hooks"
 )
 
@@ -146,6 +147,8 @@ func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
 		if installErr != nil {
 			fmt.Fprintln(out, "Status:  failed")
 			fmt.Fprintf(out, "Error:   %s\n", installErr)
+		} else if note := reconbootstrap.IgnoredFilesNote(repo, report.TargetPath, report.WrapperPath); note != "" && report.RepoRoot != "global" {
+			fmt.Fprintf(out, "Note:    %s\n", note)
 		}
 		fmt.Fprintf(out, "Next:    %s\n", report.NextAction)
 	}

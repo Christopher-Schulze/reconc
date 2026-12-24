@@ -36,7 +36,7 @@ func BuildSyncPlan(repoRoot, productVersion string) (*SyncPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	selection, err := selectionFromRepositoryReceipt(receipt, productVersion)
+	selection, err := syncSelection(root, receipt, productVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +100,15 @@ func BuildSyncPlan(repoRoot, productVersion string) (*SyncPlan, error) {
 		plan.Actions = append(plan.Actions, action)
 	}
 	for _, artifact := range artifacts {
+		if mergesHookSettings(selection, artifact.component) {
+			targetPaths[artifact.path] = true
+			action, actionErr := planMergedHookSettings(root, artifact, managedFiles[artifact.path])
+			if actionErr != nil {
+				return nil, actionErr
+			}
+			plan.Actions = append(plan.Actions, action)
+			continue
+		}
 		if userOwnedPaths[artifact.path] || belongsToMainCheckout(root, artifact.path) {
 			targetPaths[artifact.path] = true
 			continue
@@ -661,6 +670,36 @@ func planSyncArtifact(root string, artifact desiredArtifact, owned ManagedFile, 
 	}
 	action.State = SyncReplaceOwned
 	action.Reason = "receipt-owned bytes match their precondition and can be atomically replaced"
+	return action, nil
+}
+
+// planMergedHookSettings plans the renewal of the Reconc entries in a settings
+// file that also holds user content.
+func planMergedHookSettings(root string, artifact desiredArtifact, owned ManagedFile) (SyncAction, error) {
+	current, err := readRepositoryRegularFile(root, artifact.path)
+	if err != nil {
+		return SyncAction{}, err
+	}
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(artifact.path)))
+	if err != nil {
+		return SyncAction{}, fmt.Errorf("inspect repository sync target %s: %w", artifact.path, err)
+	}
+	action := SyncAction{
+		Component: artifact.component, Path: artifact.path, Mode: artifact.mode,
+		CurrentSHA256: bytesSHA256(current), CurrentMode: uint32(info.Mode().Perm()),
+		ReceiptSHA256: owned.SHA256, DesiredSHA256: bytesSHA256(artifact.content),
+	}
+	if action.ReceiptSHA256 == "" {
+		// The receipt records a file of the user by its path only.
+		action.ReceiptSHA256 = action.CurrentSHA256
+	}
+	if action.CurrentSHA256 == action.DesiredSHA256 {
+		action.State = SyncUnchanged
+		action.Reason = "the Reconc hook entries already match the target product"
+		return action, nil
+	}
+	action.State = SyncUpdateManagedBlock
+	action.Reason = "only the Reconc hook entries will be renewed; every other setting stays"
 	return action, nil
 }
 

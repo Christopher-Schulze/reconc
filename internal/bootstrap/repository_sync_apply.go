@@ -91,7 +91,7 @@ func applySyncPlanLocked(plan *SyncPlan, report *SyncReport, productVersion stri
 		report.Status = SyncRefused
 		return err
 	}
-	selection, err := selectionFromRepositoryReceipt(currentReceipt, productVersion)
+	selection, err := syncSelection(plan.RepoRoot, currentReceipt, productVersion)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func applySyncPlanLocked(plan *SyncPlan, report *SyncReport, productVersion stri
 	var targetReceipt *RepositoryReceipt
 	if receiptNeedsAdvance {
 		targetReceipt, err = advanceRepositoryReceipt(
-			plan.RepoRoot, currentReceipt, plan, artifacts, desiredByPath,
+			plan.RepoRoot, currentReceipt, plan, selection, artifacts, desiredByPath,
 		)
 		if err != nil {
 			report.Status = SyncRefused
@@ -253,7 +253,8 @@ func repositoryReceiptNeedsAdvance(receipt *RepositoryReceipt, plan *SyncPlan) b
 	}
 	changed := slices.ContainsFunc(plan.Actions, func(action SyncAction) bool {
 		return action.State == SyncUpdateManagedBlock || action.State != SyncUnchanged && recorded[action.Path] != action.DesiredSHA256 ||
-			action.State == SyncUnchanged && action.Component == "policy-lock" && recorded[action.Path] != action.DesiredSHA256
+			action.State == SyncUnchanged && action.Component == "policy-lock" && recorded[action.Path] != action.DesiredSHA256 ||
+			action.State == SyncUnchanged && strings.HasPrefix(action.Component, "hook:") && recorded[action.Path] != "" && recorded[action.Path] != action.DesiredSHA256
 	})
 	if changed || plan.LegacyReceiptImport ||
 		receipt.ProductVersion != plan.TargetProductVersion ||
@@ -421,7 +422,11 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 					continue
 				}
 				status := statusByKind[kind]
-				verification.add("hook:"+kind, status.State == hooks.StateConfigured, string(status.State)+": "+status.Detail)
+				detail := string(status.State) + ": " + status.Detail
+				if status.State != hooks.StateConfigured {
+					detail += "; run `reconc hook install " + kind + " .`"
+				}
+				verification.add("hook:"+kind, status.State == hooks.StateConfigured, detail)
 			}
 		}
 	}
@@ -505,6 +510,7 @@ func advanceRepositoryReceipt(
 	root string,
 	current *RepositoryReceipt,
 	plan *SyncPlan,
+	selection Selection,
 	artifacts []desiredArtifact,
 	desiredByPath map[string][]byte,
 ) (*RepositoryReceipt, error) {
@@ -527,6 +533,10 @@ func advanceRepositoryReceipt(
 	artifactPaths := make(map[string]bool, len(artifacts))
 	for _, artifact := range artifacts {
 		artifactPaths[artifact.path] = true
+		if mergesHookSettings(selection, artifact.component) {
+			next.UserOwnedPaths = append(next.UserOwnedPaths, artifact.path)
+			continue
+		}
 		if containsString(current.UserOwnedPaths, artifact.path) {
 			continue
 		}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -16,11 +17,17 @@ type ciPreparation struct {
 	git       runtime.GitDiffMetadata
 }
 
+// errCommitWithoutPolicy means that a commit belongs to a branch without Reconc.
+var errCommitWithoutPolicy = errors.New("this branch has no Reconc policy; the commit was not checked")
+
 func prepareCIEvaluation(repo string, staged bool, base, head string, inputs runtime.ExecutionInputs) (ciPreparation, int, error) {
 	result := ciPreparation{inputs: inputs}
 	discovery, err := ingest.DiscoverPolicyRepo(repo)
 	if err != nil {
 		return result, 1, err
+	}
+	if staged && !runtime.PolicyInCommit(discovery.RepoRoot) {
+		return result, 0, errCommitWithoutPolicy
 	}
 	if !discovery.Discovered {
 		return result, 1, fmt.Errorf("no policy markers found; run `reconc init .`")

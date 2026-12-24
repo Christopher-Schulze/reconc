@@ -186,19 +186,19 @@ func InspectOpenFile(file *os.File) (provenance Provenance, err error) {
 }
 
 func scanBinaryMarker(file *os.File) (string, error) {
-	chunk := make([]byte, 64<<10)
-	tail := []byte{}
+	// The end of a window moves to the front of the next one, so a marker across
+	// a chunk boundary is seen whole.
+	buffer := make([]byte, maxBuildMarkerBytes+64<<10)
+	tail := 0
 	seen := map[int64]bool{}
 	marker := ""
 	var consumed int64
 	reader := io.LimitReader(file, maxBinaryBytes+1)
 	for {
-		n, readErr := reader.Read(chunk)
+		n, readErr := reader.Read(buffer[tail:])
 		if n > 0 {
-			window := make([]byte, 0, len(tail)+n)
-			window = append(window, tail...)
-			window = append(window, chunk[:n]...)
-			base := consumed - int64(len(tail))
+			window := buffer[:tail+n]
+			base := consumed - int64(tail)
 			for _, match := range markerPattern().FindAllIndex(window, -1) {
 				position := base + int64(match[0])
 				if seen[position] {
@@ -210,11 +210,7 @@ func scanBinaryMarker(file *os.File) (string, error) {
 				}
 				marker = string(window[match[0]:match[1]])
 			}
-			keep := maxBuildMarkerBytes - 1
-			if len(window) < keep {
-				keep = len(window)
-			}
-			tail = append(tail[:0], window[len(window)-keep:]...)
+			tail = copy(buffer, window[max(len(window)-maxBuildMarkerBytes+1, 0):])
 			consumed += int64(n)
 			if consumed > maxBinaryBytes {
 				return "", fmt.Errorf("binary exceeds %d bytes", maxBinaryBytes)

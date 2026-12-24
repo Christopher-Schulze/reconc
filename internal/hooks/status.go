@@ -313,7 +313,7 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 	}
 	if requiresJSON(platform.InstallMode) && platform.InstallMode != InstallManagedJSON {
 		// Settings of the user without a Reconc entry are no installation.
-		if _, _, changed, settingsErr := SettingsWithoutEntries(platform.Kind, root); settingsErr == nil && !changed && !hooksMentionReconc(data) {
+		if changes, planErr := PlanArtifactRemoval(platform.Kind, root); planErr == nil && len(changes) == 0 && !hooksMentionReconc(data) {
 			report.State, report.Installed = StateAbsent, false
 			report.Detail = platform.TargetPath + " has no Reconc hook"
 			return report

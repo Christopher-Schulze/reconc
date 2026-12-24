@@ -113,6 +113,7 @@ func TestInitializeKeepsForeignGitHooks(t *testing.T) {
 		{"core.hooksPath", "hooks", "", "hooks"},
 		{"existing pre-commit", "", "", ".git/hooks/pre-commit"},
 		{"Lefthook", "", "lefthook.yml", "to lefthook.yml"},
+		{"Lefthook below .config", "", ".config/lefthook.toml", "to .config/lefthook.toml"},
 		{"pre-commit", "", ".pre-commit-config.yaml", "to .pre-commit-config.yaml"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -254,4 +255,46 @@ func TestRemoveTakesItsEntriesOutOfHostSettings(t *testing.T) {
 	if settings := readTestFile(t, repo, ".claude/settings.json"); !strings.Contains(settings, "say done") || !strings.Contains(settings, `"model"`) {
 		t.Errorf("settings of the user are gone:\n%s", settings)
 	}
+}
+
+// Hooks that were installed after the setup call the same wrapper. A settings
+// file that never had one is none of Reconc's business, whatever it holds.
+func TestRemoveCoversHooksInstalledAfterTheSetup(t *testing.T) {
+	const commented = "// my hooks\n{\"version\":1}\n"
+	repo := existingRepository(t, map[string]string{".claude/settings.json": "{}\n"})
+	report := initializeTwice(t, repo)
+	if err := os.MkdirAll(filepath.Join(repo, ".cursor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".cursor", "hooks.json"), []byte(commented), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{hooks.KindOpenCode, hooks.KindDSH, hooks.KindPi} {
+		if _, err := hooks.Install(kind, repo, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan, err := LoadPlan(filepath.Join(repo, *report.PlanPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	removal, err := Remove(plan)
+	if err != nil || removal.Status != RemovalComplete {
+		t.Fatalf("remove: %v\n%+v", err, removal)
+	}
+	if settings := readTestFile(t, repo, ".cursor/hooks.json"); settings != commented {
+		t.Errorf("a file without a Reconc hook changed: %s", settings)
+	}
+	_ = filepath.WalkDir(repo, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			if entry != nil && entry.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return err
+		}
+		if body, err := os.ReadFile(path); err != nil || strings.Contains(string(body), hooks.WrapperPath) {
+			t.Errorf("%s still calls the removed wrapper: %v", path, err)
+		}
+		return nil
+	})
 }

@@ -49,11 +49,15 @@ func foreignGitHookAdvice(root, other string) string {
 	if other == ".husky/_" {
 		return "Git hooks: Husky runs them; add `reconc ci . --staged` to .husky/pre-commit to check commits too."
 	}
-	for _, tool := range []struct{ file, name, entry string }{
-		{"lefthook.yml", "Lefthook", "a pre-commit command with `run: reconc ci . --staged`"},
-		{".lefthook.yml", "Lefthook", "a pre-commit command with `run: reconc ci . --staged`"},
+	tools := []struct{ file, name, entry string }{
 		{".pre-commit-config.yaml", "pre-commit", "a hook of a `repo: local` with `entry: reconc ci . --staged`, `language: system`, `always_run: true` and `pass_filenames: false`"},
-	} {
+	}
+	for _, name := range []string{"lefthook", ".lefthook", ".config/lefthook"} {
+		for _, extension := range []string{".yml", ".yaml", ".toml", ".json"} {
+			tools = append(tools, struct{ file, name, entry string }{name + extension, "Lefthook", "a pre-commit command with `run: reconc ci . --staged`"})
+		}
+	}
+	for _, tool := range tools {
 		if info, err := os.Lstat(filepath.Join(root, tool.file)); err == nil && info.Mode().IsRegular() {
 			return "Git hooks: " + tool.name + " runs them; add " + tool.entry + " to " + tool.file + " to check commits too."
 		}
@@ -101,20 +105,27 @@ func sharedHookSettings(root string, kinds []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		existing, content, merged, err := mergedHookSettings(root, kind, artifact.TargetPath)
+		existing, _, merged, err := mergedHookSettings(root, kind, artifact.TargetPath)
 		if err != nil {
 			return nil, err
 		}
-		// An empty settings file merges into exactly the generated one. Only a
-		// file with earlier Reconc entries is left to the drift check.
-		if merged && (content != artifact.Content || !strings.Contains(existing, "reconc")) {
+		if !merged {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(artifact.TargetPath)))
+		if err != nil {
+			return nil, fmt.Errorf("inspect %s: %w", artifact.TargetPath, err)
+		}
+		if existing != artifact.Content || !modeSatisfies(info.Mode(), modeFor(artifact.Executable)) {
 			shared = append(shared, kind)
 		}
 	}
 	return shared, nil
 }
 
-func mergedHookSettings(root, kind, relative string) (existingContent, content string, merged bool, err error) {
+// mergedHookSettings returns the settings file and the same file with the
+// Reconc entries of this build.
+func mergedHookSettings(root, kind, relative string) (string, string, bool, error) {
 	target := filepath.Join(root, filepath.FromSlash(relative))
 	info, err := os.Lstat(target)
 	if os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
@@ -127,8 +138,46 @@ func mergedHookSettings(root, kind, relative string) (existingContent, content s
 	if err != nil {
 		return "", "", false, fmt.Errorf("read %s: %w", relative, err)
 	}
-	content, merged, err = hooks.MergedArtifact(kind, existing)
+	content, merged, err := hooks.MergedArtifact(kind, existing)
 	return string(existing), content, merged, err
+}
+
+// syncSelection is the recorded selection with the hook kinds whose settings
+// file holds user content today: it was shared from the start, or somebody added
+// a setting to the file that Reconc created. Sync renews only the Reconc
+// entries of such a file.
+func syncSelection(root string, receipt *RepositoryReceipt, productVersion string) (Selection, error) {
+	selection, err := selectionFromRepositoryReceipt(receipt, productVersion)
+	if err != nil {
+		return Selection{}, err
+	}
+	recorded := map[string]string{}
+	for _, file := range receipt.ManagedFiles {
+		recorded[file.Path] = file.SHA256
+	}
+	for _, kind := range selection.Hooks {
+		platform, ok := hooks.PlatformForKind(kind)
+		if !ok || belongsToMainCheckout(root, platform.TargetPath) {
+			continue
+		}
+		existing, _, merged, err := mergedHookSettings(root, kind, platform.TargetPath)
+		if err != nil {
+			return Selection{}, err
+		}
+		if !merged || recorded[platform.TargetPath] == bytesSHA256([]byte(existing)) {
+			continue
+		}
+		// The published plan format knows no private mode, and a sync must not
+		// make the file readable for others.
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(platform.TargetPath)))
+		if err != nil {
+			return Selection{}, fmt.Errorf("inspect %s: %w", platform.TargetPath, err)
+		}
+		if info.Mode().Perm()&0o044 == 0o044 {
+			selection.MergeHooks = append(selection.MergeHooks, kind)
+		}
+	}
+	return selection, nil
 }
 
 // onlyAdditions reports whether every conflict of the plan keeps all existing
@@ -207,19 +256,30 @@ func keepsOwnerMode(mode uint32) bool {
 
 const maxGitAnswerBytes = 64 << 10
 
-// ignoredArtifactsNote names installed files that belong into a commit but are
-// ignored by Git, so that another clone would silently lack them.
 func ignoredArtifactsNote(plan *Plan) string {
-	arguments := []string{"check-ignore", "--"}
+	paths := make([]string, 0, len(plan.Actions))
 	for _, action := range plan.Actions {
-		if !strings.HasPrefix(action.Path, ".git/") && action.Path != hooks.WrapperTargetPath {
-			arguments = append(arguments, action.Path)
+		paths = append(paths, action.Path)
+	}
+	return IgnoredFilesNote(plan.RepoRoot, paths...)
+}
+
+// IgnoredFilesNote names installed files that belong into a commit but are
+// ignored by Git, so that another clone would silently lack them.
+func IgnoredFilesNote(repoRoot string, paths ...string) string {
+	arguments := []string{"check-ignore", "--"}
+	for _, path := range paths {
+		if path != "" && !strings.HasPrefix(path, ".git/") && path != hooks.WrapperTargetPath {
+			arguments = append(arguments, path)
 		}
+	}
+	if len(arguments) == 2 {
+		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), syncGitCommandTimeout)
 	defer cancel()
 	// Exit 1 means that nothing is ignored; outside Git the question is moot.
-	output, err := boundedexec.Output(gitexec.CommandContext(ctx, plan.RepoRoot, nil, arguments...), maxGitAnswerBytes)
+	output, err := boundedexec.Output(gitexec.CommandContext(ctx, repoRoot, nil, arguments...), maxGitAnswerBytes)
 	if err != nil || len(output) == 0 {
 		return ""
 	}

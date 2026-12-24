@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -32,6 +33,7 @@ const (
 	// the details any one mutation touches.
 	maxTransactionBytes            = 8 * maxTaskControlBytes
 	maxTransactionDirectoryEntries = 1024
+	maxPublicationDirectoryEntries = 1 << 16
 	transactionPhasePrepared       = "prepared"
 	transactionPhaseCommitted      = "committed"
 	transactionDirectoryMarker     = ".reconc-task-transaction-owner"
@@ -959,27 +961,34 @@ func writeNewTransactionFileWithLease(path string, body []byte, mode os.FileMode
 	if err := validateTaskMutationLease(lease); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	// The file appears whole or not at all, so a recovery finds the recorded
+	// content whenever it finds the file.
+	if _, err := atomicfile.WriteNew(path, body, mode); err != nil {
+		return fmt.Errorf("publish transaction file %s: %w", path, err)
+	}
+	return validateTaskMutationLease(lease)
+}
+
+// removePublicationTemporaries removes what a killed process left while it
+// published path. The caller holds the TASK mutation lock, under which nobody
+// else publishes there.
+func removePublicationTemporaries(path string, lease *taskMutationLockLease) error {
+	directory := filepath.Dir(path)
+	entries, err := boundedio.ReadDirNoSymlink(directory, maxPublicationDirectoryEntries)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return fmt.Errorf("create transaction file %s: %w", path, err)
+		return fmt.Errorf("inspect %s for interrupted publications: %w", directory, err)
 	}
-	if err := validateTaskMutationLease(lease); err != nil {
-		return errors.Join(err, file.Close())
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && atomicfile.IsTemporaryName(filepath.Base(path), entry.Name()) {
+			if err := removeTransactionPathWithLease(filepath.Join(directory, entry.Name()), lease); err != nil {
+				return fmt.Errorf("remove interrupted publication %s: %w", entry.Name(), err)
+			}
+		}
 	}
-	written, writeErr := file.Write(body)
-	if writeErr == nil && written != len(body) {
-		writeErr = io.ErrShortWrite
-	}
-	if err := validateTaskMutationLease(lease); err != nil {
-		writeErr = errors.Join(writeErr, err)
-	}
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
-		removeErr := removeTransactionPathWithLease(path, lease)
-		return errors.Join(fmt.Errorf("publish transaction file %s: %w", path, err), removeErr)
-	}
-	return syncTransactionParent(path)
+	return nil
 }
 
 func readRegularTransactionFile(path string) ([]byte, os.FileInfo, error) {
@@ -1055,6 +1064,15 @@ func RecoverIfNeeded(repoRoot string) (bool, error) {
 			return err
 		}
 		journal.lockLease = lease
+		for _, file := range append([]transactionFile{{Path: transactionRel}}, journal.Files...) {
+			_, absolute, pathErr := safeTransactionPath(root, file.Path)
+			if pathErr != nil {
+				return pathErr
+			}
+			if err := removePublicationTemporaries(absolute, lease); err != nil {
+				return err
+			}
+		}
 		if journal.Phase == transactionPhaseCommitted {
 			if err := cleanupCommittedDirectoryMarkersWithLease(root, journal.CreatedDirectories, lease); err != nil {
 				return err
@@ -1208,6 +1226,8 @@ func rollbackCreatedDirectoriesWithLease(repoRoot string, directories []transact
 		rightDepth := transactionPathDepth(ordered[right].Path)
 		return leftDepth > rightDepth || leftDepth == rightDepth && ordered[left].Path > ordered[right].Path
 	})
+	// A directory that stays keeps its parents.
+	kept := map[string]bool{}
 	for _, directory := range ordered {
 		_, absolute, err := safeTransactionPath(repoRoot, directory.Path)
 		if err != nil {
@@ -1220,8 +1240,28 @@ func rollbackCreatedDirectoriesWithLease(repoRoot string, directories []transact
 		if err != nil || before.Mode()&os.ModeSymlink != 0 || !before.IsDir() {
 			return errors.Join(fmt.Errorf("validate rollback transaction directory %s", directory.Path), err)
 		}
+		marker, err := transactionDirectoryMarkerPath(repoRoot, directory)
+		if err != nil {
+			return err
+		}
+		if err := removePublicationTemporaries(marker, lease); err != nil {
+			return err
+		}
+		if _, err := os.Lstat(marker); errors.Is(err, os.ErrNotExist) {
+			// The transaction ended before it could mark the directory, so nothing
+			// proves who made it. It stays; Git does not see an empty directory.
+			kept[path.Dir(directory.Path)] = true
+			continue
+		}
 		if err := validateTransactionDirectoryMarker(repoRoot, directory, false); err != nil {
 			return err
+		}
+		if kept[directory.Path] {
+			kept[path.Dir(directory.Path)] = true
+			if err := removeTransactionPathWithLease(marker, lease); err != nil {
+				return fmt.Errorf("remove rollback transaction directory marker for %s: %w", directory.Path, err)
+			}
+			continue
 		}
 		entries, err := boundedio.ReadDirNoSymlink(absolute, maxTransactionDirectoryEntries)
 		if err != nil {
@@ -1229,10 +1269,6 @@ func rollbackCreatedDirectoriesWithLease(repoRoot string, directories []transact
 		}
 		if len(entries) != 1 || entries[0].Name() != transactionDirectoryMarker {
 			return fmt.Errorf("rollback preserved non-empty transaction directory %s", directory.Path)
-		}
-		marker, err := transactionDirectoryMarkerPath(repoRoot, directory)
-		if err != nil {
-			return err
 		}
 		if err := removeTransactionPathWithLease(marker, lease); err != nil {
 			return fmt.Errorf("remove rollback transaction directory marker for %s: %w", directory.Path, err)
@@ -1323,7 +1359,7 @@ func validateRollbackState(repoRoot string, journal transaction) error {
 		} else if err != nil {
 			return fmt.Errorf("inspect rollback transaction directory %s: %w", directory.Path, err)
 		}
-		if err := validateTransactionDirectoryMarker(repoRoot, directory, false); err != nil {
+		if err := validateTransactionDirectoryMarker(repoRoot, directory, true); err != nil {
 			return err
 		}
 	}

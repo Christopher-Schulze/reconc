@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/adopt"
@@ -268,11 +269,17 @@ func renderCompletedInit(stdout io.Writer, style textStyler, report *reconbootst
 			fmt.Fprintf(stdout, "  %s  %s: %s\n", style.statusTag(check.Status, 4), check.Name, check.Detail)
 		}
 	}
-	for _, kind := range report.Hooks {
-		if kind != "git-pre-commit" {
-			fmt.Fprintln(stdout, "You are done. Start your agent.")
-			return
+	// An agent that was connected after the first init is not in its report.
+	agents, err := summarizeAgentHooks(report.RepoRoot)
+	if err == nil && len(agents.broken) > 0 {
+		for _, issue := range agents.broken {
+			fmt.Fprintf(stdout, "Next: %s\n", issue)
 		}
+		return
+	}
+	if len(agents.connected) > 0 || slices.ContainsFunc(report.Hooks, func(kind string) bool { return kind != hooks.KindGitPreCommit }) {
+		fmt.Fprintln(stdout, "You are done. Start your agent.")
+		return
 	}
 	if installed := installedAgents(); len(installed) > 0 {
 		fmt.Fprintf(stdout, "Next: connect your agent with `reconc hook install %s`.\n", installed[0])

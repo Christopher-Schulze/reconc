@@ -310,7 +310,7 @@ func summarizeAgentHooks(repo string) (agentHookSummary, error) {
 		case report.Outdated():
 			summary.outdated++
 		case report.State == hooks.StateDegraded:
-			summary.broken = append(summary.broken, fmt.Sprintf("%s hook does not work: %s; run `reconc init .`", report.Kind, report.Detail))
+			summary.broken = append(summary.broken, fmt.Sprintf("%s hook does not work: %s; run `reconc hook install %s .`", report.Kind, report.Detail, report.Kind))
 			continue
 		}
 		if report.Kind == hooks.KindGitPreCommit {

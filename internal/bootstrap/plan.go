@@ -27,6 +27,12 @@ func BuildPlan(request Request, productVersion string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	return buildPlan(root, request, productVersion, inspection)
+}
+
+// buildPlan plans for an inspection of the same transaction. The stacks and the
+// Git metadata it takes from there cannot change by the files init writes.
+func buildPlan(root string, request Request, productVersion string, inspection *Inspection) (*Plan, error) {
 	selection, err := normalizeSelection(request, inspection)
 	if err != nil {
 		return nil, err

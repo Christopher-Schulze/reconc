@@ -1,6 +1,7 @@
 package stackdetect
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,6 +15,7 @@ import (
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/shellcommand"
+	"reconc.dev/reconc/internal/yamlbound"
 )
 
 // maxTestModules bounds the rules a repository without a root module gets.
@@ -124,6 +126,15 @@ func (probe testProbe) example() string {
 	case probe.exists(".", "meson.build"):
 		return "meson test -C build"
 	}
+	if _, target, _ := probe.makeTarget(); target != "" {
+		return "make " + target
+	}
+	switch pytest, unittest := probe.pythonTests("."); {
+	case pytest:
+		return "pytest"
+	case unittest:
+		return "python -m unittest"
+	}
 	return ""
 }
 
@@ -137,19 +148,26 @@ func testVariant(scripts map[string]string) string {
 	return ""
 }
 
-// ExplicitTests scopes a command the user named to all sources. The detected
-// stacks add their manifests, but never narrow the rule: detection does not know
-// every language, and the command may test more than one.
-func ExplicitTests(command string, detection Result) TestCommand {
-	globs := slices.Clone(testGlobs["make"])
-	for _, stack := range detection.Stacks {
-		for _, glob := range testGlobs[stack] {
-			if !slices.Contains(globs, glob) {
-				globs = append(globs, glob)
-			}
-		}
-	}
-	return TestCommand{Stack: "custom", Root: ".", Commands: []string{command}, WhenPaths: globs, Evidence: "--tests"}
+// namedTestGlobs cover the sources and manifests of every language, because
+// nothing tells what a command that the user named depends on.
+var namedTestGlobs = []string{
+	"**/*.{go,c,cc,cpp,cxx,h,hh,hpp,hxx,m,mm,s,S,asm,rs,zig,d,nim,cr,v,sv,vhd,vhdl,ada,adb,ads,pas,f,f90,f95,cu,metal,wgsl,glsl,sol}",
+	"**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue,svelte,astro,coffee,elm,graphql,gql,proto}",
+	"**/*.{java,kt,kts,groovy,gradle,scala,sbt,clj,cljs,cljc,edn,cs,fs,vb,razor,cshtml,csproj,fsproj,vbproj,sln,slnx,props,targets}",
+	"**/*.{py,pyx,rb,erb,rake,gemspec,php,pl,pm,lua,tcl,r,R,jl,sh,bash,zsh,fish,ps1,sql,tf,nix}",
+	"**/*.{swift,dart,ex,exs,eex,heex,erl,hrl,hs,lhs,cabal,ml,mli,lisp,el,scm,rkt}",
+	"**/*.zig.zon",
+	"**/{go.mod,go.sum,go.work,go.work.sum,Cargo.toml,Cargo.lock,package.json,package-lock.json,npm-shrinkwrap.json,pnpm-lock.yaml,pnpm-workspace.yaml,yarn.lock,bun.lock,bun.lockb,deno.json,deno.jsonc,deno.lock}",
+	"**/{pyproject.toml,setup.cfg,tox.ini,pytest.ini,uv.lock,poetry.lock,pdm.lock,Pipfile,Pipfile.lock,Gemfile,Gemfile.lock,Rakefile,composer.json,composer.lock,phpunit.xml,phpunit.xml.dist}",
+	"**/requirements*.txt",
+	"**/{pom.xml,gradle.properties,libs.versions.toml,packages.lock.json,Package.resolved,pubspec.yaml,pubspec.lock,mix.lock,stack.yaml}",
+	"**/{Makefile,GNUmakefile,makefile,CMakeLists.txt,CMakePresets.json,meson.build,justfile,Taskfile.yml,Taskfile.yaml}",
+	"**/testdata/**", "**/__snapshots__/**", "**/src/*/resources/**",
+}
+
+// ExplicitTests scopes a command the user named to all sources.
+func ExplicitTests(command string) TestCommand {
+	return TestCommand{Stack: "custom", Root: ".", Commands: []string{command}, WhenPaths: slices.Clone(namedTestGlobs), Evidence: "--tests"}
 }
 
 // A target named test, also as one of several targets of a rule, and its recipe.
@@ -157,27 +175,18 @@ var makeTestTarget = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^(?:[\w.-]+[ \t]+)*(test|check)(?:[ \t]+[\w.-]+)*[ \t]*::?(?:[^=:\n][^\n]*)?((?:\n[ \t]+[^\n]*)*)$`)
 })
 
-var justTestRecipe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^@?test(?:[ \t][^:=\n]*)?:([^=]|$)`) })
+// These let a target succeed although one of its lines failed.
+var makeIgnoresFailure = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^[ \t]*(?:\.IGNORE|\.ONESHELL|\.SHELLFLAGS|(?:export[ \t]+|override[ \t]+)*(?:SHELL|MAKEFLAGS))\b`)
+})
 
-var taskfileTest = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^[ \t]+test:`) })
+var justTestRecipe = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^@?test(?:[ \t][^:=\n]*)?:([^=]|$)`) })
 
 // taskRunner returns the test target of a generic task runner, the file that
 // has it and, for Make, the commands of its recipe that can fail it.
 func (probe testProbe) taskRunner() (command, evidence string, recipe []string) {
-	for _, name := range []string{"GNUmakefile", "makefile", "Makefile"} {
-		matches := makeTestTarget().FindAllSubmatch(probe.read(".", name), -1)
-		for _, target := range []string{"test", "check"} {
-			for _, match := range matches {
-				if string(match[1]) != target {
-					continue
-				}
-				for line := range strings.Lines(string(match[2])) {
-					line = strings.TrimPrefix(strings.TrimSpace(line), "@")
-					recipe = append(recipe, strings.TrimSpace(line))
-				}
-				return "make " + target, name, recipe
-			}
-		}
+	if name, target, lines := probe.makeTarget(); target == "test" {
+		return "make test", name, lines
 	}
 	for _, name := range []string{"justfile", "Justfile", ".justfile"} {
 		if justTestRecipe().Match(probe.read(".", name)) {
@@ -185,8 +194,40 @@ func (probe testProbe) taskRunner() (command, evidence string, recipe []string) 
 		}
 	}
 	for _, name := range []string{"Taskfile.yml", "Taskfile.yaml"} {
-		if taskfileTest().Match(probe.read(".", name)) {
+		_, document, err := yamlbound.DecodeMapping(probe.read(".", name), name)
+		if tasks, _ := document["tasks"].(map[string]interface{}); err == nil && tasks["test"] != nil {
 			return "task test", name, nil
+		}
+	}
+	return "", "", nil
+}
+
+// makeTarget returns the target of the Makefile that runs tests. The lines of
+// its recipe count as commands only when each of them can fail the target.
+func (probe testProbe) makeTarget() (name, target string, recipe []string) {
+	for _, name := range []string{"GNUmakefile", "makefile", "Makefile"} {
+		if !slices.Contains(probe.files(".", name, ""), name) {
+			continue
+		}
+		body := probe.read(".", name)
+		matches := makeTestTarget().FindAllSubmatch(body, -1)
+		for _, target := range []string{"test", "check"} {
+			recipes := [][]byte{}
+			for _, match := range matches {
+				if string(match[1]) == target {
+					recipes = append(recipes, match[2])
+				}
+			}
+			if len(recipes) == 0 {
+				continue
+			}
+			if len(recipes) > 1 || makeIgnoresFailure().Match(body) || bytes.Contains(recipes[0], []byte("\\\n")) {
+				return name, target, nil
+			}
+			for line := range strings.Lines(string(recipes[0])) {
+				recipe = append(recipe, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "@")))
+			}
+			return name, target, recipe
 		}
 	}
 	return "", "", nil
@@ -264,11 +305,9 @@ func (probe testProbe) addModules(plan *TestPlan, stack string) {
 	reasons := []string{}
 	var root *TestCommand
 	modules := probe.detection.Modules
-	if stack == "python" && !slices.ContainsFunc(modules, func(module Module) bool { return module.Stack == stack && module.Root == "." }) {
-		// Scripts with tests need no manifest.
-		if pytest, unittest := probe.pythonTests("."); pytest || unittest || probe.exists(".", "Pipfile") {
-			modules = append(slices.Clone(modules), Module{Root: ".", Manifest: "Pipfile", Stack: stack})
-		}
+	if stack == "python" && probe.exists(".", "Pipfile") &&
+		!slices.ContainsFunc(modules, func(module Module) bool { return module.Stack == stack && module.Root == "." }) {
+		modules = append(slices.Clone(modules), Module{Root: ".", Manifest: "Pipfile", Stack: stack})
 	}
 	for _, module := range modules {
 		if module.Stack != stack || testData(module.Root) {
@@ -468,8 +507,11 @@ func (probe testProbe) scriptRunsPackages() bool {
 		Scripts map[string]string `json:"scripts"`
 	}
 	_ = json.Unmarshal(probe.read(".", "package.json"), &manifest)
-	return slices.ContainsFunc(strings.Fields(manifest.Scripts["test"]), func(word string) bool {
-		return slices.Contains([]string{"turbo", "nx", "lerna", "-r", "--recursive", "--workspaces", "workspaces"}, word)
+	words := strings.Fields(manifest.Scripts["test"])
+	return slices.ContainsFunc(words, func(word string) bool {
+		// Mocha has an option -r of its own.
+		return slices.Contains([]string{"turbo", "nx", "lerna", "--workspaces", "workspaces"}, word) ||
+			slices.Contains([]string{"-r", "--recursive"}, word) && slices.Contains(words, "pnpm")
 	})
 }
 

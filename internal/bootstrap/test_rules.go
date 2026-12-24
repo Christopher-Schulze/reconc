@@ -110,7 +110,7 @@ func selectTestRules(request InitRequest, profile Profile, packs []string, inspe
 	case request.NoTests:
 		wanted = nil
 	case request.Tests != "":
-		wanted = TestRules([]stackdetect.TestCommand{stackdetect.ExplicitTests(request.Tests, inspection.detection)})
+		wanted = TestRules([]stackdetect.TestCommand{stackdetect.ExplicitTests(request.Tests)})
 	}
 	policy, err := boundedio.ReadRegularFile(filepath.Join(inspection.RepoRoot, ".reconc.yml"), maxInitPolicyBytes)
 	if err == nil {

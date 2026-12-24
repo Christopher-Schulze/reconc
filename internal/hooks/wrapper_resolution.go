@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"reconc.dev/reconc/buildprovenance"
 	"reconc.dev/reconc/internal/boundedio"
@@ -60,7 +61,7 @@ func inspectWrapperBinary(root string) WrapperBinaryStatus {
 		status.Error, status.unrunnable = err.Error(), true
 		return status
 	}
-	provenance, err := buildprovenance.InspectBinary(path)
+	provenance, err := binaryProvenance(path)
 	if err != nil {
 		status.Error = "selected binary provenance is unavailable: " + err.Error()
 		return status
@@ -71,6 +72,33 @@ func inspectWrapperBinary(root string) WrapperBinaryStatus {
 		status.unrunnable = true
 	}
 	return status
+}
+
+var inspectedBinary struct {
+	sync.Mutex
+	path       string
+	info       os.FileInfo
+	provenance buildprovenance.Provenance
+	err        error
+}
+
+// binaryProvenance scans a binary once per process. One setup asks for the hook
+// status several times, and the scan reads the whole file. A changed file is
+// scanned again.
+func binaryProvenance(path string) (buildprovenance.Provenance, error) {
+	inspectedBinary.Lock()
+	defer inspectedBinary.Unlock()
+	info, err := os.Stat(path)
+	if last := inspectedBinary.info; err == nil && last != nil && inspectedBinary.path == path && os.SameFile(last, info) &&
+		last.Size() == info.Size() && last.Mode() == info.Mode() && last.ModTime().Equal(info.ModTime()) {
+		return inspectedBinary.provenance, inspectedBinary.err
+	}
+	provenance, inspectErr := buildprovenance.InspectBinary(path)
+	if err == nil {
+		inspectedBinary.path, inspectedBinary.info = path, info
+		inspectedBinary.provenance, inspectedBinary.err = provenance, inspectErr
+	}
+	return provenance, inspectErr
 }
 
 // WrapperDevelopmentBinaryPaths are the repository paths the wrapper runs
