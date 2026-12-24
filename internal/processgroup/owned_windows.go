@@ -49,7 +49,7 @@ func configureOwned(cmd *exec.Cmd, killGrace time.Duration) {
 		}
 		return cmd.Process.Kill()
 	}
-	cmd.WaitDelay = killGrace
+	cmd.WaitDelay = max(killGrace, outputWait)
 }
 
 func monitorOwned(context.Context, int, <-chan struct{}, time.Duration) <-chan error {

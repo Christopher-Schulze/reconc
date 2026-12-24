@@ -5,13 +5,12 @@ package cli
 import (
 	"fmt"
 	"os/exec"
-	"time"
 )
 
 func configureHookVerificationProcess(command *exec.Cmd) {
 	// CommandContext already terminates the direct child on cancellation.
 	// The report cannot claim descendant termination on this platform.
-	command.WaitDelay = 100 * time.Millisecond
+	command.WaitDelay = hookVerificationOutputWait
 }
 
 func configureLiveHookCaptureProcess(command *exec.Cmd) (int, error) {

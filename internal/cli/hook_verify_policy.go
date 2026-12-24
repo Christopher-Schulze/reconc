@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// hookVerificationOutputWait bounds how long the output of an ended hook may stay
+// open. A busy machine needs more than a moment to close it.
+const hookVerificationOutputWait = 2 * time.Second
+
 type liveHookPolicyProbe struct {
 	reader *os.File
 	writer *os.File
@@ -43,7 +47,7 @@ func (p *liveHookPolicyProbe) decision() (string, error) {
 	}
 	// A descendant retaining fd 3 must not keep verification waiting after the
 	// wrapper exited. Only the small runtime-generated metadata is accepted.
-	if err := p.reader.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+	if err := p.reader.SetReadDeadline(time.Now().Add(hookVerificationOutputWait)); err != nil {
 		return "unproven", err
 	}
 	body, err := io.ReadAll(io.LimitReader(p.reader, 129))

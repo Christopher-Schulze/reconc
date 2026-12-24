@@ -7,7 +7,9 @@ import (
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-const schemaRegexpTimeout = 100 * time.Millisecond
+// schemaRegexpTimeout ends a match that would never end. A match that runs out of
+// time counts as none, so it stays far above what a busy machine needs.
+const schemaRegexpTimeout = time.Second
 
 type boundedECMAScriptRegexp regexp2.Regexp
 

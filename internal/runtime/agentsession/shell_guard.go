@@ -262,7 +262,9 @@ func configuredGitAlias(repoRoot, name string) (string, bool, error) {
 const (
 	maxGitAliasDepth      = 8
 	maxGitInspectionBytes = 64 << 10
-	gitInspectionTimeout  = 2 * time.Second
+	// gitInspectionTimeout ends a Git that hangs. The host limit of the hook
+	// bounds it further.
+	gitInspectionTimeout = 10 * time.Second
 )
 
 var (

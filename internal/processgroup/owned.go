@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+// outputWait is the least time an ended command gets until its output is closed.
+// A process that starts at the same moment holds that output for a while on a
+// busy machine, which is no failure of the command.
+const outputWait = 2 * time.Second
+
 // RunOwned runs a command created with exec.CommandContext(ctx, ...). When ctx
 // ends or this process dies, the whole group ends with it. runErr is the
 // result of the command, cleanupErr a failure to control the group.

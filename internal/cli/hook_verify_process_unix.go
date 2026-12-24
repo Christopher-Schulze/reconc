@@ -68,7 +68,7 @@ func configureHookVerificationProcess(command *exec.Cmd) {
 		}
 		return nil
 	}
-	command.WaitDelay = 100 * time.Millisecond
+	command.WaitDelay = hookVerificationOutputWait
 }
 
 func cleanupLiveHookHostProcess(command *exec.Cmd) error {
