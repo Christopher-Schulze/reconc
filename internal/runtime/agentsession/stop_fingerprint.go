@@ -698,6 +698,11 @@ func stopPolicyGitSnapshotFor(repoRoot string) stopPolicyGitSnapshot {
 	case "all", "no", "normal":
 	default:
 		mode = "normal"
+		// Git names a new directory from the top of the checkout. For a policy
+		// below it that can be the policy root itself or a parent.
+		if checkout, _, err := enclosingCheckout(repoRoot); err == nil && checkout != "" && checkout != repoRoot {
+			mode = "all"
+		}
 	}
 	return gitSnapshotFor(repoRoot, mode)
 }

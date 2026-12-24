@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"reconc.dev/reconc/internal/compiler"
 )
 
 // recordGitStatusCalls puts a logging git wrapper first on PATH and returns a
@@ -65,6 +67,50 @@ func TestANewDirectoryCostsNoFurtherGitStatus(t *testing.T) {
 	}
 	if calls := statusCalls(); len(calls) != 2 {
 		t.Fatalf("Stop observed Git status %d times, want 2: %q", len(calls), calls)
+	}
+}
+
+// A policy below the top of the checkout judges a new directory like one at the
+// top, whether a tool reported the file or Git found it, and also when all of
+// its own directory is new.
+func TestStopJudgesANewDirectoryBelowANestedPolicy(t *testing.T) {
+	for name, test := range map[string]struct{ reported, tracked bool }{
+		"reported": {true, true}, "found by Git": {false, true}, "nothing committed yet": {true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			policy := setupPolicyRepo(t)
+			checkout := t.TempDir()
+			repo := filepath.Join(checkout, "project")
+			if err := os.Rename(policy, repo); err != nil {
+				t.Fatal(err)
+			}
+			writeFixtureFile(t, filepath.Join(repo, "policies", "rules.yml"), "rules:\n  - id: require-ci-green\n    kind: require_claim\n    when_paths: ['**/*.go']\n    claims: ['ci-green']\n    mode: block\n    message: need ci-green\n")
+			if _, err := compiler.CompileRepoPolicy(repo, "test"); err != nil {
+				t.Fatal(err)
+			}
+			if test.tracked {
+				gitInitHelper(t, checkout)
+				runGitGuardTestCommand(t, "-C", checkout, "add", "-A")
+				runGitGuardTestCommand(t, "-C", checkout, "commit", "--quiet", "-m", "policy")
+			} else {
+				gitInitHelper(t, checkout)
+			}
+			if result := RunSessionStart(repo, []byte(`{"session_id":"nested","source":"startup"}`)); result.ExitCode != 0 {
+				t.Fatalf("session start: %+v", result)
+			}
+			file := filepath.Join(repo, "package", "a.go")
+			writeFixtureFile(t, file, "package a\n")
+			if test.reported {
+				if _, err := MutateSessionState(repo, "nested", func(state SessionState) SessionState {
+					return AppendWritePath(state, file)
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if result := RunStop(repo, []byte(`{"session_id":"nested"}`)); !strings.Contains(result.Stdout, "require-ci-green") {
+				t.Fatalf("the new file was not judged: %+v", result)
+			}
+		})
 	}
 }
 

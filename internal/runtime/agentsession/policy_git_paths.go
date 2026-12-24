@@ -41,6 +41,9 @@ func policyRootGitStatus(root, status string) (string, error) {
 			return "", fmt.Errorf("rebase Git status path: %w", err)
 		}
 		parts[index] = prefix + filepath.ToSlash(relative)
+		if strings.HasSuffix(path, "/") {
+			parts[index] += "/"
+		}
 	}
 	return strings.Join(parts, "\x00"), nil
 }
