@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -51,7 +50,7 @@ type codexReader struct {
 }
 
 var (
-	codexExit    = regexp.MustCompile(`Process exited with code (\d+)`)
+	codexExit    = lazyPattern(`Process exited with code (\d+)`)
 	codexRunning = []byte("Process running with session ID")
 	codexWanted  = [][]byte{
 		[]byte(`"item_completed"`), []byte(`"task_started"`), []byte(`"task_complete"`), []byte(`"turn_aborted"`),
@@ -152,7 +151,7 @@ func (reader *codexReader) item(record *codexRecord) {
 			}
 		}
 	case "McpToolCall":
-		if editingTool.MatchString(item.Tool) {
+		if editingTool().MatchString(item.Tool) {
 			reader.items.add(event{mayChange: true})
 			reader.calls.add(event{mayChange: true})
 		}
@@ -190,7 +189,7 @@ func (reader *codexReader) call(record *codexRecord) {
 		if json.Unmarshal(payload.Output, &step.output) != nil {
 			step.doubtful = true
 		}
-		exit := codexExit.FindStringSubmatch(step.output)
+		exit := codexExit().FindStringSubmatch(step.output)
 		step.failed = exit != nil && exit[1] != "0"
 		step.doubtful = step.doubtful || exit == nil
 		reader.calls.addShell(step, &reader.work)

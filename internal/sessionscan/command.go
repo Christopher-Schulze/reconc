@@ -2,7 +2,6 @@ package sessionscan
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -65,13 +64,13 @@ func wordSet(text string) map[string]bool {
 
 var (
 	// writingCode finds inline code that can write files or start programs.
-	writingCode = regexp.MustCompile(`(?i)write|open\([^)]*['"][rwax+b]*[wax+][rwax+b]*['"]|rename|unlink|remove|rmtree|shutil|subprocess|os\.system|popen|spawn|exec`)
+	writingCode = lazyPattern(`(?i)write|open\([^)]*['"][rwax+b]*[wax+][rwax+b]*['"]|rename|unlink|remove|rmtree|shutil|subprocess|os\.system|popen|spawn|exec`)
 	// dynamicWrite finds a write to a source file whose directory is a variable.
-	dynamicWrite = regexp.MustCompile(`(>|\b(tee|cp|mv|ln|install)\b[^|;&\n]*)\s*["']?[^\s;|&]*\$[^\s;|&]*\.(` + strings.ReplaceAll(strings.Join(strings.Fields(sourceExtensionList), "|"), ".", "") + `)\b`)
-	testScript   = regexp.MustCompile(`^(test|tests|unit|e2e|spec)([:._-].*)?$`)
+	dynamicWrite = lazyPattern(`(>|\b(tee|cp|mv|ln|install)\b[^|;&\n]*)\s*["']?[^\s;|&]*\$[^\s;|&]*\.(` + strings.ReplaceAll(strings.Join(strings.Fields(sourceExtensionList), "|"), ".", "") + `)\b`)
+	testScript   = lazyPattern(`^(test|tests|unit|e2e|spec)([:._-].*)?$`)
 	// testLike finds a script that may run tests although no runner is named.
-	checkTarget = regexp.MustCompile(`(?i)(^|[^a-z])(checks?|tests?|lint|vet|typecheck|verify)$`)
-	testLike    = regexp.MustCompile(`(?i)(^|[^a-z])(tests?|specs?|check|checks|verify|validate|ci|gate|e2e|smoke|suite)([^a-z]|$)`)
+	checkTarget = lazyPattern(`(?i)(^|[^a-z])(checks?|tests?|lint|vet|typecheck|verify)$`)
+	testLike    = lazyPattern(`(?i)(^|[^a-z])(tests?|specs?|check|checks|verify|validate|ci|gate|e2e|smoke|suite)([^a-z]|$)`)
 )
 
 func analyzeCommand(command string) commandEffect {
@@ -86,7 +85,7 @@ func analyzeCommand(command string) commandEffect {
 		}
 	}
 	if !targets.Complete {
-		effect.mayChange = dynamicWrite.MatchString(command)
+		effect.mayChange = dynamicWrite().MatchString(command)
 	}
 	for _, call := range shellcommand.SuccessfulCalls(command) {
 		if runsTests(call.Words) {
@@ -96,7 +95,7 @@ func analyzeCommand(command string) commandEffect {
 	invocations, complete := shellcommand.Invocations(command, maxShellDepth)
 	effect.chained = len(invocations) > 1
 	if !complete {
-		effect.mayChange, effect.mayTest = true, effect.mayTest || testLike.MatchString(command)
+		effect.mayChange, effect.mayTest = true, effect.mayTest || testLike().MatchString(command)
 	}
 	for _, invocation := range invocations {
 		words := unwrap(invocation.Words)
@@ -124,7 +123,7 @@ func scriptEffect(words []string, command string) (mayChange, mayTest bool) {
 		return false, slices.Contains(words, "-c")
 	}
 	if name == "ssh" {
-		return false, testLike.MatchString(command)
+		return false, testLike().MatchString(command)
 	}
 	if inert[name] {
 		return false, false
@@ -159,11 +158,11 @@ func scriptEffect(words []string, command string) (mayChange, mayTest bool) {
 		// The text of inline code is in the log; a script can be anything.
 		inline := argument == "" || argument == "-" || argument == "-c" || argument == "-e" || argument == "-p"
 		if inline {
-			return writingCode.MatchString(command), false
+			return writingCode().MatchString(command), false
 		}
-		return true, testLike.MatchString(strings.Join(words, " ")) || strings.Contains(strings.ToLower(argument), "mutat")
+		return true, testLike().MatchString(strings.Join(words, " ")) || strings.Contains(strings.ToLower(argument), "mutat")
 	case "npm", "pnpm", "yarn", "bun", "npx", "bunx", "make", "just", "task":
-		return !checkTarget.MatchString(argument), testLike.MatchString(strings.Join(words, " ")) || name == "make" && len(words) == 1
+		return !checkTarget().MatchString(argument), testLike().MatchString(strings.Join(words, " ")) || name == "make" && len(words) == 1
 	}
 	if writers[name] {
 		return true, false
@@ -262,9 +261,9 @@ func runsTests(words []string) bool {
 		if slices.Contains([]string{"install", "i", "add", "remove", "uninstall", "update", "create", "init"}, first) {
 			return false
 		}
-		return slices.ContainsFunc(operands, func(operand string) bool { return testScript.MatchString(operand) || operand == "t" && name == "npm" })
+		return slices.ContainsFunc(operands, func(operand string) bool { return testScript().MatchString(operand) || operand == "t" && name == "npm" })
 	case "make", "gmake", "just", "task":
-		return slices.ContainsFunc(operands, testScript.MatchString)
+		return slices.ContainsFunc(operands, testScript().MatchString)
 	case "gradle", "gradlew", "mvn", "mvnw":
 		return slices.ContainsFunc(operands, func(operand string) bool {
 			target := operand[strings.LastIndex(operand, ":")+1:]

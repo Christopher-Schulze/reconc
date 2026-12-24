@@ -1,7 +1,5 @@
 package sessionscan
 
-import "regexp"
-
 // shellStep is one finished shell call as a host logged it.
 type shellStep struct {
 	effect commandEffect
@@ -13,8 +11,8 @@ type shellStep struct {
 }
 
 var (
-	failedOutput = regexp.MustCompile(`(?m)^(--- FAIL|FAIL\b|FAILED\b|panic: )|\b[1-9]\d* (failed|failing|failures?|errors?)\b|test result: FAILED|Tests:.*\bfailed\b|^E   |^not ok |^\s*[1-9]\d* fail$`)
-	passedOutput = regexp.MustCompile(`(?m)^ok\s+\S+|^PASS$|\b[1-9]\d* (passed|passing)\b|test result: ok|^OK( \(|$)|^\s*[1-9]\d* pass$|^# pass [1-9]`)
+	failedOutput = lazyPattern(`(?m)^(--- FAIL|FAIL\b|FAILED\b|panic: )|\b[1-9]\d* (failed|failing|failures?|errors?)\b|test result: FAILED|Tests:.*\bfailed\b|^E   |^not ok |^\s*[1-9]\d* fail$`)
+	passedOutput = lazyPattern(`(?m)^ok\s+\S+|^PASS$|\b[1-9]\d* (passed|passing)\b|test result: ok|^OK( \(|$)|^\s*[1-9]\d* pass$|^# pass [1-9]`)
 )
 
 // outcome reads the test result from the exit status when it is the one of the
@@ -27,11 +25,11 @@ func (step *shellStep) outcome() testOutcome {
 		return testUnfinished
 	case step.effect.proves && !step.failed && !step.doubtful:
 		return testPassed
-	case failedOutput.MatchString(step.output):
+	case failedOutput().MatchString(step.output):
 		return testFailed
 	case step.failed && step.effect.proves && !step.effect.chained:
 		return testFailed
-	case !step.failed && passedOutput.MatchString(step.output):
+	case !step.failed && passedOutput().MatchString(step.output):
 		return testPassed
 	}
 	return testUnclear
@@ -55,7 +53,7 @@ func (builder *turnBuilder) addShell(step shellStep, work *workspace) int {
 	test := event{test: step.outcome(), mayTest: step.effect.mayTest}
 	if test.test == noTest && step.effect.mayChange {
 		// A script can run tests of its own; then its output looks like it.
-		test.mayTest = test.mayTest || step.unfinished || passedOutput.MatchString(step.output) || failedOutput.MatchString(step.output)
+		test.mayTest = test.mayTest || step.unfinished || passedOutput().MatchString(step.output) || failedOutput().MatchString(step.output)
 	}
 	if step.effect.writesAfterTest && !step.effect.writesBeforeTest {
 		index := builder.add(test)

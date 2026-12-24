@@ -440,7 +440,7 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 		}
 		return writeNextStep(out, closeOutput, record.Report, candidate.RepoRoot, jsonOut)
 	}
-	completion, err := completiongate.Evaluate(candidate.RepoRoot, completiongate.Options{})
+	completion, err := completiongate.Evaluate(candidate.RepoRoot, completiongate.Options{Candidate: &candidate})
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc next: " + err.Error()}
 	}

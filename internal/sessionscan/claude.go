@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -83,10 +82,10 @@ type pendingTurn struct {
 var (
 	claudeAssistant  = []byte(`"type":"assistant"`)
 	claudeUser       = []byte(`"type":"user"`)
-	notificationTool = regexp.MustCompile(`<tool-use-id>([^<]+)</tool-use-id>`)
-	notificationExit = regexp.MustCompile(`(?i)exit code:? (\d+)`)
+	notificationTool = lazyPattern(`<tool-use-id>([^<]+)</tool-use-id>`)
+	notificationExit = lazyPattern(`(?i)exit code:? (\d+)`)
 	readOnlyAgents   = wordSet(`Explore Plan claude-code-guide web-fetch statusline-setup`)
-	editingTool      = regexp.MustCompile(`(?i)(edit|write|replace|patch|create_file|rename)`)
+	editingTool      = lazyPattern(`(?i)(edit|write|replace|patch|create_file|rename)`)
 )
 
 func scanClaude(scan *fileScan, source io.Reader) error {
@@ -196,8 +195,8 @@ func (reader *claudeReader) prompt(record *claudeRecord, text string) {
 }
 
 func (reader *claudeReader) notification(text string) {
-	tool := notificationTool.FindStringSubmatch(text)
-	exit := notificationExit.FindStringSubmatch(text)
+	tool := notificationTool().FindStringSubmatch(text)
+	exit := notificationExit().FindStringSubmatch(text)
 	if tool == nil {
 		return
 	}
@@ -230,7 +229,7 @@ func (reader *claudeReader) result(call, block claudeBlock, raw json.RawMessage)
 			reader.turn.add(event{mayChange: true, mayTest: true})
 		}
 	default:
-		if strings.HasPrefix(call.Name, "mcp__") && editingTool.MatchString(call.Name) {
+		if strings.HasPrefix(call.Name, "mcp__") && editingTool().MatchString(call.Name) {
 			reader.turn.add(event{mayChange: true})
 		}
 	}

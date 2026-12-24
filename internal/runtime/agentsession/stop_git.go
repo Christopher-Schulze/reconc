@@ -355,10 +355,48 @@ func isRenameOrCopyStatus(x, y byte) bool {
 // every invocation well under that limit while merging all index entries.
 const gitIndexBatchBytes = 128 * 1024
 
+// maxListedIndexPaths is where one reading of the whole index gets cheaper: Git
+// compares every entry with every path it is given.
+const maxListedIndexPaths = 32
+
+// filteredGitIndex reads the whole index and keeps the given paths and what
+// lies below them. It reports false when the listing fails or is too large.
+func filteredGitIndex(repoRoot string, paths []string) (map[string]string, bool) {
+	all := map[string]string{}
+	mergeGitIndexEntries(all, repoRoot, nil)
+	if len(all) == 0 {
+		return nil, false
+	}
+	wanted := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		wanted[strings.TrimSuffix(filepath.ToSlash(path), "/")] = true
+	}
+	entries := make(map[string]string, len(paths))
+	for path, entry := range all {
+		for name := path; ; {
+			if wanted[name] {
+				entries[path] = entry
+				break
+			}
+			cut := strings.LastIndexByte(name, '/')
+			if cut < 0 {
+				break
+			}
+			name = name[:cut]
+		}
+	}
+	return entries, true
+}
+
 func gitIndexEntries(repoRoot string, paths []string) map[string]string {
 	entries := map[string]string{}
 	if len(paths) == 0 {
 		return entries
+	}
+	if len(paths) > maxListedIndexPaths {
+		if entries, complete := filteredGitIndex(repoRoot, paths); complete {
+			return entries
+		}
 	}
 	batch := []string{}
 	batchBytes := 0

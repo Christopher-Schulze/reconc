@@ -102,7 +102,7 @@ func TestPolicyDecisionPublicationRequiresStableCandidate(t *testing.T) {
 	passing := completionRetryReport(repo, false)
 
 	t.Run("mutation before publication", func(t *testing.T) {
-		err := persistDecisionAtStableCandidate(repo, "done", fingerprint, blocking, sequenceCapture(drifted))
+		err := persistDecisionAtStableCandidate(drifted, "done", fingerprint, blocking, sequenceCapture())
 		var drift *RetryableStateDriftError
 		if !errors.As(err, &drift) {
 			t.Fatalf("pre-publication mutation error = %v, want typed drift", err)
@@ -113,7 +113,7 @@ func TestPolicyDecisionPublicationRequiresStableCandidate(t *testing.T) {
 	})
 
 	t.Run("mutation after publication", func(t *testing.T) {
-		err := persistDecisionAtStableCandidate(repo, "done", fingerprint, blocking, sequenceCapture(base, drifted))
+		err := persistDecisionAtStableCandidate(base, "done", fingerprint, blocking, sequenceCapture(drifted))
 		var drift *RetryableStateDriftError
 		if !errors.As(err, &drift) {
 			t.Fatalf("post-publication mutation error = %v, want typed drift", err)
@@ -125,7 +125,7 @@ func TestPolicyDecisionPublicationRequiresStableCandidate(t *testing.T) {
 	})
 
 	t.Run("stable block remains published", func(t *testing.T) {
-		if err := persistDecisionAtStableCandidate(repo, "done", fingerprint, blocking, sequenceCapture(base, base)); err != nil {
+		if err := persistDecisionAtStableCandidate(base, "done", fingerprint, blocking, sequenceCapture(base)); err != nil {
 			t.Fatalf("stable block publication: %v", err)
 		}
 		if _, found, err := policyproof.LoadLatest(repo); err != nil || !found {
@@ -134,7 +134,7 @@ func TestPolicyDecisionPublicationRequiresStableCandidate(t *testing.T) {
 	})
 
 	t.Run("stale success never becomes receipt", func(t *testing.T) {
-		if err := persistDecisionAtStableCandidate(repo, "done", fingerprint, passing, sequenceCapture(base, drifted)); err == nil {
+		if err := persistDecisionAtStableCandidate(base, "done", fingerprint, passing, sequenceCapture(drifted)); err == nil {
 			t.Fatal("stale success publication unexpectedly succeeded")
 		}
 		if _, found, err := policyproof.LoadLatest(repo); err != nil || found {

@@ -2,6 +2,8 @@ package agentsession
 
 import (
 	"bytes"
+	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -173,5 +175,34 @@ func TestEvaluatedStopListsTheIndexOnceWhileItIsUnchanged(t *testing.T) {
 	}
 	if got := listings(); got != 1 {
 		t.Fatalf("evaluated Stop ran %d index listings; want 1", got)
+	}
+}
+
+func TestManyPathsReadTheIndexOnce(t *testing.T) {
+	repo := setupStopBenchmarkRepo(t)
+	for index := range 3 * maxListedIndexPaths {
+		writeFixtureFile(t, filepath.Join(repo, "many", fmt.Sprintf("%d [x].txt", index)), "x\n")
+	}
+	stopGenerationGit(t, repo, "add", "-A")
+	stopGenerationGit(t, repo, "commit", "-qm", "many")
+	paths := []string{"src/a.go", "missing.txt", "many/untracked", "src/"}
+	for index := range 2 * maxListedIndexPaths {
+		paths = append(paths, fmt.Sprintf("many/%d [x].txt", index))
+	}
+	listed, complete := filteredGitIndex(repo, paths)
+	if !complete || len(listed) < 2*maxListedIndexPaths+1 {
+		t.Fatalf("listing of %d entries, complete %t", len(listed), complete)
+	}
+	single := map[string]string{}
+	for _, path := range paths {
+		mergeGitIndexEntries(single, repo, []string{path})
+	}
+	if !maps.Equal(listed, single) {
+		t.Fatalf("the listing differs from Git's own selection: %d and %d entries", len(listed), len(single))
+	}
+	calls := countGitCalls(t, "ls-files")
+	gitIndexEntries(repo, paths)
+	if count := calls(); count != 1 {
+		t.Fatalf("%d index readings", count)
 	}
 }

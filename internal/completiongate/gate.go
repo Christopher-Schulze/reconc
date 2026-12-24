@@ -84,6 +84,10 @@ type Options struct {
 	WindowMinutes   int
 	PersistDecision bool
 	DecisionEvent   string
+	// Candidate is a state the caller just captured. The first attempt starts
+	// from it instead of observing the repository again; the comparison at the
+	// end of the evaluation finds every change since.
+	Candidate *agentsession.CompletionStateSnapshot
 }
 
 // Check is one stable, machine-addressable completion invariant.
@@ -144,7 +148,9 @@ type reportPayload struct {
 // receipt under RECONC_HOME; governed worktree content is never changed.
 func Evaluate(repo string, options Options) (*Report, error) {
 	return evaluateWithRetries(func() (*Report, error) {
-		return evaluateOnce(repo, options)
+		report, err := evaluateOnce(repo, options)
+		options.Candidate = nil
+		return report, err
 	})
 }
 
@@ -168,7 +174,11 @@ func evaluateWithRetries(attempt func() (*Report, error)) (*Report, error) {
 }
 
 func evaluateOnce(repo string, options Options) (*Report, error) {
-	stateBefore, err := agentsession.CaptureCompletionState(repo)
+	capture := agentsession.CaptureCompletionState
+	if options.Candidate != nil {
+		capture = func(string) (agentsession.CompletionStateSnapshot, error) { return *options.Candidate, nil }
+	}
+	stateBefore, err := capture(repo)
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +363,7 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 				event = "done"
 			}
 			if err := persistDecisionAtStableCandidate(
-				stateBefore.RepoRoot, event, stateBefore.Fingerprint, policyReport, agentsession.CaptureCompletionState,
+				stateAfter, event, stateBefore.Fingerprint, policyReport, agentsession.CaptureCompletionState,
 			); err != nil {
 				return nil, err
 			}
@@ -362,16 +372,16 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 	return report, nil
 }
 
+// persistDecisionAtStableCandidate stores the decision for the candidate it was
+// made on. confirmed is the state observed at the end of the evaluation.
 func persistDecisionAtStableCandidate(
-	repo, event, fingerprint string,
+	confirmed agentsession.CompletionStateSnapshot,
+	event, fingerprint string,
 	report *runtime.CheckReport,
 	capture completionStateCapture,
 ) error {
-	before, err := capture(repo)
-	if err != nil {
-		return fmt.Errorf("capture completion candidate before policy proof publication: %w", err)
-	}
-	if before.Fingerprint != fingerprint {
+	repo := confirmed.RepoRoot
+	if confirmed.Fingerprint != fingerprint {
 		return &RetryableStateDriftError{}
 	}
 	if err := policyproof.Store(repo, event, fingerprint, report); err != nil {
