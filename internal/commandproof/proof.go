@@ -228,23 +228,29 @@ func proofDir(repoRoot string) string {
 }
 
 func capture(repoRoot string) (Snapshot, error) {
-	project := retention.ProjectDir(retention.ResolveStateRoot(), repoRoot)
-	// OpenLock repairs the project directory before it opens the lock.
-	lock, err := privatefs.OpenLock(filepath.Join(project, "command-proof.snapshot.lock"))
+	unlock, err := lockProofs(retention.ProjectDir(retention.ResolveStateRoot(), repoRoot), "command-proof.snapshot.lock")
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("open command proof snapshot lock: %w", err)
-	}
-	unlock, err := filelock.LockContext(context.Background(), lock, filelock.DefaultTimeout)
-	if err != nil {
-		return Snapshot{}, errors.Join(fmt.Errorf("lock command proof snapshot: %w", err), lock.Close())
+		return Snapshot{}, fmt.Errorf("lock command proof snapshot: %w", err)
 	}
 	snapshot, captureErr := captureLocked(repoRoot)
-	unlockErr := unlock()
-	closeErr := lock.Close()
-	if err := errors.Join(captureErr, unlockErr, closeErr); err != nil {
+	if err := errors.Join(captureErr, unlock()); err != nil {
 		return Snapshot{}, fmt.Errorf("capture command proof snapshot: %w", err)
 	}
 	return snapshot, nil
+}
+
+// lockProofs takes one lock of the project. OpenLock repairs the project
+// directory before it opens the lock.
+func lockProofs(project, name string) (func() error, error) {
+	lock, err := privatefs.OpenLock(filepath.Join(project, name))
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := filelock.LockContext(context.Background(), lock, filelock.DefaultTimeout)
+	if err != nil {
+		return nil, errors.Join(err, lock.Close())
+	}
+	return func() error { return errors.Join(unlock(), lock.Close()) }, nil
 }
 
 func captureLocked(repoRoot string) (Snapshot, error) {

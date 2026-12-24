@@ -68,6 +68,8 @@ type ExecutionInputs struct {
 	// ContentUnknown says why no result can be bound to the present content. It
 	// only explains a missing result.
 	ContentUnknown string `json:"-"`
+	// UnboundPath is the changed path ContentUnknown speaks of, if it is one.
+	UnboundPath string `json:"-"`
 	// CommittedWrites maps session writes a commit already contains to their
 	// epochs. The commit gate judged them, so only require_command_success
 	// still asks for a test of their content.

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -117,6 +118,11 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 		state, bindingErr = appendCommandExecutionResult(state, binding, command, outcome, exitCode, contentBound)
 		return state
 	}, false)
+	if contentBound && (errors.Is(err, os.ErrNotExist) || errors.Is(bindingErr, errBoundSessionReplaced)) {
+		// The session active at the start ended meanwhile. The receipt holds
+		// the result for every session on this content.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -129,9 +135,11 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 	return nil
 }
 
+var errBoundSessionReplaced = errors.New("bound session was restarted or its causal epoch regressed")
+
 func appendCommandExecutionResult(state SessionState, binding CommandExecution, command, outcome string, exitCode int, contentBound bool) (SessionState, error) {
 	if state.CommandEvidenceGeneration != binding.generation || state.EvidenceEpoch < binding.epoch {
-		return state, errors.New("bound session was restarted or its causal epoch regressed")
+		return state, errBoundSessionReplaced
 	}
 	if state.EvidenceOverflow {
 		return state, errors.New(evidenceOverflowMessage(state))

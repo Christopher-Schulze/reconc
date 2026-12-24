@@ -153,7 +153,7 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 	// Results are in order of completion. For one command, the latest run on
 	// content that is still current decides, so a failure ends an earlier
 	// success until the command passes again or the content changes.
-	matched := map[string][]string{}
+	matched := map[string][]*normalizedCommandEvidence{}
 	order := []string{}
 	for index := range evidence.results {
 		result := &evidence.results[index]
@@ -178,23 +178,33 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 			result.stripped = stripTrailingRedirects(result.normalized)
 			result.strippedReady = true
 		}
-		if !successfulCommandMatchesExpected(result.normalized, normalizedExpected, match) &&
-			!successfulCommandMatchesExpected(result.stripped, normalizedExpected, match) {
-			continue
+		proves := result.normalized
+		if !successfulCommandMatchesExpected(proves, normalizedExpected, match) {
+			proves = result.stripped
+			if !successfulCommandMatchesExpected(proves, normalizedExpected, match) {
+				continue
+			}
 		}
-		if result.outcome != outcome {
-			delete(matched, result.stripped)
-			continue
+		tests, attributed := provenTests(proves, result.stripped, normalizedExpected)
+		switch {
+		case result.outcome == outcome:
+			if _, known := matched[tests]; !known {
+				order = append(order, tests)
+			}
+			matched[tests] = append(matched[tests], result)
+		case attributed:
+			delete(matched, tests)
+		case len(matched[tests]) > 0:
+			// A failed chain ends only an earlier success of the same chain.
+			matched[tests] = slices.DeleteFunc(matched[tests], func(run *normalizedCommandEvidence) bool { return run.stripped == result.stripped })
 		}
-		if _, known := matched[result.stripped]; !known {
-			order = append(order, result.stripped)
-		}
-		matched[result.stripped] = append(matched[result.stripped], result.raw)
 	}
 	out := []string{}
-	for _, command := range order {
-		out = append(out, matched[command]...)
-		delete(matched, command)
+	for _, tests := range order {
+		for _, run := range matched[tests] {
+			out = append(out, run.raw)
+		}
+		delete(matched, tests)
 	}
 	return out, nil
 }
@@ -383,6 +393,8 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 			return "", err
 		}
 		switch {
+		case !failed && inputs.UnboundPath != "" && (slices.Contains(during, inputs.UnboundPath) || slices.Contains(since, inputs.UnboundPath)):
+			return inputs.ContentUnknown, nil
 		case failed && len(during)+len(since) == 0:
 			return fmt.Sprintf("The latest run of %s failed on the current content.", quote(result.raw)), nil
 		case failed:
@@ -403,6 +415,45 @@ func boundedPathList(paths []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(paths[:maxStalePathsShown], ", "), len(paths)-maxStalePathsShown)
 }
 
+// provenTests names what a run decides about: the expected command whose tests it
+// runs, in any spelling and also as a part of a chain, or the run itself.
+// attributed is false for a chain of several commands, whose failure does not
+// tell which of them failed.
+func provenTests(command, text string, expected []string) (tests string, attributed bool) {
+	runs := func(command string) string {
+		index := slices.IndexFunc(expected, func(candidate string) bool {
+			return command == candidate || shellcommand.RunsSameTests(command, candidate)
+		})
+		if index < 0 {
+			return ""
+		}
+		return expected[index]
+	}
+	if tests = runs(command); tests != "" {
+		return tests, true
+	}
+	parts := chainParts(command)
+	for _, part := range parts {
+		if tests = runs(part); tests != "" {
+			return tests, len(parts) == 1
+		}
+	}
+	return text, true
+}
+
+// chainParts returns the commands that succeeded when command did, if it is more
+// than one plain command.
+func chainParts(command string) []string {
+	if !strings.ContainsAny(command, "&=") {
+		return nil
+	}
+	parts := shellcommand.SuccessfulCommands(command)
+	for index, part := range parts {
+		parts[index] = stripTrailingRedirects(part)
+	}
+	return parts
+}
+
 // successfulCommandMatchesExpected reports whether a success of command is one
 // of an expected command. A chain joined by && succeeds only when each of its
 // commands did, and a variable such as CI in front of one selects no test.
@@ -410,11 +461,8 @@ func successfulCommandMatchesExpected(command string, expected []string, match p
 	if singleCommandMatchesExpected(command, expected, match) {
 		return true
 	}
-	if !strings.ContainsAny(command, "&=") {
-		return false
-	}
-	return slices.ContainsFunc(shellcommand.SuccessfulCommands(command), func(part string) bool {
-		return singleCommandMatchesExpected(stripTrailingRedirects(part), expected, match)
+	return slices.ContainsFunc(chainParts(command), func(part string) bool {
+		return singleCommandMatchesExpected(part, expected, match)
 	})
 }
 

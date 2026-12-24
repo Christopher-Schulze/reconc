@@ -78,7 +78,7 @@ func runGit(ctx context.Context, repoRoot string, stdout io.Writer, args ...stri
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return fmt.Errorf("git %s timed out", strings.Join(args, " "))
 	}
-	diagnostic := strings.TrimSpace(stderr.String())
+	diagnostic := gitDiagnostic(stderr.String())
 	switch {
 	case err != nil && diagnostic != "":
 		return fmt.Errorf("%w: %s", err, diagnostic)
@@ -86,6 +86,17 @@ func runGit(ctx context.Context, repoRoot string, stdout io.Writer, args ...stri
 		return fmt.Errorf("git %s reported diagnostics: %s", gitSubcommand(args), diagnostic)
 	}
 	return err
+}
+
+// gitDiagnostic returns what Git wrote on stderr without the lines that say
+// nothing about its answer: advice, and settings of the user that Git calls
+// deprecated.
+func gitDiagnostic(stderr string) string {
+	lines := slices.DeleteFunc(strings.Split(stderr, "\n"), func(line string) bool {
+		return strings.TrimSpace(line) == "" || strings.HasPrefix(line, "hint: ") ||
+			strings.HasPrefix(line, "warning: ") && strings.Contains(line, " is deprecated")
+	})
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 // gitHeadFingerprint reads Git's HEAD and referenced object directly. Stop
@@ -275,6 +286,22 @@ func gitDirtyFilesWithScan(repoRoot string, status string, scanCache *stopPolicy
 	return files
 }
 
+// unboundContent says which changed path has no exact identity and what to do
+// about it, or "" when every one has.
+func unboundContent(files []gitDirtyFile) string {
+	for _, file := range files {
+		if completionDirtyFilesTrusted([]gitDirtyFile{file}) {
+			continue
+		}
+		cause := "its content cannot be read"
+		if strings.Contains(file.WorktreeHash, "oversized:") {
+			cause = fmt.Sprintf("it is larger than %d MB", stopPolicyContentHashBound>>20)
+		}
+		return fmt.Sprintf("%s is changed and cannot be bound to a result: %s. Add it to .gitignore, commit it, or move it out of the repository.", file.Path, cause)
+	}
+	return ""
+}
+
 func completionDirtyFilesTrusted(files []gitDirtyFile) bool {
 	for _, file := range files {
 		if strings.HasPrefix(file.IndexEntry, "error:") {
@@ -338,6 +365,33 @@ func dirtyPathsFromStatus(status string) []string {
 	}
 	sort.Strings(paths)
 	return paths
+}
+
+// StagedPaths splits the paths of a porcelain status into those whose index
+// entry differs from HEAD and those with a change that is not staged.
+func StagedPaths(status string) (staged, unstaged []string) {
+	letters := "  "
+	for origin, path := range statusRecords(status) {
+		if !origin {
+			if len(path) < 4 || path[2] != ' ' {
+				continue
+			}
+			letters, path = path[:2], path[3:]
+		}
+		path = filepath.ToSlash(path)
+		if path == ".." || strings.HasPrefix(path, "../") || stopPolicyRuntimeStateRecord(path) {
+			continue
+		}
+		if letters[0] != ' ' && letters[0] != '?' {
+			staged = append(staged, path)
+		}
+		if letters[1] != ' ' {
+			unstaged = append(unstaged, path)
+		}
+	}
+	slices.Sort(staged)
+	slices.Sort(unstaged)
+	return slices.Compact(staged), slices.Compact(unstaged)
 }
 
 // indexedDirtyPaths drops the paths status reports as untracked: Git's index

@@ -60,6 +60,7 @@ func configureHookVerificationProcess(command *exec.Cmd) {
 		if command.Process == nil {
 			return os.ErrProcessDone
 		}
+		command.WaitDelay = 100 * time.Millisecond
 		if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); err != nil {
 			if err == syscall.ESRCH {
 				return os.ErrProcessDone

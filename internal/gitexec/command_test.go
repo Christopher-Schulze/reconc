@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,7 +31,7 @@ func TestCommandContextSanitizesAmbientGitEnvironment(t *testing.T) {
 		t.Setenv(key, value)
 	}
 	command := CommandContext(context.Background(), t.TempDir(), nil, "status", "--short")
-	if command.WaitDelay != gitCancellationWait || command.Cancel == nil {
+	if command.WaitDelay != gitOutputWait || command.Cancel == nil {
 		t.Fatalf("Git cancellation policy = delay %s cancel %t", command.WaitDelay, command.Cancel != nil)
 	}
 	environment := environmentMap(command.Env)
@@ -94,7 +95,7 @@ func TestConfigAwareCommandContextPreservesArgumentsAndCancellation(t *testing.T
 			t.Fatalf("config-aware Git argv[%d] = %q, want %q", index, command.Args[index], want[index])
 		}
 	}
-	if command.WaitDelay != gitCancellationWait || command.Cancel == nil {
+	if command.WaitDelay != gitOutputWait || command.Cancel == nil {
 		t.Fatalf("config-aware cancellation policy = delay %s cancel %t", command.WaitDelay, command.Cancel != nil)
 	}
 }
@@ -238,5 +239,17 @@ func TestIndexFileNamesTheIndexGitCommandsRead(t *testing.T) {
 	t.Setenv("GIT_INDEX_FILE", foreign)
 	if index, ok := IndexFile(repository); !ok || index != filepath.Join(gitDir, "index") {
 		t.Fatalf("foreign GIT_INDEX_FILE index = %q, %t", index, ok)
+	}
+}
+
+func TestOutputThatArrivesLateIsNotLost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell")
+	}
+	command := exec.CommandContext(context.Background(), "sh", "-c", "(sleep 0.6; echo late) &")
+	configureGitCommand(command)
+	output, err := command.Output()
+	if err != nil || strings.TrimSpace(string(output)) != "late" {
+		t.Fatalf("output = %q, %v", output, err)
 	}
 }

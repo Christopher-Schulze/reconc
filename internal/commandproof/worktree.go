@@ -102,9 +102,20 @@ func StoreWorktreeProof(proof commandreceipt.WorktreeProof) error {
 	if err != nil {
 		return fmt.Errorf("marshal worktree proof: %w", err)
 	}
+	unlock, err := lockProofs(filepath.Dir(WorktreeProofDir(proof.RepoRoot)), "worktree-proofs.lock")
+	if err != nil {
+		return fmt.Errorf("lock worktree proofs: %w", err)
+	}
+	name := identity + ".json"
+	// Two runs on the same content can end together. The later one decides.
+	if stored, readErr := boundedio.ReadRegularFile(filepath.Join(WorktreeProofDir(proof.RepoRoot), name), commandreceipt.WorktreeMaxSize); readErr == nil {
+		if other, decodeErr := commandreceipt.DecodeWorktree(stored, name, time.Now().UTC(), 0); decodeErr == nil && other.CompletedAt.After(sealed.CompletedAt) {
+			return unlock()
+		}
+	}
 	// A receipt lost with the power costs one more run of its command, so it
 	// only has to reach the disk before the session state that relies on it.
-	return writeWorktreeFile(proof.RepoRoot, identity+".json", data, privatefs.WritePrivateOrderedIfChanged)
+	return errors.Join(writeWorktreeFile(proof.RepoRoot, name, data, privatefs.WritePrivateOrderedIfChanged), unlock())
 }
 
 func writeWorktreeFile(repoRoot, name string, data []byte, publish func(string, []byte, os.FileMode) (atomicfile.PublicationResult, error)) error {

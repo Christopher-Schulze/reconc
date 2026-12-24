@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/ingest"
@@ -31,15 +32,51 @@ func prepareCIEvaluation(repo string, staged bool, base, head string, inputs run
 	if result.candidate.EvidenceOverflow {
 		return result, 2, evidenceOverflowError(result.candidate)
 	}
-	if staged && (!result.candidate.GitAvailable || !result.candidate.GitStatusOK || !result.candidate.WorktreeMatchesIndex) {
-		return result, 2, fmt.Errorf("staged candidate requires readable Git status and a worktree matching the index; prepare a staged-only worktree with no unstaged or untracked changes, then rerun reconc ci --staged")
+	if staged {
+		if !result.candidate.GitAvailable || !result.candidate.GitStatusOK {
+			return result, 2, fmt.Errorf("the staged gate needs a readable Git status; restore it, then commit again")
+		}
+		if !result.candidate.WorktreeMatchesIndex {
+			if err := requireNoTriggeredRule(result.candidate); err != nil {
+				return result, 2, err
+			}
+		}
 	}
 	// The candidate already contains its session evidence and current staged
 	// proofs. Loading either separately can pair an earlier proof with a newer
 	// index while both completion barriers observe only the newer candidate.
-	mergeCIActiveEvidence(staged, result.candidate.Inputs, &result.inputs)
+	active := result.candidate.Inputs
+	if !staged && base != "" {
+		if head == "" {
+			head = "HEAD"
+		}
+		if active.CommandResults, err = agentsession.CommitCommandResults(result.candidate.RepoRoot, head, active.CommandResults); err != nil {
+			return result, 1, fmt.Errorf("judge recorded commands for %s: %w", head, err)
+		}
+	}
+	mergeCIActiveEvidence(staged, active, &result.inputs)
 	result.git, err = addCIGitEvidence(result.candidate, staged, base, head, &result.inputs)
 	return result, 1, err
+}
+
+// requireNoTriggeredRule admits a partly staged worktree when no rule asks for
+// anything about the staged paths. Rules read the files of the worktree, which
+// say nothing about the index while the two differ.
+func requireNoTriggeredRule(candidate agentsession.CompletionStateSnapshot) error {
+	evaluator, _, err := runtime.NewEvaluator().CurrentCompiledPolicyEvaluator(candidate.RepoRoot)
+	if err != nil {
+		return err
+	}
+	staged, other := agentsession.StagedPaths(candidate.GitStatus)
+	triggered, err := evaluator.TriggeredRuleIDs(candidate.RepoRoot, runtime.ExecutionInputs{WritePaths: staged})
+	if err != nil || len(triggered) == 0 {
+		return err
+	}
+	shown := strings.Join(other[:min(len(other), 5)], ", ")
+	if len(other) > 5 {
+		shown += fmt.Sprintf(" and %d more", len(other)-5)
+	}
+	return fmt.Errorf("rule %s judges the files of this commit and needs a worktree matching the index, but these changes are not staged: %s. Stage them, put them aside with `git stash push --keep-index --include-untracked`, or ignore them, then commit again or rerun reconc ci --staged", triggered[0], shown)
 }
 
 func evidenceOverflowError(candidate agentsession.CompletionStateSnapshot) error {
@@ -74,10 +111,9 @@ func addCIGitEvidence(candidate agentsession.CompletionStateSnapshot, staged boo
 		return runtime.GitDiffMetadata{}, &rerrors.GitError{Message: "specify either --staged OR --base/--head, not both"}
 	}
 	if staged {
-		// The candidate's worktree matches its index, so its dirty paths are
-		// exactly the staged changes, read from the same status snapshot the
-		// fingerprint binds. A second Git call could observe another index.
-		paths = append([]string{}, candidate.DirtyPaths...)
+		// The staged changes come from the status snapshot the fingerprint
+		// binds. A second Git call could observe another index.
+		paths, _ = agentsession.StagedPaths(candidate.GitStatus)
 		metadata = runtime.GitDiffMetadata{Mode: runtime.GitModeStaged, GitCommand: stagedCandidateGitCommand, WritePathCount: len(paths)}
 	} else {
 		var err error

@@ -14,6 +14,7 @@ func configureGitCommand(command *exec.Cmd) {
 		if command.Process == nil {
 			return os.ErrProcessDone
 		}
+		command.WaitDelay = gitCancellationWait
 		if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); err != nil {
 			if err == syscall.ESRCH {
 				return os.ErrProcessDone
@@ -22,5 +23,5 @@ func configureGitCommand(command *exec.Cmd) {
 		}
 		return nil
 	}
-	command.WaitDelay = gitCancellationWait
+	command.WaitDelay = gitOutputWait
 }

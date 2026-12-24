@@ -145,6 +145,8 @@ type CompletionStateSnapshot struct {
 	DirtyPaths             []string                `json:"dirty_paths"`
 	Inputs                 runtime.ExecutionInputs `json:"inputs"`
 
+	// UnboundContent explains an untrusted worktree when one path causes it.
+	UnboundContent string `json:"-"`
 	// scanCache lets the closing observation of the same command skip work
 	// whose inputs did not change.
 	scanCache *stopPolicyScanCache
@@ -360,7 +362,7 @@ func runStopPolicyCheckLockedAttempt(
 		inputs.Challenges = newChallengeSource(repoRoot, state, claims, gitSnapshot, scanCache)
 	}
 	if len(scopedWritePaths)+len(inputs.CommittedWrites) > 0 {
-		if err := bindCommandResults(repoRoot, &inputs, state.CommandResults, gitSnapshot, scanCache); err != nil {
+		if err := bindCommandResults(repoRoot, &inputs, state.CommandResults, scope.judgedAt(state), gitSnapshot, scanCache); err != nil {
 			return stopPolicyCheckResult{}, fmt.Errorf("bind command results to content: %w", err)
 		}
 	}

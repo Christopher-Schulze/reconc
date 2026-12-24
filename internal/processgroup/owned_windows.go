@@ -47,6 +47,8 @@ func configureOwned(cmd *exec.Cmd, killGrace time.Duration) {
 		if cmd.Process == nil {
 			return os.ErrProcessDone
 		}
+		// From here on only the grace counts.
+		cmd.WaitDelay = killGrace
 		return cmd.Process.Kill()
 	}
 	cmd.WaitDelay = max(killGrace, outputWait)

@@ -12,7 +12,8 @@ func configureGitCommand(command *exec.Cmd) {
 		if command.Process == nil {
 			return os.ErrProcessDone
 		}
+		command.WaitDelay = gitCancellationWait
 		return command.Process.Kill()
 	}
-	command.WaitDelay = gitCancellationWait
+	command.WaitDelay = gitOutputWait
 }

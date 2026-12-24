@@ -1180,7 +1180,9 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 		if err != nil {
 			return fmt.Errorf("verify evidence chain before cleanup: %w", err)
 		}
-		unverified := len(unverifiedWrites(root, complete, completionPolicyGitSnapshotFor(root))) > 0
+		snapshot := completionPolicyGitSnapshotFor(root)
+		unverified := len(unverifiedWrites(root, complete, snapshot)) > 0 ||
+			len(newSessionScope(root, sessionID).apply(complete, snapshot, nil).committedPaths) > 0
 		taint, err := loadEvidenceTaint(root)
 		if err != nil {
 			return err

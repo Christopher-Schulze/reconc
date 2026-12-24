@@ -222,6 +222,8 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 		add("git/status", StatusFail, "Git HEAD could not be verified", "Restore Git HEAD visibility, then rerun `reconc done .`.")
 	case stateBefore.GitIndexHash == "":
 		add("git/status", StatusFail, "Git index identity could not be verified", "Restore Git index visibility, then rerun `reconc done .`.")
+	case !stateBefore.WorktreeTrusted && stateBefore.UnboundContent != "":
+		add("git/status", StatusFail, stateBefore.UnboundContent, stateBefore.UnboundContent)
 	case !stateBefore.WorktreeTrusted:
 		add("git/status", StatusFail, "dirty worktree content could not be bound safely", "Restore readable regular-file or submodule state, then rerun `reconc done .`.")
 	default:
@@ -385,6 +387,7 @@ func completionInputs(state agentsession.CompletionStateSnapshot) (runtime.Execu
 
 		UnfinishedCommands: append([]string(nil), state.Inputs.UnfinishedCommands...),
 		ContentUnknown:     state.Inputs.ContentUnknown,
+		UnboundPath:        state.Inputs.UnboundPath,
 		CommittedWrites:    maps.Clone(state.Inputs.CommittedWrites),
 		GitPaths:           state.Inputs.GitPaths,
 		Challenges:         state.Inputs.Challenges,

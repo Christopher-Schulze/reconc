@@ -20,6 +20,8 @@ func configureOwned(cmd *exec.Cmd, killGrace time.Duration) {
 		if cmd.Process == nil {
 			return os.ErrProcessDone
 		}
+		// From here on only the grace counts.
+		cmd.WaitDelay = killGrace
 		if err := Signal(cmd.Process.Pid, syscall.SIGTERM); err != nil {
 			if err == syscall.ESRCH {
 				return os.ErrProcessDone

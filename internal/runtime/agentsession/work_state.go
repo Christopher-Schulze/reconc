@@ -451,7 +451,9 @@ func finishCommandObservation(root string, payload *HookPayload, outcome string)
 	}
 	removeErr := commandproof.RemoveWorktreeStart(root, key)
 	if start.Command != payload.Command() {
-		return commandContentBinding{observed: true, epoch: start.Epoch, located: finishedCommand(root, payload)}, removeErr
+		// Another hook, such as a command proxy, replaced the text of this
+		// call. The host names the call, so the observation before it holds.
+		start.Located = finishedCommand(root, payload)
 	}
 	binding := commandContentBinding{observed: true, epoch: start.Epoch, located: start.Located}
 	if outcome == commandUnfinished || start.Ambiguous {
@@ -517,12 +519,16 @@ func sortByCompletion(results []runtime.CommandResult) {
 // bindCommandResults replaces the order of events by the content of the
 // repository for every result that has a receipt. Results without one keep
 // their causal epoch.
-func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded []CommandResult, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) error {
+//
+// verified is the time of the passing Stop that judged exactly the present
+// content, or zero. Its evidence stays good after the receipt has expired.
+func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded []CommandResult, verified time.Time, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) error {
 	for index, result := range settledCommandResults(recorded) {
 		if result.ContentBound && index < len(inputs.CommandResults) {
 			// The receipt carries this result. Without it nothing proves the
 			// content, so the recorded copy alone never does.
-			inputs.CommandResults[index].Content = &runtime.ContentBinding{Unknown: true}
+			judged := !verified.IsZero() && (result.Outcome != runtime.CommandOutcomeSuccess || !inputs.CommandResults[index].CompletedAt.After(verified))
+			inputs.CommandResults[index].Content = &runtime.ContentBinding{Unknown: !judged}
 		}
 	}
 	if !snapshot.StatusOK {
@@ -539,6 +545,12 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 	current, err := workStateFromSnapshot(root, snapshot, scanCache)
 	if err != nil {
 		return nil
+	}
+	for path, identity := range current.state.Paths {
+		if !trustedContentIdentity(identity) && (inputs.UnboundPath == "" || path < inputs.UnboundPath) {
+			inputs.UnboundPath = path
+			inputs.ContentUnknown = unboundContent([]gitDirtyFile{{Path: path, WorktreeHash: strings.TrimPrefix(identity, "executable:")}})
+		}
 	}
 	latest := uint64(0)
 	for _, epoch := range inputs.WriteEpochs {
@@ -602,6 +614,62 @@ func currentReceipts(root string, proofs []commandreceipt.WorktreeProof, current
 		}
 	}
 	return receipts
+}
+
+// CommitCommandResults judges recorded results for the content of a commit
+// instead of the worktree. A run on uncommitted content proves nothing for it.
+func CommitCommandResults(root, commit string, recorded []runtime.CommandResult) ([]runtime.CommandResult, error) {
+	proofs, err := commandproof.LoadWorktreeProofs(root, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	worktree, err := captureWorkState(root)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := gitCommandOutput(root, "rev-parse", "--verify", "--end-of-options", commit+"^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("resolve judged commit: %w", err)
+	}
+	commit = strings.TrimSpace(resolved)
+	checkedOut := commit == worktree.state.Head
+	results := slices.DeleteFunc(slices.Clone(recorded), func(result runtime.CommandResult) bool {
+		return result.Content != nil && !result.Content.Unknown || result.Content == nil && result.EvidenceEpoch != runtime.ExplicitEvidenceEpoch && !checkedOut
+	})
+	differs := map[string][]string{commit: nil}
+	for _, proof := range slices.Backward(proofs) {
+		between, compared := differs[proof.State.Head]
+		if !compared {
+			if len(differs) > maxProofHeads {
+				continue
+			}
+			base, treeErr := comparableTree(root, proof.State.Head)
+			if treeErr == nil {
+				between, treeErr = differingPaths(root, "diff-tree", "-r", base, commit, "--")
+			}
+			if treeErr != nil {
+				continue
+			}
+			differs[proof.State.Head] = between
+		}
+		stale := workstate.Changed(proof.State, workstate.Observation{
+			Current: workstate.State{Head: commit}, DiffersFromHead: between,
+			Untracked: func(string) bool { return false },
+			Identity: func(path string) string {
+				if _, uncommitted := worktree.state.Paths[path]; uncommitted || !checkedOut {
+					return "unknown"
+				}
+				return contentIdentity(root, path, worktree.scanCache)
+			},
+			Trusted: trustedContentIdentity,
+		})
+		results = append(results, runtime.CommandResult{
+			Command: proof.Command, Outcome: proof.Outcome, CompletedAt: proof.CompletedAt,
+			Content: &runtime.ContentBinding{ChangedSince: stale, ChangedDuringRun: proof.ChangedDuringRun},
+		})
+	}
+	sortByCompletion(results)
+	return results, nil
 }
 
 // worktreeProofGeneration identifies the receipts an evaluation could read.

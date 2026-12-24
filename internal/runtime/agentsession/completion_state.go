@@ -218,7 +218,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		GitAvailable:          gitAvailable,
 		GitHead:               gitSnapshot.Head, GitIndexHash: gitIndexHash, GitStatusMode: gitSnapshot.StatusMode,
 		GitStatusOK: gitSnapshot.StatusOK, GitStatus: gitSnapshot.Status,
-		WorktreeHash: hashBytes(worktreeBody), WorktreeTrusted: worktreeTrusted,
+		WorktreeHash: hashBytes(worktreeBody), WorktreeTrusted: worktreeTrusted, UnboundContent: unboundContent(dirtyFiles),
 		WorktreeMatchesIndex: worktreeMatchesIndex,
 		DirtyPaths:           dirtyPaths, Inputs: inputs,
 		scanCache: scanCache,
@@ -273,7 +273,7 @@ func completionExecutionInputs(
 			inputs.WriteEpochs[path] = nextEpoch
 		}
 	}
-	if err := bindCommandResults(root, &inputs, state.CommandResults, gitSnapshot, scanCache); err != nil {
+	if err := bindCommandResults(root, &inputs, state.CommandResults, time.Time{}, gitSnapshot, scanCache); err != nil {
 		return runtime.ExecutionInputs{}, fmt.Errorf("bind command results to content: %w", err)
 	}
 	if len(inputs.WritePaths) == 0 || !worktreeMatchesIndex {

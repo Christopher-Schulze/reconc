@@ -13,11 +13,16 @@ import (
 	"reconc.dev/reconc/internal/boundedio"
 )
 
-// gitCancellationWait bounds how long the output of an ended Git process may stay
-// open. A process that starts at the same moment holds it until it runs its own
-// program, which takes long on a busy machine. A shorter wait would throw away a
-// complete answer.
-const gitCancellationWait = 2 * time.Second
+const (
+	// gitCancellationWait bounds the output of a killed process, which nobody
+	// needs any more.
+	gitCancellationWait = 250 * time.Millisecond
+	// gitOutputWait bounds how long the output of an ended process may stay open.
+	// A process that starts at the same moment holds it until it runs its own
+	// program, which takes long on a busy machine. A shorter wait would throw
+	// away a complete answer.
+	gitOutputWait = 5 * time.Second
+)
 
 // ObjectDirectories permits the repository-sync snapshot writer to isolate
 // new objects while reading existing repository objects through an alternate.

@@ -247,3 +247,32 @@ func TestAProjectThatItsCheckoutIgnoresIsJudgedLikeOneOutsideGit(t *testing.T) {
 		})
 	}
 }
+
+// The configuration of the user can make Git add lines that say nothing about
+// its answer. Anything else on stderr still leaves the answer unverified.
+func TestOnlyWarningsAboutTheAnswerLeaveItUnverified(t *testing.T) {
+	repo := t.TempDir()
+	gitInitHelper(t, repo)
+	home := t.TempDir()
+	writeFixtureFile(t, filepath.Join(home, ".gitconfig"), "[core]\n\tfsyncObjectFiles = true\n")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "none"))
+	root, err := ResolveRepoRoot(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot := completionPolicyGitSnapshotFor(root); !snapshot.StatusOK {
+		t.Fatalf("a deprecated setting of the user hides the repository: %s", snapshot.Status)
+	}
+	for stderr, want := range map[string]string{
+		"": "", "\n": "",
+		"warning: core.fsyncObjectFiles is deprecated; use core.fsync instead\n": "",
+		"hint: use --reapply-cherry-picks\nhint: to include skipped commits\n":   "",
+		"warning: could not open directory 'db/': Permission denied\n":           "warning: could not open directory 'db/': Permission denied",
+		"hint: x\nfatal: not a git repository\n":                                 "fatal: not a git repository",
+	} {
+		if got := gitDiagnostic(stderr); got != want {
+			t.Errorf("gitDiagnostic(%q) = %q, want %q", stderr, got, want)
+		}
+	}
+}

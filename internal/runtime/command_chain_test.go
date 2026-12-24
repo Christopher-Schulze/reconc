@@ -48,3 +48,28 @@ func TestASuccessfulChainProvesEachOfItsCalls(t *testing.T) {
 		t.Errorf("a failed chain still counts: %v", got)
 	}
 }
+
+// The last run of the tests decides, however it was spelled. Only a failed
+// chain does not say whether the tests failed.
+func TestTheLastRunOfTheSameTestsDecides(t *testing.T) {
+	const ok, failed = CommandOutcomeSuccess, CommandOutcomeFailure
+	for name, test := range map[string]struct {
+		runs []CommandResult
+		want bool
+	}{
+		"plain run fails after a passed chain":   {[]CommandResult{{Command: "npm ci && npm test", Outcome: ok}, {Command: "npm test", Outcome: failed}}, false},
+		"other spelling fails after a plain run": {[]CommandResult{{Command: "npm test", Outcome: ok}, {Command: "npm test -- --ci", Outcome: failed}}, false},
+		"run with a variable fails":              {[]CommandResult{{Command: "npm test", Outcome: ok}, {Command: "CI=1 npm test", Outcome: failed}}, false},
+		"chain fails after a plain run":          {[]CommandResult{{Command: "npm test", Outcome: ok}, {Command: "npm test && git push", Outcome: failed}}, true},
+		"chain fails first":                      {[]CommandResult{{Command: "npm test && git push", Outcome: failed}, {Command: "npm test", Outcome: ok}}, true},
+		"chain passes after a failed run":        {[]CommandResult{{Command: "npm test", Outcome: failed}, {Command: "npm ci && npm test", Outcome: ok}}, true},
+	} {
+		for index := range test.runs {
+			test.runs[index].EvidenceEpoch = 1
+		}
+		got := matchingCommandResultsSince(test.runs, []string{"npm test"}, CommandOutcomeSuccess, "/workspace/project", 0, policy.CommandMatchExact)
+		if (len(got) > 0) != test.want {
+			t.Errorf("%s: %v, want proven=%t", name, got, test.want)
+		}
+	}
+}

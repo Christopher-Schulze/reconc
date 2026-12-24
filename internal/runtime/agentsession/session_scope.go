@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,7 +122,7 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 	for index, path := range repositoryRelativePaths(scope.root, state.WritePaths) {
 		recorded[path] = state.WritePaths[index]
 	}
-	var unreported []string
+	var unreported, committed []string
 	for _, path := range scope.changed {
 		written, reported := recorded[path]
 		_, dirty := scope.dirty[path]
@@ -129,24 +131,165 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 			unreported = append(unreported, path)
 		case !dirty && reported && state.WriteEpochs[written] > state.VerifiedEpoch:
 			state.committedPaths = append(state.committedPaths, written)
+		case !dirty && !reported:
+			committed = append(committed, path)
 		}
 	}
-	unreported = withoutForeignWrites(scope.root, scope.sessionID, unreported)
-	if len(unreported) == 0 {
+	// Without a report only the reflog tells work committed here from commits
+	// that arrived by a pull, a merge, or a checkout.
+	committed = scope.committedHere(committed)
+	own := pathSet(withoutForeignWrites(scope.root, scope.sessionID, slices.Concat(unreported, committed)))
+	if len(own) == 0 {
 		return state
 	}
+	foreign := func(path string) bool {
+		_, mine := own[path]
+		return !mine
+	}
+	unreported = slices.DeleteFunc(unreported, foreign)
+	committed = slices.DeleteFunc(committed, foreign)
 	// An unreported change may be newer than any result without a receipt.
 	epoch := state.EvidenceEpoch
 	if epoch < runtime.ExplicitEvidenceEpoch-1 {
 		epoch++
 	}
 	state.WriteEpochs = cloneWriteEpochs(state.WriteEpochs)
-	for _, path := range unreported {
+	for path := range own {
 		state.WriteEpochs[path] = epoch
 	}
+	state.committedPaths = append(state.committedPaths, committed...)
 	state.gitPaths = unreported
 	state.WritePaths = sortedUniqueExact(append(append([]string{}, state.WritePaths...), unreported...))
 	return state
+}
+
+const (
+	maxReflogTail        = 256 << 10
+	maxReflogComparisons = 16
+)
+
+// committedHere keeps the paths that a commit made in this checkout since the
+// baseline changed. A commit Git cannot compare keeps every path.
+func (scope *sessionScope) committedHere(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	since := time.Unix(0, scope.baseline.ObservedAtUnixNano)
+	if scope.baseline.ObservedAtUnixNano == 0 {
+		info, err := os.Lstat(sessionBaselinePath(scope.root, scope.sessionID))
+		if err != nil {
+			return nil
+		}
+		since = info.ModTime()
+	}
+	changed := map[string]struct{}{}
+	comparisons := localCommits(scope.root, scope.baseline.Head, since)
+	if len(comparisons) > maxReflogComparisons {
+		return paths
+	}
+	for _, comparison := range comparisons {
+		names, err := differingPaths(scope.root, "diff-tree", comparison...)
+		if err != nil {
+			return paths
+		}
+		for _, name := range names {
+			changed[name] = struct{}{}
+		}
+	}
+	return slices.DeleteFunc(paths, func(path string) bool {
+		_, here := changed[path]
+		return !here
+	})
+}
+
+// localCommits returns the arguments that compare the commits HEAD's reflog
+// says were made here since HEAD was at start. Consecutive commits are one
+// comparison.
+func localCommits(root, start string, since time.Time) [][]string {
+	gitDir, err := resolveGitDir(root)
+	if err != nil {
+		return nil
+	}
+	tail, err := readTail(filepath.Join(gitDir, "logs", "HEAD"), maxReflogTail)
+	if err != nil {
+		return nil
+	}
+	var comparisons [][]string
+	joined := false
+	for line := range strings.Lines(tail) {
+		identity, message, found := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+		fields := strings.Fields(identity)
+		if !found || len(fields) < 4 {
+			continue
+		}
+		seconds, err := strconv.ParseInt(fields[len(fields)-2], 10, 64)
+		if err != nil || seconds < since.Unix() {
+			continue
+		}
+		before, after := fields[0], fields[1]
+		if after == start {
+			// This entry led to the start, or back to it.
+			comparisons, joined = nil, false
+			continue
+		}
+		switch {
+		case strings.HasPrefix(message, "commit (merge)"):
+			// Only what differs from every parent was written here.
+			comparisons = append(comparisons, []string{"-c", "-r", "--no-commit-id", after, "--"})
+			joined = false
+		case strings.HasPrefix(message, "commit") || strings.HasPrefix(message, "revert"):
+			if joined && comparisons[len(comparisons)-1][2] == before {
+				comparisons[len(comparisons)-1][2] = after
+				continue
+			}
+			if strings.Trim(before, "0") == "" {
+				before = workstate.Unborn
+			}
+			base, err := comparableTree(root, before)
+			if err != nil {
+				base = before
+			}
+			comparisons = append(comparisons, []string{"-r", base, after, "--"})
+			joined = true
+		default:
+			joined = false
+		}
+	}
+	return comparisons
+}
+
+func readTail(path string, limit int64) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := file.Stat()
+	if err == nil && info.Size() > limit {
+		_, err = file.Seek(-limit, io.SeekEnd)
+	}
+	var body []byte
+	if err == nil {
+		body, err = io.ReadAll(io.LimitReader(file, limit))
+	}
+	return string(body), errors.Join(err, file.Close())
+}
+
+// judgedAt returns when a passing Stop judged exactly the present content, or
+// zero when anything changed since.
+func (scope *sessionScope) judgedAt(state SessionState) time.Time {
+	if !scope.known || !scope.observed || len(scope.changed) > 0 {
+		return time.Time{}
+	}
+	for _, epoch := range state.WriteEpochs {
+		if epoch > state.VerifiedEpoch {
+			return time.Time{}
+		}
+	}
+	info, err := os.Lstat(sessionBaselinePath(scope.root, scope.sessionID))
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 // verified moves the baseline to the content a passing Stop judged. Work that
