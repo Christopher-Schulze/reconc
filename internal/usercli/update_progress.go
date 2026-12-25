@@ -13,7 +13,6 @@ const (
 	UpdatePhaseRelease      UpdatePhase = "release"
 	UpdatePhaseSkill        UpdatePhase = "skill"
 	UpdatePhaseDownload     UpdatePhase = "download"
-	UpdatePhaseProvenance   UpdatePhase = "provenance"
 	UpdatePhaseSmokeTest    UpdatePhase = "smoke-test"
 	UpdatePhasePublish      UpdatePhase = "publish"
 )
@@ -94,9 +93,9 @@ func installationPhaseDetail(diagnostic *GlobalDiagnostic) string {
 
 func releasePhaseDetail(release selectedRelease) string {
 	if release.localDir != "" {
-		return fmt.Sprintf("%s from %s · manifest and SHA256SUMS verified", release.manifest.Tag, release.localDir)
+		return fmt.Sprintf("%s from %s · signature verified", release.manifest.Tag, release.localDir)
 	}
-	return release.manifest.Tag + " · manifest and SHA256SUMS verified"
+	return release.manifest.Tag + " · signature verified"
 }
 
 // Describe returns the short human wording of a skill update state.
@@ -117,11 +116,4 @@ func (state SkillUpdateState) Describe() string {
 	default:
 		return string(state)
 	}
-}
-
-func provenancePhaseDetail(state ProvenanceState) string {
-	if state == ProvenanceGitHubVerified {
-		return "GitHub build-provenance attestation verified"
-	}
-	return "custom verifier passed; checksum and embedded identity verified"
 }

@@ -19,14 +19,14 @@ func TestUpdateProgressPlainOutputPrintsOneLinePerFinishedPhase(t *testing.T) {
 		{Phase: usercli.UpdatePhaseDownload, Kind: usercli.UpdateEventStart},
 		{Phase: usercli.UpdatePhaseDownload, Kind: usercli.UpdateEventProgress, Done: 512, Total: 3 << 20},
 		{Phase: usercli.UpdatePhaseDownload, Kind: usercli.UpdateEventPass, Detail: "SHA-256 verified", Total: 3 << 20},
-		{Phase: usercli.UpdatePhaseProvenance, Kind: usercli.UpdateEventStart},
+		{Phase: usercli.UpdatePhaseSmokeTest, Kind: usercli.UpdateEventStart},
 	} {
 		view.observe(event)
 	}
 	view.close()
 	want := "  ✓ Installation  direct · /bin/reconc\n" +
 		"  ✓ Download      3.0 MiB · SHA-256 verified\n" +
-		"  ✗ Provenance\n"
+		"  ✗ Smoke test\n"
 	if out.String() != want {
 		t.Fatalf("plain progress =\n%q\nwant\n%q", out.String(), want)
 	}

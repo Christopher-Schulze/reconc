@@ -169,8 +169,7 @@ try {
             -ExpectedChecksum $fixtureChecksum `
             -InstallDirectory $installDirectory `
             -ReleaseVersion $ExpectedVersion `
-            -AssetName $assetName `
-            -ProvenanceState "embedded-verified"
+            -AssetName $assetName
         Assert-ReconcTest ($receiptedPath -eq $installedPath) "receipted install changed the canonical target"
         $receiptPath = Join-Path $receiptHome "install\receipt.json"
         Assert-ReconcTest (Test-Path -LiteralPath $receiptPath -PathType Leaf) "PATH-ready install did not publish an ownership receipt"
@@ -244,48 +243,6 @@ try {
     } "unwritable target"
     Assert-ReconcTest ((Get-ReconcFileSha256 -Path $installedPath) -eq $installedChecksum) "unwritable target changed the existing install"
 
-    $missingTool = "reconc-attestation-tool-$([Guid]::NewGuid().ToString('N'))"
-    Assert-ReconcFailure {
-        Confirm-ReconcAttestation `
-            -ArtifactPath $fixtureArtifact `
-            -Tool $missingTool `
-            -Repository "example/reconc"
-    } "mandatory attestation tool missing"
-
-    $passTool = Join-Path $temporaryDirectory "attestation-pass.cmd"
-    $attestationArgumentsPath = Join-Path $temporaryDirectory "attestation-arguments.txt"
-    $savedAttestationArgumentsPath = $env:RECONC_TEST_ATTESTATION_ARGUMENTS
-    try {
-        $env:RECONC_TEST_ATTESTATION_ARGUMENTS = $attestationArgumentsPath
-        Set-Content -LiteralPath $passTool -Encoding ASCII -Value @(
-            "@echo off",
-            "echo %* > `"%RECONC_TEST_ATTESTATION_ARGUMENTS%`"",
-            "exit /b 0"
-        )
-        Confirm-ReconcAttestation `
-            -ArtifactPath $fixtureArtifact `
-            -Tool $passTool `
-            -Repository "example/reconc"
-    }
-    finally {
-        $env:RECONC_TEST_ATTESTATION_ARGUMENTS = $savedAttestationArgumentsPath
-    }
-    $attestationArguments = Get-Content -LiteralPath $attestationArgumentsPath -Raw -Encoding ASCII
-    Assert-ReconcTest ($attestationArguments.Contains("attestation verify")) "attestation verifier did not receive the candidate operation"
-    Assert-ReconcTest ($attestationArguments.Contains("--repo example/reconc")) "attestation verifier did not bind the repository"
-    Assert-ReconcTest ($attestationArguments.Contains("--signer-workflow example/reconc/.github/workflows/reconc-release.yml")) "attestation verifier did not bind the release workflow"
-    Assert-ReconcTest ($attestationArguments.Contains("--source-ref refs/tags/reconc-v$ExpectedVersion")) "attestation verifier did not bind the exact release tag"
-    Assert-ReconcTest ($attestationArguments.Contains("--deny-self-hosted-runners")) "attestation verifier did not bind hosted-runner provenance"
-
-    $failTool = Join-Path $temporaryDirectory "attestation-fail.cmd"
-    Set-Content -LiteralPath $failTool -Encoding ASCII -Value "@exit /b 1"
-    Assert-ReconcFailure {
-        Confirm-ReconcAttestation `
-            -ArtifactPath $fixtureArtifact `
-            -Tool $failTool `
-            -Repository "example/reconc"
-    } "mandatory attestation failure"
-
     $failingArtifact = Join-Path $temporaryDirectory "install-cli-failure.cmd"
     Set-Content -LiteralPath $failingArtifact -Encoding ASCII -Value @(
         "@echo off",
@@ -306,8 +263,7 @@ try {
             -ExpectedChecksum $failingChecksum `
             -InstallDirectory $failingInstallDirectory `
             -ReleaseVersion $ExpectedVersion `
-            -AssetName $assetName `
-            -ProvenanceState "github-verified"
+            -AssetName $assetName
     }
     catch {
         $failureMessage = $_.Exception.Message
@@ -321,8 +277,7 @@ try {
             -ExpectedChecksum $failingChecksum `
             -InstallDirectory $failingInstallDirectory `
             -ReleaseVersion $ExpectedVersion `
-            -AssetName $assetName `
-            -ProvenanceState "github-verified"
+            -AssetName $assetName
     }
     catch {
         $failureMessage = $_.Exception.Message

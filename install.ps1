@@ -336,46 +336,6 @@ function Resolve-ReconcReleaseSelection {
     }
 }
 
-function Confirm-ReconcAttestation {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$ArtifactPath,
-        [Parameter(Mandatory = $true)]
-        [string]$Tool,
-        [Parameter(Mandatory = $true)]
-        [string]$Repository
-    )
-
-    $command = Get-Command -Name $Tool -CommandType Application -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($null -eq $command) {
-        throw "Build-provenance verification requires '$Tool'. Install GitHub CLI and retry."
-    }
-
-    try {
-        $releaseVersion = [Regex]::Match(
-            [IO.Path]::GetFileName($ArtifactPath),
-            '^reconc-(?<version>[0-9A-Za-z][0-9A-Za-z.+-]*)-windows-amd64\.exe$'
-        ).Groups["version"].Value
-        if ([string]::IsNullOrWhiteSpace($releaseVersion)) {
-            throw "Cannot derive the immutable release tag from $ArtifactPath."
-        }
-        $attestationOutput = & $command.Source attestation verify $ArtifactPath `
-            --repo $Repository `
-            --signer-workflow "$Repository/.github/workflows/reconc-release.yml" `
-            --source-ref "refs/tags/reconc-v$releaseVersion" `
-            --deny-self-hosted-runners 2>&1
-    }
-    catch {
-        throw "Build-provenance verification could not run for $ArtifactPath. $($_.Exception.Message)"
-    }
-    if ($LASTEXITCODE -eq 0) {
-        return "github-verified"
-    }
-    $detail = ($attestationOutput | Out-String).Trim()
-    throw "Build-provenance verification failed for $ArtifactPath. Verify GitHub CLI access to $Repository and retry. $detail"
-}
-
 function Install-ReconcVerifiedArtifact {
     param(
         [Parameter(Mandatory = $true)]
@@ -388,8 +348,6 @@ function Install-ReconcVerifiedArtifact {
         [string]$AssetName = "",
         [ValidateSet("stable", "exact")]
         [string]$InstallChannel = "exact",
-        [ValidateSet("github-verified", "embedded-verified")]
-        [string]$ProvenanceState = "embedded-verified",
         [bool]$SkipSkill = $false
     )
 
@@ -428,16 +386,11 @@ function Install-ReconcVerifiedArtifact {
     $savedChannel = [Environment]::GetEnvironmentVariable("RECONC_INSTALL_CHANNEL", "Process")
     $savedArtifact = [Environment]::GetEnvironmentVariable("RECONC_INSTALL_ARTIFACT", "Process")
     $savedTag = [Environment]::GetEnvironmentVariable("RECONC_INSTALL_RELEASE_TAG", "Process")
-    $savedProvenance = [Environment]::GetEnvironmentVariable("RECONC_INSTALL_PROVENANCE", "Process")
-    $savedAttestedDigest = [Environment]::GetEnvironmentVariable("RECONC_INSTALL_ATTESTED_SHA256", "Process")
     try {
         $env:RECONC_INSTALL_MANAGER = "direct"
         $env:RECONC_INSTALL_CHANNEL = $InstallChannel
         $env:RECONC_INSTALL_ARTIFACT = $AssetName
         $env:RECONC_INSTALL_RELEASE_TAG = "reconc-v$ReleaseVersion"
-        $env:RECONC_INSTALL_PROVENANCE = $ProvenanceState
-        # install-cli reuses the attestation verified above for these bytes.
-        $env:RECONC_INSTALL_ATTESTED_SHA256 = (Get-ReconcFileSha256 -Path $ArtifactPath).ToLowerInvariant()
         $installArguments = @("install-cli", "--install-dir", $resolvedInstallDirectory, "--json")
         if ($SkipSkill) {
             $installArguments += "--no-skill"
@@ -450,8 +403,6 @@ function Install-ReconcVerifiedArtifact {
         $env:RECONC_INSTALL_CHANNEL = $savedChannel
         $env:RECONC_INSTALL_ARTIFACT = $savedArtifact
         $env:RECONC_INSTALL_RELEASE_TAG = $savedTag
-        $env:RECONC_INSTALL_PROVENANCE = $savedProvenance
-        $env:RECONC_INSTALL_ATTESTED_SHA256 = $savedAttestedDigest
     }
     if ($installExitCode -ne 0) {
         $detail = ($installOutput | Out-String).Trim()
@@ -509,9 +460,9 @@ function Invoke-ReconcInstall {
 
     $defaultInstallDirectory = Join-Path $env:LOCALAPPDATA "Programs\Reconc\bin"
     $installDirectory = Get-ReconcEnvironmentValue -Name "RECONC_INSTALL_DIR" -Default $defaultInstallDirectory
-    $attestationTool = "gh"
-    $attestationRepository = "Christopher-Schulze/reconc"
 
+    # Trust: this first install trusts GitHub over HTTPS. The checksum finds a broken
+    # download, and every later `reconc update` also verifies the release signature.
     $temporaryDirectory = Join-Path ([IO.Path]::GetTempPath()) "reconc-install-$([Guid]::NewGuid().ToString('N'))"
     [void](New-Item -ItemType Directory -Path $temporaryDirectory)
     try {
@@ -550,10 +501,6 @@ function Invoke-ReconcInstall {
                 }
             }
         }
-        $provenanceState = Confirm-ReconcAttestation `
-            -ArtifactPath $artifactPath `
-            -Tool $attestationTool `
-            -Repository $attestationRepository
         $targetPath = Install-ReconcVerifiedArtifact `
             -ArtifactPath $artifactPath `
             -ExpectedChecksum $expectedChecksum `
@@ -561,7 +508,6 @@ function Invoke-ReconcInstall {
             -ReleaseVersion $releaseVersion `
             -AssetName $assetName `
             -InstallChannel $installChannel `
-            -ProvenanceState $provenanceState `
             -SkipSkill $SkipSkill
         Write-Host "installed reconc $releaseVersion ($installChannel) at $targetPath"
 

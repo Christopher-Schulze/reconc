@@ -47,7 +47,6 @@ var updatePhaseLabels = map[usercli.UpdatePhase]string{
 	usercli.UpdatePhaseRelease:      "Release",
 	usercli.UpdatePhaseSkill:        "Skill",
 	usercli.UpdatePhaseDownload:     "Download",
-	usercli.UpdatePhaseProvenance:   "Provenance",
 	usercli.UpdatePhaseSmokeTest:    "Smoke test",
 	usercli.UpdatePhasePublish:      "Publish",
 }

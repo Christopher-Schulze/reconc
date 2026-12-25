@@ -41,8 +41,8 @@ git clone https://github.com/Christopher-Schulze/reconc && cd reconc
 make build && .build/bin/reconc install-cli
 ```
 
-The installers need the GitHub CLI `gh` to verify where the binary was built.
-Then set up your repository:
+The first install trusts GitHub over HTTPS. Every later `reconc update` also
+verifies the release signature. Then set up your repository:
 
 ```bash
 cd /path/to/repository
@@ -268,10 +268,9 @@ More answers are in the [documentation](docs/documentation.md#faq).
 
 Reconc is dogfooded in a large private codebase of the author's startup.
 
-The source on `main` has no release version. Published versions are listed in
-[Releases](https://github.com/Christopher-Schulze/reconc/releases), and their
-[build provenance and checksums](docs/documentation.md#github-and-release) can be
-verified.
+Development source has no assigned product release version. Published versions
+are listed in [Releases](https://github.com/Christopher-Schulze/reconc/releases),
+[signed and rebuilt independently](docs/documentation.md#github-and-release).
 
 ## License
 

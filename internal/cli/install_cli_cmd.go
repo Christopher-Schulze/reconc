@@ -214,19 +214,6 @@ func installCLIOptions(version string) (usercli.InstallOptions, error) {
 	}
 	options.ArtifactName = strings.TrimSpace(os.Getenv("RECONC_INSTALL_ARTIFACT"))
 	options.ReleaseTag = strings.TrimSpace(os.Getenv("RECONC_INSTALL_RELEASE_TAG"))
-	options.ProvenanceState = usercli.ProvenanceState(strings.TrimSpace(os.Getenv("RECONC_INSTALL_PROVENANCE")))
-	options.AttestedSHA256 = strings.TrimSpace(os.Getenv("RECONC_INSTALL_ATTESTED_SHA256"))
-	if options.AttestedSHA256 != "" && (len(options.AttestedSHA256) != 64 || strings.Trim(options.AttestedSHA256, "0123456789abcdef") != "") {
-		return usercli.InstallOptions{}, fmt.Errorf("RECONC_INSTALL_ATTESTED_SHA256 must be a lowercase SHA-256 digest")
-	}
-	if options.ProvenanceState == "" {
-		options.ProvenanceState = usercli.ProvenanceEmbeddedVerified
-	}
-	switch options.ProvenanceState {
-	case usercli.ProvenanceGitHubVerified, usercli.ProvenanceEmbeddedVerified:
-	default:
-		return usercli.InstallOptions{}, fmt.Errorf("invalid direct installation provenance %q", options.ProvenanceState)
-	}
 	return options, nil
 }
 

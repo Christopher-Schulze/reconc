@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -217,7 +216,6 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 		return nil, err
 	}
 	targetPath := ""
-	provenanceState := ProvenanceEmbeddedVerified
 	mutationCommitted := false
 	rollbackFailed := false
 	err = func() error {
@@ -229,7 +227,7 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 			return errors.New("direct installation ownership changed before update")
 		}
 		targetPath = prepared.BinaryPath
-		// The candidate is downloaded, attested, and smoke-tested before the
+		// The candidate is downloaded and smoke-tested before the
 		// exclusive installation lock, so doctor, install, and hook commands
 		// that read the receipt are not blocked for the network and
 		// verification time. Every check that guards publication runs again
@@ -253,16 +251,6 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 				return err
 			}
 			observe.passBytes(UpdatePhaseDownload, "SHA-256 verified", release.asset.Size)
-			if err := beforeDirectUpdatePhase("attestation"); err != nil {
-				return err
-			}
-			observe.start(UpdatePhaseProvenance)
-			state, err := verifyAttestation(ctx, candidatePath, release)
-			if err != nil {
-				return err
-			}
-			provenanceState = state
-			observe.pass(UpdatePhaseProvenance, provenancePhaseDetail(state))
 			if err := beforeDirectUpdatePhase("smoke"); err != nil {
 				return err
 			}
@@ -378,7 +366,7 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 						ReleaseTag: &release.manifest.Tag, ArtifactName: release.asset.Name,
 						ArtifactSHA256: release.asset.SHA256, BinaryPath: receipt.BinaryPath,
 						GOOS: provenance.GOOS, GOARCH: provenance.GOARCH,
-						SourceDigest: provenance.SourceDigest, ProvenanceState: provenanceState,
+						SourceDigest: provenance.SourceDigest, ProvenanceState: ProvenanceEmbeddedVerified,
 						InstalledAt: time.Now().UTC(),
 					}
 					input.Skill = targetSkill
@@ -439,7 +427,7 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 	report.BinaryPath = &targetPath
 	report.Checks = append(report.Checks, DiagnosticCheck{
 		Name: "direct-update", Status: "pass",
-		Detail: fmt.Sprintf("published %s with %s provenance", release.manifest.Version, provenanceState),
+		Detail: fmt.Sprintf("published %s with verified signature and checksum", release.manifest.Version),
 	})
 	report.NextAction = "Run `reconc hook install --outdated .` in each repository to renew its hooks; `reconc doctor --global` verifies the installation."
 	return report, nil
@@ -455,86 +443,6 @@ func smokeCandidate(ctx context.Context, candidate string, version string) error
 	}
 	return nil
 }
-
-// errAttestationToolMissing reports that no attestation verifier is on PATH.
-var errAttestationToolMissing = errors.New("attestation verifier is not on PATH")
-
-func verifyAttestation(ctx context.Context, candidate string, release selectedRelease) (ProvenanceState, error) {
-	tool := strings.TrimSpace(os.Getenv("RECONC_ATTESTATION_TOOL"))
-	if tool == "" {
-		tool = "gh"
-	}
-	path, err := exec.LookPath(tool)
-	if err != nil {
-		return "", fmt.Errorf("%w: attestation verification requires %q on PATH", errAttestationToolMissing, tool)
-	}
-	args := []string{
-		"attestation", "verify", candidate, "--repo", releaseRepository,
-		"--signer-workflow", releaseRepository + "/.github/workflows/reconc-release.yml",
-		"--source-ref", "refs/tags/" + release.manifest.Tag,
-		"--deny-self-hosted-runners",
-	}
-	if release.localDir != "" {
-		bundle := filepath.Join(release.localDir, release.asset.Name+".sigstore.jsonl")
-		root := filepath.Join(release.localDir, "trusted_root.jsonl")
-		if _, bundleErr := os.Stat(bundle); bundleErr != nil {
-			return "", errors.New("offline attestation bundle is required but missing")
-		}
-		if _, rootErr := os.Stat(root); rootErr != nil {
-			return "", errors.New("offline trusted root is required but missing")
-		}
-		args = append(args, "--bundle", bundle, "--custom-trusted-root", root)
-	}
-	output, err := boundedexec.CombinedOutput(lifecycleCommand(ctx, path, args...), maxLifecycleCommandOutput)
-	if err != nil {
-		return "", fmt.Errorf("attestation verification failed: %w: %s", err, strings.TrimSpace(string(output)))
-	}
-	if !isGitHubCLI(path) {
-		// A verifier chosen through RECONC_ATTESTATION_TOOL can report success
-		// without checking anything, so it never proves GitHub provenance; the
-		// candidate keeps the checksum-verified state it already earned.
-		return ProvenanceEmbeddedVerified, nil
-	}
-	return ProvenanceGitHubVerified, nil
-}
-
-// isGitHubCLI reports whether path is the `gh` executable PATH resolves.
-func isGitHubCLI(path string) bool {
-	gh, err := exec.LookPath("gh")
-	if err != nil {
-		return false
-	}
-	verifier, verifierErr := os.Stat(path)
-	resolved, resolvedErr := os.Stat(gh)
-	return verifierErr == nil && resolvedErr == nil && os.SameFile(verifier, resolved)
-}
-
-// verifiedInstallProvenanceFor verifies a claimed GitHub provenance unless the
-// caller already verified exactly these bytes: the release installer checks
-// the attestation of the artifact it then runs, and repeating that network
-// check would hold the receipt lock and fail on a transient outage.
-func verifiedInstallProvenanceFor(claimed ProvenanceState, binaryPath, releaseTag, attestedSHA256 string) (ProvenanceState, error) {
-	if claimed != ProvenanceGitHubVerified {
-		return claimed, nil
-	}
-	if attestedSHA256 != "" {
-		if digest, err := fileSHA256(binaryPath); err == nil && digest == attestedSHA256 {
-			return ProvenanceGitHubVerified, nil
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), installAttestationTimeout)
-	defer cancel()
-	state, err := verifyAttestation(ctx, binaryPath, selectedRelease{manifest: ReleaseManifest{Tag: releaseTag}})
-	if errors.Is(err, errAttestationToolMissing) {
-		return ProvenanceEmbeddedVerified, nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("claimed GitHub provenance does not verify: %w", err)
-	}
-	return state, nil
-}
-
-const installAttestationTimeout = 2 * time.Minute
 
 func updateCommand(request UpdateRequest) string {
 	command := "reconc update"

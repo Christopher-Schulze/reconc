@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +39,6 @@ func TestUpdateRejectsBundleThatDiffersFromCandidateBinary(t *testing.T) {
 	manifestBody, archiveBody := alternateSkillPayload(t)
 	releaseDir := t.TempDir()
 	writeLocalReleaseWithSkillPayload(t, releaseDir, newBinary, "1.1.0", manifestBody, archiveBody)
-	enableSuccessfulOfflineAttestation(t, releaseDir, targetArtifact("1.1.0"))
 	check, err := CheckUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: releaseDir})
 	if err != nil || check.Status != LifecycleUpdateAvailable {
 		t.Fatalf("valid alternate release bundle check = %+v, %v", check, err)
@@ -93,7 +91,6 @@ func TestUpdatePreservesCurrentOwnedSkillWhenBinaryChanges(t *testing.T) {
 	}
 	newReleaseDir := t.TempDir()
 	manifest := writeLocalReleaseWithSkill(t, newReleaseDir, newBinary, "1.1.0")
-	enableSuccessfulOfflineAttestation(t, newReleaseDir, targetArtifact("1.1.0"))
 	check, err := CheckUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: newReleaseDir})
 	if err != nil || check.Status != LifecycleUpdateAvailable || check.Skill == nil || check.Skill.State != SkillCurrent {
 		t.Fatalf("current owned skill/new binary check = %+v, %v", check, err)
@@ -137,7 +134,6 @@ func TestCoordinatedUpdatePreservesExternalBinaryReplacementDuringRollback(t *te
 	}
 	releaseDir := t.TempDir()
 	writeLocalReleaseWithSkill(t, releaseDir, newBinary, "1.1.0")
-	enableSuccessfulOfflineAttestation(t, releaseDir, targetArtifact("1.1.0"))
 	previousHook := beforeSkillReceiptPublish
 	t.Cleanup(func() { beforeSkillReceiptPublish = previousHook })
 	beforeSkillReceiptPublish = func(string) error {
@@ -349,7 +345,6 @@ func TestUpdateReplacesNoSkillBinaryAndOnlyProposesSkill(t *testing.T) {
 			}
 			releaseDir := t.TempDir()
 			manifest := writeLocalReleaseWithSkill(t, releaseDir, newBinary, "1.1.0")
-			enableSuccessfulOfflineAttestation(t, releaseDir, targetArtifact("1.1.0"))
 			check, err := CheckUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: releaseDir})
 			if err != nil || check.Status != LifecycleUpdateAvailable || check.Skill == nil ||
 				check.Skill.State != state || !proposesSkillInstallation(check) {
@@ -574,7 +569,6 @@ func TestUpdateCoordinatesBinaryAndOwnedSkillPublication(t *testing.T) {
 			}
 			releaseDir := t.TempDir()
 			manifest := writeLocalReleaseWithSkill(t, releaseDir, newBinary, "1.1.0")
-			enableSuccessfulOfflineAttestation(t, releaseDir, targetArtifact("1.1.0"))
 			if failReceipt {
 				oldHook := beforeSkillReceiptPublish
 				t.Cleanup(func() { beforeSkillReceiptPublish = oldHook })
@@ -713,7 +707,7 @@ func writeLocalReleaseWithSkillPayload(t *testing.T, directory, binary, version 
 		sum := sha256.Sum256(asset.body)
 		manifest.Assets = append(manifest.Assets, ReleaseAsset{Name: asset.name, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(asset.body))})
 	}
-	sort.Slice(manifest.Assets, func(left, right int) bool { return manifest.Assets[left].Name < manifest.Assets[right].Name })
+	signLocalRelease(t, directory, &manifest)
 	releaseBody, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		t.Fatal(err)

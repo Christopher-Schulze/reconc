@@ -165,6 +165,7 @@ internal/
                   fingerprinted Stop snapshots/cache, Git and completion state,
                   run-state store (the package the
                   hook-runtime threat model below describes)
+  releaseauth/    pinned release key, Ed25519 signing and verification of a release
   safename/       strict lower-kebab identifiers for user-selected assets
   schema/         canonical public JSON contract URLs + enterprise override
   semver/         strict Semantic Versioning parsing and precedence comparison
@@ -648,7 +649,7 @@ global manager -> installation receipt -> installed CLI
   only into an absent path when receipt validation fails; replacements and
   symlinks are preserved. Direct update captures the exact receipt-owned binary
   identity, metadata, and digest before candidate preparation, retains that
-  backup through attestation and smoke testing, and conditionally publishes
+  backup through smoke testing, and conditionally publishes
   only after the same snapshot is revalidated; rollback restores that exact
   displaced generation.
 - `internal/bootstrap` remains the only repository transaction owner.
@@ -676,12 +677,13 @@ global manager -> installation receipt -> installed CLI
   foreign, partial, and linked state is preserved rather than treated as
   cleanup authority.
 
-The update trust chain is release identity -> checksum -> embedded build
-provenance -> mandatory GitHub build-provenance attestation -> global receipt
--> embedded pack digest -> repository receipt -> exact sync plan. Offline
-updates require both the selected asset's Sigstore bundle and the trusted root.
-Native installer policy is a separate boundary and may make attestation
-optional or required explicitly. Any broken required link is an actionable
+The update trust chain is release identity -> checksum -> release signature
+against the key pinned in the running binary -> embedded build provenance -> global
+receipt -> embedded pack digest -> repository receipt -> exact sync plan. Online
+and `--from-dir` updates use the same chain. The signature is an ordinary asset of
+the release manifest and covers the tag and the digest of every other asset. The
+native installers run before a binary with a pinned key exists: they trust GitHub
+over HTTPS and check the checksum. Any broken required link is an actionable
 refusal, never an inferred owner or partial success.
 
 Release licensing has one copied project-license owner and one generated

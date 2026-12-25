@@ -19,6 +19,7 @@ manpage - reconc.1
 skill manifest reconc-skill-{version}.json
 skill archive reconc-skill-{version}.zip
 manifest - release-manifest.json
+signature - reconc-{version}.sig
 sbom spdx reconc-{version}.spdx.json
 sbom cyclonedx reconc-{version}.cdx.json
 notices - THIRD_PARTY_NOTICES.txt
@@ -73,7 +74,7 @@ list_mode_assets() {
   mode=$1
   version=$2
   case "$mode" in
-    all|completion|manpage|skill|manifest|sbom|notices) ;;
+    all|completion|manpage|skill|manifest|signature|sbom|notices) ;;
     *) fail "unknown generated release asset mode: $mode" ;;
   esac
   asset_specs | while read -r kind variant template extra; do
@@ -126,7 +127,7 @@ generate_assets() {
           "$go_bin" -C "$root" run ./scripts/release/skill --manifest "$dist/$name" --archive "$dist/$archive_name"
         fi
         ;;
-      manifest|sbom|notices) ;;
+      manifest|signature|sbom|notices) ;;
       *) fail "unknown generated release asset kind: $kind" ;;
     esac
   done

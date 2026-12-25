@@ -252,7 +252,7 @@ partial audit, run-log, checksum, release, or provenance snapshot.
 | Action policy evaluation | The MCP gateway starts its 500 ms evaluation context before input normalization and cache lookup. Preparation, selectors, condition nodes, inspection and budget candidates, repository-effect traces, result assembly, and glob matching observe that context; glob programs poll at most every 64 bounded work steps. Deadline or caller cancellation wins at the final publication checkpoint, fails closed, and is never cached. Each operation between checkpoints remains independently bounded by the action input, plan, trace, regex, or matcher limits. |
 | Action decision ledger | Each typed payload-free record is capped at 64 KiB, the live file and each of two archives at 4 MiB, the detached head at 8 KiB, and the authenticated incremental checkpoint at 16 MiB. Appends use a ten-second private cross-process transaction boundary; queries return records only after the retained chain, archives, and detached head verify. |
 | MCP gateway | Protocol frames and results are capped at 10 MiB, arguments at 8 MiB, discovery at 512 tools across 64 pages and 8 MiB aggregate metadata, concurrent calls and pending approvals at four each, progress at 128 events and 1 MiB per call, retained child stderr at 256 KiB, and serialized operator diagnostics at 4 KiB per line. One Go 1.27 `jsontext` pass validates framing and extracts borrowed envelope fields for observers and progress routing before the SDK consumes the original bytes. Escaping fields are cloned, transformed bytes alone are revalidated, and cleared reader/writer buffers are retained only through 256 KiB. Discovery charges and validates each page before requesting the next, retains only canonical contracts, and therefore holds at most the aggregate catalog plus one bounded in-flight page instead of all raw pages. Every in-flight call observes both its request context and gateway shutdown. Shutdown attempts every detached pending approval in stable call order before the bounded call drain, aggregates safe call-and-phase failures, and reports failures from both stages. Failed shutdown finalization retains only the structured retry state, zeroes detached wire buffers, and is retried by a later `Close` before the identity-key lease is released. A persisted terminal approval remains finalized across retries even when denial-count capacity is exhausted; that secondary condition is written to operator diagnostics after durable cleanup, never treated as an uncommitted mutation. Pure user cancellation is graceful only when no independent cleanup failure occurred; joined cleanup failures remain non-zero at the CLI boundary. Every observed SDK call consumes its pending or request-ID state on completion, cancellation, timeout, or response failure, so no terminal path retains the serialized send lease, and a call waiting for that lease stops at its own deadline or cancellation before it reaches the SDK. Tool icons are limited to 32 fully decoded self-contained PNG or JPEG data URIs, 48 KiB each, 2,048 pixels per side, and 4,194,304 pixels; remote URLs and decompression bombs fail closed. Tool `_meta` is absent or empty because extension semantics are not enforced. Definitions, frames, progress, stderr, and results are validated or inspected before exposure. Call arguments and downstream results are parsed once: request normalization and result forwarding reuse the value parsed while canonicalizing them instead of parsing the canonical bytes again. |
-| Auxiliary commands and release inventory | Git, Go, attestation, offline-hook, TASK utility, generated-reference, SBOM, and publication-audit subprocesses use purpose-specific 64 KiB to 64 MiB output ceilings and fail on overflow. Command-proof Git, runtime Git, repository-sync Git, and Grok inspection share one concurrency-safe retained-prefix sink with independent stdout/stderr accounting and caller-specific overflow diagnostics. Release assets are hashed as stable non-symlink regular-file streams, release directories stop after the declared inventory ceiling, and committed manifests, archives, and SBOMs use strict bounded reads. |
+| Auxiliary commands and release inventory | Git, Go, offline-hook, TASK utility, generated-reference, SBOM, and publication-audit subprocesses use purpose-specific 64 KiB to 64 MiB output ceilings and fail on overflow. Command-proof Git, runtime Git, repository-sync Git, and Grok inspection share one concurrency-safe retained-prefix sink with independent stdout/stderr accounting and caller-specific overflow diagnostics. Release assets are hashed as stable non-symlink regular-file streams, release directories stop after the declared inventory ceiling, and committed manifests, archives, and SBOMs use strict bounded reads. |
 
 Best-effort detection is best-effort only about recommendations, not about
 input integrity. A malformed package manifest, unreadable source, oversized
@@ -720,13 +720,14 @@ Public bootstrap commands fetch `install.sh` or `install.ps1` from an
 immutable release tag (`reconc-vX.Y.Z`), never from mutable `main`, and
 install that release's checksummed binary.
 
-Both native installers require GitHub CLI (`gh`) and verify the downloaded
-binary against its GitHub build-provenance attestation before execution or
-publication. Verification binds the candidate bytes and digest to the fixed
-`Christopher-Schulze/reconc` repository, tagged release source ref, release
-workflow, and GitHub-hosted runner. Missing tooling, unavailable verification,
-or a failed attestation is fatal; checksum verification from the same release
-origin is not accepted as an independent downgrade.
+The first install trusts GitHub over HTTPS: the installers check the download
+against `SHA256SUMS` of the same release, and they need no account and no GitHub
+CLI. Every later `reconc update` also verifies the release signature. A release
+carries `reconc-X.Y.Z.sig`, an Ed25519 signature of its tag and of the SHA-256 of
+every other asset. The public key is part of the binary, so an update accepts only
+what the maintainer signed, even if somebody replaces the files of a release
+together with their checksums. A release without a signature can be installed with
+its install script, but `reconc update` refuses it.
 
 ## Transactional Bootstrap
 
@@ -1786,7 +1787,7 @@ plan.
 ### How do I update Reconc?
 
 Run `reconc update`. That single command verifies installation ownership,
-selects stable by default, requires GitHub build-provenance verification,
+selects stable by default, verifies the release signature,
 applies an available update atomically, and succeeds without mutation when
 already current. Equal semantic versions count as current only when the
 installed receipt SHA-256 matches the selected release artifact, so corrected
@@ -1803,12 +1804,11 @@ columns. Each frame is drawn with autowrap off and leaves the cursor at the
 start of the line, and each redraw erases from there to the end of the screen,
 so the display stays on one line even when the window is resized while it runs.
 The update retains the strict identity and digest snapshot of the receipt-owned
-binary throughout candidate preparation, attestation, and smoke testing, then
+binary throughout candidate preparation and smoke testing, then
 revalidates it immediately before publication. Any replacement, symlink, or
 type change fails closed; rollback restores only the exact displaced generation.
-Offline `--from-dir` updates require the asset's Sigstore
-bundle and trusted root in addition to the strict release inventory. The default
-flow needs no separate check/apply step. Use `--version VERSION` only for an
+Offline `--from-dir` updates verify the same signature and need the complete
+release inventory. The default flow needs no separate check/apply step. Use `--version VERSION` only for an
 intentional exact selection. A
 source-owned installation receives the exact rebuild and path-qualified
 `install-cli` remediation instead of being overwritten.
@@ -1971,7 +1971,7 @@ Exact-version downgrades require `--allow-downgrade`.
 The default command performs the verified decision and the safe update
 transaction; `update check` and `update apply` are explicit automation forms.
 Direct installations download only the immutable manifest-selected asset,
-verify version, checksum, and required provenance, smoke-test a sibling
+verify signature, checksum, and version, smoke-test a sibling
 candidate, and atomically publish the receipt-owned components. Source,
 unowned, ambiguous, shadowed, read-only, and unsupported installations return
 a non-mutating remediation.
@@ -5296,6 +5296,7 @@ summarizes the core runtime responsibilities:
 - `internal/impactlab`: strict format-2 repository/action replay corpora, exact reviewed action-delta gates, privacy and completeness checks, and deterministic current-versus-candidate comparison
 - `internal/bootstrap`: deterministic canonical init plus inspect/plan/apply/verify/remove; hermetic read-only repository planning; digest-bound resolution, apply, durable recovery, and verification; portable/private receipts; repository locking; managed-block ownership; policy migration; and platform-bound binary resolution
 - `harness` and `internal/harnesspack`: embedded advanced pack ownership, strict manifest/archive validation, compatibility, and byte parity
+- `internal/releaseauth`: the pinned release key, Ed25519 signing, and verification
 - `internal/usercli`: locked binary-plus-receipt installation, manager classification, exact PATH identity, global diagnostics, bounded release selection, atomic direct updates, package-manager delegation, and ownership-safe uninstall
 - `internal/stackdetect`: shared bounded manifest/source stack discovery
 - `internal/runtime`: strict lock trust, immutable typed and indexed policy plans, policy evaluation, remediation, git integration, scripts, templates
@@ -7410,11 +7411,20 @@ tag ruleset protects `reconc-v*` tags from update and deletion.
 
 Release:
 
-- Create the protected `reconc-vX.Y.Z` tag, then explicitly start the Release
-  workflow with that tag as both workflow ref and `tag` input:
-  `gh workflow run reconc-release.yml --ref reconc-vX.Y.Z -f tag=reconc-vX.Y.Z`.
-  The workflow rejects branch refs so provenance binds the release tag; tag
-  pushes never trigger a release.
+- Create the protected `reconc-vX.Y.Z` tag and sign it on the machine that holds
+  the key: `signature=$(scripts/release/sign-release.sh reconc-vX.Y.Z)`. The script
+  builds the release of the tag in a temporary clone and prints the signature. The
+  key is read from `RECONC_RELEASE_SIGNING_KEY`, by default
+  `~/Library/Application Support/Reconc/release-signing-key`. It never leaves the
+  machine, so keep a copy in a safe place: without it, installed versions accept
+  no further update.
+- Then explicitly start the Release workflow with that tag as both workflow ref and
+  `tag` input:
+  `gh workflow run reconc-release.yml --ref reconc-vX.Y.Z -f tag=reconc-vX.Y.Z -f signature="$signature"`.
+  The workflow builds the tag again and fails before publication unless the
+  signature fits its own bytes, so two machines agree on every published file. It
+  rejects branch refs so provenance binds the release tag; tag pushes never trigger
+  a release.
 - A published tag is never treated as a successful no-op. Replacing one
   requires the same tag-bound dispatch plus
   `-f replace_published=true`; requesting replacement when no release exists
@@ -7460,10 +7470,11 @@ Release:
 Reproducibility basis: release binaries are cross-compiled with a pinned Go
 toolchain, `-trimpath`, and `CGO_ENABLED=0`, so identical toolchain and
 source produce identical binaries. `SOURCE_DATE_EPOCH` feeds the SBOM
-generator and release man page; the Go compiler embeds no timestamps. There is no
-independent rebuild attestation; the GitHub provenance attestation over
-`SHA256SUMS` is the cryptographic binding between artifacts and the tagged
-workflow run.
+generator and release man page; the Go compiler embeds no timestamps. Every
+release proves this: the maintainer signs an own build, and the workflow publishes
+only identical bytes. The GitHub provenance attestation over `SHA256SUMS` binds the
+artifacts to the tagged workflow run, and `gh attestation verify` checks it for
+everyone who wants that proof too.
 
 ## Git Ignore Policy
 
@@ -7762,7 +7773,7 @@ The latest published stable release is available at
 Changed schemas use content-addressed identities independent of product releases;
 previously published identities remain accepted inputs, and unchanged schema
 contracts keep their publication identities. Schema identities, tag commit,
-artifact checksums, and build provenance jointly define release identity;
+artifact checksums, signature, and build provenance jointly define release identity;
 development version text alone does not establish publication.
 Release artifacts are produced only through an explicit manual Release
 workflow dispatch for an existing `reconc-vX.Y.Z` tag; tag pushes never

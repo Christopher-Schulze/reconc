@@ -184,32 +184,8 @@ log "target: ${os}/${arch}"
 log "asset:  ${asset}"
 log "url:    ${url}"
 
-# Provenance: the release workflow publishes GitHub build-provenance
-# attestations for every artifact listed in SHA256SUMS. The GitHub CLI is a
-# required installer dependency because its verification binds the candidate
-# bytes to this repository, the release workflow, and the immutable source tag.
-# A checksum from the same release origin is not an independent substitute.
-ATTESTATION_TOOL="gh"
-ATTESTATION_REPO="$REPOSITORY"
-attestation_state=""
-
-verify_attestation() {
-  artifact="$1"
-  if ! command -v "$ATTESTATION_TOOL" >/dev/null 2>&1; then
-    die "build-provenance verification requires '${ATTESTATION_TOOL}'; install GitHub CLI and retry"
-  fi
-  if "$ATTESTATION_TOOL" attestation verify "$artifact" \
-    --repo "$ATTESTATION_REPO" \
-    --signer-workflow "$ATTESTATION_REPO/.github/workflows/reconc-release.yml" \
-    --source-ref "refs/tags/$release_tag" \
-    --deny-self-hosted-runners >/dev/null 2>&1; then
-    attestation_state="github-verified"
-    log "attestation: release binary provenance verified (${ATTESTATION_REPO})"
-    return 0
-  fi
-  die "build-provenance verification failed for ${asset}; verify GitHub CLI access to ${ATTESTATION_REPO} and retry"
-}
-
+# Trust: this first install trusts GitHub over HTTPS. The checksum finds a broken
+# download, and every later `reconc update` also verifies the release signature.
 download() {
   destination="$1"
   source_url="$2"
@@ -259,9 +235,6 @@ trap 'rm -f "$tmp" "$checksums"' EXIT INT HUP TERM
 
 download "$tmp" "$url" 268435456
 download "$checksums" "$checksum_url" 2097152
-verify_attestation "$tmp"
-[ "$attestation_state" = "github-verified" ] \
-  || die "build-provenance verification returned no trusted state"
 
 expected=""
 matches=0
@@ -317,8 +290,6 @@ if install_output=$(
     RECONC_INSTALL_CHANNEL="$channel" \
     RECONC_INSTALL_ARTIFACT="$asset" \
     RECONC_INSTALL_RELEASE_TAG="$release_tag" \
-    RECONC_INSTALL_PROVENANCE="$attestation_state" \
-    RECONC_INSTALL_ATTESTED_SHA256="$actual" \
     "$@" 2>&1
 ); then
   install_status=0

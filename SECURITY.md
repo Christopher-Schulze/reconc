@@ -63,10 +63,10 @@ Security-relevant defaults:
 - payload command strings are matched as data and are not executed
 - Reconc starts subprocesses only for Git, policy-authored `require_script`
   checks, the command an operator or agent passes to `reconc exec`,
-  `gh attestation verify` (or the configured attestation tool) during
-  installation and update, the downstream servers configured for the MCP
-  gateway, the Grok host for its ACP driver and preflight, its own executable,
-  and the wrappers, adapters, and hosts that `reconc hook verify` exercises
+  the downloaded candidate during installation and update, the downstream
+  servers configured for the MCP gateway, the Grok host for its ACP driver and
+  preflight, its own executable, and the wrappers, adapters, and hosts that
+  `reconc hook verify` exercises
 - operator administration (`hook pause`, `hook evidence-resolve`, and
   `operator:*` claims) refuses recognized invocations in agent tool calls and
   requires a local interactive confirmation; that confirmation is a local
@@ -75,10 +75,13 @@ Security-relevant defaults:
 - native installers accept only supported, overflow-safe semantic versions,
   immutable release tags, HTTPS downloads, metadata bounded to 2 MiB, binaries
   bounded to 256 MiB, one exact checksum entry, and explicit downgrades
-- native installer provenance verification is mandatory and bound to the
-  release tag, fixed repository, release workflow, GitHub-hosted runner
-  identity, asset digest, and downloaded candidate bytes; missing or failed
-  `gh attestation verify` stops before candidate execution or publication
+- a first installation trusts GitHub over HTTPS and checks the published SHA-256
+- `reconc update` accepts only a release whose tag and asset digests carry an
+  Ed25519 signature of the key pinned in the running binary; a missing or foreign
+  signature stops before download and execution of a candidate
+- the signing key stays with the maintainer; the release workflow receives only the
+  signature and publishes only bytes that fit it
+- releases also carry a GitHub build-provenance attestation for independent checks
 - release metadata is generated only from verified checksums and immutable
   tagged source
 - audit logging is opt-in via `RECONC_AUDIT=1`

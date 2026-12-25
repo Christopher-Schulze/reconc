@@ -47,16 +47,30 @@ func run(args []string, stdout io.Writer) error {
 	var verify bool
 	flags.StringVar(&directory, "output-dir", "dist", "release output directory")
 	flags.StringVar(&version, "version", "", "release version")
-	flags.BoolVar(&verify, "verify", false, "verify the existing manifest without mutation")
+	flags.BoolVar(&verify, "verify", false, "verify the existing manifest and signature without mutation")
+	newKey := flags.String("new-key", "", "create a release signing key at this path and print its public half")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *newKey != "" {
+		return createSigningKey(*newKey, stdout)
 	}
 	if flags.NArg() != 0 || !versionPattern.MatchString(version) {
 		return errors.New("--version must be supported semantic versioning")
 	}
+	if !verify {
+		if err := writeSignature(directory, version); err != nil {
+			return err
+		}
+	}
 	manifest, err := buildManifest(directory, version)
 	if err != nil {
 		return err
+	}
+	if verify {
+		if err := verifySignature(directory, manifest); err != nil {
+			return err
+		}
 	}
 	body, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {

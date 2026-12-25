@@ -20,6 +20,7 @@ import (
 
 	"reconc.dev/reconc/buildprovenance"
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/releaseauth"
 	"reconc.dev/reconc/internal/semver"
 )
 
@@ -52,6 +53,9 @@ var (
 		},
 	}
 )
+
+// releasePublicKey is replaced only by tests.
+var releasePublicKey = releaseauth.PublicKey
 
 var (
 	releaseMetadataTimeout     = 2 * time.Minute
@@ -163,6 +167,11 @@ func selectOnlineRelease(ctx context.Context, exact string, channel Channel) (se
 		return selectedRelease{}, errors.New("SHA256SUMS size does not match GitHub metadata")
 	}
 	if err := validateChecksumInventory(manifest, manifestBody, checksums); err != nil {
+		return selectedRelease{}, err
+	}
+	if err := verifyReleaseSignature(manifest, func(name string) ([]byte, error) {
+		return downloadBounded(ctx, releaseDownloadBase+"/"+manifest.Tag+"/"+name, releaseauth.MaxSignatureBytes)
+	}); err != nil {
 		return selectedRelease{}, err
 	}
 	selected, ok := releaseAssetByName(manifest, assetName)
@@ -332,6 +341,11 @@ func selectLocalRelease(directory string, exact string, channel Channel) (select
 	if err := validateLocalInventory(absolute, manifest, checksums); err != nil {
 		return selectedRelease{}, err
 	}
+	if err := verifyReleaseSignature(manifest, func(name string) ([]byte, error) {
+		return boundedio.ReadRegularFile(filepath.Join(absolute, name), releaseauth.MaxSignatureBytes)
+	}); err != nil {
+		return selectedRelease{}, err
+	}
 	return selectedRelease{manifest: manifest, asset: selected, localDir: absolute, channel: expectedChannel}, nil
 }
 
@@ -409,6 +423,42 @@ func validateOnlineInventory(release githubRelease, manifest ReleaseManifest) er
 	return nil
 }
 
+// ReleaseSignatureName names the asset that signs a release. It is an ordinary
+// asset of the manifest, because a version of Reconc without signatures refuses
+// a release with a file that the manifest does not list.
+func ReleaseSignatureName(version string) string {
+	return "reconc-" + version + ".sig"
+}
+
+// SignedReleaseText is what a release signature covers: the tag and the digest
+// of every asset but the signature itself.
+func SignedReleaseText(manifest ReleaseManifest) []byte {
+	var text strings.Builder
+	text.WriteString("reconc release signature v1\n" + manifest.Tag + "\n")
+	for _, asset := range manifest.Assets {
+		if asset.Name != ReleaseSignatureName(manifest.Version) {
+			text.WriteString(asset.SHA256 + "  " + asset.Name + "\n")
+		}
+	}
+	return []byte(text.String())
+}
+
+func verifyReleaseSignature(manifest ReleaseManifest, read func(name string) ([]byte, error)) error {
+	name := ReleaseSignatureName(manifest.Version)
+	asset, signed := releaseAssetByName(manifest, name)
+	if !signed {
+		return fmt.Errorf("%s carries no signature; use the install script to install version %s", manifest.Tag, manifest.Version)
+	}
+	signature, err := read(name)
+	if err != nil {
+		return fmt.Errorf("read the release signature: %w", err)
+	}
+	if digest := sha256.Sum256(signature); hex.EncodeToString(digest[:]) != asset.SHA256 {
+		return errors.New("the release signature does not match its checksum")
+	}
+	return releaseauth.Verify(releasePublicKey, SignedReleaseText(manifest), signature)
+}
+
 func releaseAssetByName(manifest ReleaseManifest, name string) (ReleaseAsset, bool) {
 	for _, asset := range manifest.Assets {
 		if asset.Name == name {
@@ -479,8 +529,7 @@ func validateLocalInventory(directory string, manifest ReleaseManifest, checksum
 		if !entry.Type().IsRegular() {
 			return fmt.Errorf("local release entry must be a real regular file: %s", entry.Name())
 		}
-		if !expected[entry.Name()] && !strings.HasSuffix(entry.Name(), ".sigstore.jsonl") &&
-			entry.Name() != "trusted_root.jsonl" {
+		if !expected[entry.Name()] {
 			return fmt.Errorf("unexpected local release entry %q", entry.Name())
 		}
 	}

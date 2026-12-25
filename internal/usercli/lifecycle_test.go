@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/buildprovenance"
+	"reconc.dev/reconc/internal/releaseauth"
 )
 
 func TestSemanticVersionOrderingAndValidation(t *testing.T) {
@@ -80,12 +81,16 @@ func TestOnlineReleaseSelectionUsesFixedImmutableIdentity(t *testing.T) {
 		Version:       "1.2.3",
 		Assets:        []ReleaseAsset{{Name: asset, SHA256: digest, Size: 123}},
 	}
+	signature := signTestRelease(&manifest)
+	signatureName := ReleaseSignatureName("1.2.3")
+	served := "another signature"
 	manifestBody, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
 	manifestSum := sha256.Sum256(manifestBody)
 	checksumsBody := digest + "  " + asset + "\n" +
+		manifest.Assets[1].SHA256 + "  " + signatureName + "\n" +
 		hex.EncodeToString(manifestSum[:]) + "  " + releaseManifestName + "\n"
 	releaseBody := fmt.Sprintf(`{
 		"tag_name":"reconc-v1.2.3",
@@ -93,12 +98,16 @@ func TestOnlineReleaseSelectionUsesFixedImmutableIdentity(t *testing.T) {
 		"prerelease":false,
 		"assets":[
 			{"name":%q,"size":123,"browser_download_url":%q},
+			{"name":%q,"size":%d,"browser_download_url":%q},
 			{"name":"release-manifest.json","size":%d,"browser_download_url":%q},
 			{"name":"SHA256SUMS","size":%d,"browser_download_url":%q}
 		]
 	}`,
 		asset,
 		releaseDownloadBase+"/reconc-v1.2.3/"+asset,
+		signatureName,
+		len(signature),
+		releaseDownloadBase+"/reconc-v1.2.3/"+signatureName,
 		len(manifestBody),
 		releaseDownloadBase+"/reconc-v1.2.3/"+releaseManifestName,
 		len(checksumsBody),
@@ -113,6 +122,8 @@ func TestOnlineReleaseSelectionUsesFixedImmutableIdentity(t *testing.T) {
 			body = string(manifestBody)
 		case releaseDownloadBase + "/reconc-v1.2.3/SHA256SUMS":
 			body = checksumsBody
+		case releaseDownloadBase + "/reconc-v1.2.3/" + signatureName:
+			body = served
 		default:
 			return nil, fmt.Errorf("unexpected request %s", request.URL)
 		}
@@ -123,6 +134,10 @@ func TestOnlineReleaseSelectionUsesFixedImmutableIdentity(t *testing.T) {
 		}, nil
 	})}
 
+	if _, err := selectOnlineRelease(context.Background(), "", ChannelStable); err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Fatalf("a release with another signature was selected: %v", err)
+	}
+	served = string(signature)
 	selected, err := selectOnlineRelease(context.Background(), "", ChannelStable)
 	if err != nil {
 		t.Fatal(err)
@@ -217,12 +232,10 @@ func TestDirectOfflineUpdateAndUninstallLifecycle(t *testing.T) {
 	t.Setenv("RECONC_HOME", home)
 	t.Setenv("RECONC_INSTALL_DIR", installDirectory)
 	t.Setenv("PATH", installDirectory)
-	t.Setenv("RECONC_ATTESTATION_TOOL", "missing-gh-for-test")
 	writeDirectTestReceipt(t, target, "1.0.0")
 
 	releaseDirectory := t.TempDir()
 	manifest := writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
-	enableSuccessfulOfflineAttestation(t, releaseDirectory, manifest.Assets[0].Name)
 	checkPhases := &recordedUpdatePhases{}
 	check, err := CheckUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: releaseDirectory, Progress: checkPhases.observe})
 	if err != nil {
@@ -244,7 +257,7 @@ func TestDirectOfflineUpdateAndUninstallLifecycle(t *testing.T) {
 	if applied.Status != LifecycleUpdated || !applied.Changed {
 		t.Fatalf("update apply = %+v", applied)
 	}
-	applyPhases.requireSequence(t, "installation", "release", "skill", "download", "provenance", "smoke-test", "publish")
+	applyPhases.requireSequence(t, "installation", "release", "skill", "download", "smoke-test", "publish")
 	if applyPhases.downloaded != manifest.Assets[0].Size || applyPhases.downloadTotal != manifest.Assets[0].Size {
 		t.Fatalf("download progress = %d, pass total = %d, want %d", applyPhases.downloaded, applyPhases.downloadTotal, manifest.Assets[0].Size)
 	}
@@ -292,7 +305,6 @@ func TestSameVersionDifferentArtifactUpdatesExactInstallationByDefault(t *testin
 
 	releaseDirectory := t.TempDir()
 	manifest := writeLocalRelease(t, releaseDirectory, replacementBinary, "1.0.0")
-	enableSuccessfulOfflineAttestation(t, releaseDirectory, manifest.Assets[0].Name)
 	report, err := CheckUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: releaseDirectory})
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +406,7 @@ func TestAllowedDowngradeRefusesAReleaseThatCannotReadTheReceipt(t *testing.T) {
 	}
 }
 
-func TestRequiredOfflineAttestationFailsWithoutChangingDirectBinary(t *testing.T) {
+func TestAForeignSignatureLeavesTheInstalledBinaryUntouched(t *testing.T) {
 	if !supportedDirectTarget() {
 		t.Skip("unsupported direct release target")
 	}
@@ -407,8 +419,6 @@ func TestRequiredOfflineAttestationFailsWithoutChangingDirectBinary(t *testing.T
 	t.Setenv("RECONC_HOME", t.TempDir())
 	t.Setenv("RECONC_INSTALL_DIR", installDirectory)
 	t.Setenv("PATH", installDirectory)
-	t.Setenv("RECONC_ATTESTATION_TOOL", "missing-gh-for-test")
-	t.Setenv("RECONC_REQUIRE_ATTESTATION", "1")
 	writeDirectTestReceipt(t, target, "1.0.0")
 	before, err := fileSHA256(target)
 	if err != nil {
@@ -416,6 +426,9 @@ func TestRequiredOfflineAttestationFailsWithoutChangingDirectBinary(t *testing.T
 	}
 	releaseDirectory := t.TempDir()
 	writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
+	testKey := releasePublicKey
+	t.Cleanup(func() { releasePublicKey = testKey })
+	releasePublicKey = releaseauth.PublicKey
 
 	report, err := ApplyUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: releaseDirectory})
 	if err != nil {
@@ -423,7 +436,7 @@ func TestRequiredOfflineAttestationFailsWithoutChangingDirectBinary(t *testing.T
 	}
 	after, hashErr := fileSHA256(target)
 	if report.Status != LifecycleFailed || report.Changed || hashErr != nil || after != before {
-		t.Fatalf("required attestation failure = %+v before=%s after=%s hashErr=%v", report, before, after, hashErr)
+		t.Fatalf("foreign signature = %+v before=%s after=%s hashErr=%v", report, before, after, hashErr)
 	}
 }
 
@@ -440,7 +453,6 @@ func TestDirectUpdateRejectsTargetReplacementAcrossPreparationPhases(t *testing.
 		kind  string
 	}{
 		{name: "materialize", phase: "materialize", kind: "regular"},
-		{name: "attestation", phase: "attestation", kind: "regular"},
 		{name: "smoke", phase: "smoke", kind: "regular"},
 		{name: "publication replacement", phase: "publication", kind: "regular"},
 		{name: "publication symlink", phase: "publication", kind: "symlink"},
@@ -458,7 +470,6 @@ func TestDirectUpdateRejectsTargetReplacementAcrossPreparationPhases(t *testing.
 			t.Setenv("RECONC_HOME", home)
 			t.Setenv("RECONC_INSTALL_DIR", installDirectory)
 			t.Setenv("PATH", installDirectory)
-			t.Setenv("RECONC_ATTESTATION_TOOL", os.Args[0])
 			writeDirectTestReceipt(t, target, "1.0.0")
 			receiptPath := filepath.Join(home, installationStateDirName, receiptFileName)
 			originalReceipt, err := os.ReadFile(receiptPath)
@@ -466,13 +477,7 @@ func TestDirectUpdateRejectsTargetReplacementAcrossPreparationPhases(t *testing.
 				t.Fatal(err)
 			}
 			releaseDirectory := t.TempDir()
-			manifest := writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
-			if err := os.WriteFile(filepath.Join(releaseDirectory, manifest.Assets[0].Name+".sigstore.jsonl"), []byte("{}\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(releaseDirectory, "trusted_root.jsonl"), []byte("{}\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
 			previousPhase := beforeDirectUpdatePhase
 			t.Cleanup(func() { beforeDirectUpdatePhase = previousPhase })
 			mutated := false
@@ -482,15 +487,6 @@ func TestDirectUpdateRejectsTargetReplacementAcrossPreparationPhases(t *testing.
 				}
 				mutated = true
 				return mutateDirectUpdateTarget(target, test.kind)
-			}
-			previousCommand := lifecycleCommand
-			t.Cleanup(func() { lifecycleCommand = previousCommand })
-			attestationCommand := lifecycleHelperCommandWithOutput("0", "verified")
-			lifecycleCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-				if name == os.Args[0] && len(args) >= 2 && args[0] == "attestation" && args[1] == "verify" {
-					return attestationCommand(ctx, name, args...)
-				}
-				return exec.CommandContext(ctx, name, args...)
 			}
 
 			report, err := ApplyUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: releaseDirectory})
@@ -522,7 +518,6 @@ func TestDirectUpdateRollsBackExactBinaryWhenReceiptChangesAfterPublication(t *t
 	t.Setenv("RECONC_HOME", home)
 	t.Setenv("RECONC_INSTALL_DIR", installDirectory)
 	t.Setenv("PATH", installDirectory)
-	t.Setenv("RECONC_ATTESTATION_TOOL", os.Args[0])
 	writeDirectTestReceipt(t, target, "1.0.0")
 	receiptPath := filepath.Join(home, installationStateDirName, receiptFileName)
 	originalBinary, err := os.ReadFile(target)
@@ -530,13 +525,7 @@ func TestDirectUpdateRollsBackExactBinaryWhenReceiptChangesAfterPublication(t *t
 		t.Fatal(err)
 	}
 	releaseDirectory := t.TempDir()
-	manifest := writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
-	if err := os.WriteFile(filepath.Join(releaseDirectory, manifest.Assets[0].Name+".sigstore.jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(releaseDirectory, "trusted_root.jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
 	previousPhase := beforeDirectUpdatePhase
 	t.Cleanup(func() { beforeDirectUpdatePhase = previousPhase })
 	beforeDirectUpdatePhase = func(phase string) error {
@@ -548,15 +537,6 @@ func TestDirectUpdateRollsBackExactBinaryWhenReceiptChangesAfterPublication(t *t
 			return err
 		}
 		return os.WriteFile(receiptPath, []byte("foreign receipt\n"), 0o600)
-	}
-	previousCommand := lifecycleCommand
-	t.Cleanup(func() { lifecycleCommand = previousCommand })
-	attestationCommand := lifecycleHelperCommandWithOutput("0", "verified")
-	lifecycleCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == os.Args[0] && len(args) >= 2 && args[0] == "attestation" && args[1] == "verify" {
-			return attestationCommand(ctx, name, args...)
-		}
-		return exec.CommandContext(ctx, name, args...)
 	}
 
 	report, err := ApplyUpdate(context.Background(), "1.0.0", UpdateRequest{FromDir: releaseDirectory})
@@ -972,33 +952,6 @@ func TestLifecyclePureHelpersCoverOrderingAndCommands(t *testing.T) {
 	}
 }
 
-func TestAttestationVerificationFailsClosed(t *testing.T) {
-	previousCommand := lifecycleCommand
-	t.Cleanup(func() { lifecycleCommand = previousCommand })
-	t.Setenv("RECONC_ATTESTATION_TOOL", os.Args[0])
-	release := selectedRelease{manifest: ReleaseManifest{Tag: "reconc-v1.0.0"}}
-
-	lifecycleCommand = lifecycleHelperCommandWithOutput("0", "verified")
-	state, err := verifyAttestation(context.Background(), "candidate", release)
-	// RECONC_ATTESTATION_TOOL names a verifier other than gh, so success
-	// keeps the checksum-verified state instead of claiming GitHub provenance.
-	if err != nil || state != ProvenanceEmbeddedVerified {
-		t.Fatalf("required successful attestation = %q, %v", state, err)
-	}
-
-	lifecycleCommand = lifecycleHelperCommandWithOutput("4", "untrusted")
-	if _, err := verifyAttestation(context.Background(), "candidate", release); err == nil ||
-		!strings.Contains(err.Error(), "attestation verification failed") {
-		t.Fatalf("required failed attestation error = %v", err)
-	}
-
-	release.localDir = t.TempDir()
-	if _, err := verifyAttestation(context.Background(), "candidate", release); err == nil ||
-		!strings.Contains(err.Error(), "bundle is required") {
-		t.Fatalf("missing offline bundle error = %v", err)
-	}
-}
-
 func TestLifecycleHelperProcess(t *testing.T) {
 	if os.Getenv("RECONC_LIFECYCLE_HELPER") != "1" {
 		return
@@ -1134,7 +1087,8 @@ func buildSharedReleaseBinary(root string, version string, sourceDigest string) 
 	output := filepath.Join(directory, executableName())
 	command := exec.Command(
 		"go", "build", "-trimpath",
-		"-ldflags", "-X main.Version="+version+" -X reconc.dev/reconc/buildprovenance.BuildMarker="+marker,
+		"-ldflags", "-X main.Version="+version+" -X reconc.dev/reconc/buildprovenance.BuildMarker="+marker+
+			" -X reconc.dev/reconc/internal/usercli.releasePublicKey="+releasePublicKey,
 		"-o", output, "./cmd/reconc",
 	)
 	command.Dir = root
@@ -1192,6 +1146,7 @@ func writeLocalRelease(t *testing.T, directory string, binary string, version st
 		Tag: "reconc-v" + version, Version: version, Prerelease: strings.Contains(version, "-"),
 		Assets: []ReleaseAsset{{Name: assetName, SHA256: digest, Size: int64(len(body))}},
 	}
+	signLocalRelease(t, directory, &manifest)
 	manifestBody, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -1202,31 +1157,12 @@ func writeLocalRelease(t *testing.T, directory string, binary string, version st
 	}
 	manifestSum := sha256.Sum256(manifestBody)
 	checksums := digest + "  " + assetName + "\n" +
+		manifest.Assets[1].SHA256 + "  " + manifest.Assets[1].Name + "\n" +
 		hex.EncodeToString(manifestSum[:]) + "  " + releaseManifestName + "\n"
 	if err := os.WriteFile(filepath.Join(directory, releaseChecksumsName), []byte(checksums), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return manifest
-}
-
-func enableSuccessfulOfflineAttestation(t *testing.T, directory, assetName string) {
-	t.Helper()
-	previousCommand := lifecycleCommand
-	t.Cleanup(func() { lifecycleCommand = previousCommand })
-	t.Setenv("RECONC_ATTESTATION_TOOL", os.Args[0])
-	attestationCommand := lifecycleHelperCommandWithOutput("0", "verified")
-	lifecycleCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
-		if name == os.Args[0] && len(args) >= 2 && args[0] == "attestation" && args[1] == "verify" {
-			return attestationCommand(ctx, name, args...)
-		}
-		return exec.CommandContext(ctx, name, args...)
-	}
-	if err := os.WriteFile(filepath.Join(directory, assetName+".sigstore.jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, "trusted_root.jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func copyFileForTest(t *testing.T, source string, destination string, mode os.FileMode) {
@@ -1308,14 +1244,13 @@ func TestDirectUpdateLeavesTheInstallationReadableWhileVerifyingTheCandidate(t *
 	t.Setenv("PATH", installDirectory)
 	writeDirectTestReceipt(t, target, "1.0.0")
 	releaseDirectory := t.TempDir()
-	manifest := writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
-	enableSuccessfulOfflineAttestation(t, releaseDirectory, manifest.Assets[0].Name)
+	writeLocalRelease(t, releaseDirectory, updateBinary, "1.1.0")
 	previousPhase := beforeDirectUpdatePhase
 	t.Cleanup(func() { beforeDirectUpdatePhase = previousPhase })
 	var readErr error
 	var readDuration time.Duration
 	beforeDirectUpdatePhase = func(phase string) error {
-		if phase == "attestation" {
+		if phase == "smoke" {
 			started := time.Now()
 			_, readErr = DiagnoseGlobal("1.0.0")
 			readDuration = time.Since(started)
@@ -1326,7 +1261,7 @@ func TestDirectUpdateLeavesTheInstallationReadableWhileVerifyingTheCandidate(t *
 	if err != nil || report.Status != LifecycleUpdated {
 		t.Fatalf("update = %+v, %v", report, err)
 	}
-	if readErr != nil || readDuration > 5*time.Second {
+	if readErr != nil || readDuration == 0 || readDuration > 5*time.Second {
 		t.Fatalf("doctor during candidate verification = %v after %s; the receipt lock must not be held", readErr, readDuration)
 	}
 }

@@ -323,6 +323,11 @@ for workflow in "$ci_workflow" "$macos_workflow"; do
     || fail "$workflow must verify the exact Bun version in its executable-test job"
 done
 require_text "$release_workflow" "subject-checksums: dist/SHA256SUMS"
+# shellcheck disable=SC2016 # Match the workflow expression literally.
+require_text "$release_workflow" 'RECONC_RELEASE_SIGNATURE: ${{ inputs.signature }}'
+if grep -Eq 'RECONC_RELEASE_SIGNING_KEY|RECONC_RELEASE_TEST_PUBLIC_KEY' "$release_workflow"; then
+  fail "$release_workflow must receive only the signature, never a key"
+fi
 [ "$(grep -Fc 'make publication-audit' "$ci_workflow")" -eq 1 ] \
   || fail "$ci_workflow must run the publication audit exactly once"
 require_text "$release_workflow" "  workflow_dispatch:"
@@ -512,6 +517,11 @@ git -C "$fixture_root" tag "$RELEASE_TAG"
 root="$fixture_root"
 project_version=$("$root/scripts/build/resolve-version.sh" "$root")
 
+# The scripts sign with a key of this run; the pinned key stays out of tests.
+export RECONC_RELEASE_SIGNING_KEY="$tmp/release-signing-key"
+RECONC_RELEASE_TEST_PUBLIC_KEY=$(go -C "$root" run ./scripts/release/manifest --new-key "$RECONC_RELEASE_SIGNING_KEY")
+export RECONC_RELEASE_TEST_PUBLIC_KEY
+
 copy_collision_dir="$tmp/copy-collision"
 mkdir -p "$copy_collision_dir"
 printf 'sentinel\n' > "$copy_collision_dir/install.sh"
@@ -570,6 +580,30 @@ verify_release_artifacts() {
   "$root/scripts/release/verify-artifacts.sh" "$1" reconc "$project_version" "$release_target"
 }
 verify_release_artifacts "$release_dir"
+
+# The workflow gets the finished signature and no key. It must produce the same
+# bytes, and any other signature, content, or key stops the release.
+release_signature=$(cat "$release_dir/reconc-$project_version.sig")
+signed_checksums=$(cat "$release_dir/SHA256SUMS")
+env -u RECONC_RELEASE_SIGNING_KEY RECONC_RELEASE_SIGNATURE="$release_signature" \
+  "$root/scripts/release/write-checksums.sh" "$release_dir"
+[ "$(cat "$release_dir/SHA256SUMS")" = "$signed_checksums" ] \
+  || fail "a release with a handed signature differs from the signed one"
+verify_release_artifacts "$release_dir"
+expect_failure_reason "a release needs RECONC_RELEASE_SIGNING_KEY or RECONC_RELEASE_SIGNATURE" \
+  env -u RECONC_RELEASE_SIGNING_KEY "$root/scripts/release/write-checksums.sh" "$release_dir"
+printf '\nother bytes\n' >> "$release_dir/reconc.1"
+expect_failure_reason "does not match the release key" \
+  env -u RECONC_RELEASE_SIGNING_KEY RECONC_RELEASE_SIGNATURE="$release_signature" \
+  "$root/scripts/release/write-checksums.sh" "$release_dir"
+GO=go "$root/scripts/release/generated-assets.sh" generate manpage \
+  "$release_dir" "$project_version" "$release_commit" "$release_epoch"
+"$root/scripts/release/write-checksums.sh" "$release_dir"
+verify_release_artifacts "$release_dir"
+expect_failure_reason "does not match the release key" \
+  env -u RECONC_RELEASE_TEST_PUBLIC_KEY "$root/scripts/release/verify-artifacts.sh" \
+  "$release_dir" reconc "$project_version" "$release_target"
+
 skill_archive="$release_dir/reconc-skill-$project_version.zip"
 printf '\ncorrupt skill archive\n' >> "$skill_archive"
 "$root/scripts/release/write-checksums.sh" "$release_dir"
@@ -775,46 +809,18 @@ run_installer() {
     RECONC_HOME="$receipt_home" \
     PATH="$fake_bin:$PATH" \
     RECONC_TEST_FIXTURE="$fixture" \
-    RECONC_TEST_EXPECTED_SOURCE_REF="refs/tags/reconc-v$project_version" \
     RECONC_RELEASE_BASE="https://release.invalid" \
     RECONC_INSTALL_DIR="${RECONC_TEST_INSTALL_DIR:-$install_dir}" \
     sh "$root/install.sh" "$project_version"
 }
 
-cat > "$fake_bin/gh" <<'SCRIPT'
+# The installer needs no GitHub CLI: a call of it would leave this file.
+cat > "$fake_bin/gh" <<SCRIPT
 #!/usr/bin/env sh
-set -eu
-[ "${1:-}" = "attestation" ] && [ "${2:-}" = "verify" ] && [ -f "${3:-}" ] || exit 2
-case " $* " in
-  *" --repo Christopher-Schulze/reconc "*) ;;
-  *) exit 3 ;;
-esac
-case " $* " in
-  *" --signer-workflow Christopher-Schulze/reconc/.github/workflows/reconc-release.yml "*) ;;
-  *) exit 4 ;;
-esac
-source_ref=false
-deny_self_hosted=false
-expected_source_ref=${RECONC_TEST_EXPECTED_SOURCE_REF:?}
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --source-ref)
-      [ "${2:-}" = "$expected_source_ref" ] || exit 5
-      source_ref=true
-      shift 2
-      ;;
-    --deny-self-hosted-runners)
-      deny_self_hosted=true
-      shift
-      ;;
-    *) shift ;;
-  esac
-done
-[ "$source_ref" = true ] && [ "$deny_self_hosted" = true ] || exit 5
-exit 0
+touch "$tmp/gh-was-called"
+exit 1
 SCRIPT
 chmod +x "$fake_bin/gh"
-cp "$fake_bin/gh" "$fake_bin/gh-pass"
 
 expect_failure sh "$root/install.sh" --channel stable
 expect_failure sh "$root/install.sh" --version "$project_version-preview.01"
@@ -835,7 +841,6 @@ if ! receipt_install_output=$(
     PATH="$fake_bin:$install_dir:$PATH" \
     RECONC_HOME="$receipt_home" \
     RECONC_TEST_FIXTURE="$fixture" \
-    RECONC_TEST_EXPECTED_SOURCE_REF="refs/tags/reconc-v$project_version" \
     RECONC_RELEASE_BASE="https://release.invalid" \
     RECONC_INSTALL_DIR="$install_dir" \
     sh "$root/install.sh" "$project_version" 2>&1
@@ -864,8 +869,8 @@ printf '%s\n' "$global_report" | grep -Fq '"owner": "direct"' \
   || fail "POSIX installer did not retain direct ownership"
 printf '%s\n' "$global_report" | grep -Fq '"channel": "exact"' \
   || fail "POSIX installer did not retain the exact channel"
-printf '%s\n' "$global_report" | grep -Fq '"provenance_state": "github-verified"' \
-  || fail "POSIX installer did not retain mandatory GitHub provenance"
+printf '%s\n' "$global_report" | grep -Fq '"provenance_state": "embedded-verified"' \
+  || fail "POSIX installer did not record the checked binary identity"
 printf '%s\n' "$global_report" | grep -Fq '"name": "skill-installation"' \
   || fail "POSIX installer diagnosis omitted skill integrity"
 
@@ -878,7 +883,6 @@ if ! binary_only_output=$(
     PATH="$fake_bin:$binary_only_install:$PATH" \
     RECONC_HOME="$binary_only_receipt" \
     RECONC_TEST_FIXTURE="$fixture" \
-    RECONC_TEST_EXPECTED_SOURCE_REF="refs/tags/reconc-v$project_version" \
     RECONC_RELEASE_BASE="https://release.invalid" \
     RECONC_INSTALL_DIR="$binary_only_install" \
     sh "$root/install.sh" "$project_version" --no-skill 2>&1
@@ -925,44 +929,6 @@ expect_failure run_installer
 [ "$("$install_dir/reconc")" = "sentinel" ] \
   || fail "non-executable release payload replaced the installed binary"
 
-# --- Attestation verification paths -----------------------------------
-
-# Restore a healthy fixture for the attestation cases.
-cp "$root/.build/bin/reconc" "$fixture/$asset"
-printf '%s  %s\n' "$(sha256_file "$fixture/$asset")" "$asset" > "$fixture/SHA256SUMS"
-
-# Missing attestation tooling fails before every install by default.
-printf '#!/usr/bin/env sh\nprintf "sentinel\\n"\n' > "$install_dir/reconc"
-chmod +x "$install_dir/reconc"
-no_gh_bin="$tmp/no-gh-bin"
-mkdir -p "$no_gh_bin"
-for tool in sh uname grep mktemp wc tr rm cp; do
-  ln -s "$(command -v "$tool")" "$no_gh_bin/$tool"
-done
-mv "$fake_bin/gh" "$fake_bin/gh.active"
-PATH="$no_gh_bin" expect_failure run_installer
-mv "$fake_bin/gh.active" "$fake_bin/gh"
-[ "$("$install_dir/reconc")" = "sentinel" ] \
-  || fail "missing mandatory attestation tool replaced the installed binary"
-
-# A succeeding attestation tool lets the install proceed.
-PATH="$install_dir:$PATH" run_installer >/dev/null 2>&1
-[ "$("$install_dir/reconc" --version)" = "reconc ${project_version}" ] \
-  || fail "verified attestation did not publish the downloaded binary"
-
-# A failing attestation tool always blocks the install.
-cat > "$fake_bin/gh" <<'SCRIPT'
-#!/usr/bin/env sh
-exit 1
-SCRIPT
-chmod +x "$fake_bin/gh"
-printf '#!/usr/bin/env sh\nprintf "sentinel\\n"\n' > "$install_dir/reconc"
-chmod +x "$install_dir/reconc"
-expect_failure run_installer
-[ "$("$install_dir/reconc")" = "sentinel" ] \
-  || fail "failed mandatory attestation replaced the installed binary"
-cp "$fake_bin/gh-pass" "$fake_bin/gh"
-
 # A candidate that publishes bytes and then returns non-zero is never reported
 # as success, regardless of whether this is a first install or an upgrade.
 cat > "$fixture/$asset" <<SCRIPT
@@ -999,5 +965,7 @@ printf '%s\n' "$failure_output" | grep -Fq 'ownership receipt may be incomplete'
 
 [ ! -e "$installer_user_home/.reconc/install/receipt.json" ] \
   || fail "installer test escaped its explicit RECONC_HOME isolation"
+
+[ ! -e "$tmp/gh-was-called" ] || fail "installer called the GitHub CLI"
 
 printf 'release-trust: ok (real release target: %ss)\n' "$release_build_seconds"

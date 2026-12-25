@@ -169,7 +169,7 @@ Required receipt fields:
 | `goos` | string | Verified build target OS. |
 | `goarch` | string | Verified build target architecture. |
 | `source_digest` | string | Embedded production-source SHA-256, or `unavailable` only for a source-local build without embedded release provenance. |
-| `provenance_state` | string | `github-verified`, `embedded-verified`, or `source-local`. |
+| `provenance_state` | string | `embedded-verified`, `source-local`, or `github-verified` from an installer that checked a GitHub attestation. |
 | `installed_at` | string | UTC RFC3339 timestamp. |
 | `receipt_digest` | string | SHA-256 of canonical receipt JSON with this field empty. |
 
@@ -209,18 +209,19 @@ repository. Stable uses the latest-release endpoint and exact uses the tag
 endpoint. Drafts are always rejected.
 After discovery, every download uses the immutable tag URL and verifies exact
 repository, tag, asset name, size, SHA256SUMS entry, embedded build version,
-target, and source digest. Native installers and every CLI update require
-successful GitHub build-provenance verification before candidate execution or
-publication. The online verifier is fixed to `Christopher-Schulze/reconc`, the
-release workflow, immutable source tag, GitHub-hosted runner, and candidate
-digest; missing or failed verification has no fallback to same-origin
-checksums. Any non-zero candidate `install-cli` result fails the outer
+target, and source digest. Every CLI update also requires the release signature
+`reconc-VERSION.sig`: Ed25519 over the line `reconc release signature v1`, the tag,
+and one `SHA256  NAME` line for every other asset in manifest order. The public key
+is pinned in the running binary; a missing or foreign signature has no fallback to
+same-origin checksums. The signature is an ordinary asset of the manifest. Native
+installers run before a pinned key exists: they trust GitHub over HTTPS and check
+`SHA256SUMS`. Any non-zero candidate `install-cli` result fails the outer
 transaction, which restores prior bytes or reports the exact recoverable
 partial state.
 
 `--from-dir PATH` disables all network access. The directory must contain one
-strict release manifest, `SHA256SUMS`, the exact platform artifact, the
-selected asset's Sigstore bundle, and `trusted_root.jsonl`.
+strict release manifest, `SHA256SUMS`, the release signature, and every asset of the
+manifest.
 Traversal, symlinks, extra identity aliases, duplicate entries, or an
 incomplete local set fail before staging.
 

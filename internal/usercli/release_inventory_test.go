@@ -207,7 +207,7 @@ func TestLocalReleaseInventoryRejectsFilesystemAndDigestDrift(t *testing.T) {
 			t.Skip("Windows symlink creation requires optional developer privileges")
 		}
 		directory, manifest, checksums := localInventoryFixture(t)
-		if err := os.Symlink(manifest.Assets[0].Name, filepath.Join(directory, "trusted_root.jsonl")); err != nil {
+		if err := os.Symlink(manifest.Assets[0].Name, filepath.Join(directory, "link")); err != nil {
 			t.Fatal(err)
 		}
 		if err := validateLocalInventory(directory, manifest, checksums); err == nil || !strings.Contains(err.Error(), "real regular file") {

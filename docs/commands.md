@@ -244,23 +244,11 @@ Installers and `reconc install-cli`:
 - `RECONC_INSTALL_DIR` (default `~/.local/bin` on POSIX and
   `%LOCALAPPDATA%\Programs\Reconc\bin` for `install.ps1`) -- install target
 - `RECONC_RELEASE_BASE` -- release download mirror
-- `RECONC_ATTESTATION_TOOL` -- alternate `gh`-compatible verifier used only by
-  `reconc update` and its offline fixtures. Shipped native installers always
-  require `gh` and the fixed `Christopher-Schulze/reconc` identity. Only the
-  `gh` that PATH resolves records `github-verified`; a success reported by any
-  other verifier keeps the checksum-verified `embedded-verified` state
 - `RECONC_INSTALL_MANAGER`, `RECONC_INSTALL_CHANNEL`,
-  `RECONC_INSTALL_ARTIFACT`, `RECONC_INSTALL_RELEASE_TAG`,
-  `RECONC_INSTALL_PROVENANCE`, and `RECONC_INSTALL_ATTESTED_SHA256` --
+  `RECONC_INSTALL_ARTIFACT`, and `RECONC_INSTALL_RELEASE_TAG` --
   installer-to-binary transaction metadata; reserved for shipped native
   installers, not user configuration. `install-cli` rejects unsupported
-  ownership claims through this surface. A `github-verified` claim is recorded
-  only after the installed binary verifies against its release attestation
-  with `gh`; the installers verify the artifact before running it and pass its
-  SHA-256, and `install-cli` reuses that verification when the installed
-  binary has exactly that digest instead of calling `gh` again. Without `gh`
-  the receipt records `embedded-verified`, and a failing verification refuses
-  the receipt
+  ownership claims through this surface
 
 Variables prefixed `RECONC_HOOK_` other than the timing pair (for example
 `RECONC_HOOK_REPO_RESOLVED`, `RECONC_HOOK_RUNTIME`) are internal wrapper
@@ -500,8 +488,8 @@ existing entry stays. JSON output reports the link as `skill.claude_link` with
 `reconc update` adds a missing link.
 
 ### `reconc update [--version VERSION] [--allow-downgrade] [--from-dir PATH] [--json]`
-Runs the ownership-aware update transaction. The candidate is downloaded,
-attested, and smoke-tested before the global installation lock is taken, so
+Runs the ownership-aware update transaction. The candidate is downloaded
+and smoke-tested before the global installation lock is taken, so
 concurrent doctor, install, and hook commands keep reading the installation;
 publication then runs under the lock and refuses if the receipt changed while
 the candidate was prepared. Metadata requests time out after two minutes; a
@@ -510,9 +498,9 @@ data arrives for one minute. The latest stable release is the default;
 `--version` selects one exact release. An exact-version receipt records that
 one installation choice but does not pin future updates: a later bare
 `reconc update` selects stable. Direct updates verify release identity,
-bounded bytes, `SHA256SUMS`, embedded version, target, source provenance,
-mandatory GitHub build-provenance attestation, and an actual candidate
-`--version` smoke test before atomic replacement and receipt publication. A
+`SHA256SUMS`, the release signature against the key in the running binary,
+bounded bytes, embedded version, target, source provenance, and an actual
+candidate `--version` smoke test before atomic replacement and receipt publication. A
 fixed-size streaming transaction verifies size and SHA-256 while copying;
 private candidate and rollback files replace full-binary memory buffers. A
 release with the same semantic version is current only when the installed
@@ -523,15 +511,15 @@ identity and digest are revalidated immediately before publication, so a
 replacement, symlink, or type change during preparation fails closed. A downgrade requires
 `--allow-downgrade`.
 `--from-dir` disables network access and requires a strict
-`release-manifest.json`, `SHA256SUMS`, complete regular-file inventory, the
-selected asset's `.sigstore.jsonl` bundle, and `trusted_root.jsonl`.
+`release-manifest.json`, `SHA256SUMS`, the signature `reconc-X.Y.Z.sig`, and the
+complete regular-file inventory of the release.
 Source builds return the exact path-qualified rebuild and `install-cli`
 guidance. The current user flow has no separate check/apply step:
 `reconc update` performs the verified check and either applies the selected
 update or succeeds without mutation when already current. Hidden `check` and
 `apply` forms exist only as compatibility aliases for older automation.
 Text output prints one line per completed phase (installation, release, skill,
-download, provenance, smoke test, publish). On a terminal the running phase
+download, smoke test, publish). On a terminal the running phase
 animates in place with its elapsed time, and the binary download shows a
 smooth byte progress bar (full cells and the leading cell in eighths), the
 percentage, the transferred and total bytes, the smoothed transfer speed and

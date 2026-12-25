@@ -7,6 +7,10 @@ on:
         description: Existing release tag (reconc-vX.Y.Z)
         required: true
         type: string
+      signature:
+        description: Release signature from scripts/release/sign-release.sh
+        required: true
+        type: string
       replace_published:
         description: Explicitly replace an already-published release for this tag
         required: false
@@ -295,9 +299,12 @@ jobs:
       - name: Verify legacy hook generators
         run: go run ./scripts/build/legacy-hook-generators --check
 
+      # The maintainer signed the bytes of an own build of this tag. The build
+      # fails here unless it produces exactly the same bytes.
       - name: Build artifacts
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          RECONC_RELEASE_SIGNATURE: ${{ inputs.signature }}
         run: |
           make release
 

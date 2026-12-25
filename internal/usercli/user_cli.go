@@ -71,19 +71,14 @@ const (
 )
 
 type InstallOptions struct {
-	Version         string
-	Manager         Manager
-	Channel         Channel
-	ArtifactName    string
-	ReleaseTag      string
-	ProvenanceState ProvenanceState
-	// AttestedSHA256 is the digest of the artifact the caller already
-	// verified for ProvenanceGitHubVerified; a binary with that digest is not
-	// verified again.
-	AttestedSHA256 string
-	InstalledAt    time.Time
-	SkillMode      SkillInstallMode
-	SkillDir       string
+	Version      string
+	Manager      Manager
+	Channel      Channel
+	ArtifactName string
+	ReleaseTag   string
+	InstalledAt  time.Time
+	SkillMode    SkillInstallMode
+	SkillDir     string
 }
 
 func InspectCurrent(installDir string) (*Status, error) {
@@ -387,15 +382,7 @@ func installReceiptInput(status *Status, options InstallOptions) (ReceiptInput, 
 		if releaseTag == "" {
 			releaseTag = "reconc-v" + version
 		}
-		provenanceState := options.ProvenanceState
-		if provenanceState == "" {
-			provenanceState = ProvenanceEmbeddedVerified
-		}
-		provenanceState, err := verifiedInstallProvenanceFor(provenanceState, status.TargetPath, releaseTag, options.AttestedSHA256)
-		if err != nil {
-			return ReceiptInput{}, err
-		}
-		return directReceiptInput(status, version, channel, artifactName, releaseTag, provenanceState, options.InstalledAt)
+		return directReceiptInput(status, version, channel, artifactName, releaseTag, ProvenanceEmbeddedVerified, options.InstalledAt)
 	default:
 		return ReceiptInput{}, fmt.Errorf("unsupported installation owner %q", manager)
 	}
