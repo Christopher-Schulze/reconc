@@ -9,11 +9,20 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"reconc.dev/reconc/internal/action"
 )
 
-// A write through a shared memory mapping can leave the change time alone, so
-// the gateway that follows another one compares what it knows itself.
+// A write through a shared memory mapping can leave the change time alone, as on
+// macOS. The gateway that wrote last then goes on, and the one that follows it
+// compares what it knows itself. Where the change time moves, as on Linux, the
+// first gateway refuses already.
 func TestAMappedChangeEndsTheChainForAFollowingGateway(t *testing.T) {
+	t.Run("as the system reports it", func(t *testing.T) { testMappedChange(t, false) })
+	t.Run("with a moved change time", func(t *testing.T) { testMappedChange(t, true) })
+}
+
+func testMappedChange(t *testing.T, moved bool) {
 	a := newLedgerStoreFixture(t)
 	appendTerminalBenchmarkCall(t, a, 1)
 	other, err := OpenStore(a.storage)
@@ -30,7 +39,10 @@ func TestAMappedChangeEndsTheChainForAFollowingGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	info, _ := f.Stat()
+	info, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
 	m, err := unix.Mmap(int(f.Fd()), 0, int(info.Size()), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
 	if err != nil {
 		t.Fatal(err)
@@ -38,14 +50,19 @@ func TestAMappedChangeEndsTheChainForAFollowingGateway(t *testing.T) {
 	defer unix.Munmap(m)
 	i := bytes.Index(m, []byte("release-operator"))
 	copy(m[i:], "hostile-operator")
+	if moved {
+		if err := os.Chtimes(a.store.livePath, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	accepted := b.record(EventRequestAccepted)
 	bindBenchmarkCall(&b, &accepted, 5)
-	if _, err := b.store.Append(context.Background(), accepted); err != nil {
-		t.Fatal(err)
+	if _, err := b.store.Append(context.Background(), accepted); err == nil && moved || err != nil && ErrorCode(err) != action.ReasonLedgerCorrupt {
+		t.Fatalf("the gateway that wrote last: %v", err)
 	}
 	accepted = a.record(EventRequestAccepted)
 	bindBenchmarkCall(a, &accepted, 6)
-	if _, err := a.store.Append(context.Background(), accepted); err == nil {
-		t.Error("gateway A continued a tampered chain")
+	if _, err := a.store.Append(context.Background(), accepted); ErrorCode(err) != action.ReasonLedgerCorrupt {
+		t.Errorf("the following gateway continued a tampered chain: %v", err)
 	}
 }
