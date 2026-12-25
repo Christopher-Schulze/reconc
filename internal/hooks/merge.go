@@ -590,7 +590,8 @@ const shellOwnershipDepth = 8
 //
 // Shell strings whose executable positions cannot be enumerated remain
 // user-owned. The variable-dispatched generated resolver is the sole exception:
-// it is accepted only when its complete template reconstructs byte-for-byte.
+// it is accepted only when everything but its repository and its route is the
+// template, byte for byte.
 // Marker text alone is never enough to grant replacement rights.
 func reconcCommandOwned(signature string) bool {
 	if signature == "" {
@@ -655,7 +656,13 @@ func generatedRuntimeShellCommandOwned(command string) bool {
 		return false
 	}
 	event := body[eventStart : eventStart+eventEnd]
-	if !validRuntimeRoute(event) || body != shellRuntimeCommand(repo, event) {
+	if !validRuntimeRoute(event) || strings.Contains(repo, `"`) {
+		return false
+	}
+	// What follows the repository is the template with the route in its places.
+	const anyRoute = "ANY-ROUTE"
+	template := strings.TrimPrefix(shellRuntimeCommand("", anyRoute), repoPrefix)
+	if body[len(repoPrefix)+repoEnd:] != strings.ReplaceAll(template, anyRoute, event) {
 		return false
 	}
 	if launcher == "" {
@@ -688,8 +695,10 @@ func legacyRepoWrapperCommandOwned(command string) bool {
 		if !strings.HasSuffix(body[eventStart:], suffix) {
 			continue
 		}
+		// A quote inside of the repository would end the assignment, so the text
+		// up to the wrapper could hold commands of the user.
 		event := strings.TrimSuffix(body[eventStart:], suffix)
-		if validRuntimeRoute(event) && body == fmt.Sprintf(`repo="%s"; exec "$repo/tools/reconc/bin/hook" %s "$repo"`, repo, event) {
+		if validRuntimeRoute(event) && !strings.Contains(repo, `"`) {
 			return true
 		}
 	}

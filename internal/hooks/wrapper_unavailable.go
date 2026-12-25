@@ -2,6 +2,8 @@ package hooks
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -51,8 +53,8 @@ func shellUnavailable() string {
 		}
 		// Marshalling a map of strings cannot fail; keys come out sorted.
 		body, _ := json.Marshal(decision)
-		template := strings.ReplaceAll(string(body), shellReasonPlaceholder, `'"$reconc_reason"'`)
-		decisions[template] = append(decisions[template], name)
+		argument := strings.ReplaceAll(shellQuoted(string(body)), shellReasonPlaceholder, `'"$reconc_reason"'`)
+		decisions[argument] = append(decisions[argument], name)
 	}
 	var script strings.Builder
 	script.WriteString(shellInstallCommand())
@@ -80,15 +82,12 @@ func shellUnavailable() string {
   esac
   case "$event" in
 `)
-	templates := make([]string, 0, len(decisions))
-	for template := range decisions {
-		templates = append(templates, template)
-	}
-	sort.Strings(templates)
-	for _, template := range templates {
-		script.WriteString("    " + shellPattern(decisions[template]) + `)
+	for _, argument := range slices.Sorted(maps.Keys(decisions)) {
+		script.WriteString("    " + shellPattern(decisions[argument]) + `)
       printf '%s\n' "$reconc_reason" >&2
-      printf '%s\n' '` + template + `'
+      printf '%s\n' `)
+		script.WriteString(argument)
+		script.WriteString(`
       exit 0
       ;;
 `)
@@ -119,6 +118,11 @@ func shellUnavailable() string {
 // the others only leave a diagnostic.
 func hostShowsSystemMessage(route RuntimeRoute) bool {
 	return route.Event == EventUserPromptSubmit && (route.PlatformKind == KindClaudeCode || route.PlatformKind == KindCodex)
+}
+
+// shellQuoted returns text as one word of a POSIX shell.
+func shellQuoted(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 func shellPattern(names []string) string {

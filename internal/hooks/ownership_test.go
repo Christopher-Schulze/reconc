@@ -244,3 +244,31 @@ func TestContainsRuntimeEventTokenBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// Only the repository and the route of a generated command may differ from the
+// template. A quote inside of the repository ends the assignment, and what
+// follows it would be a command of the user.
+func TestGeneratedCommandsAreOwnedOnlyAsAWhole(t *testing.T) {
+	generated := shellRuntimeCommand("${ROOT:-.}", "codex-stop")
+	legacy := `sh -lc 'repo="."; exec "$repo/tools/reconc/bin/hook" antigravity-pre-invocation "$repo"'`
+	for _, command := range []string{generated, runtimeCommand(".", "cursor-stop"), strings.Replace(runtimeCommand(".", "cursor-stop"), "sh -c", "sh -lc", 1)} {
+		if !generatedRuntimeShellCommandOwned(command) {
+			t.Errorf("a generated command is not recognized: %s", command)
+		}
+	}
+	if !legacyRepoWrapperCommandOwned(legacy) {
+		t.Errorf("a legacy command is not recognized: %s", legacy)
+	}
+	for _, command := range []string{
+		generated + "; echo mine",
+		strings.Replace(generated, "codex-stop", "codex-pre-tool-use", 1),
+		strings.Replace(generated, "${ROOT:-.}", `a"; echo mine; echo "b`, 1),
+	} {
+		if generatedRuntimeShellCommandOwned(command) {
+			t.Errorf("a changed command counts as generated: %s", command)
+		}
+	}
+	if command := strings.Replace(legacy, `repo="."`, `repo="a"; echo mine; echo "b"`, 1); legacyRepoWrapperCommandOwned(command) {
+		t.Errorf("a changed command counts as generated: %s", command)
+	}
+}

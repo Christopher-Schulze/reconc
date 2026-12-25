@@ -79,7 +79,7 @@ func unmatchablePathPattern(pattern string) string {
 		return `starts with "!", which does not negate a pattern; name exceptions in exclude_paths of a deny_write rule, or write \! for a file name that starts with "!"`
 	}
 	segments := patternSegments(cleaned)
-	kept := make([]string, 0, len(segments)+1)
+	kept := make([]string, 0, len(segments))
 	for index, segment := range segments {
 		switch segment {
 		case "..":

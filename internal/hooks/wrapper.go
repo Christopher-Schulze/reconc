@@ -17,7 +17,8 @@ const WrapperTargetPath = "tools/reconc/bin/hook-target"
 // release artifact is accepted as a migration fallback; multiple matches fail
 // closed instead of selecting a version by directory order.
 func GenerateWrapper() *Artifact {
-	content := `#!/bin/sh
+	var content strings.Builder
+	content.WriteString(`#!/bin/sh
 # Managed by Reconc. Repo-local agent hook wrapper.
 #
 # Usage: tools/reconc/bin/hook <event> [repo]
@@ -43,7 +44,9 @@ if [ "${RECONC_HOOK_REPO_RESOLVED:-}" != "1" ] && [ ! -x "$repo/tools/reconc/bin
   repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || printf "%s" "$repo")"
 fi
 
-` + shellCandidateTrustFunction() + "\n" + shellPathLookup() + `
+`)
+	content.WriteString(shellCandidateTrustFunction() + "\n" + shellPathLookup())
+	content.WriteString(`
 # A global installation needs nothing below: no repository-local binary can
 # match, so the first reconc on PATH runs at once.
 case "$event" in
@@ -57,7 +60,9 @@ case "$event" in
     ;;
 esac
 
-` + shellUnavailable() + `
+`)
+	content.WriteString(shellUnavailable())
+	content.WriteString(`
 grok_fail_closed() {
   if [ "$event" = "grok-stop" ]; then
     printf '%s\n' '{"decision":"block","reason":"Reconc could not evaluate this Grok Stop. Repair the Reconc binary or hook installation before retrying."}'
@@ -178,7 +183,9 @@ if [ -n "$reconc_target" ]; then
   fi
 fi
 
-` + shellLazyBinaryResolver() + `
+`)
+	content.WriteString(shellLazyBinaryResolver())
+	content.WriteString(`
 for reconc_dir in "$repo/tools/reconc/dist" "$repo/dist"; do
   resolve_status=0
   resolve_reconc_dir "$reconc_dir" || resolve_status=$?
@@ -195,8 +202,8 @@ if find_path_reconc; then
 fi
 
 reconc_unavailable "no executable Reconc binary found. Install it: $reconc_install"
-`
-	return &Artifact{Kind: "hook-wrapper", TargetPath: WrapperPath, Executable: true, Content: content}
+`)
+	return &Artifact{Kind: "hook-wrapper", TargetPath: WrapperPath, Executable: true, Content: content.String()}
 }
 
 // shellPathLookup defines find_path_reconc, which sets path_reconc to what

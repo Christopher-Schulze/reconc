@@ -134,3 +134,11 @@ func TestWrapperFindsTheDefaultInstallationOutsidePATH(t *testing.T) {
 		t.Fatalf("status resolves the link %q from %q: %v", path, source, err)
 	}
 }
+
+func TestShellQuotedKeepsEveryCharacter(t *testing.T) {
+	const text = `{"a":"it's $HOME ` + "`id`" + ` \"x\" \\"}`
+	output, err := exec.Command("/bin/sh", "-c", "printf %s "+shellQuoted(text)).Output()
+	if err != nil || string(output) != text {
+		t.Fatalf("shell reads %q, %v", output, err)
+	}
+}
