@@ -194,6 +194,11 @@ func TestAgentGuidanceCoversRegisteredPlatformsAndPortableProof(t *testing.T) {
 		if !strings.Contains(guidance, "reconc proof .") {
 			t.Errorf("%s omits the portable proof command", path)
 		}
+		for _, lesson := range []string{"after your last edit", "`| tail`", "Codex, Devin CLI, and Kimi Code CLI report no", "reconc exec . --shell -- '<command>'"} {
+			if !strings.Contains(strings.Join(strings.Fields(guidance), " "), lesson) {
+				t.Errorf("%s does not teach how a test run becomes proof: %q", path, lesson)
+			}
+		}
 	}
 }
 
@@ -228,7 +233,8 @@ func TestHostIntegrationDocumentationCoversStructuredContract(t *testing.T) {
 	documentation := readPublicSurfaceFile(t, root, "docs/documentation.md")
 	commands := readPublicSurfaceFile(t, root, "docs/commands.md")
 	rfc := readPublicSurfaceFile(t, root, "docs/rfcs/RECONC-0006-hooks-and-agent-sessions.md")
-	skill := readPublicSurfaceFile(t, root, "skills/reconc/SKILL.md")
+	// SKILL.md stays short and leads to this reference for every host detail.
+	skill := readPublicSurfaceFile(t, root, "skills/reconc/references/platform-integration.md")
 
 	if !strings.Contains(readme, "docs/documentation.md#host-integration-truth") {
 		t.Error("README.md does not link to the authoritative host-integration contract")

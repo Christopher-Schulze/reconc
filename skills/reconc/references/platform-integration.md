@@ -69,18 +69,15 @@ exit code; Reconc requires a valid zero exit for command-success evidence.
 `postToolUseFailure` is failure, and `afterShellExecution` is liveness only.
 Cursor CLI discovery prefers `cursor-agent`; `agent` is accepted only
 after version and help identity checks. `surface_events` lists eligible routes,
-not proof that each route fired. On CLI `2026.09.10-fd3934a`, interactive
-shell/file/failure and prompt/Stop routes fired; print shell/file/MCP/failure
-routes fired, while prompt and Stop remain unproven. A generic write and its
-`afterFileEdit` callback count once even when the specialized callback arrives
-first without a tool ID. The captured print-mode deny was from an isolated
-custom hook, not a Reconc live enforcement claim. Cursor CLI MCP pre events
+not proof that each route fired. In print mode, prompt and Stop events are
+unproven. A generic write and its `afterFileEdit` callback count once even when
+the specialized callback arrives first without a tool ID. Cursor CLI MCP pre events
 carry a server locator and can be classified; post events omit both locator
 and call ID, so Reconc treats them as observations without positive repository
 evidence. `workspaceOpen` is
-sessionless loading evidence only. `AskQuestion` and native
-subagent denial were not exercised in the CLI probe; never claim Reconc gated
-either action from static configuration or earlier host reports.
+sessionless loading evidence only. For `AskQuestion` and native subagents no
+denial is proven; never claim Reconc gated either action from static
+configuration or earlier host reports.
 
 Kimi Code hook installation is always explicit and global:
 `reconc hook install kimi-code`, without a repository path. It atomically
@@ -92,7 +89,7 @@ Never claim live enforcement from static configuration or contract tests;
 require exact `hook status` liveness.
 
 OpenCode and Kilo accept shell success only from integer
-`metadata.exit == 0`. Their continuation after `session.idle` (OpenCode 2.x: a
+`output.metadata.exit == 0`. Their continuation after `session.idle` (OpenCode 2.x: a
 succeeded or failed execution) calls only asynchronous `promptAsync` (OpenCode
 2.x: `session.prompt` with queue delivery), is generation-deduplicated and
 capped, and remains fail-open/inferred. A missing API, rejected request, or invalid response is not

@@ -30,6 +30,10 @@ For iterative pre-write decisions, `reconc next . --write <path> --json`
 answers a what-if question with the first typed remediation; nothing is
 recorded. Use `reconc check .` without flags for all violations of the real
 changes.
+Run a required command after your last edit, because a later change ends its
+proof. Hooks record a normal run, but `| tail` or `|| true` hides its result.
+Codex, Devin CLI, and Kimi Code CLI report no exit status to hooks: use
+`reconc exec . --shell -- '<command>'` there.
 Use `reconc agent-intro --list-sections` followed by
 `reconc agent-intro --section <section-id>` for verified detail. Use
 `reconc hook status . --json` before claiming host enforcement.

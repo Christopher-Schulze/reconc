@@ -70,8 +70,9 @@ blocked:
 next: Run: reconc exec . --shell -- 'go test ./...'
 ```
 
-An agent simply runs its tests as usual, and Reconc records how they ended. You
-can run the printed command yourself. After a pass on the final code:
+An agent simply runs its tests as usual, and Reconc records how they ended. Codex,
+Devin CLI, and Kimi Code CLI do not report that, so their agents run the printed
+command. You can run it yourself too. After a pass on the final code:
 
 ```console
 $ reconc done

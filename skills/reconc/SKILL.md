@@ -1,6 +1,6 @@
 ---
 name: reconc
-description: Operate Reconc policy and evidence in a repository that uses it, or when the user requests Reconc setup, diagnosis, or completion verification. Provides the CLI workflow and precise hook, CI, and MCP boundaries.
+description: Work in a repository with a .reconc.yml, resolve a Reconc block of an edit, a commit, or a finish, or handle a user request for Reconc setup, diagnosis, or proof of completion. Provides the CLI workflow and precise hook, CI, and MCP boundaries.
 ---
 
 # reconc
@@ -10,8 +10,6 @@ description: Operate Reconc policy and evidence in a repository that uses it, or
 `reconc` compiles repository policy into a deterministic contract and checks
 real agent evidence against it. It does not invent acceptance criteria,
 priorities, approvals, or test results.
-The same policy, evidence, and completion workflow applies to every supported
-host. Adapter details change configuration and event delivery, not these rules.
 
 1. **Inspect** the versioned machine briefing.
 2. **Select** the exact next action by `kind`: use its `argv` or literal
@@ -30,6 +28,17 @@ reconc next .
 reconc done .
 ```
 
+**Edit first, test last.** Run the required command after your last edit: a later
+change of a file that the rule names ends the proof. Hooks record a normal run,
+but `| tail` or `|| true` hides its result, and a hidden result proves nothing.
+Codex, Devin CLI, and Kimi Code CLI report no exit status to hooks: there, and
+without hooks, run `reconc exec . --shell -- '<command>'`.
+
+`authorization` names who may decide and never grants permission. Running the
+project's own tests belongs to the change you were asked for. Ask before a
+command with effects outside the repository, and before you state a claim or
+accept a finding in the name of the user.
+
 On a block, stop the write, read `violations[].recommended_action`, and run
 `reconc next .`. Tests that passed on exactly the staged content also prove the
 commit; otherwise use `reconc exec . --staged -- <command>`, and check with
@@ -44,6 +53,7 @@ Exit `0` is pass or warn, `1` is a runtime/input error, and `2` is a block.
 
 For an iterative pre-write decision, `reconc next . --write <path> --json`
 answers a what-if question with the first typed remediation; nothing is recorded.
+A required read comes before the edit, a required command after the last one.
 Use `reconc check .` without flags for every violation of the real changes.
 
 ## Trigger and contract
@@ -73,10 +83,7 @@ reconc agent-intro --list-sections
 reconc agent-intro --section <section-id>
 ```
 
-The embedded guide exposes stable IDs for bootstrap, repository upgrade,
-decision loops, rule inspection, claims, platform integration, autonomous run
-control, output modes, locations, and golden rules. The skill's owned detail
-references are:
+The skill's own references are:
 
 - [install and bootstrap](references/install-and-bootstrap.md)
 - [workflow and evidence](references/workflow-and-evidence.md)
@@ -85,10 +92,9 @@ references are:
 
 The registry currently covers Claude Code, Codex, GitHub Copilot, Cursor,
 OpenCode, Devin CLI, Antigravity CLI, Kilo Code, Oh My Pi, DeepSeek Harness,
-Pi Coding Agent, ZCode, Grok Build, and Kimi Code CLI. Host-specific proof
-includes `surface_events`, `workspaceOpen`, `AskQuestion`,
-`afterShellExecution`, `postToolUseFailure`, `output.metadata.exit`, and
-`reconc why mcp`; read the platform reference before making a stronger claim.
+Pi Coding Agent, ZCode, Grok Build, and Kimi Code CLI. Hosts differ in which
+events they send and what those prove: read the platform reference before you
+claim that a host enforces something.
 
 ## Boundaries
 
