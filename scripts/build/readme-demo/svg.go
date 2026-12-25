@@ -121,13 +121,14 @@ func (s *scene) card(x, wide float64, stroke string) {
 	fmt.Fprintf(&s.body, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="10" fill="%s" stroke="%s" stroke-width="1.5"/>`, x, cardTop, wide, cardHeight, fill, stroke)
 }
 
-// document wraps the scene. It fades between two loops, and it stands still at
-// the block for people who asked their system for less motion.
+// document wraps the scene. It fades between two loops, never before the first,
+// so that a renderer that takes one picture shows the scene. It stands still at the
+// block for people who asked their system for less motion.
 func (s *scene) document(description string) []byte {
 	var out strings.Builder
 	fmt.Fprintf(&out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" role="img" aria-labelledby="d">`+"\n", width, height, width, height)
 	fmt.Fprintf(&out, "<desc id=\"d\">%s</desc>\n<style>\ntext{font-family:%s}\n.m{animation-duration:%gs;animation-iteration-count:infinite;animation-timing-function:linear}\n", description, fonts, length)
-	fmt.Fprintf(&out, "@keyframes loop{0%%{opacity:0}%s{opacity:1}%s{opacity:1}100%%{opacity:0}}\n.loop{animation-name:loop}\n", percent(0.4), percent(length-0.4))
+	fmt.Fprintf(&out, "@keyframes loop{0%%{opacity:1}%s{opacity:0}%s{opacity:1}100%%{opacity:1}}\n.loop{animation-name:loop;animation-delay:%gs}\n", percent(0.4), percent(0.8), length-0.4)
 	out.WriteString(s.styles.String())
 	fmt.Fprintf(&out, "@media (prefers-reduced-motion:reduce){.m{animation-play-state:paused;animation-delay:-%gs}}\n</style>\n", stillAt)
 	fmt.Fprintf(&out, `<rect x=".75" y=".75" width="%g" height="%g" rx="14" fill="%s" stroke="%s" stroke-width="1.5"/>`+"\n<g class=\"m loop\">\n", width-1.5, height-1.5, ground, edge)

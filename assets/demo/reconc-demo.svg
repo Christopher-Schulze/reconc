@@ -3,8 +3,8 @@
 <style>
 text{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace}
 .m{animation-duration:25s;animation-iteration-count:infinite;animation-timing-function:linear}
-@keyframes loop{0%{opacity:0}1.6%{opacity:1}98.4%{opacity:1}100%{opacity:0}}
-.loop{animation-name:loop}
+@keyframes loop{0%{opacity:1}1.6%{opacity:0}3.2%{opacity:1}100%{opacity:1}}
+.loop{animation-name:loop;animation-delay:24.6s}
 @keyframes a1{0%{opacity:0;transform:translate(0.0px,8.0px);stroke-dashoffset:0}3.6%{opacity:0;transform:translate(0.0px,8.0px);stroke-dashoffset:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}4.8%{opacity:1;transform:translate(0.0px,0.0px);stroke-dashoffset:0}12.4%{opacity:1;transform:translate(0.0px,0.0px);stroke-dashoffset:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}13.2%{opacity:0;transform:translate(0.0px,-8.0px);stroke-dashoffset:0}100%{opacity:0;transform:translate(0.0px,-8.0px);stroke-dashoffset:0}}
 .a1{opacity:0;transform:translate(0.0px,-8.0px);stroke-dashoffset:0;animation-name:a1}
 @keyframes a2{0%{opacity:0;transform:translate(0.0px,8.0px);stroke-dashoffset:0}13.2%{opacity:0;transform:translate(0.0px,8.0px);stroke-dashoffset:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}14.4%{opacity:1;transform:translate(0.0px,0.0px);stroke-dashoffset:0}24.4%{opacity:1;transform:translate(0.0px,0.0px);stroke-dashoffset:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}25.2%{opacity:0;transform:translate(0.0px,-8.0px);stroke-dashoffset:0}100%{opacity:0;transform:translate(0.0px,-8.0px);stroke-dashoffset:0}}

@@ -74,6 +74,9 @@ func TestTheAnimationIsCompleteAndSelfContained(t *testing.T) {
 	if !strings.Contains(text, "prefers-reduced-motion") || !strings.Contains(text, "<desc ") {
 		t.Error("the animation has no still picture or no description")
 	}
+	if !strings.Contains(text, "@keyframes loop{0%{opacity:1}") || !strings.Contains(text, ".loop{animation-name:loop;animation-delay:24.6s}") {
+		t.Error("the first picture is not visible")
+	}
 	animations := regexp.MustCompile(`@keyframes [^\n]+`).FindAllString(text, -1)
 	if len(animations) < 20 {
 		t.Fatalf("only %d animations", len(animations))
