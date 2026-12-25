@@ -86,6 +86,9 @@ func TestRegistryValidationRejectsAmbiguousOrUnsafeContracts(t *testing.T) {
 		{name: "unsafe alias", mutate: func(values []Contract) {
 			values[0].Aliases = append(values[0].Aliases, Alias{URL: "http://example.test/schema", Reason: AliasMisboundReleaseTag})
 		}, want: "alias"},
+		{name: "identity of another contract", mutate: func(values []Contract) {
+			values[0].Aliases = append(values[0].Aliases, Alias{URL: PreviousChallengeReceiptV1URL, Reason: AliasPriorPublication})
+		}, want: "alias"},
 		{name: "bad alias reason", mutate: func(values []Contract) {
 			values[0].Aliases = append(values[0].Aliases, Alias{URL: "https://example.test/schema", Reason: AliasReason("unknown")})
 		}, want: "alias"},

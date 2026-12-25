@@ -9,6 +9,9 @@ import (
 type Run struct {
 	Outcome  Outcome
 	Duration time.Duration
+	// Tests holds the changed tests, if the arrangement asked for them and the
+	// runner names what it executed.
+	Tests []TestLabel
 }
 
 // AllCode makes every changed code file unreadable.
@@ -25,6 +28,8 @@ type Arrangement struct {
 	Unreadable string
 	// OldTest names the only test file to take back.
 	OldTest string
+	// Labels asks which of the changed tests failed.
+	Labels bool
 }
 
 // Workspace is the private copy a challenge works in.
@@ -37,6 +42,10 @@ type Workspace interface {
 	Builds(ctx context.Context, arrangement Arrangement) (built, known bool, err error)
 	// Detail splits the code change into parts, the largest first.
 	Detail(ctx context.Context) (*Detail, error)
+	// OldBehavior prepares the side Behavior. It returns nil if that side would
+	// say nothing new. noBuild is true when the old code does not build with the
+	// new tests; otherwise only names that no build check looks for can be missing.
+	OldBehavior(ctx context.Context, noBuild bool) (*OldBehavior, error)
 }
 
 // Examine runs the procedure: each combination only if an earlier answer needs
@@ -69,6 +78,8 @@ type examination struct {
 	statement *Statement
 	// red is true while no green run followed the last red one.
 	red bool
+	// labels are those of the last run.
+	labels []TestLabel
 }
 
 // control runs the unchanged state again if the last run was red. A failing
@@ -115,7 +126,13 @@ func (e *examination) run(change Change, detail bool) error {
 	if err := e.previousTests(change); err != nil {
 		return err
 	}
-	if !detail && !change.Mixed && cells.OldNew.Outcome != NoBuild || e.ctx.Err() != nil {
+	if !change.NoCodeLines && (cells.OldNew.Outcome == NoBuild || cells.OldNew.Outcome == Red) && e.ctx.Err() == nil {
+		if err := e.oldBehavior(cells.OldNew.Outcome == NoBuild); err != nil {
+			return err
+		}
+	}
+	split := change.Mixed || cells.OldNew.Outcome == NoBuild && !e.statement.OldBehavior.decides()
+	if !detail && !split || e.ctx.Err() != nil {
 		return nil
 	}
 	parts, err := e.workspace.Detail(e.ctx)
@@ -240,6 +257,7 @@ func (e *examination) test(cell *Cell, arrangement Arrangement) (Outcome, error)
 	}
 	cell.Runs++
 	cell.Millis += run.Duration.Milliseconds()
+	e.labels = run.Tests
 	e.red = run.Outcome == Red || e.red && run.Outcome != Green
 	return run.Outcome, nil
 }

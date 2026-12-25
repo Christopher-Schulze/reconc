@@ -139,10 +139,13 @@ func renderChallenge(stdout io.Writer, report challengerun.Report) {
 	}
 	fmt.Fprintf(stdout, "%s   %s\n", name, challengeHeadline(report))
 	notes := challengeNotes(report)
-	if report.Detail == nil {
-		renderChallengeCells(stdout, report)
-	} else {
+	switch behavior := confirmedOldBehavior(report); {
+	case report.Detail != nil:
 		renderChallengeParts(stdout, report.Detail, maxChallengeLines-1-len(notes))
+	case behavior != nil:
+		renderOldBehavior(stdout, behavior)
+	default:
+		renderChallengeCells(stdout, report)
 	}
 	for _, note := range notes {
 		fmt.Fprintln(stdout, note)
@@ -157,6 +160,14 @@ func challengeHeadline(report challengerun.Report) string {
 	if text := challengePartStatements[report.Result]; text != "" && report.Cells.OldNew.Outcome != challenge.Green {
 		statement = text
 	}
+	if behavior := confirmedOldBehavior(report); behavior != nil {
+		switch report.Result {
+		case challenge.Supported:
+			statement = "the tests fail with the old behavior behind the new names"
+		case challenge.Unnoticed:
+			statement = "the tests also pass with the old behavior behind the new names"
+		}
+	}
 	if detail := report.Detail; detail != nil {
 		size := fmt.Sprintf("checked %d of %d changed code lines", detail.CheckedLines, detail.CodeLines)
 		if report.Result == challenge.Supported && 2*detail.CheckedLines < detail.CodeLines {
@@ -168,6 +179,64 @@ func challengeHeadline(report challengerun.Report) string {
 		return fmt.Sprintf("%s (%s, %s)", statement, countOf(report.ChangedLines, "line"), countOf(files, "file"))
 	}
 	return statement
+}
+
+// confirmedOldBehavior returns the old behavior with new names if it decided.
+func confirmedOldBehavior(report challengerun.Report) *challenge.OldBehavior {
+	if behavior := report.OldBehavior; behavior != nil && behavior.State == challenge.BehaviorConfirmed {
+		return behavior
+	}
+	return nil
+}
+
+// renderOldBehavior names the functions or tests that the answer is about.
+func renderOldBehavior(stdout io.Writer, behavior *challenge.OldBehavior) {
+	named := map[challenge.Shows][]string{}
+	for _, test := range behavior.Tests {
+		named[test.Shows] = append(named[test.Shows], test.Name)
+	}
+	if behavior.NewTests.Outcome == challenge.Red {
+		if tests := named[challenge.ShowsNew]; len(tests) > 0 {
+			fmt.Fprintf(stdout, "  %-22s %s\n", "show the new behavior", boundedNames(tests))
+		}
+		if tests := named[challenge.ShowsOld]; len(tests) > 0 {
+			fmt.Fprintf(stdout, "  %-22s %s\n", "guard the old one", boundedNames(tests))
+		}
+	} else {
+		functions := make([]string, 0, len(behavior.Restored)+len(behavior.Emptied))
+		for _, function := range append(append([]challenge.Function{}, behavior.Emptied...), behavior.Restored...) {
+			functions = append(functions, function.Name)
+		}
+		fmt.Fprintf(stdout, "  %-22s %s\n", "no test notices", boundedNames(functions))
+	}
+	outside := behavior.Outside
+	if outside == nil {
+		return
+	}
+	noticed, open := 0, 0
+	for _, part := range outside.Parts {
+		switch part.State {
+		case challenge.Noticed:
+			noticed += part.Lines
+		case challenge.PartUnnoticed, challenge.PartNotLoaded:
+		default:
+			open += part.Lines
+		}
+	}
+	if noticed > 0 {
+		fmt.Fprintf(stdout, "  %-22s %s outside of functions\n", "tests notice", countOf(noticed, "line"))
+	}
+	if open > 0 {
+		fmt.Fprintf(stdout, "  %-22s %s outside of functions\n", "not taken back", countOf(open, "line"))
+	}
+}
+
+var challengeBehaviorNotes = map[challenge.BehaviorState]string{
+	challenge.BehaviorNoBuild:      "it does not build",
+	challenge.BehaviorOldTestsFail: "old tests fail on it",
+	challenge.BehaviorUnconfirmed:  "no old test could confirm it",
+	challenge.BehaviorNotSettled:   "a run was unstable or did not end in time",
+	challenge.BehaviorUnsupported:  "this works for Go, Python, and projects with the typescript package",
 }
 
 func renderChallengeCells(stdout io.Writer, report challengerun.Report) {
@@ -239,7 +308,10 @@ func challengeNotes(report challengerun.Report) []string {
 	if report.Cells.NewOld.Outcome == challenge.Red && report.Cells.OldOld.Outcome != challenge.Green && report.Cells.OldOld.Outcome != challenge.Red {
 		notes = append(notes, "The previous tests fail on your code; the runs did not settle whether they passed before.")
 	}
-	if report.Unclassified && report.Result != challenge.Inconclusive {
+	if behavior := report.OldBehavior; behavior != nil && challengeBehaviorNotes[behavior.State] != "" {
+		notes = append(notes, "The old behavior behind the new names gave no answer: "+challengeBehaviorNotes[behavior.State]+".")
+	}
+	if report.Unclassified && report.Result != challenge.Inconclusive && confirmedOldBehavior(report) == nil {
 		notes = append(notes, "No build check is known here, so a failure may be a build failure; name one with --build.")
 	}
 	if len(report.Files.Support) > 0 {

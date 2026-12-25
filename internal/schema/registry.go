@@ -347,7 +347,7 @@ func validateContractShape(contract Contract) error {
 		}
 	}
 	for _, alias := range contract.Aliases {
-		if !validSchemaURL(alias.URL) || alias.URL == contract.DefaultURL || !validAliasReason(alias.Reason) {
+		if !validSchemaURL(alias.URL) && !validPriorIdentity(contract, alias) || alias.URL == contract.DefaultURL || !validAliasReason(alias.Reason) {
 			return fmt.Errorf("compatibility alias is invalid")
 		}
 	}
@@ -421,6 +421,13 @@ func validReleaseTag(value string) bool {
 		}
 	}
 	return true
+}
+
+// validPriorIdentity accepts the content identity that an earlier publication of
+// the same contract had.
+func validPriorIdentity(contract Contract, alias Alias) bool {
+	digest, found := strings.CutPrefix(alias.URL, "urn:reconc:schema:"+string(contract.Artifact)+":v"+contract.SchemaVersion+":sha256:")
+	return found && alias.Reason == AliasPriorPublication && validRegistryDigest(digest)
 }
 
 func validSchemaURL(value string) bool {
@@ -500,7 +507,7 @@ func contracts() []Contract {
 		contract(ActionEvidence, "1", []string{"1"}, "schemas/v1/action-evidence.schema.json", "action-evidence.schema.json", ActionEvidenceURL, PreviousSchemaTag, "19a5687a3032cce72a0db66e14dc739e811ed80ba6b1f583c59d4a742582c558", StateCurrent),
 		contract(ActionLedger, "1", []string{"1"}, "schemas/v1/action-ledger.schema.json", "action-ledger-v1.schema.json", DefaultBaseURL+"/action-ledger.schema.json", PreviousSchemaTag, "c8d85f2bdc82c51de468cbe7a62cce5251c2e724ec4dd29dd3c9d1535614c1cb", StateLegacy),
 		contract(ActionLedger, "2", []string{"1"}, "schemas/v2/action-ledger.schema.json", "action-ledger.schema.json", ActionLedgerURL, PreviousSchemaTag, "02a2e2c5ac76d77709ab3f33f600a99a0119288dfbb8a4166ffacf0aeed916a8", StateCurrent),
-		contract(ChallengeReceipt, "1", nil, "schemas/v1/challenge-receipt.schema.json", "challenge-receipt.schema.json", ChallengeReceiptURL, "", "97882fbaa504336debb6413242710c7728c807e5ba8c40cad820e0b8dff0804c", StateCurrent),
+		contract(ChallengeReceipt, "1", nil, "schemas/v1/challenge-receipt.schema.json", "challenge-receipt.schema.json", ChallengeReceiptURL, "", "4b10587aa56115d55b95bed73348544ab078a7b8ab60fb8e988ccff45e23a755", StateCurrent, Alias{URL: PreviousChallengeReceiptV1URL, Reason: AliasPriorPublication}),
 		contract(CIEvidence, "1", []string{"1"}, "schemas/v1/ci-evidence.schema.json", "ci-evidence.schema.json", CIEvidenceURL, "", "71db696b4066a2def391a79845580f6e7ef9df471aaa162b642c584d36aff05d", StateCurrent),
 		contract(CIRequirement, "1", []string{"1"}, "schemas/v1/ci-requirement.schema.json", "ci-requirement.schema.json", CIRequirementURL, "", "b60ce839cf71943d8236c586f1bdbaec828453812f3a06f83b66564e5efbee1b", StateCurrent),
 		contract(CIStatement, "1", []string{"1"}, "schemas/v1/ci-statement.schema.json", "ci-statement.schema.json", CIStatementURL, "", "2206df8a59956f8b6fbb2fb6119b20d431d21a05cb4352c4bd4b342de73c6046", StateCurrent),

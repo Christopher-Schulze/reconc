@@ -28,11 +28,13 @@ func main() {
 
 func run(ctx context.Context, arguments []string) error {
 	if len(arguments) == 0 {
-		return errors.New("name a command: matrix, gates, sessions, tasks, run, label, publish")
+		return errors.New("name a command: matrix, behavior, gates, sessions, tasks, run, label, publish")
 	}
 	switch arguments[0] {
 	case "matrix":
 		return runMatrix(ctx, arguments[1:])
+	case "behavior":
+		return runBehavior(ctx, arguments[1:])
 	case "run":
 		return runStudy(ctx, arguments[1:])
 	case "label":

@@ -3644,9 +3644,38 @@ that makes every later one fail, and the answer is then `inconclusive`.
   `--build` replaces it. Without one the answer says that a failure may be a
   build failure.
 
-**Per line.** New tests often use new names, so the old code does not build with
-them. The answer then comes from parts of the change, as it does with `--detail`.
-Starting from the new code with the new tests, each added or removed file and
+**Old behavior behind new names.** New tests often use new names. The old code then
+fails because it lacks them, also with a test that asserts nothing. So the tests
+run on a third version of the code: the new one, in which every changed function
+has its old body and every added function does nothing and returns zero values.
+Signatures, types, constants, and everything else outside of functions stay new,
+and what the change removed is back for the old bodies and the old tests.
+
+- **It must be the old behavior.** The version decides only if it builds and the old
+  tests pass on it. An empty body can change what an old function answers, for
+  example a new `String` method. Then, or if no old test runs, the answer says so and
+  comes from the lines.
+- **Answer.** If the new tests fail on it twice, they show the new behavior:
+  `supported`. If they pass, no test notices the functions, which the answer names:
+  `unnoticed`. Changed lines outside of functions are then taken back one by one, and
+  the answer is `partly_unnoticed` if a test notices one of them, or if the old code
+  failed and such a line could not be checked.
+- **Single tests.** With `go test` and pytest the answer says of each changed test
+  whether it shows the new behavior or guards the old one. A guarding test is useful
+  and asks for nothing.
+- **When it runs.** For Go and type-checked TypeScript when the old code does not
+  build with the new tests. For Python and JavaScript also when it fails, because
+  nothing looks for a missing name before a test uses it.
+- **Languages.** Go is read by Reconc itself. Python is read by the interpreter of the
+  test command. TypeScript and JavaScript are read by the `typescript` package that the
+  project installed, from version 5 on, with `node`. An old Go body that does not fit
+  the new types is emptied. A new constructor in Python or JavaScript keeps its body,
+  and restored TypeScript files are not type-checked. Other languages, Rust included,
+  are answered per line.
+
+**Per line.** If the old code does not build with the new tests and its old behavior
+gives no answer, the answer comes from parts of the change, as it does with
+`--detail`. Starting from the new code with the new tests, each added or removed file and
 each run of changed lines is taken back alone, the largest first:
 
 | State | Meaning |
@@ -3658,7 +3687,7 @@ each run of changed lines is taken back alone, the largest first:
 | `unstable` | a repeated run gave another outcome |
 | `not_tried` | the budget ended first |
 
-The change is `supported` if every checked part is noticed, `partly_unnoticed` if
+From these parts the change is `supported` if every checked part is noticed, `partly_unnoticed` if
 only some are, and `unnoticed` if none is. The answer always says how many of the
 changed code lines were checked, and a `supported` with less than half of them
 says so first. `unnoticed` and `not_loaded` then speak only of what could be

@@ -15,7 +15,9 @@ import (
 
 const (
 	maxRunOutput = 1 << 20
-	killGrace    = 2 * time.Second
+	// A run that names every test prints several lines for each.
+	maxLabelOutput = 16 << 20
+	killGrace      = 2 * time.Second
 	// A combination may hang where the reported run did not. It gets several
 	// times the duration of the first run in the copy, never less than this.
 	minimumRunLimit = time.Minute
@@ -35,6 +37,10 @@ type workspace struct {
 	checksPass *bool
 	limit      time.Duration
 	lines      changeLines
+	// home is the private directory beside the copy.
+	home string
+	// labels are the changed tests that a runner can name, by file.
+	labels map[string][]string
 }
 
 func (space *workspace) place(arrangement challenge.Arrangement) error {
@@ -45,13 +51,13 @@ func (space *workspace) place(arrangement challenge.Arrangement) error {
 		if arrangement.Unreadable == challenge.AllCode || arrangement.Unreadable == path {
 			return content{version: unreadableVersion}
 		}
-		return contentOf(arrangement.Code)
+		return space.code.contentOf(arrangement.Code, path)
 	}
 	tests := func(path string) content {
 		if arrangement.OldTest == path {
 			return content{version: oldVersion}
 		}
-		return contentOf(arrangement.Tests)
+		return space.tests.contentOf(arrangement.Tests, path)
 	}
 	return errors.Join(space.code.put(code), space.tests.put(tests))
 }
@@ -60,7 +66,7 @@ func (space *workspace) Test(ctx context.Context, arrangement challenge.Arrangem
 	if err := space.place(arrangement); err != nil {
 		return challenge.Run{}, err
 	}
-	run, err := space.test(ctx)
+	run, err := space.test(ctx, arrangement.Labels && len(space.labels) > 0)
 	if err == nil && space.limit == 0 {
 		space.limit = max(minimumRunLimit, runLimitFactor*run.Duration)
 	}
@@ -71,9 +77,16 @@ func (space *workspace) Detail(context.Context) (*challenge.Detail, error) {
 	return &challenge.Detail{Parts: space.lines.parts, CodeLines: space.lines.code}, nil
 }
 
-func (space *workspace) test(ctx context.Context) (challenge.Run, error) {
-	result, err := space.execute(ctx, space.command)
+func (space *workspace) test(ctx context.Context, labels bool) (challenge.Run, error) {
+	environment, limit := space.environment, maxRunOutput
+	if labels {
+		environment, limit = labelEnvironment(environment), maxLabelOutput
+	}
+	result, err := space.executeWith(ctx, space.command, environment, limit)
 	run := challenge.Run{Duration: result.duration}
+	if err == nil && labels && !result.truncated {
+		run.Tests = space.label(result.output)
+	}
 	switch {
 	case err != nil:
 		return run, err
@@ -134,9 +147,15 @@ type execution struct {
 	duration time.Duration
 	timedOut bool
 	output   string
+	// truncated is true when the output was longer than its limit.
+	truncated bool
 }
 
 func (space *workspace) execute(ctx context.Context, text string) (execution, error) {
+	return space.executeWith(ctx, text, space.environment, maxRunOutput)
+}
+
+func (space *workspace) executeWith(ctx context.Context, text string, environment []string, limit int) (execution, error) {
 	cancel := func() {}
 	if space.limit > 0 {
 		ctx, cancel = context.WithTimeout(ctx, space.limit)
@@ -144,15 +163,15 @@ func (space *workspace) execute(ctx context.Context, text string) (execution, er
 	defer cancel()
 	command := processgroup.ShellCommand(ctx, text)
 	command.Dir = space.directory
-	command.Env = space.environment
-	output, err := boundedexec.NewBuffer(maxRunOutput)
+	command.Env = environment
+	output, err := boundedexec.NewBuffer(limit)
 	if err != nil {
 		return execution{}, err
 	}
 	command.Stdout, command.Stderr = output, output
 	started := time.Now()
 	runErr, cleanupErr := processgroup.RunOwned(ctx, command, killGrace)
-	result := execution{duration: time.Since(started), output: output.String(), timedOut: ctx.Err() != nil}
+	result := execution{duration: time.Since(started), output: output.String(), timedOut: ctx.Err() != nil, truncated: output.Truncated()}
 	if command.Process == nil {
 		if result.timedOut {
 			return result, nil

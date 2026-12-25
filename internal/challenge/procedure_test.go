@@ -17,7 +17,11 @@ type scripted struct {
 	calls   []string
 	cancel  context.CancelFunc
 	stopAt  string
+	// behavior is what OldBehavior returns.
+	behavior *OldBehavior
 }
+
+func (s *scripted) OldBehavior(context.Context, bool) (*OldBehavior, error) { return s.behavior, nil }
 
 func name(arrangement Arrangement) string {
 	switch {
@@ -30,7 +34,7 @@ func name(arrangement Arrangement) string {
 	case arrangement.OldTest != "":
 		return "old " + arrangement.OldTest
 	}
-	return [...]string{"new", "old"}[arrangement.Code] + "/" + [...]string{"new", "old"}[arrangement.Tests]
+	return [...]string{"new", "old", "behavior"}[arrangement.Code] + "/" + [...]string{"new", "old", "", "absent"}[arrangement.Tests]
 }
 
 func (s *scripted) next(key string) Run {

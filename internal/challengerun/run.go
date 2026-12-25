@@ -419,7 +419,7 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 	}
 	report.Result, report.Also, report.Reason = statement.Result, append([]challenge.Result{}, statement.Also...), statement.Reason
 	report.Cells, report.Canary, report.Unclassified = statement.Cells, statement.Canary, statement.Unclassified
-	report.Detail, report.OldTestsNotBuilding = statement.Detail, statement.OldTestsNotBuilding
+	report.Detail, report.OldTestsNotBuilding, report.OldBehavior = statement.Detail, statement.OldTestsNotBuilding, statement.OldBehavior
 	report.CompletedAt = time.Now().UTC()
 	keep, err := subject.replaces(report.Receipt, budget)
 	if err != nil {
@@ -513,7 +513,7 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, option
 	space := &workspace{
 		directory: directory, command: movedText(checkout, private.checkout, report.Command),
 		environment: copyEnvironment(os.Environ(), checkout, private.checkout, directory),
-		checks:      buildChecks(directory, report.Command, options.Build, pathsOf(subject.code)),
+		checks:      buildChecks(directory, report.Command, options.Build, pathsOf(subject.code)), home: private.home,
 	}
 	for index := range space.checks {
 		space.checks[index].command = movedText(checkout, private.checkout, space.checks[index].command)

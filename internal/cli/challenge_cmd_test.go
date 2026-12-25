@@ -151,6 +151,45 @@ func TestChallengeDetailNamesTheLines(t *testing.T) {
 	}
 }
 
+func TestChallengeNamesWhatTheOldBehaviorShowed(t *testing.T) {
+	cell := func(outcome challenge.Outcome) challenge.Cell { return challenge.Cell{Outcome: outcome, Runs: 1} }
+	part := func(state challenge.PartState) *challenge.Detail {
+		return &challenge.Detail{CodeLines: 4, Parts: []challenge.Part{{Path: "a.go", Kind: challenge.PartHunk, Start: 1, End: 4, Lines: 4, State: state}}}
+	}
+	behavior := func(outcome challenge.Outcome, outside *challenge.Detail, tests ...challenge.TestLabel) *challenge.OldBehavior {
+		return &challenge.OldBehavior{State: challenge.BehaviorConfirmed, NewTests: cell(outcome), Tests: tests, Outside: outside,
+			Emptied: []challenge.Function{{Path: "a.go", Name: "Twice"}}, Restored: []challenge.Function{{Path: "a.go", Name: "Total"}}}
+	}
+	for _, test := range []struct {
+		name     string
+		result   challenge.Result
+		behavior *challenge.OldBehavior
+		want     []string
+		wantNot  string
+	}{
+		{"supported", challenge.Supported, behavior(challenge.Red, part(challenge.NotTried), challenge.TestLabel{Name: "TestTwice", Shows: challenge.ShowsNew}, challenge.TestLabel{Name: "TestZero", Shows: challenge.ShowsOld}),
+			[]string{"supported   the tests fail with the old behavior behind the new names", "show the new behavior  TestTwice\n", "guard the old one      TestZero\n", "not taken back         4 lines outside of functions"}, "no test notices"},
+		{"unnoticed", challenge.Unnoticed, behavior(challenge.Green, nil, challenge.TestLabel{Name: "TestTwice", Shows: challenge.ShowsOld}),
+			[]string{"the tests also pass with the old behavior behind the new names", "no test notices        Twice, Total\n", "Otherwise add a test"}, "guard"},
+		{"partly", challenge.PartlyUnnoticed, behavior(challenge.Green, part(challenge.Noticed)), []string{"no test notices        Twice, Total\n", "tests notice           4 lines outside of functions"}, "not taken back"},
+		{"no answer", challenge.Supported, &challenge.OldBehavior{State: challenge.BehaviorOldTestsFail}, []string{"the tests fail without your change", "gave no answer: old tests fail on it."}, "no test notices"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+			renderChallenge(&output, challengerun.Report{Receipt: challenge.Receipt{Result: test.result, OldBehavior: test.behavior,
+				Cells: challenge.Cells{OldNew: cell(challenge.Red)}, Files: challenge.FileGroups{Code: []string{"a.go"}}, ChangedLines: 9}})
+			for _, want := range test.want {
+				if !strings.Contains(output.String(), want) {
+					t.Errorf("want %q in:\n%s", want, output.String())
+				}
+			}
+			if strings.Contains(output.String(), test.wantNot) {
+				t.Errorf("unexpected %q in:\n%s", test.wantNot, output.String())
+			}
+		})
+	}
+}
+
 // The answer must not claim more than the runs showed.
 func TestChallengeWordsOnlyWhatWasRun(t *testing.T) {
 	cell := func(outcome challenge.Outcome) challenge.Cell { return challenge.Cell{Outcome: outcome, Runs: 1} }

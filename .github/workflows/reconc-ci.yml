@@ -110,6 +110,9 @@ jobs:
 
       - name: Test
         run: |
+          typescript="$(mktemp -d)"
+          RECONC_TEST_TYPESCRIPT="$(./scripts/tests/fetch-typescript.sh "$typescript")"
+          export RECONC_TEST_TYPESCRIPT
           ./scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1
           (cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)
 

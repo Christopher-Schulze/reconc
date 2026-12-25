@@ -52,6 +52,9 @@ type Receipt struct {
 	// OldTestsNotBuilding names previous test files that do not build with the
 	// new code.
 	OldTestsNotBuilding []string `json:"old_tests_not_building,omitempty"`
+	// OldBehavior is present when the old code may have failed only because it
+	// lacks names of the new one.
+	OldBehavior *OldBehavior `json:"old_behavior,omitempty"`
 	// Interfering names paths of the real repository that changed during the
 	// runs.
 	Interfering []string  `json:"interfering,omitempty"`
@@ -174,20 +177,31 @@ func (receipt Receipt) validate() error {
 	case receipt.StartedAt.IsZero() || receipt.CompletedAt.Before(receipt.StartedAt):
 		return errors.New("challenge receipt timestamps are invalid")
 	}
-	if detail := receipt.Detail; detail != nil {
-		if len(detail.Parts) > MaxParts || detail.CheckedLines > detail.CodeLines || detail.CodeLines > receipt.ChangedLines {
-			return errors.New("challenge receipt detail is invalid")
-		}
-		for _, part := range detail.Parts {
-			if !slices.Contains([]PartState{Noticed, PartUnnoticed, PartNotLoaded, NotCheckable, PartUnstable, NotTried}, part.State) ||
-				!slices.Contains([]PartKind{PartFile, PartHunk}, part.Kind) {
-				return errors.New("challenge receipt has an unknown part")
-			}
-		}
+	if err := receipt.Detail.validate(receipt.ChangedLines); err != nil {
+		return err
+	}
+	if err := receipt.OldBehavior.validate(receipt.ChangedLines); err != nil {
+		return err
 	}
 	for _, also := range receipt.Also {
 		if also != OldTestsDoNotBuild && !slices.Contains(Results(), also) {
 			return errors.New("challenge receipt has an unknown further result")
+		}
+	}
+	return nil
+}
+
+func (detail *Detail) validate(changedLines int) error {
+	if detail == nil {
+		return nil
+	}
+	if len(detail.Parts) > MaxParts || detail.CheckedLines > detail.CodeLines || detail.CodeLines > changedLines {
+		return errors.New("challenge receipt detail is invalid")
+	}
+	for _, part := range detail.Parts {
+		if !slices.Contains([]PartState{Noticed, PartUnnoticed, PartNotLoaded, NotCheckable, PartUnstable, NotTried}, part.State) ||
+			!slices.Contains([]PartKind{PartFile, PartHunk}, part.Kind) {
+			return errors.New("challenge receipt has an unknown part")
 		}
 	}
 	return nil

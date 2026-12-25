@@ -87,10 +87,11 @@ new tests, and the new code with the old tests if existing tests were edited.
 --base names the old version; without it, the start of the session, the last
 commit, the upstream branch or the parent commit is used. --build names a
 command that fails if a combination does not compile. --detail takes the change
-back part by part and names the lines no test notices; that happens by itself if
-the old code does not build with the new tests. An unchanged question is
-answered from its receipt; --refresh runs again. The project's tests run with
-their normal rights and effects.
+back part by part and names the lines no test notices. If the old code can fail
+only because it lacks new names, the tests also run on the new code with its old
+behavior (Go, Python, TypeScript, JavaScript); without an answer there, the parts
+decide. An unchanged question is answered from its receipt; --refresh runs again.
+The project's tests run with their normal rights and effects.
 Exit codes: 0 = no finding, 1 = error, 2 = the tests do not notice the change,
 never load it, or pass only because they were edited.`,
 	"scan": `Reads the local logs of Claude Code and Codex, read-only and without a network

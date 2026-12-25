@@ -31,19 +31,37 @@ const (
 	unreadableVersion
 	// partialVersion is the new content without one part.
 	partialVersion
+	// behaviorVersion is the new content with the old behavior.
+	behaviorVersion
+	absentVersion
 )
 
 // content is a version, for partialVersion with the part to take back.
 type content struct {
 	version version
 	part    challenge.Part
+	// round tells one attempt at the old behavior from the next.
+	round int
 }
 
-func contentOf(side challenge.Side) content {
-	if side == challenge.Old {
+func (versions *versions) contentOf(side challenge.Side, path string) content {
+	switch side {
+	case challenge.Old:
 		return content{version: oldVersion}
+	case challenge.Absent:
+		return content{version: absentVersion}
+	case challenge.Behavior:
+		if versions.behavior[path] != nil {
+			return content{version: behaviorVersion, round: versions.round}
+		}
 	}
 	return content{}
+}
+
+// reshape sets the texts of the files that have the old behavior.
+func (versions *versions) reshape(files map[string][]byte) {
+	versions.behavior = files
+	versions.round++
 }
 
 // versions holds the old and the new content of one half of the change and puts
@@ -58,6 +76,10 @@ type versions struct {
 	paths []string
 	// present is what each file holds now.
 	present map[string]content
+	// behavior holds the texts of the last attempt at the old behavior, round
+	// counts the attempts.
+	behavior map[string][]byte
+	round    int
 	// lastStamp keeps modification times rising by whole seconds, starting after
 	// the newest file of the change. Python takes compiled code for current if
 	// second and size are equal.
@@ -295,10 +317,18 @@ func (versions *versions) write(path string, wanted content) error {
 	if wanted.version == partialVersion && wanted.part.Kind == challenge.PartFile {
 		wanted = content{version: oldVersion}
 	}
-	if versions.missing(wanted.name(), path) {
+	if wanted.version == absentVersion {
 		return nil
 	}
-	source := versions.stored(wanted.name(), path)
+	mode := wanted.name()
+	if wanted.version == behaviorVersion && versions.missing(mode, path) {
+		// The old behavior brings declarations of a removed file back.
+		mode = "old"
+	}
+	if versions.missing(mode, path) {
+		return nil
+	}
+	source := versions.stored(mode, path)
 	if link := linkAbove(versions.root, path); link != "" {
 		return fmt.Errorf("%w: a test replaced %s by a symbolic link", errCopyUnavailable, link)
 	}
@@ -314,7 +344,9 @@ func (versions *versions) write(path string, wanted content) error {
 	if err != nil {
 		return err
 	}
-	if wanted.version == partialVersion {
+	if wanted.version == behaviorVersion {
+		body = versions.behavior[path]
+	} else if wanted.version == partialVersion {
 		if body, err = versions.without(wanted.part); err != nil {
 			return err
 		}

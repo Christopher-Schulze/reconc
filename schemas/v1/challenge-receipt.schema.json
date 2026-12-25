@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:c3d45449acaeaa184201ddad21d91d11c4bdd3622d74d54dcb6eb38904f59a07",
+  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:7a61fa417c387815b4b6059fb15d0c860273130c4f2144a7e1667f8ff73f9648",
   "title": "Reconc challenge receipt v1",
   "type": "object",
   "additionalProperties": false,
@@ -53,14 +53,34 @@
       }
     },
     "changed_lines": { "type": "integer", "minimum": 0 },
-    "detail": {
+    "detail": { "$ref": "#/$defs/detail" },
+    "old_behavior": {
+      "description": "The new code in which every changed function has its old body and every added one does nothing. It decides only if its state is confirmed.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["parts", "code_lines", "checked_lines"],
+      "required": ["state", "old_tests", "new_tests", "restored", "emptied"],
       "properties": {
-        "parts": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/part" } },
-        "code_lines": { "type": "integer", "minimum": 0 },
-        "checked_lines": { "type": "integer", "minimum": 0 }
+        "state": { "enum": ["confirmed", "unsupported", "no_build", "old_tests_fail", "unconfirmed", "not_settled"] },
+        "old_tests": { "$ref": "#/$defs/cell" },
+        "without_changed_tests": { "type": "boolean" },
+        "new_tests": { "$ref": "#/$defs/cell" },
+        "restored": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/function" } },
+        "emptied": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/function" } },
+        "tests": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "name", "shows"],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "name": { "type": "string", "minLength": 1 },
+              "shows": { "enum": ["new_behavior", "old_behavior"] }
+            }
+          }
+        },
+        "outside": { "$ref": "#/$defs/detail" }
       }
     },
     "old_tests_not_building": { "type": "array", "items": { "type": "string", "minLength": 1 } },
@@ -79,6 +99,25 @@
         "outcome": { "enum": ["not_run", "green", "red", "no_build", "timeout", "unstable", "no_tests"] },
         "runs": { "type": "integer", "minimum": 0 },
         "ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "code_lines", "checked_lines"],
+      "properties": {
+        "parts": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/part" } },
+        "code_lines": { "type": "integer", "minimum": 0 },
+        "checked_lines": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "function": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "name"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 }
       }
     },
     "part": {

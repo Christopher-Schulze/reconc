@@ -30,6 +30,9 @@ copies and raw answers, and can be deleted afterwards.
 
 # RQ4: the change matrix on commits of public repositories.
 /tmp/study matrix --work WORK --reconc /tmp/reconc --output DATA/matrix.jsonl
+
+# The old behavior behind the new names, on the solutions of all tasks.
+/tmp/study behavior --work WORK --reconc /tmp/reconc
 ```
 
 `matrix` stops after `--hours` and continues when it is started again.

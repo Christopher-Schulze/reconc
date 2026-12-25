@@ -122,6 +122,9 @@ func TestPublishedSchemaPropertiesMatchEmittedGoTypes(t *testing.T) {
 	assertPropertiesMatch(t, schemaRootProperties(t, receipt), challenge.Receipt{})
 	assertPropertiesMatch(t, schemaDefinition(t, receipt, "cell"), challenge.Cell{})
 	assertPropertiesMatch(t, schemaDefinition(t, receipt, "part"), challenge.Part{})
+	assertPropertiesMatch(t, schemaDefinition(t, receipt, "detail"), challenge.Detail{})
+	assertPropertiesMatch(t, schemaDefinition(t, receipt, "function"), challenge.Function{})
+	assertPropertiesMatch(t, schemaRootProperties(t, receipt)["old_behavior"].(map[string]any)["properties"].(map[string]any), challenge.OldBehavior{})
 
 	assertPropertiesMatch(t, schemaRootProperties(t, report), runtime.CheckReport{})
 	assertPropertiesMatch(t, schemaDefinition(t, report, "commandResult"), runtime.CommandResult{})

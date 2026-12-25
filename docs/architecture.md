@@ -260,7 +260,7 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 | `action-evidence` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/action-evidence.schema.json> | `schemas/v1/action-evidence.schema.json` |
 | `action-ledger` | `v1` | 1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/action-ledger.schema.json> | `schemas/v1/action-ledger.schema.json` |
 | `action-ledger` | `v2` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v2/action-ledger.schema.json> | `schemas/v2/action-ledger.schema.json` |
-| `challenge-receipt` | `v1` | - | `current` | <urn:reconc:schema:challenge-receipt:v1:sha256:c3d45449acaeaa184201ddad21d91d11c4bdd3622d74d54dcb6eb38904f59a07> | `schemas/v1/challenge-receipt.schema.json` |
+| `challenge-receipt` | `v1` | - | `current` | <urn:reconc:schema:challenge-receipt:v1:sha256:7a61fa417c387815b4b6059fb15d0c860273130c4f2144a7e1667f8ff73f9648> | `schemas/v1/challenge-receipt.schema.json` |
 | `ci-evidence` | `v1` | 1 | `current` | <urn:reconc:schema:ci-evidence:v1:sha256:fbad8b6936a64d2839151cbe44d6fbadacaf3dadf51bac9d686f09ec911a85b3> | `schemas/v1/ci-evidence.schema.json` |
 | `ci-requirement` | `v1` | 1 | `current` | <urn:reconc:schema:ci-requirement:v1:sha256:9331a35a551a2bc4ab76758c173f57e6fffbb67368d5edb1c7e106c0ae2edfa8> | `schemas/v1/ci-requirement.schema.json` |
 | `ci-statement` | `v1` | 1 | `current` | <urn:reconc:schema:ci-statement:v1:sha256:0bafe23b80bb194315766f0a9612f780a6b31e24c1b9b0a0d58e18e568ded7d9> | `schemas/v1/ci-statement.schema.json` |

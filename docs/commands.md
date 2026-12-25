@@ -1188,9 +1188,11 @@ passing run of the rule's command on the present content.
 
 `--rule` is needed only when several test rules cover the change. `--budget`
 limits the total time, five minutes by default. `--build` names a command that
-fails when a combination does not compile. `--detail` takes the change back part
-by part and names the lines no test notices; this happens by itself when the old
-code does not build with the new tests. The receipt answers a repeated
+fails when a combination does not compile. When the old code may fail only because
+it lacks new names, the tests also run on the new code with its old behavior, for
+Go, Python, TypeScript, and JavaScript. `--detail` takes the change back part by
+part and names the lines no test notices; this happens by itself when the old code
+does not build with the new tests and its old behavior gives no answer. The receipt answers a repeated
 question until the base, the covered content, the rule, or the command changes;
 `--refresh` runs again. `--json` prints the receipt. See
 [Challenge a green result](documentation.md#challenge-a-green-result).

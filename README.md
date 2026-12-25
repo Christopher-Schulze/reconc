@@ -185,7 +185,8 @@ reconc challenge
 
 [`challenge`](docs/documentation.md#challenge-a-green-result) runs the tests of your
 change against the code before it, in a private copy. If they pass there too,
-they do not show that the change works.
+they do not show that the change works. A test cannot hide behind new function names:
+in Go, Python, and TypeScript the new names get the old behavior first.
 
 ## Supported Agent Runtimes
 

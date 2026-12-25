@@ -237,8 +237,10 @@ type receipt struct {
 	Canary       string             `json:"canary"`
 	ChangedLines int                `json:"changed_lines"`
 	Detail       *challenge.Detail  `json:"detail"`
-	StartedAt    time.Time          `json:"started_at"`
-	CompletedAt  time.Time          `json:"completed_at"`
+	// OldBehavior is the new code with the old behavior, if it was needed.
+	OldBehavior *challenge.OldBehavior `json:"old_behavior,omitempty"`
+	StartedAt   time.Time              `json:"started_at"`
+	CompletedAt time.Time              `json:"completed_at"`
 }
 
 // record runs the test once through Reconc, so the challenge has a pass to

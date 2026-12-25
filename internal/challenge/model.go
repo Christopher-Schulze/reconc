@@ -12,6 +12,11 @@ type Side uint8
 const (
 	New Side = iota
 	Old
+	// Behavior is the new code with the behavior of the old one: every name of
+	// the new code is there, but no change of a function works. Only code has it.
+	Behavior
+	// Absent leaves the changed files out. Only tests have it.
+	Absent
 )
 
 // Outcome is what one combination showed.
@@ -136,6 +141,9 @@ type Statement struct {
 	// OldTestsNotBuilding names previous test files that do not build with the
 	// new code.
 	OldTestsNotBuilding []string
+	// OldBehavior is set when the old code may have failed only because it lacks
+	// names of the new one.
+	OldBehavior *OldBehavior
 }
 
 // decide applies the result table to the cells.
@@ -150,8 +158,16 @@ func decide(change Change, statement Statement) Statement {
 	unnoticed := cells.OldNew.Outcome == Green
 	noticed := cells.OldNew.Outcome == Red
 	partly := false
-	if statement.Detail != nil && !unnoticed {
-		result, checked := statement.Detail.result(cells.OldNew.Outcome)
+	whole := cells.OldNew.Outcome
+	if behavior := statement.OldBehavior; behavior.decides() {
+		noticed, partly = behavior.noticed(whole)
+		unnoticed = !noticed && !partly
+		if noticed {
+			whole = Red
+		}
+	}
+	if statement.Detail != nil && !unnoticed && !(partly && statement.OldBehavior.decides()) {
+		result, checked := statement.Detail.result(whole)
 		partly = checked && result == PartlyUnnoticed
 		noticed = checked && result == Supported || !checked && noticed
 		unnoticed = checked && (result == Unnoticed || result == NotLoaded)
