@@ -32,8 +32,8 @@ recorded. Use `reconc check .` without flags for all violations of the real
 changes.
 Run a required command after your last edit, because a later change ends its
 proof. Hooks record a normal run, but `| tail` or `|| true` hides its result.
-Codex, Devin CLI, and Kimi Code CLI report no exit status to hooks: use
-`reconc exec . --shell -- '<command>'` there.
+Under Codex, Devin CLI, DeepSeek Harness, and ZCode a normal run does not count:
+use `reconc exec . --shell -- '<command>'` there.
 Use `reconc agent-intro --list-sections` followed by
 `reconc agent-intro --section <section-id>` for verified detail. Use
 `reconc hook status . --json` before claiming host enforcement.
@@ -441,8 +441,9 @@ weaker host lifecycle respectively.
   scaffold sync never select it. The 16 native routes discover an explicit
   Reconc repository from their working directory and otherwise no-op. Kimi
   blocks PreToolUse, prompt submission, and Stop only on exit code 2; crashes,
-  timeouts, and every other non-zero exit are host-fail-open. Post-tool output
-  has no authoritative exit status. Static configuration is not live proof.
+  timeouts, and every other non-zero exit are host-fail-open. `PostToolUse`
+  reports a command that exited zero, `PostToolUseFailure` every other one.
+  Static configuration is not live proof.
 - **Generic / other agents (Aider, ...)**: invoke the CLI
   directly, or add a repository-owned declarative runtime manifest under
   `.reconc/runtimes/<name>.json`. A host adapter calls `reconc hook bridge

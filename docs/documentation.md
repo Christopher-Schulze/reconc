@@ -5876,8 +5876,10 @@ validates snake_case payload identity, session, current working directory,
 tool input, and error shape before entering the shared runtime. Kimi accepts
 exit code 2 as the blocking result for `PreToolUse`, `UserPromptSubmit`, and
 `Stop`; exit zero allows, while every other non-zero exit, crash, and timeout
-is host-fail-open. Post-tool text has no authoritative exit status and never
-becomes positive command-success evidence by inference. Kimi is not installed
+is host-fail-open. Kimi sends `PostToolUse` only for a command that exited zero
+and `PostToolUseFailure` for every other one, so the event itself is the outcome.
+A command that moved to the background names its task in the text and has no
+result. Kimi is not installed
 or launched by Reconc tests; isolated temporary `KIMI_CODE_HOME` fixtures prove
 generation, merge, drift refusal, dispatch, and removal.
 

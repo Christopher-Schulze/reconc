@@ -31,8 +31,8 @@ reconc done .
 **Edit first, test last.** Run the required command after your last edit: a later
 change of a file that the rule names ends the proof. Hooks record a normal run,
 but `| tail` or `|| true` hides its result, and a hidden result proves nothing.
-Codex, Devin CLI, and Kimi Code CLI report no exit status to hooks: there, and
-without hooks, run `reconc exec . --shell -- '<command>'`.
+Under Codex, Devin CLI, DeepSeek Harness, and ZCode a normal run does not count:
+there, and without hooks, run `reconc exec . --shell -- '<command>'`.
 
 `authorization` names who may decide and never grants permission. Running the
 project's own tests belongs to the change you were asked for. Ask before a

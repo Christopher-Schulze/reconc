@@ -194,7 +194,7 @@ func TestAgentGuidanceCoversRegisteredPlatformsAndPortableProof(t *testing.T) {
 		if !strings.Contains(guidance, "reconc proof .") {
 			t.Errorf("%s omits the portable proof command", path)
 		}
-		for _, lesson := range []string{"after your last edit", "`| tail`", "Codex, Devin CLI, and Kimi Code CLI report no", "reconc exec . --shell -- '<command>'"} {
+		for _, lesson := range []string{"after your last edit", "`| tail`", "Under Codex, Devin CLI, DeepSeek Harness, and ZCode a normal run does not count", "reconc exec . --shell -- '<command>'"} {
 			if !strings.Contains(strings.Join(strings.Fields(guidance), " "), lesson) {
 				t.Errorf("%s does not teach how a test run becomes proof: %q", path, lesson)
 			}
@@ -299,12 +299,12 @@ func TestHostIntegrationDocumentationCoversStructuredContract(t *testing.T) {
 func TestREADMEInstallsFromPublishedReleaseAssets(t *testing.T) {
 	root := publicSurfaceRoot(t)
 	readme := readPublicSurfaceFile(t, root, "README.md")
-	status := markdownSection(t, "README.md", readme, "Status")
+	status := markdownSection(t, "README.md", readme, "Project")
 	if regexp.MustCompile(`reconc-v[0-9]+\.[0-9]+\.[0-9]+`).MatchString(status) {
-		t.Error("README status assigns a current product version to development documentation")
+		t.Error("README project section assigns a current product version to development documentation")
 	}
 	if !strings.Contains(status, "https://github.com/Christopher-Schulze/reconc/releases") {
-		t.Error("README status omits the published release inventory")
+		t.Error("README project section omits the published release inventory")
 	}
 	quickInstall := markdownSection(t, "README.md", readme, "Install\n")
 	for _, installer := range []string{"install.sh", "install.ps1"} {

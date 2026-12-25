@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/demo/reconc-demo.svg" alt="An agent changes a shipping rule, and its test passes: a line named proof joins the file and the test result. One more small edit tears the line. The agent says all tests pass, and Reconc blocks. The test then fails, the agent takes the edit back, the test passes, the line closes, and Reconc accepts." width="720">
-</p>
-
 # Reconc
 
 **Evidence-bound completion control for AI coding agents.**
@@ -10,6 +6,10 @@
 [![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/runtime-offline_by_default-111827)](#what-it-does-not-do)
+
+<p align="center">
+  <img src="assets/demo/reconc-demo.svg" alt="An agent changes a shipping rule, and its test passes: a line named proof joins the file and the test result. One more small edit tears the line. The agent says all tests pass, and Reconc blocks. The test then fails, the agent takes the edit back, the test passes, the line closes, and Reconc accepts." width="720">
+</p>
 
 An agent saying "done" is a claim. Reconc verifies that claim against the
 current repository: did the required tests pass on exactly this code, and did
@@ -70,9 +70,9 @@ blocked:
 next: Run: reconc exec . --shell -- 'go test ./...'
 ```
 
-An agent simply runs its tests as usual, and Reconc records how they ended. Codex,
-Devin CLI, and Kimi Code CLI do not report that, so their agents run the printed
-command. You can run it yourself too. After a pass on the final code:
+Most agents simply run their tests as usual, and Reconc records how they ended.
+[A few](#supported-agent-runtimes) do not report that and run the printed command
+instead. You can run it yourself too. After a pass on the final code:
 
 ```console
 $ reconc done
@@ -189,27 +189,29 @@ they do not show that the change works.
 
 ## Supported Agent Runtimes
 
-| Runtime | Blocks before a tool | Blocks at finish | Note |
-| --- | --- | --- | --- |
-| Claude Code | yes | yes | |
-| Codex | yes | yes | |
-| GitHub Copilot | yes | yes | |
-| Cursor | yes | yes, by a follow-up message | not every mode sends every event |
-| OpenCode | yes | asks the agent to continue | |
-| Devin CLI | yes | yes | |
-| Antigravity CLI | yes | yes | |
-| Kilo Code | yes | asks the agent to continue | |
-| Grok Build | yes | yes | |
-| Kimi Code CLI | yes | yes | one installation per user |
-| Oh My Pi | yes | yes | |
-| DeepSeek Harness | yes | yes | loaded by a profile patch |
-| Pi Coding Agent | yes | yes, on Pi 1.x | the project must be trusted |
-| ZCode | yes | yes | |
+| Runtime | Blocks before a tool | Blocks at finish | Counts its test runs | Note |
+| --- | --- | --- | --- | --- |
+| Claude Code | yes | yes | yes | |
+| Codex | yes | yes | no, use `reconc exec` | |
+| GitHub Copilot | yes | yes | yes | |
+| Cursor | yes | yes, by a follow-up message | yes | not every mode sends every event |
+| OpenCode | yes | asks the agent to continue | yes | |
+| Devin CLI | yes | yes | no, use `reconc exec` | |
+| Antigravity CLI | yes | yes | yes | |
+| Kilo Code | yes | asks the agent to continue | yes | |
+| Grok Build | yes | yes | yes | |
+| Kimi Code CLI | yes | yes | yes | one installation per user |
+| Oh My Pi | yes | yes | yes | |
+| DeepSeek Harness | yes | yes | no, use `reconc exec` | loaded by a profile patch |
+| Pi Coding Agent | yes | yes, on Pi 1.x | yes | the project must be trusted |
+| ZCode | yes | yes | no, use `reconc exec` | |
 
 "Asks the agent to continue" means: the agent has already stopped, and Reconc
-starts it again with the open step. Agents differ in more ways: some let an
-action pass if a hook runs into a timeout. An installed file alone proves
-nothing, so `reconc hook status` shows which events really arrived. The
+starts it again with the open step. "Counts its test runs" means: a passing run
+that the agent starts itself is a proof. The others do not reliably report how a
+command ended. Agents differ in more ways: some let an action pass if a hook runs
+into a timeout. An installed file alone proves nothing, so `reconc hook status`
+shows which events really arrived. The
 [host contract](docs/documentation.md#host-integration-truth)
 has the details, and other tools can connect through a
 [small description file](docs/documentation.md#agent-skill). The Git commit hook
@@ -266,19 +268,10 @@ More answers are in the [documentation](docs/documentation.md#faq).
 
 Reconc is dogfooded in a large private codebase of the author's startup.
 
-It existed before OpenAI Build Week and was extended during it, from commit
-[`2daa537`](https://github.com/Christopher-Schulze/reconc/commit/2daa5372b08d7f479d895b2b5419a39026eb6719)
-to [`v0.8.6`](https://github.com/Christopher-Schulze/reconc/releases/tag/reconc-v0.8.6).
-Codex with GPT-5.6 was used substantively for design, implementation, and tests,
-and Claude assisted with portions of implementation and review. Christopher
-Schulze set the direction and made the final decisions.
-
-## Status
-
-Development source has no assigned product release version. Published versions
-are listed in [Releases](https://github.com/Christopher-Schulze/reconc/releases).
-Their [build provenance and checksums](docs/documentation.md#github-and-release) can
-be verified.
+The source on `main` has no release version. Published versions are listed in
+[Releases](https://github.com/Christopher-Schulze/reconc/releases), and their
+[build provenance and checksums](docs/documentation.md#github-and-release) can be
+verified.
 
 ## License
 

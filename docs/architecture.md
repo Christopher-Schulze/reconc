@@ -1234,8 +1234,9 @@ envelope, repository-contained `cwd`, session identity, tool input, and error
 shape. Kimi's control contract is exit code 2 on `PreToolUse`,
 `UserPromptSubmit`, and `Stop`; host crashes, all other non-zero exits, and
 timeouts remain fail-open and cannot be upgraded into an enforcement claim.
-Kimi post-tool output has no authoritative exit status, so it is
-non-evidentiary for command success.
+Kimi's `PostToolUse` reports a command that exited zero and `PostToolUseFailure`
+every other one, so the event decides the outcome, not the text. A command that
+moved to the background has no outcome.
 
 ZCode generation is registry-driven into `.zcode/config.json`. The nested
 merger preserves foreign settings, events, and commands while owning the exact

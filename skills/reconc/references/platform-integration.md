@@ -84,7 +84,9 @@ Kimi Code hook installation is always explicit and global:
 merges only Reconc's marker block and preserves unrelated TOML. Global
 invocations silently no-op outside repositories with explicit Reconc
 configuration. Kimi fails open on hook crashes, timeouts, and non-zero exits
-other than 2, and its post-tool payload has no authoritative exit status.
+other than 2. Its `PostToolUse` reports a command that exited zero and
+`PostToolUseFailure` every other one; a command moved to the background has no
+result.
 Never claim live enforcement from static configuration or contract tests;
 require exact `hook status` liveness.
 
