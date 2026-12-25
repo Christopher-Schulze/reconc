@@ -6123,8 +6123,11 @@ permission denials use the native `hookSpecificOutput.decision` object, and
 Stop continuation uses `decision: "block"`; malformed fail-closed requests use
 the native exit-code-2 shortcut. A `PreToolUse` hook that fails or times out
 refuses the tool; observation errors and every other host timeout are
-fail-open. Stop can request at most three consecutive continuations. ZCode has
-no native SessionEnd or post-compaction event, and Reconc reports both as
+fail-open. ZCode documents no exit status in `tool_response`. A finished command
+without one has no result: it proves nothing, it counts as no failure, and it
+leaves an earlier proof valid, so use `reconc exec` for required commands. An exit
+status that ZCode does send is taken. Stop can request at most three consecutive
+continuations. ZCode has no native SessionEnd or post-compaction event, and Reconc reports both as
 unsupported rather than inventing compatibility routes.
 
 OpenCode and Kilo shell success is accepted only from an integer

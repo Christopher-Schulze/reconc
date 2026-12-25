@@ -579,6 +579,13 @@ func runPostToolUseCompleteStrictParsed(root string, payload *HookPayload) Resul
 	if !payload.IsCommandTool() {
 		return runPostToolUseCompleteParsed(root, payload)
 	}
+	if zcodeResultUnknown(payload) {
+		_, result := observePassiveEvent(root, payload)
+		if result.Stderr == "" {
+			result.Stderr = "reconc: ZCode shell completion has no exit status; use reconc exec for command-success evidence"
+		}
+		return result
+	}
 	success, diagnostic := strictCommandOutcome(payload)
 	if success {
 		return runPostToolUseParsed(root, payload)

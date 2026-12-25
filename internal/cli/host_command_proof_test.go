@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,6 +102,45 @@ func TestTheREADMESaysWhichAgentsProveTheirTestRun(t *testing.T) {
 				t.Errorf("README says %q, the program says %q", got, want)
 			}
 		})
+	}
+}
+
+// ZCode documents no exit status. A run without one is neither a success nor a
+// failure, so it must not cancel a proof that exists.
+func TestAZCodeRunWithoutAnExitStatusHasNoResult(t *testing.T) {
+	repo := newTask499ScenarioRepo(t, "rules:\n  - id: tests\n    kind: require_command_success\n    mode: block\n    when_paths: [\"**\"]\n    commands: [\"sh test.sh\"]\n    message: test\n", nil)
+	for _, step := range []struct {
+		name, response string
+		hint           bool
+		want           []string
+	}{
+		{"no status", `{"stdout":"ok"}`, true, nil},
+		{"zero", `{"exitCode":0}`, false, []string{"success"}},
+		{"no status after a proof", `{"stdout":"ok"}`, true, []string{"success"}},
+		{"reported error", `{"error":"killed"}`, false, []string{"success", "failure"}},
+		{"nonzero", `{"exitCode":3}`, false, []string{"success", "failure", "failure"}},
+	} {
+		body, err := json.Marshal(map[string]any{
+			"hook_event_name": "PostToolUse", "session_id": "s", "cwd": repo, "tool_name": "Bash", "tool_use_id": step.name,
+			"tool_input": map[string]any{"command": "sh test.sh"}, "tool_response": json.RawMessage(step.response),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, diagnostic, code := runWithStdin(t, string(body), "hook", "runtime", "zcode-post-tool-use", repo); code != 0 || strings.Contains(diagnostic, "use reconc exec") != step.hint {
+			t.Fatalf("%s: %d %q", step.name, code, diagnostic)
+		}
+		state, err := agentsession.LoadSessionState(repo, "s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var outcomes []string
+		for _, result := range state.CommandResults {
+			outcomes = append(outcomes, result.Outcome)
+		}
+		if !slices.Equal(outcomes, step.want) {
+			t.Fatalf("%s: outcomes %v, want %v", step.name, outcomes, step.want)
+		}
 	}
 }
 

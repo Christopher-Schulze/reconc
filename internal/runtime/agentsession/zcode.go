@@ -155,6 +155,13 @@ func validateZCodeEventPayload(event string, raw zcodePayload) error {
 	return nil
 }
 
+// zcodeResultUnknown reports a finished command without an exit status. ZCode
+// documents none for PostToolUse, so its absence is neither success nor failure.
+func zcodeResultUnknown(payload *HookPayload) bool {
+	_, hasExit, _ := strictExitCode(payload.ToolResponse)
+	return payload.Raw["reconc_runtime"] == "zcode" && !hasExit && !toolResponseFailed(payload)
+}
+
 func zcodeToolEvent(event string) bool {
 	switch event {
 	case "zcode-pre-tool-use", "zcode-post-tool-use", "zcode-post-tool-use-failure":
