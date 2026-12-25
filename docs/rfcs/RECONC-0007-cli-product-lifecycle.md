@@ -412,4 +412,4 @@ The frozen contract requires:
 4. Current docs, help, completions, man page, schemas, release inventory, and
    SBOM match the runtime.
 5. A single release candidate passes full local gates, protected CI, CodeQL,
-   installer tests, and multi-repository dogfooding.
+   installer tests, and use in several repositories.

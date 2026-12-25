@@ -27,6 +27,8 @@
 *.key
 *.p12
 *.pfx
+# The key that signs releases never leaves the machine of the maintainer.
+/config/release-signing.key
 
 # Coverage
 coverage.out

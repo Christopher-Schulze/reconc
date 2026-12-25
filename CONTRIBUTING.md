@@ -34,7 +34,7 @@ make build
 
 Do not bootstrap Reconc, install generated hooks, or run repository-targeted
 Reconc commands against this source repository. `make self-host` creates and
-uses isolated temporary repositories for product dogfooding.
+uses isolated temporary repositories to test the product as a user runs it.
 
 ## Make A Change
 

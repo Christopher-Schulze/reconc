@@ -322,6 +322,21 @@ func TestREADMEInstallsFromPublishedReleaseAssets(t *testing.T) {
 	}
 }
 
+// The key that signs releases lies in the checkout of the maintainer.
+func TestGitNeverTakesTheReleaseSigningKey(t *testing.T) {
+	root := publicSurfaceRoot(t)
+	const key = "config/release-signing.key"
+	if !strings.Contains(readPublicSurfaceFile(t, root, "scripts/release/sign-release.sh"), "$root/"+key) {
+		t.Fatalf("sign-release.sh does not read %s", key)
+	}
+	if output, err := exec.Command("git", "-C", root, "check-ignore", "--no-index", key).CombinedOutput(); err != nil {
+		t.Errorf("Git does not ignore %s: %v %s", key, err, output)
+	}
+	if output, err := exec.Command("git", "-C", root, "ls-files", "--", "config", "*.key").CombinedOutput(); err != nil || len(output) != 0 {
+		t.Errorf("Git tracks a file beside the signing key: %s %v", output, err)
+	}
+}
+
 func TestPublicBrandImageHasExactDimensionsAndBoundedSize(t *testing.T) {
 	root := publicSurfaceRoot(t)
 	assertPNGAsset(t, filepath.Join(root, "assets/reconc.png"), 1774, 887, 1_000_000)

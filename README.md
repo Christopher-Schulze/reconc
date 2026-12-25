@@ -266,8 +266,6 @@ More answers are in the [documentation](docs/documentation.md#faq).
 - [Contributing](CONTRIBUTING.md), [security reports](SECURITY.md),
   [issues](https://github.com/Christopher-Schulze/reconc/issues/new/choose)
 
-Reconc is dogfooded in a large private codebase of the author's startup.
-
 Development source has no assigned product release version. Published versions
 are listed in [Releases](https://github.com/Christopher-Schulze/reconc/releases),
 [signed and rebuilt independently](docs/documentation.md#github-and-release).

@@ -14,7 +14,7 @@ fail() {
 tag="$1"
 [[ "$tag" =~ ^reconc-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "not a stable release tag: $tag"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-key="${RECONC_RELEASE_SIGNING_KEY:-$HOME/Library/Application Support/Reconc/release-signing-key}"
+key="${RECONC_RELEASE_SIGNING_KEY:-$root/config/release-signing.key}"
 [ -f "$key" ] || fail "no signing key at $key"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/reconc-sign.XXXXXX")"

@@ -1874,14 +1874,6 @@ suite, native installer suite, or live HTTPS installer check runs on Windows
 in these workflows. Their test definitions and Windows release artifacts remain
 available; extended Windows test and repair loops are outside routine work.
 
-### Is the private production repository public?
-
-No. Reconc is dogfooded in a large private codebase for an agentic enterprise
-platform being built for the author's startup. Public claims use only generic
-behaviour and sanitized aggregate evidence. This standalone repository does not
-claim byte-identical parity or disclose private source, architecture, prompts,
-or task details.
-
 ## Troubleshooting
 
 Start with read-only diagnostics:
@@ -7414,10 +7406,10 @@ Release:
 - Create the protected `reconc-vX.Y.Z` tag and sign it on the machine that holds
   the key: `signature=$(scripts/release/sign-release.sh reconc-vX.Y.Z)`. The script
   builds the release of the tag in a temporary clone and prints the signature. The
-  key is read from `RECONC_RELEASE_SIGNING_KEY`, by default
-  `~/Library/Application Support/Reconc/release-signing-key`. It never leaves the
-  machine, so keep a copy in a safe place: without it, installed versions accept
-  no further update.
+  key is read from `RECONC_RELEASE_SIGNING_KEY`, by default from
+  `config/release-signing.key`, which Git ignores. It never leaves the machine, so
+  keep a copy in a safe place: without it, installed versions accept no further
+  update, and `git clean -x` deletes it.
 - Then explicitly start the Release workflow with that tag as both workflow ref and
   `tag` input:
   `gh workflow run reconc-release.yml --ref reconc-vX.Y.Z -f tag=reconc-vX.Y.Z -f signature="$signature"`.
