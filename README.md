@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/demo/reconc-demo.gif" alt="A scripted agent changes a shipping rule, tests it, makes one more small edit and says all tests pass. Reconc blocks because the file changed after the test. The test then fails, the agent takes the edit back, the test passes, and Reconc accepts." width="830">
+  <img src="assets/demo/reconc-demo.svg" alt="An agent changes a shipping rule, and its test passes: a line named proof joins the file and the test result. One more small edit tears the line. The agent says all tests pass, and Reconc blocks. The test then fails, the agent takes the edit back, the test passes, the line closes, and Reconc accepts." width="720">
 </p>
 
 # Reconc
@@ -89,8 +89,8 @@ early. The agent cannot do this for you.
 
 1. **Compile.** `reconc refresh` turns `.reconc.yml`, `AGENTS.md`, and policy
    packs (ready-made rule sets) into `.reconc/policy.lock.json`. Run it after each
-   change of the rules and commit both. An outdated lockfile blocks; nothing
-   refreshes it silently.
+   change of the rules and commit both. Changed rules without a refresh block;
+   nothing refreshes them silently.
 2. **Observe.** Hooks in the agent record which files it read and changed, which
    commands it ran, and how they ended. Output text never counts as success.
 3. **Decide.** Agent hooks, the Git commit hook, CI, and the command line use one

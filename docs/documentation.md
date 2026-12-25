@@ -3768,9 +3768,11 @@ it at the end, also after an interrupt. It needs no model, network, account, or
 setup, and `git` only for the more exact message. `--pace` adds time to read.
 Colors follow the terminal and `NO_COLOR`.
 
-`scripts/build/record-demo.sh` records `assets/demo/reconc-demo.gif` from a real
-run and names the tools it needs. Building and testing Reconc does not need
-them.
+`scripts/build/draw-demo.sh` draws `assets/demo/reconc-demo.svg`, the animation
+of the README, from a real run. A sentence of the agent, the test, or Reconc that
+the run does not print is an error, and a test compares the committed animation
+with the present program. The picture loads nothing, uses the code font of the
+system, and stands still at the block for people who asked for less motion.
 
 ### GitHub Action
 
