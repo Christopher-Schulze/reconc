@@ -1536,10 +1536,6 @@ func launcherCommands(words []commandWord) ([][]commandWord, bool) {
 		return scriptCommand(words[1:])
 	case "git", "git.exe":
 		return gitLaunchedCommands(words)
-	default:
-		if IsReconcExecutable(strings.ToLower(words[0].value)) {
-			return reconcLaunchedCommand(words[1:])
-		}
 	case "flock":
 		command, complete := flockCommand(words[1:])
 		if len(command) > 0 {
@@ -1558,6 +1554,10 @@ func launcherCommands(words []commandWord) ([][]commandWord, bool) {
 			return [][]commandWord{command}, complete
 		}
 		return nil, complete
+	default:
+		if IsReconcExecutable(strings.ToLower(words[0].value)) {
+			return reconcLaunchedCommand(words[1:])
+		}
 	}
 	return nil, true
 }

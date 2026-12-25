@@ -164,16 +164,6 @@ type MCPPayload struct {
 	Outcome           string
 }
 
-// FilePath returns the first known file path field of tool_input without
-// changing filename bytes, or "" if absent.
-func (p *HookPayload) FilePath() string {
-	paths := p.FilePaths()
-	if len(paths) > 0 {
-		return paths[0]
-	}
-	return ""
-}
-
 // FilePaths returns all known file paths addressed by the tool input.
 // Codex reports apply_patch edits through tool_input.command, so parse
 // the patch headers instead of treating the patch as a shell command.

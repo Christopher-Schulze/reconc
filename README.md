@@ -250,8 +250,9 @@ while the agent still works and uses the same rules in the commit hook and CI.
 install command. Work without an agent is affected only by the Git commit hook, if
 it is installed in that clone.
 
-**How do I update it?** `reconc update` updates the program. `reconc repo sync`
-updates the files in a repository after your review.
+**How do I update it?** `reconc update` updates the program and its skill, and your
+agents keep working. Then `reconc hook install --outdated .` renews the hooks of a
+repository. `reconc repo sync` updates its other files after your review.
 
 **How do I remove it?** `reconc hook uninstall claude-code .` removes one hook,
 `reconc hook uninstall git-pre-commit .` the commit check, and `reconc uninstall`

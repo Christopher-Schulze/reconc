@@ -1351,11 +1351,11 @@ func TestPolicyInputsUseEvaluatorVisibleIdentityEvenWhenDirty(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "STATUS.md"), []byte("current\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := stopPolicyInputIdentities(repo, []string{"STATUS.md"})
+	got := stopPolicyInputIdentitiesWithScan(repo, []string{"STATUS.md"}, nil)
 	if len(got) != 1 || got[0].Path != "STATUS.md" || got[0].Identity == "" || !got[0].Trusted {
 		t.Fatalf("a path Git does not report must be bound: %+v", got)
 	}
-	missing := stopPolicyInputIdentities(repo, []string{"build/absent.json"})
+	missing := stopPolicyInputIdentitiesWithScan(repo, []string{"build/absent.json"}, nil)
 	if len(missing) != 1 || missing[0].Identity != "missing" || !missing[0].Trusted {
 		t.Fatalf("an absent declared input must bind as missing: %+v", missing)
 	}

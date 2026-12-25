@@ -62,10 +62,6 @@ func runHookWorker(args []string, input io.Reader, output io.Writer) error {
 	return serveHookWorker(args, input, output, agentsession.MaxPayloadBytes+hookWorkerFrameOverhead, startedHookWorkerBinary().restartWhenReplaced)
 }
 
-func runHookWorkerWithFrameLimit(args []string, input io.Reader, output io.Writer, frameLimit int) error {
-	return serveHookWorker(args, input, output, frameLimit, func() {})
-}
-
 // serveHookWorker answers frames in order. betweenCalls runs after an answer
 // while no further frame is buffered.
 func serveHookWorker(args []string, input io.Reader, output io.Writer, frameLimit int, betweenCalls func()) error {

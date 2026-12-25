@@ -101,7 +101,7 @@ func TestHookWorkerOversizedFrameIsDrainedAndWorkerContinues(t *testing.T) {
 		`{"format_version":1,"type":"ping","id":"valid"}` + "\n" +
 		`{"format_version":1,"type":"shutdown","id":"bye"}` + "\n")
 	var output bytes.Buffer
-	if err := runHookWorkerWithFrameLimit(nil, input, &output, 64); err != nil {
+	if err := serveHookWorker(nil, input, &output, 64, func() {}); err != nil {
 		t.Fatal(err)
 	}
 	decoder := json.NewDecoder(&output)
@@ -128,7 +128,7 @@ func TestHookWorkerOversizedFrameIsDrainedAndWorkerContinues(t *testing.T) {
 
 func TestHookWorkerOversizedFrameWithoutTerminatorIsTerminal(t *testing.T) {
 	oversized := strings.Repeat("x", 128)
-	if err := runHookWorkerWithFrameLimit(nil, strings.NewReader(oversized), &bytes.Buffer{}, 64); err == nil || !strings.Contains(err.Error(), "truncated hook worker frame") {
+	if err := serveHookWorker(nil, strings.NewReader(oversized), &bytes.Buffer{}, 64, func() {}); err == nil || !strings.Contains(err.Error(), "truncated hook worker frame") {
 		t.Fatalf("unterminated oversized frame error = %v", err)
 	}
 }

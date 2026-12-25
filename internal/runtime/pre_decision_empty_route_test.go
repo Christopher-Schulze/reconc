@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,13 +85,19 @@ func TestPreDecisionEmptyRoutesDoNotAllocateForUnusedEvidence(t *testing.T) {
 		large.CommandResults = append(large.CommandResults, CommandResult{Command: command, Outcome: CommandOutcomeSuccess})
 	}
 	for _, route := range []PreDecisionRoute{PreDecisionRouteCommand, PreDecisionRouteWrite} {
+		// The race detector empties pools at random, so equal inputs vary by one
+		// allocation there. The smallest of several runs is what the code needs.
 		measure := func(inputs ExecutionInputs) float64 {
-			return testing.AllocsPerRun(10, func() {
-				plan, err := compiled.PreDecisionDependencies(repo, inputs, route)
-				if err != nil || !plan.Cacheable || len(plan.Dependencies) != 0 {
-					t.Fatalf("route=%d plan=%+v error=%v", route, plan, err)
-				}
-			})
+			fewest := math.Inf(1)
+			for range 20 {
+				fewest = min(fewest, testing.AllocsPerRun(10, func() {
+					plan, err := compiled.PreDecisionDependencies(repo, inputs, route)
+					if err != nil || !plan.Cacheable || len(plan.Dependencies) != 0 {
+						t.Fatalf("route=%d plan=%+v error=%v", route, plan, err)
+					}
+				}))
+			}
+			return fewest
 		}
 		smallAllocs, largeAllocs := measure(minimal), measure(large)
 		if largeAllocs > smallAllocs {

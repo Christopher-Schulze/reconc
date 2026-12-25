@@ -51,9 +51,6 @@ func MergedArtifact(kind string, existing []byte) (content string, merged bool, 
 	return string(body), true, nil
 }
 
-// ManagedArtifact reports whether data is a hook file that Reconc generated.
-func ManagedArtifact(kind string, data []byte) bool { return managedPlatformArtifact(kind, data) }
-
 // GitPreCommitTarget reports whether init can install the managed pre-commit
 // hook at its standard path. When another tool runs the Git hooks, it names
 // that tool's hook file or directory. A linked worktree has no hook of its own.

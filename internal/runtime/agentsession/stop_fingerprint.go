@@ -466,17 +466,13 @@ func stopPolicyTemplateCaptures(patterns, writePaths []string) []map[string]stri
 	return contexts
 }
 
-// stopPolicyInputIdentities binds every repository path the policy names.
+// stopPolicyInputIdentitiesWithScan binds every repository path the policy names.
 //
 // Git alone does not cover them: `git status` never lists ignored files, so a
 // gitignored evidence file can be deleted or rewritten without moving any
 // fingerprint field. Every policy path is resolved and hashed independently
 // even when Git also reports it: dirty-set symlink identity deliberately
 // describes the link itself, while policy evaluation follows contained links.
-func stopPolicyInputIdentities(repoRoot string, paths []string) []policyInputIdentity {
-	return stopPolicyInputIdentitiesWithScan(repoRoot, paths, nil)
-}
-
 func stopPolicyInputIdentitiesWithScan(repoRoot string, paths []string, scanCache *stopPolicyScanCache) []policyInputIdentity {
 	if len(paths) == 0 {
 		return nil

@@ -18,7 +18,7 @@ var errStopInputsUnstable = stderrors.New("stop inputs changed")
 var errStopTerminalStateMoved = stderrors.New("terminal repository state changed during Stop evaluation")
 
 // errStopGitUnverified marks a Stop that cannot see what changed.
-var errStopGitUnverified = stderrors.New("Git status could not be verified")
+var errStopGitUnverified = stderrors.New("the Git status could not be verified")
 
 const (
 	// unverifiableStopMarker is the block key of every unverifiable Stop.

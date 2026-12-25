@@ -234,3 +234,13 @@ func TestReadPayloadTimesOutOnWithheldStdin(t *testing.T) {
 		t.Fatalf("expected ErrPayloadReadTimeout, got %v", err)
 	}
 }
+
+// FilePath returns the first known file path field of tool_input without
+// changing filename bytes, or "" if absent.
+func (p *HookPayload) FilePath() string {
+	paths := p.FilePaths()
+	if len(paths) > 0 {
+		return paths[0]
+	}
+	return ""
+}

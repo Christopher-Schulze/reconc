@@ -952,31 +952,6 @@ func TestLifecyclePureHelpersCoverOrderingAndCommands(t *testing.T) {
 	}
 }
 
-func TestLifecycleHelperProcess(t *testing.T) {
-	if os.Getenv("RECONC_LIFECYCLE_HELPER") != "1" {
-		return
-	}
-	output := os.Getenv("RECONC_LIFECYCLE_HELPER_OUTPUT")
-	_, _ = fmt.Fprint(os.Stdout, output)
-	var exitCode int
-	if _, err := fmt.Sscanf(os.Getenv("RECONC_LIFECYCLE_HELPER_EXIT"), "%d", &exitCode); err != nil {
-		os.Exit(99)
-	}
-	os.Exit(exitCode)
-}
-
-func lifecycleHelperCommandWithOutput(exitCode string, output string) func(context.Context, string, ...string) *exec.Cmd {
-	return func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
-		command := exec.CommandContext(ctx, os.Args[0], "-test.run=TestLifecycleHelperProcess")
-		command.Env = append(os.Environ(),
-			"RECONC_LIFECYCLE_HELPER=1",
-			"RECONC_LIFECYCLE_HELPER_EXIT="+exitCode,
-			"RECONC_LIFECYCLE_HELPER_OUTPUT="+output,
-		)
-		return command
-	}
-}
-
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (function roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
