@@ -311,7 +311,8 @@ The canonical Make targets cover both the root Go module and
 and runs cached normal tests in both modules for a short edit-feedback loop.
 `make test` is the commit gate: formatting, the real-repository publication
 audit, and cached normal tests in both modules. `make release-check` is the
-separate pre-release gate, run only when a release is made: tidy, vet,
+separate pre-release gate, run only when a release is made: the release names of
+the hook registry, tidy, vet,
 Staticcheck, Govulncheck, uncached race suites in both modules, the
 release-trust failure-path checks, and self-hosting. All targets run at
 most four test processes by default, which leaves half of an eight-core
@@ -7333,8 +7334,10 @@ left in place. `go run ./scripts/build/legacy-hook-generators` regenerates the
 registry from every stable release tag in HEAD's history from 0.7.0 on, the
 first release whose generators it can run: it exports each tag's source, runs
 that release's own generators, and files renamed host kinds (0.7's `copilot`)
-under their current name. Regenerate it before each release; the release
-workflow runs it with `--check` and fails when the committed registry differs.
+under their current name. Regenerate it before each release. `make release-check`
+starts with `--check-releases`, which runs no generator and fails at once when the
+registry does not name exactly those releases; the release workflow runs `--check`
+and fails when the committed registry differs in any digest.
 
 GitHub workflows:
 

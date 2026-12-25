@@ -5,14 +5,17 @@
 // source, runs that release's generators, and stores only SHA-256 digests: of
 // every artifact and, for JSON hosts, of every generated hook entry per event
 // and of the owned top-level `reconc` value. With --check it fails when the
-// registry differs from what those generators produce.
+// registry differs from what those generators produce. With --check-releases
+// it runs no generator and fails when the registry does not name exactly those
+// releases, which is what a forgotten regeneration looks like.
 //
-// Usage: go run ./scripts/build/legacy-hook-generators [--output FILE] [--check]
+// Usage: go run ./scripts/build/legacy-hook-generators [--output FILE] [--check | --check-releases]
 package main
 
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -100,17 +103,21 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("legacy-hook-generators", flag.ContinueOnError)
 	output := flags.String("output", "internal/hooks/legacy_generators.json", "registry to write or check")
 	check := flags.Bool("check", false, "fail when the registry differs from the release generators")
+	checkNames := flags.Bool("check-releases", false, "fail when the registry does not name every recorded release")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 {
-		return errors.New("usage: legacy-hook-generators [--output FILE] [--check]")
+	if flags.NArg() != 0 || *check && *checkNames {
+		return errors.New("usage: legacy-hook-generators [--output FILE] [--check | --check-releases]")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	tags, err := recordedReleaseTags(ctx, ".")
 	if err != nil {
 		return err
+	}
+	if *checkNames {
+		return checkReleases(*output, tags)
 	}
 	document := newDocument()
 	for _, tag := range tags {
@@ -140,6 +147,30 @@ func run(args []string) error {
 		return fmt.Errorf("%s differs from the generators of %s; regenerate it with go run ./scripts/build/legacy-hook-generators", *output, strings.Join(document.Releases, ", "))
 	}
 	return nil
+}
+
+// checkReleases compares the releases that the registry names with the tags.
+func checkReleases(path string, tags []string) error {
+	body, err := boundedio.ReadRegularFile(path, maxRegistryBytes)
+	if err != nil {
+		return err
+	}
+	document := Document{}
+	if err := json.Unmarshal(body, &document); err != nil {
+		return fmt.Errorf("decode %s: %w", path, err)
+	}
+	released := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		released = append(released, strings.TrimPrefix(tag, "reconc-v"))
+	}
+	if slices.Equal(document.Releases, released) {
+		return nil
+	}
+	only := func(names, others []string) string {
+		return strings.Join(slices.DeleteFunc(slices.Clone(names), func(name string) bool { return slices.Contains(others, name) }), ", ")
+	}
+	return fmt.Errorf("%s does not name the releases of this history (missing: %s; without a tag: %s); fetch the release tags, then regenerate it with go run ./scripts/build/legacy-hook-generators",
+		path, cmp.Or(only(released, document.Releases), "none"), cmp.Or(only(document.Releases, released), "none"))
 }
 
 // recordedReleaseTags lists the stable release tags in HEAD's history from

@@ -121,6 +121,7 @@ GOVULNCHECK_VERSION := latest
 # The pre-release gate runs everything uncached before an explicitly
 # authorized release.
 release-check: check-test-parallelism
+	$(GO) run ./scripts/build/legacy-hook-generators --check-releases
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory publication-audit
 	$(GO) mod tidy -diff

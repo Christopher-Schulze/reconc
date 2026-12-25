@@ -100,6 +100,28 @@ func TestExtractPreservesRegularFilesAndRejectsOverwrite(t *testing.T) {
 	}
 }
 
+func TestCheckReleasesFindsAForgottenRegeneration(t *testing.T) {
+	tags := []string{"reconc-v0.7.0", "reconc-v0.10.0"}
+	for _, test := range []struct{ name, registry, want string }{
+		{"complete", `{"releases":["0.7.0","0.10.0"]}`, ""},
+		{"newest release missing", `{"releases":["0.7.0"]}`, "missing: 0.10.0; without a tag: none"},
+		{"release without a tag", `{"releases":["0.7.0","0.10.0","0.11.0"]}`, "missing: none; without a tag: 0.11.0"},
+		{"wrong order", `{"releases":["0.10.0","0.7.0"]}`, "does not name the releases"},
+		{"malformed", `{"releases":`, "decode"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "registry.json")
+			if err := os.WriteFile(path, []byte(test.registry), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := checkReleases(path, tags)
+			if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+				t.Fatalf("error = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
 func encodedDocument(t *testing.T, releases ...map[string]string) Document {
 	t.Helper()
 	document := newDocument()

@@ -84,7 +84,8 @@ formatting, the publication audit, and cached tests of both modules.
 GitHub CI runs Linux checks automatically. Select `macos_checks: true` when
 manually starting CI to run the complete macOS tests and self-hosting checks.
 They run only on explicit manual selection, never as part of a release.
-`make release-check` adds tidy, `make vet`, `make lint` (Staticcheck),
+`make release-check` first checks that the hook registry names every release.
+It adds tidy, `make vet`, `make lint` (Staticcheck),
 Govulncheck, uncached root and portable-template race suites, the
 release-trust contract, and self-hosting; it runs only before a release.
 `make publication-audit` reruns the boundary scan on its own. `make test-langchain` builds the Go gateway and fixture, invokes them
