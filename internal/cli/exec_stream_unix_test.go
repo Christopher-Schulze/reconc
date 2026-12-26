@@ -18,7 +18,7 @@ import (
 // this test process would hit the test itself.
 func execHelper(t *testing.T, repo string, command ...string) *exec.Cmd {
 	t.Helper()
-	helper := exec.Command(os.Args[0], append([]string{"-test.run=^TestExecHelperProcess$", "--", "exec", repo, "--"}, command...)...)
+	helper := exec.Command(os.Args[0], append([]string{"-test.run=^TestExecHelperProcess$", cliTestChildFlag(), "--", "exec", repo, "--"}, command...)...)
 	helper.Env = append(os.Environ(), "RECONC_EXEC_HELPER=1")
 	return helper
 }

@@ -34,6 +34,10 @@ func cliTestChildFlag() string {
 	return "-reconc-cli-test-directory=" + stagedCLITestDirectory
 }
 
+// cliTestParentEnv marks the children of a package run. A child without the flag
+// would stage a binary of its own and leave it behind when it exits early.
+const cliTestParentEnv = "RECONC_CLI_TEST_PARENT"
+
 // cliSourceDirectory is the directory of this package. The tests start in an
 // empty directory instead, because a command without a repository operand
 // searches upward from the current one and would find this product repository.
@@ -68,6 +72,10 @@ func TestMain(testingMain *testing.M) {
 			os.Exit(1)
 		}
 		os.Exit(testingMain.Run())
+	}
+	if os.Getenv(cliTestParentEnv) != "" && *cliTestDirectoryFlag == "" {
+		fmt.Fprintln(os.Stderr, "a test started this binary again without cliTestChildFlag()")
+		os.Exit(1)
 	}
 	os.Exit(testtemp.MainWithSetup(testingMain, func() (func() error, error) {
 		return stageCLITestBinary(source, name)
@@ -121,6 +129,7 @@ func stagedParentDirectory(name string) string {
 func configureCLITestProcess(source, staged, state string) error {
 	stagedCLITestDirectory = staged
 	values := map[string]string{
+		cliTestParentEnv:     "1",
 		"RECONC_INSTALL_DIR": staged,
 		"RECONC_HOME":        filepath.Join(state, "state"),
 		"KIMI_CODE_HOME":     filepath.Join(state, "kimi-code"),

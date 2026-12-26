@@ -38,7 +38,7 @@ func TestHookWorkerContinuesAsTheReplacingRelease(t *testing.T) {
 	if err := os.Link(source, binary); err != nil {
 		t.Skipf("link the test binary: %v", err)
 	}
-	command := exec.Command(binary, "-test.run=^TestHookWorkerHelperProcess$")
+	command := exec.Command(binary, "-test.run=^TestHookWorkerHelperProcess$", cliTestChildFlag())
 	command.Env = append(os.Environ(), hookWorkerHelperEnv+"=1")
 	stdin, err := command.StdinPipe()
 	if err != nil {
