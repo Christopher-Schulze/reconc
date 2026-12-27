@@ -3795,8 +3795,15 @@ absolute path into the original, for example from an editable Python install,
 is reported as `not_loaded`.
 
 **Receipt.** The answer is stored for 24 hours with the base, the exact content,
-the rule, the command, and the outcome of each combination, but without source
-text or test output. An `inconclusive` answer never replaces a conclusive one for
+the rule, the command, and the outcome of each combination, without source
+text or test output. Reuse requires the same source of the base, procedure
+revision, build commands, origin and failure codes. A detailed answer also
+answers the short question. Refresh preserves that depth. Zero
+in the list of failure codes means any nonzero exit. The automatic pytest
+collection check treats only exit 2 as a build failure. An explicit `--build`
+is a separate comparison and cannot satisfy a completion requirement.
+Receipts of other procedure revisions remain readable but do not count.
+An `inconclusive` answer never replaces a conclusive one for
 the same content, and it is not stored if a budget below the default ended it.
 Waiting for another challenge of the repository costs no budget. `reconc done` shows a receipt for the present content in
 one line. No hook starts a challenge.

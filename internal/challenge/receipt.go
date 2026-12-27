@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,8 @@ const (
 	ReceiptSchema = "reconc.challenge-receipt/v1"
 	// MaxReceiptSize bounds one encoded receipt.
 	MaxReceiptSize = 2 << 20
+	// ProcedureRevision separates answers produced by different decision rules.
+	ProcedureRevision = 1
 )
 
 // Receipt is one completed challenge bound to the exact content it judged. It
@@ -33,17 +36,21 @@ type Receipt struct {
 	BaseSource string          `json:"base_source"`
 	State      workstate.State `json:"state"`
 	// ContentDigest identifies State.
-	ContentDigest string      `json:"content_digest"`
-	RuleID        string      `json:"rule_id"`
-	RuleDigest    string      `json:"rule_digest"`
-	Command       string      `json:"command"`
-	BuildCheck    string      `json:"build_check"`
-	Cells         Cells       `json:"cells"`
-	Canary        CanaryState `json:"canary"`
-	Result        Result      `json:"result"`
-	Also          []Result    `json:"also"`
-	Reason        Reason      `json:"reason,omitempty"`
-	Unclassified  bool        `json:"unclassified,omitempty"`
+	ContentDigest     string      `json:"content_digest"`
+	RuleID            string      `json:"rule_id"`
+	RuleDigest        string      `json:"rule_digest"`
+	Command           string      `json:"command"`
+	BuildCheck        string      `json:"build_check"`
+	Procedure         int         `json:"procedure,omitempty"`
+	CustomBuild       bool        `json:"custom_build,omitempty"`
+	BuildFailureCodes []int       `json:"build_failure_codes,omitempty"`
+	Detailed          bool        `json:"detailed,omitempty"`
+	Cells             Cells       `json:"cells"`
+	Canary            CanaryState `json:"canary"`
+	Result            Result      `json:"result"`
+	Also              []Result    `json:"also"`
+	Reason            Reason      `json:"reason,omitempty"`
+	Unclassified      bool        `json:"unclassified,omitempty"`
 	// Files names the changed files by role.
 	Files        FileGroups `json:"files"`
 	ChangedLines int        `json:"changed_lines"`
@@ -78,6 +85,9 @@ const (
 // that is unknown or no longer an ancestor. An explicit base could be chosen to
 // get a better answer, so it counts only if it is the start of the session.
 func (receipt Receipt) AnswersSince(startHead, head string) bool {
+	if receipt.Procedure != ProcedureRevision || receipt.CustomBuild {
+		return false
+	}
 	automatic := slices.Contains([]string{SessionStart, LastCommit, UpstreamBranch, ParentCommit, EmptyRepository}, receipt.BaseSource)
 	switch {
 	case startHead == "":
@@ -91,6 +101,9 @@ func (receipt Receipt) AnswersSince(startHead, head string) bool {
 // Finding identifies the result for the content the receipt judged. A repeated
 // challenge with the same result has the same finding.
 func (receipt Receipt) Finding() string {
+	// Equivalent eligible sources of the same commit, and a more detailed
+	// explanation of the same result, do not invalidate operator approval.
+	receipt.BaseSource, receipt.Detailed = "", false
 	return strings.TrimSuffix(receipt.Filename(), ".json") + ":" + string(receipt.Result)
 }
 
@@ -150,10 +163,16 @@ func DecodeReceipt(data []byte, name string, now time.Time, maxAge time.Duration
 	return receipt, nil
 }
 
-// Filename names one rule on one content against one base, so a repeated
-// challenge replaces the earlier one.
+// Filename preserves the original encoding for unversioned receipts.
 func (receipt Receipt) Filename() string {
 	fields := []string{ReceiptSchema, receipt.RepoRoot, receipt.Base, receipt.ContentDigest, receipt.RuleID, receipt.RuleDigest, receipt.Command}
+	if receipt.Procedure != 0 {
+		fields = append(fields, strconv.Itoa(receipt.Procedure), receipt.BaseSource, receipt.BuildCheck,
+			strconv.FormatBool(receipt.CustomBuild), strconv.FormatBool(receipt.Detailed))
+		for _, code := range receipt.BuildFailureCodes {
+			fields = append(fields, strconv.Itoa(code))
+		}
+	}
 	sum := sha256.Sum256([]byte(strings.Join(fields, "\x00")))
 	return hex.EncodeToString(sum[:]) + ".json"
 }
@@ -162,6 +181,8 @@ func (receipt Receipt) validate() error {
 	switch {
 	case receipt.Schema != ReceiptSchema:
 		return errors.New("unsupported challenge receipt contract")
+	case receipt.Procedure < 0 || receipt.Procedure > 0 && (receipt.BaseSource == "" || (receipt.BuildCheck == "") != (len(receipt.BuildFailureCodes) == 0)):
+		return errors.New("incomplete challenge question")
 	case receipt.RepoRoot == "" || receipt.RuleID == "" || receipt.RuleDigest == "" || strings.TrimSpace(receipt.Command) == "":
 		return errors.New("challenge receipt does not say what was asked")
 	case !validObjectID(receipt.Base):

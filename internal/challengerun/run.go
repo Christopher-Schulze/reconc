@@ -96,13 +96,11 @@ func Run(ctx context.Context, options Options) (Report, error) {
 		// would keep asking after a change was taken back by hand.
 		now := time.Now().UTC()
 		none := challenge.Cell{Outcome: challenge.NotRun}
-		receipt, err := challenge.Store(challenge.Receipt{
-			RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source,
-			State: subject.work.State(), RuleID: subject.rule.ID, RuleDigest: subject.digest, Files: subject.groups,
-			Command: runtime.RunnableCommand(subject.root, subject.rule.Commands[0]), StartedAt: now, CompletedAt: now,
-			Cells:  challenge.Cells{OldOld: none, OldNew: none, NewOld: none, NewNew: none},
-			Result: challenge.NoCodeChange, Canary: challenge.CanaryNotRun, Also: []challenge.Result{},
-		})
+		answer, _ := subject.question(runtime.RunnableCommand(subject.root, subject.rule.Commands[0]), options)
+		answer.StartedAt, answer.CompletedAt = now, now
+		answer.Cells = challenge.Cells{OldOld: none, OldNew: none, NewOld: none, NewNew: none}
+		answer.Result, answer.Canary, answer.Also = challenge.NoCodeChange, challenge.CanaryNotRun, []challenge.Result{}
+		receipt, err := challenge.Store(answer)
 		return Report{Receipt: receipt}, err
 	}
 	proof, err := subject.provenRun()
@@ -114,16 +112,18 @@ func Run(ctx context.Context, options Options) (Report, error) {
 			return Report{}, err
 		}
 	}
-	if !options.Refresh {
-		receipt, found, err := subject.receipt(command, time.Now())
-		if err != nil {
-			return Report{}, err
-		}
-		if found && receipt.Result != challenge.Inconclusive && (receipt.Detail != nil || !options.Detail) {
+	question, checks := subject.question(command, options)
+	receipt, found, err := subject.receipt(question, time.Now())
+	if err != nil {
+		return Report{}, err
+	}
+	if found {
+		if !options.Refresh && receipt.Result != challenge.Inconclusive {
 			return Report{Receipt: receipt, Reused: true}, nil
 		}
+		question.Detailed = question.Detailed || receipt.Detailed
 	}
-	return subject.examine(ctx, options, command, proof.CompletedAt.Sub(proof.StartedAt))
+	return subject.examine(ctx, options, question, checks, proof.CompletedAt.Sub(proof.StartedAt))
 }
 
 // Current returns the valid receipts of the repository, one per rule.
@@ -138,7 +138,7 @@ func Current(ctx context.Context, root string) ([]challenge.Receipt, error) {
 	}
 	var current []challenge.Receipt
 	for _, subject := range subjects {
-		receipt, found, err := subject.receipt("", time.Now())
+		receipt, found, err := subject.receipt(challenge.Receipt{}, time.Now())
 		if err != nil {
 			return nil, err
 		}
@@ -353,16 +353,46 @@ func (subject *subject) sameContent(recorded workstate.State, during []string) (
 	return len(relevant) == 0, err
 }
 
-// receipt returns the newest receipt that still answers the question. An empty
-// command accepts every command of the rule.
-func (subject *subject) receipt(command string, now time.Time) (challenge.Receipt, bool, error) {
+// Derive the build plan once, before looking up an answer. Only the copy's
+// execution paths change. The receipt always identifies the original command.
+func (subject *subject) question(command string, options Options) (challenge.Receipt, []buildCheck) {
+	checks := buildChecks(subject.root, command, options.Build, pathsOf(subject.code))
+	var names []string
+	var codes []int
+	for _, check := range checks {
+		names = append(names, check.command)
+		codes = append(codes, check.failure)
+	}
+	return challenge.Receipt{
+		RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source, State: subject.work.State(),
+		RuleID: subject.rule.ID, RuleDigest: subject.digest, Command: command, Files: subject.groups,
+		Procedure: challenge.ProcedureRevision, CustomBuild: options.Build != "", Detailed: options.Detail,
+		BuildCheck: strings.Join(names, " && "), BuildFailureCodes: codes,
+	}, checks
+}
+
+// An empty command selects the latest answer eligible for completion.
+func (subject *subject) receipt(question challenge.Receipt, now time.Time) (challenge.Receipt, bool, error) {
 	stored, err := challenge.Load(subject.root, now)
 	if err != nil {
 		return challenge.Receipt{}, false, err
 	}
 	for _, receipt := range stored {
-		if receipt.RuleID != subject.rule.ID || receipt.RuleDigest != subject.digest || receipt.Base != subject.base.Commit ||
-			command != "" && receipt.Command != command {
+		if receipt.RuleID != subject.rule.ID || receipt.RuleDigest != subject.digest || receipt.Base != subject.base.Commit {
+			continue
+		}
+		if question.Command == "" {
+			start := ""
+			if subject.base.Source == challenge.SessionStart {
+				start = subject.base.Commit
+			}
+			if !receipt.AnswersSince(start, subject.work.State().Head) {
+				continue
+			}
+		} else if receipt.Procedure != question.Procedure || receipt.BaseSource != question.BaseSource ||
+			receipt.Command != question.Command || receipt.CustomBuild != question.CustomBuild ||
+			receipt.BuildCheck != question.BuildCheck || !slices.Equal(receipt.BuildFailureCodes, question.BuildFailureCodes) ||
+			question.Detailed && !receipt.Detailed {
 			continue
 		}
 		if same, err := subject.sameContent(receipt.State, nil); err == nil && same {
@@ -372,15 +402,13 @@ func (subject *subject) receipt(command string, now time.Time) (challenge.Receip
 	return challenge.Receipt{}, false, nil
 }
 
-func (subject *subject) examine(ctx context.Context, options Options, command string, recorded time.Duration) (Report, error) {
+func (subject *subject) examine(ctx context.Context, options Options, question challenge.Receipt, checks []buildCheck, recorded time.Duration) (Report, error) {
 	budget := options.Budget
 	if budget <= 0 {
 		budget = DefaultBudget
 	}
-	report := Report{Receipt: challenge.Receipt{
-		RepoRoot: subject.root, Base: subject.base.Commit, BaseSource: subject.base.Source, State: subject.work.State(),
-		RuleID: subject.rule.ID, RuleDigest: subject.digest, Command: command, Files: subject.groups, StartedAt: time.Now().UTC(),
-	}}
+	report := Report{Receipt: question}
+	report.StartedAt = time.Now().UTC()
 	if options.Announce != nil {
 		runs := 4
 		if len(subject.change.EditedTests) > 0 {
@@ -390,9 +418,9 @@ func (subject *subject) examine(ctx context.Context, options Options, command st
 		if recorded > 0 {
 			last = "last run " + recorded.Round(100*time.Millisecond).String() + ", "
 		}
-		options.Announce(fmt.Sprintf("running `%s` about %d times in a private copy (%sbudget %s)", command, runs, last, budget))
+		options.Announce(fmt.Sprintf("running `%s` about %d times in a private copy (%sbudget %s)", report.Command, runs, last, budget))
 	}
-	statement, err := subject.inCopy(ctx, budget, options, &report)
+	statement, err := subject.inCopy(ctx, budget, checks, &report)
 	if ctx.Err() != nil {
 		return Report{}, errors.New("interrupted; nothing was recorded")
 	}
@@ -444,7 +472,7 @@ func (subject *subject) replaces(receipt challenge.Receipt, budget time.Duration
 	if receipt.Reason == challenge.BudgetReached && budget < DefaultBudget {
 		return "not recorded, because the budget was below the default of " + DefaultBudget.String(), nil
 	}
-	earlier, found, err := subject.receipt(receipt.Command, time.Now())
+	earlier, found, err := subject.receipt(receipt, time.Now())
 	if err != nil || !found || earlier.Result == challenge.Inconclusive {
 		return "", err
 	}
@@ -459,7 +487,7 @@ func inconclusive(reason challenge.Reason) challenge.Statement {
 
 // inCopy makes the private copy, runs the procedure in it and removes it.
 // The budget starts when no other challenge of the repository is running.
-func (subject *subject) inCopy(ctx context.Context, budget time.Duration, options Options, report *Report) (statement challenge.Statement, resultErr error) {
+func (subject *subject) inCopy(ctx context.Context, budget time.Duration, checks []buildCheck, report *Report) (statement challenge.Statement, resultErr error) {
 	checkout, err := git(ctx, subject.root, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return statement, err
@@ -513,7 +541,7 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, option
 	space := &workspace{
 		directory: directory, command: movedText(checkout, private.checkout, report.Command),
 		environment: copyEnvironment(os.Environ(), checkout, private.checkout, directory),
-		checks:      buildChecks(directory, report.Command, options.Build, pathsOf(subject.code)), home: private.home,
+		checks:      checks, home: private.home,
 	}
 	for index := range space.checks {
 		space.checks[index].command = movedText(checkout, private.checkout, space.checks[index].command)
@@ -528,12 +556,7 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, option
 		return statement, err
 	}
 	report.ChangedLines = space.lines.total
-	names := make([]string, len(space.checks))
-	for index, check := range space.checks {
-		names[index] = check.command
-	}
-	report.BuildCheck = strings.Join(names, " && ")
 	change := subject.change
 	change.NoCodeLines = space.lines.code == 0
-	return challenge.Examine(ctx, change, space, options.Detail)
+	return challenge.Examine(ctx, change, space, report.Detailed)
 }
