@@ -53,8 +53,8 @@ After installation, review the project and exact hook definitions in Codex
 `/hooks`. Reconc's static `configured` state does not verify host trust or
 managed-only filtering; use native host evidence before claiming loaded hooks.
 MCP permission requests apply the same classified effect policy as the pre-hook.
-Codex CLI 0.154.0 shell post-hooks contain output text without an authoritative
-exit code; use `reconc exec --staged` for command-success evidence. Hosted tools
+Codex shell output alone proves nothing. A matching session log entry
+(CLI 0.180.0 format) supplies the exit code. Without it, use `reconc exec`. Hosted tools
 and opted-out transports remain outside native hook coverage.
 Native child `agent_id` separates evidence from Codex's shared root session.
 SubagentStop checks child policy with one remediation attempt, records an

@@ -193,7 +193,7 @@ in Go, Python, and TypeScript the new names get the old behavior first.
 | Runtime | Blocks before a tool | Blocks at finish | Counts its test runs | Note |
 | --- | --- | --- | --- | --- |
 | Claude Code | yes | yes | yes | |
-| Codex | yes | yes | no, use `reconc exec` | |
+| Codex | yes | yes | yes | with a matching session log (CLI 0.180.0 format), otherwise use `reconc exec` |
 | GitHub Copilot | yes | yes | yes | |
 | Cursor | yes | yes, by a follow-up message | yes | not every mode sends every event |
 | OpenCode | yes | asks the agent to continue | yes | |

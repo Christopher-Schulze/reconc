@@ -24,9 +24,17 @@ func runCodexPostToolUseResolved(root string, body []byte) Result {
 	if hasExit || toolResponseFailed(payload) {
 		return codexPostToolUseOutput(runPostToolUseCompleteStrictParsed(root, payload))
 	}
+	code, reason := codexTranscriptExit(payload)
+	if reason == "" {
+		response := cloneObject(payload.ToolResponse)
+		response["exit_code"] = float64(code)
+		payload.ToolResponse = response
+		payload.Raw["tool_response"] = response
+		return codexPostToolUseOutput(runPostToolUseCompleteStrictParsed(root, payload))
+	}
 	result := runPassiveEventResolved(root, body)
 	if result.Stderr == "" {
-		result.Stderr = "reconc: Codex shell completion has no authoritative exit status; use reconc exec for command-success evidence"
+		result.Stderr = "reconc: Codex shell completion has no authoritative exit status (" + reason + "); use reconc exec for command-success evidence"
 	}
 	return result
 }

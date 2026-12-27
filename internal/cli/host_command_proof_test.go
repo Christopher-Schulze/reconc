@@ -48,8 +48,11 @@ func TestTheREADMESaysWhichAgentsProveTheirTestRun(t *testing.T) {
 	dshResult := fields{"agent_id": "a", "root_call_id": "1", "tool_name": "bash", "is_error": false, "result_observed": true}
 
 	deliveries := map[string][]delivery{
-		hooks.KindClaudeCode:    {plain("claude-post-tool-use", "PostToolUse", fields{"tool_response": fields{"stdout": "ok", "stderr": "", "interrupted": false}})},
-		hooks.KindCodex:         {plain("codex-post-tool-use", "PostToolUse", fields{"tool_response": "ok"})},
+		hooks.KindClaudeCode: {plain("claude-post-tool-use", "PostToolUse", fields{"tool_response": fields{"stdout": "ok", "stderr": "", "interrupted": false}})},
+		hooks.KindCodex: {delivery{"codex-post-tool-use", func(repo string) fields {
+			path := codexLog(t, codexRecord(repo, "1", command))
+			return common(repo, "PostToolUse", fields{"tool_response": "ok", "transcript_path": path})
+		}}},
 		hooks.KindGitHubCopilot: {plain("copilot-post-tool-use", "PostToolUse", fields{"tool_result": fields{"result_type": "success", "text_result_for_llm": "ok"}})},
 		hooks.KindCursor: {delivery{"cursor-post-tool-use", func(repo string) fields {
 			return fields{"hook_event_name": "postToolUse", "conversation_id": "s", "generation_id": "g", "workspace_roots": []string{repo}, "tool_name": "Shell", "tool_use_id": "1", "tool_input": fields{"command": command}, "tool_output": `{"output":"ok","exitCode":0}`}

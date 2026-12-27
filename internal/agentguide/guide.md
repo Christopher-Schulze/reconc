@@ -32,7 +32,9 @@ recorded. Use `reconc check .` without flags for all violations of the real
 changes.
 Run a required command after your last edit, because a later change ends its
 proof. Hooks record a normal run, but `| tail` or `|| true` hides its result.
-Under Codex, Devin CLI, DeepSeek Harness, and ZCode a normal run does not count:
+Codex counts a run with a matching session log (CLI 0.180.0 format).
+Without that log, including with `--ephemeral`, use `reconc exec`.
+Under Devin CLI, DeepSeek Harness, and ZCode a normal run does not count:
 use `reconc exec . --shell -- '<command>'` there.
 Use `reconc agent-intro --list-sections` followed by
 `reconc agent-intro --section <section-id>` for verified detail. Use
@@ -357,8 +359,8 @@ weaker host lifecycle respectively.
   reports remain available. Bootstrap writes `hooks = true` under `[features]`.
   Inspect Codex `/hooks` to trust the project hooks after installation;
   Reconc's static `configured` status does not certify host trust.
-  Codex CLI 0.154.0 shell hooks carry output text without an exit code; that
-  callback cannot prove success. Use `reconc exec --staged` for commit-bound
+  Codex shell output alone cannot prove success. Reconc checks the matching
+  command in the session log. Use `reconc exec --staged` for commit-bound
   command-success evidence. Native `agent_id` separates child evidence from the
   shared root session. `SubagentStop` checks policy with one remediation attempt,
   then records an unresolved repeated turn as uncertified. It preserves child

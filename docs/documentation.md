@@ -6498,7 +6498,16 @@ separate failed-tool event. Its unified-exec `PostToolUse` response contains
 command output without authoritative exit metadata, including for nonzero
 exits. Reconc records no command-success evidence from that text. Explicit
 compatible exit metadata is checked for consistency, and interrupted commands
-never count as successful. Use `reconc exec` for authoritative command outcomes.
+never count as successful. For output-only callbacks Reconc checks the Codex
+CLI 0.180.0 session log format. It reads up to 4 MiB from the tail of the
+named regular file under `$CODEX_HOME/sessions` (default `~/.codex/sessions`)
+and waits up to 200 ms for a complete record. One `CommandExecution` must
+match the tool call, command, working directory and supplied turn, with ordered
+timestamps and a status consistent with the integer exit code. The same
+check uses each child's own log. Only the result enters normal command
+evidence. The log is local user evidence, not independent attestation.
+Use `reconc exec` if the record is ambiguous or missing, including with
+`--ephemeral`.
 Pre/post tool matchers cover all nonempty local function names and route the
 reserved `mcp__` prefix separately, with no duplicate delivery. Permission
 requests cover both paths; namespaced MCP requests use the same classified

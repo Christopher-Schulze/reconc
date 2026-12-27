@@ -28,10 +28,11 @@ reconc next .
 reconc done .
 ```
 
-**Edit first, test last.** Run the required command after your last edit: a later
-change of a file that the rule names ends the proof. Hooks record a normal run,
-but `| tail` or `|| true` hides its result, and a hidden result proves nothing.
-Under Codex, Devin CLI, DeepSeek Harness, and ZCode a normal run does not count:
+Run the required command after your last edit. Changing a covered file ends
+the proof. Hooks record normal runs, but `| tail` or `|| true` hides the result.
+Codex counts a run with a matching session log (CLI 0.180.0 format).
+Without that log, including with `--ephemeral`, use `reconc exec`.
+Under Devin CLI, DeepSeek Harness, and ZCode a normal run does not count:
 there, and without hooks, run `reconc exec . --shell -- '<command>'`.
 
 `authorization` names who may decide and never grants permission. Running the

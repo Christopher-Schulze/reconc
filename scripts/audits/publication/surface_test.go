@@ -194,7 +194,7 @@ func TestAgentGuidanceCoversRegisteredPlatformsAndPortableProof(t *testing.T) {
 		if !strings.Contains(guidance, "reconc proof .") {
 			t.Errorf("%s omits the portable proof command", path)
 		}
-		for _, lesson := range []string{"after your last edit", "`| tail`", "Under Codex, Devin CLI, DeepSeek Harness, and ZCode a normal run does not count", "reconc exec . --shell -- '<command>'"} {
+		for _, lesson := range []string{"after your last edit", "`| tail`", "Codex counts a run with a matching session log", "--ephemeral", "Under Devin CLI, DeepSeek Harness, and ZCode a normal run does not count", "reconc exec . --shell -- '<command>'"} {
 			if !strings.Contains(strings.Join(strings.Fields(guidance), " "), lesson) {
 				t.Errorf("%s does not teach how a test run becomes proof: %q", path, lesson)
 			}
