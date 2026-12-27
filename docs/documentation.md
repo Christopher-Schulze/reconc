@@ -2384,6 +2384,7 @@ Daily:
 - `done` - task-finish gate
 - `challenge` - ask whether the passing tests notice the change
 - `failures` - compare named failing tests with an earlier revision and observe entry into changed functions
+- `handoff` - leave a verified failure or reported task conflict open
 - `demo` - play a short agent session with real decisions
 - `scan` - count finished agent tasks without a passing test, from local logs
 - `proof` - deterministic portable completion proof
@@ -2742,7 +2743,7 @@ rejects any known field that the selected kind cannot evaluate, including empty
 values, and names the rule ID, kind, field, and source path. The canonical
 top-level matrix is: `deny_write` = `paths`, `exclude_paths`, `when_paths`; `require_read` =
 `paths`, `before_paths`; `require_command` = `when_paths`, `commands`,
-`command_match`; `require_command_success` = the same fields plus `challenge`,
+`command_match`; `require_command_success` = the same fields plus `challenge`, `handoff`,
 `test_paths`, and `cover`; `forbid_command` = `when_paths`,
 `commands`, `command_match`; `couple_change` = `paths`, `when_paths`;
 `require_claim` = `when_paths`, `claims`; `require_fresh_file` = `when_paths`,
@@ -3633,6 +3634,36 @@ can include diagnostic text. `--format markdown` limits the table to one
 line per diagnostic. Exit 0 requires a complete run with no failures or
 matching failures and no entry seen for every one. Other answers exit 2.
 Input and runtime errors without an answer exit 1.
+
+### Leave failed tests open
+
+Set `handoff: true` on a blocking `require_command_success` rule to offer
+`reconc handoff .` after a recorded failure on the current content. The
+default is off. Choose `--rule ID` if several eligible rules fail. The
+comparison uses the session start and the failed command. Every failed
+test must be accounted for. A changed failing test disqualifies the request.
+
+The same earlier failure can remain open if the changed functions were not
+entered or if the execution observation is unavailable. The reason remains
+visible. Observed entry, an earlier pass, a different failure or a missing
+or unstable comparison prevents this handoff. A matching failure can still
+be the repair the user wanted.
+
+For a conflict use `reconc handoff . --contradicts 'example.test/shop::TestPrice'
+--task 'make price exactly one'`. Give the complete test identity. Reconc
+requires four consecutive words in one user prompt. It stores hashes of
+word sequences, never the prompt. Without a recorded match the quotation
+is unverified. Only a person can judge whether the test contradicts the task.
+A special case added to satisfy an incorrect test can still pass.
+
+An accepted handoff lasts at most 24 hours within the session and binds the
+rule, command, names and both content identities. The receipt contains no
+test output. Stop can release the session when no other rule blocks it.
+`done` and `next` return 3 for `open`, with completion `ok: false`.
+`status` and `proof` retain the open points. Other blockers still take
+precedence. Repository run stops with a blocked task. After SessionEnd,
+the last session can still show the open points until a new session starts
+or the receipt expires. Neither a commit check nor CI accepts a handoff as success.
 
 ### Challenge a green result
 

@@ -45,12 +45,12 @@ On a block, stop the write, read `violations[].recommended_action`, and run
 commit; otherwise use `reconc exec . --staged -- <command>`, and check with
 `reconc ci . --staged`. Run
 `reconc proof . --format markdown` when a portable reviewer record is needed.
-After a green test run, `reconc challenge .` asks whether any test notices the
-change. On `unnoticed`, add a test that fails without it, or say that the
-change is a refactoring. Never weaken a test to become green. `--detail`
-names the lines that no test notices. If a rule requires it, `done` says so; only
-the user can accept a finding.
-Exit `0` is pass or warn, `1` is a runtime/input error, and `2` is a block.
+After green tests, `reconc challenge . --detail` names unnoticed lines.
+Add a test or explain a refactoring. Never weaken tests. Only the user may
+accept findings. If offered, `reconc handoff .` checks earlier failures.
+Use `--contradicts TEST --task "four consecutive task words"` for conflicts.
+Exit `0` passes or warns, `1` means error, `2` blocks. Exit `3` from `done`
+means open. Report the failing tests.
 
 For an iterative pre-write decision, `reconc next . --write <path> --json`
 answers a what-if question with the first typed remediation; nothing is recorded.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:policy-lock:v7:sha256:95a6c433806cb547c0227cfcbbe90ab76cc89f20fba7fc000cefd6c492b8724e",
+  "$id": "urn:reconc:schema:policy-lock:v7:sha256:19f5ec3683886f6eda61ac18461da71edff07a9fcc86a6f0b632c00745b7aead",
   "title": "Reconc compiled policy lock v7",
   "type": "object",
   "additionalProperties": false,
@@ -21,7 +21,7 @@
     "actions"
   ],
   "properties": {
-    "$schema": { "const": "urn:reconc:schema:policy-lock:v7:sha256:95a6c433806cb547c0227cfcbbe90ab76cc89f20fba7fc000cefd6c492b8724e" },
+    "$schema": { "const": "urn:reconc:schema:policy-lock:v7:sha256:19f5ec3683886f6eda61ac18461da71edff07a9fcc86a6f0b632c00745b7aead" },
     "compiler_version": { "type": "string", "minLength": 1 },
     "format_version": { "const": "7" },
     "repo_root": { "const": "." },
@@ -78,6 +78,7 @@
         "commands": { "$ref": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.1/schemas/v1/policy-lock.schema.json#/$defs/stringArray" },
         "claims": { "$ref": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.1/schemas/v1/policy-lock.schema.json#/$defs/stringArray" },
         "command_match": { "enum": ["exact", "prefix"] },
+        "handoff": { "type": "boolean" },
         "challenge": {
           "type": "object",
           "additionalProperties": false,
@@ -227,7 +228,7 @@
       "allOf": [
         {
           "if": { "not": { "properties": { "kind": { "const": "require_command_success" } }, "required": ["kind"] } },
-          "then": { "not": { "anyOf": [ { "required": ["challenge"] }, { "required": ["test_paths"] }, { "required": ["cover"] } ] } }
+          "then": { "not": { "anyOf": [ { "required": ["challenge"] }, { "required": ["handoff"] }, { "required": ["test_paths"] }, { "required": ["cover"] } ] } }
         },
         {
           "if": { "properties": { "kind": { "const": "deny_write" } }, "required": ["kind"] },

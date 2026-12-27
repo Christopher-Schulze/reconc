@@ -18,11 +18,14 @@ import (
 
 // FailureOptions chooses one test command and a complete earlier revision.
 type FailureOptions struct {
+	checkEdits                  bool
+	conflict                    string
 	Repo, Base, RuleID, Command string
 	Budget                      time.Duration
 }
 
 type FailureRow struct {
+	edited          bool
 	ID              string           `json:"id"`
 	Before          testresult.State `json:"before"`
 	Current         testresult.State `json:"current"`
@@ -35,6 +38,7 @@ type FailureRow struct {
 }
 
 type FailureReport struct {
+	changedTests  []string
 	FormatVersion int          `json:"format_version"`
 	Base          string       `json:"base"`
 	BaseDigest    string       `json:"base_digest,omitempty"`
@@ -60,6 +64,8 @@ func (r FailureReport) Clear() bool {
 }
 
 type comparison struct {
+	checkEdits      bool
+	conflict        string
 	private         *privateCopy
 	checkout, below string
 	changes         []changedFile
@@ -126,7 +132,7 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 	if err != nil {
 		return report, err
 	}
-	c := comparison{checkout: strings.TrimSuffix(top, "\n"), report: &report}
+	c := comparison{checkout: strings.TrimSuffix(top, "\n"), report: &report, checkEdits: o.checkEdits, conflict: o.conflict}
 	c.below, err = filepath.Rel(c.checkout, root)
 	if err != nil || !filepath.IsLocal(c.below) {
 		return report, errors.New("test directory outside checkout")
@@ -218,9 +224,19 @@ func (c *comparison) compare(ctx context.Context) error {
 	if len(ids) == 0 || len(r.Gaps) > 0 {
 		return nil
 	}
+	// A conflict concerns a given test on the current solution. The
+	// referenced function may not even exist on the starting revision.
+	prior := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == c.conflict })
 	var runs [4]testresult.Report
 	for _, i := range []int{2, 3, 0, 1} {
-		result, err := c.run(ctx, i < 2, ids, false)
+		selection := ids
+		if i < 2 {
+			if len(prior) == 0 {
+				return nil
+			}
+			selection = prior
+		}
+		result, err := c.run(ctx, i < 2, selection, false)
 		if err != nil {
 			return err
 		}

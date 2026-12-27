@@ -110,6 +110,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 			flags(f("--base", "REF"), f("--rule", "ID"), f("--budget", "DURATION"), f("--build", "COMMAND"), f("--detail", ""), f("--refresh", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		command("failures", CategoryDaily, "reconc failures [repo] [--base REF] [--rule ID | --command CMD] [--budget DURATION] [--json | --format text|json|markdown]", "compare failing tests with an earlier revision",
 			flags(f("--base", "REF"), f("--rule", "ID"), f("--command", "CMD"), f("--budget", "DURATION"), f("--json", ""), f("--format", "FORMAT", "text", "json", "markdown")), nil, modes(OutputText, OutputJSON, OutputMarkdown)),
+		command("handoff", CategoryDaily, "reconc handoff [repo] [--rule ID] [--contradicts TEST --task WORDS]", "leave checked failing tests open", flags(f("--rule", "ID"), f("--contradicts", "TEST"), f("--task", "WORDS")), nil, modes(OutputText)),
 		command("demo", CategoryDaily, "reconc demo [--pace]", "play a short agent session with real decisions", flags(f("--pace", "")), nil, modes(OutputText)),
 		command("scan", CategoryDaily, "reconc scan [--days N] [--host claude,codex] [--project PATH] [--json | --markdown | --examples N]", "count finished agent tasks without a passing test, from local logs",
 			flags(f("--days", "N"), f("--host", "HOSTS"), f("--project", "PATH"), f("--json", ""), f("--markdown", ""), f("--examples", "N")), nil, modes(OutputText, OutputJSON, OutputMarkdown)),

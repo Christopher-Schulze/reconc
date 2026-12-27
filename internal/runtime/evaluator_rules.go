@@ -1005,10 +1005,17 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 			return nil, err
 		}
 		detail = strings.TrimSpace(cover.note + " " + detail)
+		if rule.Handoff && violation.FailedCommand != "" {
+			violation.HandoffDigest, err = CommandRuleDigest(*rule)
+			if err != nil {
+				return nil, err
+			}
+			detail += " If the failure is not yours to fix: reconc handoff ."
+		}
 		if detail != "" {
 			violation.Explanation += " " + detail
 			violation.RecommendedAction = detail + " " + violation.RecommendedAction
-			if violation.FailingTests != "" {
+			if violation.FailingTests != "" || violation.HandoffDigest != "" {
 				violation.RecommendedAction = detail
 			}
 			boundViolationText(violation)

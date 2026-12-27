@@ -132,7 +132,7 @@ func runStopResolvedClosing(
 		if loadErr != nil {
 			return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): load evidence chain: %s", loadErr)}
 		}
-		checkpointDue = repoRunPolicyCheckpointDue(runState, state, time.Now())
+		checkpointDue = len(state.Handoffs) != 0 || repoRunPolicyCheckpointDue(runState, state, time.Now())
 		if !checkpointDue && backgroundWork == 0 {
 			if contResult, contHandled, err := runRepositoryContinuation(root, runFile, payload, runtimeName, taskState.RunState); err != nil {
 				return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc run: %s", err)}
@@ -201,6 +201,33 @@ func runStopResolvedClosing(
 	}
 	report := policyResult.Report
 	violations := blockingViolations(report)
+	var open, refused []string
+	var pending []runtime.Violation
+	for _, v := range violations {
+		if detail, rejection := handoffResult(root, state.SessionID, v); detail != "" {
+			open = append(open, detail)
+		} else {
+			if rejection != "" {
+				refused = append(refused, rejection)
+			}
+			pending = append(pending, v)
+		}
+	}
+	if len(open) > 0 {
+		violations = pending
+		if len(violations) == 0 {
+			if runApplies && backgroundWork == 0 {
+				blocked := tasklifecycle.RunState{Disposition: tasklifecycle.RunBlocked}
+				if _, _, err := runRepositoryContinuation(root, runFile, payload, runtimeName, blocked); err != nil {
+					return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc run: %s", err)}
+				}
+			}
+			currentRun, _ := loadRepositoryRunStateResolved(root)
+			logErr := logRunStopDecision(root, "policy_block_released", payload, runtimeName, currentRun, currentRun, true, len(open))
+			notice := "Reconc: open, not done. " + strings.Join(open, ". ")
+			return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice, bestEffortStopDecisionDiagnostic(logErr))}
+		}
+	}
 	if len(violations) != 0 {
 		currentRun, _ := loadRepositoryRunStateResolved(root)
 		if !payload.StrictContinuation {
@@ -213,6 +240,12 @@ func runStopResolvedClosing(
 			if release || settleErr != nil && payload.StopHookActive {
 				logErr := logRunStopDecision(root, "policy_block_released", payload, runtimeName, currentRun, currentRun, true, len(violations))
 				notice := releaseNotice(violations)
+				if len(refused) != 0 {
+					notice += " Handoff refused: " + strings.Join(refused, ". ")
+				}
+				if len(open) != 0 {
+					notice += " Open: " + strings.Join(open, ". ")
+				}
 				return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice,
 					joinStderr(stopBlockStateDiagnostic(settleErr), bestEffortStopDecisionDiagnostic(logErr)))}
 			}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/completiongate"
 	"reconc.dev/reconc/internal/hooks"
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/parser"
@@ -202,6 +203,7 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 	lockfileOutdated := false
 	defaultMode := ""
 	issues := []string{}
+	var openPoints []string
 
 	if !discovery.Discovered {
 		issues = append(issues, "no policy markers found; run `reconc init .`")
@@ -220,8 +222,22 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 			lockfileFresh = true
 			healthy = true
 		}
-		if _, session, err := agentsession.InspectActiveSessionState(discovery.RepoRoot); err == nil && session.UncertifiedTermination {
-			issues = append(issues, "the last Stop released work without proof; run `reconc done .`")
+		if _, session, err := agentsession.HandoffSession(discovery.RepoRoot); err == nil {
+			if session.UncertifiedTermination {
+				issues = append(issues, "the last Stop released work without proof; run `reconc done .`")
+			}
+			if len(session.Handoffs) > 0 {
+				report, err := completiongate.Evaluate(discovery.RepoRoot, completiongate.Options{})
+				if err != nil {
+					issues = append(issues, "cannot verify open tests: "+err.Error())
+				} else {
+					for _, check := range report.Checks {
+						if check.Status == completiongate.StatusOpen {
+							openPoints = append(openPoints, check.Detail)
+						}
+					}
+				}
+			}
 		}
 	}
 	agents := agentHookSummary{}
@@ -253,6 +269,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 			"mcp_external_configuration": "not_inspected",
 			"mcp_bypass_routes":          "unenforced",
 		}
+		if len(openPoints) > 0 {
+			payload["open"] = openPoints
+		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(payload); err != nil {
@@ -283,6 +302,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		parts = append(parts, agents.parts()...)
 	}
 	fmt.Fprintf(out, "[%s] %s\n", icon, strings.Join(parts, ", "))
+	for _, point := range openPoints {
+		fmt.Fprintln(out, "open:", point)
+	}
 	return nil
 }
 

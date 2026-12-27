@@ -1144,11 +1144,11 @@ func validateRuntimeRule(rule *policy.Rule) error {
 	return nil
 }
 
-func runtimeRuleFieldValues(rule *policy.Rule) [22]struct {
+func runtimeRuleFieldValues(rule *policy.Rule) [23]struct {
 	name    string
 	present bool
 } {
-	return [22]struct {
+	return [23]struct {
 		name    string
 		present bool
 	}{
@@ -1160,6 +1160,7 @@ func runtimeRuleFieldValues(rule *policy.Rule) [22]struct {
 		{"claims", len(rule.Claims) > 0},
 		{"command_match", rule.CommandMatch != ""},
 		{"challenge", rule.Challenge != nil},
+		{"handoff", rule.Handoff},
 		{"test_paths", len(rule.TestPaths) > 0},
 		{"cover", rule.Cover != ""},
 		{"required_files", len(rule.RequiredFiles) > 0},

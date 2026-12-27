@@ -783,6 +783,9 @@ func ruleToMap(r policy.Rule) map[string]interface{} {
 	if r.CommandMatch != "" {
 		m["command_match"] = string(r.CommandMatch)
 	}
+	if r.Handoff {
+		m["handoff"] = true
+	}
 	if r.Challenge != nil {
 		m["challenge"] = map[string]interface{}{"mode": string(r.Challenge.Mode), "accept": r.Challenge.Accept}
 	}

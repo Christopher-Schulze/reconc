@@ -60,6 +60,12 @@ func (c *comparison) run(ctx context.Context, old bool, ids []string, probe bool
 	}
 	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(tmp)) }()
 	marker := filepath.Join(space.home, "entered")
+	if c.checkEdits && !old && len(ids) != 0 {
+		if err := c.checkTests(ctx, space, versions); err != nil {
+			return out, err
+		}
+		c.checkEdits = false
+	}
 	if probe {
 		if err := out.instrument(ctx, space, versions, marker); err != nil {
 			return out, err

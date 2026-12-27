@@ -67,20 +67,22 @@ func verifyTaskIdentity(task Task) error {
 }
 
 func verifyDecision(bundle *Bundle) error {
-	if (bundle.Decision != "pass" && bundle.Decision != "block") || bundle.OK != (bundle.Decision == "pass") {
+	if bundle.OK != (bundle.Decision == "pass") {
 		return invalidProof("decision is inconsistent")
 	}
-	hasFailure := false
+	expected := "pass"
 	passChecks := make([]string, 0, len(bundle.Checks))
 	for _, check := range bundle.Checks {
 		if check.Status == completiongate.StatusFail {
-			hasFailure = true
+			expected = "block"
+		} else if check.Status == completiongate.StatusOpen && expected == "pass" {
+			expected = "open"
 		}
 		if check.Status == completiongate.StatusPass {
 			passChecks = append(passChecks, check.ID)
 		}
 	}
-	if bundle.OK == hasFailure || !slices.Equal(passChecks, bundle.Evidence.SatisfiedChecks) {
+	if bundle.Decision != expected || !slices.Equal(passChecks, bundle.Evidence.SatisfiedChecks) {
 		return invalidProof("completion checks are inconsistent with the decision")
 	}
 	if bundle.OK && bundle.NextAction != "" || !bundle.OK && strings.TrimSpace(bundle.NextAction) == "" {
@@ -122,7 +124,7 @@ func verifyChecks(checks []Check) error {
 		if strings.TrimSpace(check.ID) == "" || !boundedProofText(check.ID) || !boundedProofText(check.Detail) {
 			return invalidProof("contains an invalid check")
 		}
-		if check.Status != completiongate.StatusPass && check.Status != completiongate.StatusWarn && check.Status != completiongate.StatusFail {
+		if check.Status != completiongate.StatusPass && check.Status != completiongate.StatusWarn && check.Status != completiongate.StatusFail && check.Status != completiongate.StatusOpen {
 			return invalidProof("contains an invalid check")
 		}
 		if previous != "" && check.ID <= previous {

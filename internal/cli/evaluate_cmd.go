@@ -462,6 +462,16 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 		fmt.Fprintln(out, "No remediation needed. Finish with `reconc done`.")
 		return nil
 	}
+	if completion.Decision == "open" {
+		if jsonOut {
+			if err := json.NewEncoder(out).Encode(completion); err != nil {
+				return &CLIError{ExitCode: 1, Message: "reconc next: " + err.Error()}
+			}
+		} else {
+			renderCompletionBlock(out, completion)
+		}
+		return commitOutput(closeOutput, &CLIError{ExitCode: 3})
+	}
 	failed := completion.FirstFailure()
 	if completion.PolicyReport != nil && completion.PolicyReport.Decision == runtime.DecisionBlock &&
 		(strings.HasPrefix(failed.ID, "policy/current/") || strings.HasPrefix(failed.ID, completiongate.ChallengeCheckPrefix)) {

@@ -450,6 +450,7 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 		case failed && len(during)+len(since) == 0:
 			if violation != nil && result.outcome == CommandOutcomeFailure && result.content.proven() {
 				violation.FailedCommand = result.raw
+				violation.FailedIDs = result.content.Failures
 				names := result.content.Failures
 				if len(names) != 0 {
 					var shown []string

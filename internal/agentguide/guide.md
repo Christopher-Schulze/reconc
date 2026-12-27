@@ -222,8 +222,7 @@ worktree, active-session evidence, saved report, current policy result, staged
 command proofs, and typed TASK state. A previous explicit block for the same
 candidate remains blocking until a later explicit non-blocking check clears it.
 Waiting never clears a block. Text mode prints all failed checks and one exact
-next action; exit 0 means done, exit 2 means blocked, and exit 1 means the gate
-itself failed.
+next action. Exit 0 means done, 2 blocked, 3 open and 1 a gate error.
 
 The running build can export the same candidate as portable JSON or Markdown
 reviewer evidence without executing missing commands or persisting a new
@@ -353,6 +352,10 @@ For a red test, `reconc failures . --base HEAD --command 'go test ./...'`
 compares local edits with HEAD. Use the actual project command and baseline.
 Read the diagnostic comparison and execution observation separately. This
 does not pass the gate. Challenge cells retain test names in `failures`.
+When offered, `reconc handoff .` can leave a matching previous failure open.
+For a conflict add `--contradicts TEST --task "four consecutive task words"`.
+Use the full test name. Only a person can judge the conflict. Report every
+open point and never describe an open result as done.
 
 - **Claude Code**: strongest integration. `PreToolUse` blocks
   protected file edits before execution, `PostToolUse` records reads /

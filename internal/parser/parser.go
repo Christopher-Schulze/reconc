@@ -565,6 +565,11 @@ func validateRuleItem(
 		return policy.Rule{}, err
 	}
 
+	handoff, valid := item["handoff"].(bool)
+	if _, present := item["handoff"]; present && !valid {
+		return policy.Rule{}, fmt.Errorf("rule %q: handoff must be a boolean", id)
+	}
+
 	// Verify required fields per kind are populated and non-empty.
 	fieldValues := map[string][]string{
 		"paths":        paths,
@@ -752,6 +757,7 @@ func validateRuleItem(
 		Claims:               claims,
 		CommandMatch:         commandMatch,
 		Challenge:            challenge,
+		Handoff:              handoff,
 		TestPaths:            testPaths,
 		Cover:                cover,
 		RequiredFiles:        requiredFiles,

@@ -17,6 +17,7 @@ Daily:
   done             evidence-complete task-finish gate
   challenge        ask whether the passing tests notice the change
   failures         compare failing tests with an earlier revision
+  handoff          leave checked failing tests open
   demo             play a short agent session with real decisions
   scan             count finished agent tasks without a passing test, from local logs
   proof            export or strictly verify a portable completion proof bundle

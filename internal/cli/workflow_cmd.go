@@ -980,6 +980,9 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 		if err := enc.Encode(report); err != nil {
 			return &CLIError{ExitCode: 1, Message: "reconc done: encode report: " + err.Error()}
 		}
+		if report.Decision == "open" {
+			return &CLIError{ExitCode: 3}
+		}
 		if !report.OK {
 			return &CLIError{ExitCode: 2, Message: ""}
 		}
@@ -1006,13 +1009,23 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	renderCompletionBlock(stdout, report)
+	if report.Decision == "open" {
+		return &CLIError{ExitCode: 3}
+	}
 	return &CLIError{ExitCode: 2, Message: ""}
 }
 
 func renderCompletionBlock(stdout io.Writer, report *completiongate.Report) {
 	style := newTextStyler(stdout)
-	fmt.Fprintf(stdout, "%s:\n", style.decision("blocked"))
+	if report.Decision == "open" {
+		fmt.Fprintln(stdout, "open, not done")
+	} else {
+		fmt.Fprintf(stdout, "%s:\n", style.decision("blocked"))
+	}
 	for _, check := range report.Checks {
+		if check.Status == completiongate.StatusOpen {
+			fmt.Fprintf(stdout, "[OPEN] %s: %s\n", style.ruleID(check.ID), check.Detail)
+		}
 		if check.Status == completiongate.StatusFail {
 			fmt.Fprintf(stdout, "[%s] %s: %s\n", style.statusTag("FAIL", 4), style.ruleID(check.ID), check.Detail)
 		}

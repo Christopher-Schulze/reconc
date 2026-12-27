@@ -201,6 +201,8 @@ type SessionState struct {
 	StopBlocks   int    `json:"stop_blocks,omitempty"`
 	// UserPromptSeen reports whether the host sends user prompts.
 	UserPromptSeen      bool                       `json:"user_prompt_seen,omitempty"`
+	PromptDigests       []string                   `json:"prompt_digests,omitempty"`
+	Handoffs            map[string]Handoff         `json:"handoffs,omitempty"`
 	PendingToolCalls    map[string]PendingToolCall `json:"pending_tool_calls,omitempty"`
 	RetiredToolCallKeys map[string]int64           `json:"retired_tool_call_keys,omitempty"`
 	// AntigravityStepHighWater is the highest verified monotonic stepIdx

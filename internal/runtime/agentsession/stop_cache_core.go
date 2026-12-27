@@ -75,12 +75,13 @@ type policyInputIdentity struct {
 }
 
 type stopPolicyEvidenceInput struct {
-	ReadPaths      []string          `json:"read_paths"`
-	WritePaths     []string          `json:"write_paths"`
-	WriteEpochs    map[string]uint64 `json:"write_epochs"`
-	Commands       []string          `json:"commands"`
-	Claims         []string          `json:"claims"`
-	CommandResults []CommandResult   `json:"command_results"`
+	Handoffs       map[string]Handoff `json:"handoffs,omitempty"`
+	ReadPaths      []string           `json:"read_paths"`
+	WritePaths     []string           `json:"write_paths"`
+	WriteEpochs    map[string]uint64  `json:"write_epochs"`
+	Commands       []string           `json:"commands"`
+	Claims         []string           `json:"claims"`
+	CommandResults []CommandResult    `json:"command_results"`
 }
 
 type stopPolicyEvidenceRevisionInput struct {

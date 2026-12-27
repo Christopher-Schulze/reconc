@@ -240,6 +240,7 @@ type Rule struct {
 	// Challenge asks that a challenge found the tests to depend on the change.
 	// It is valid only for require_command_success.
 	Challenge *ChallengeRequirement `json:"challenge,omitempty" yaml:"challenge,omitempty"`
+	Handoff   bool                  `json:"handoff,omitempty" yaml:"handoff,omitempty"`
 	// TestPaths names further test files that the common names do not cover.
 	TestPaths []string `json:"test_paths,omitempty" yaml:"test_paths,omitempty"`
 	// Cover asks for the tests of further workspace packages. It is valid only

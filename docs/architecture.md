@@ -266,7 +266,7 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 | `ci-requirement` | `v1` | 1 | `current` | <urn:reconc:schema:ci-requirement:v1:sha256:9331a35a551a2bc4ab76758c173f57e6fffbb67368d5edb1c7e106c0ae2edfa8> | `schemas/v1/ci-requirement.schema.json` |
 | `ci-statement` | `v1` | 1 | `current` | <urn:reconc:schema:ci-statement:v1:sha256:0bafe23b80bb194315766f0a9612f780a6b31e24c1b9b0a0d58e18e568ded7d9> | `schemas/v1/ci-statement.schema.json` |
 | `ci-verification` | `v1` | 1 | `current` | <urn:reconc:schema:ci-verification:v1:sha256:82a55a94302df2678d2b145ca9cb0b370e92a04ba0591d3f2186658213b3c57e> | `schemas/v1/ci-verification.schema.json` |
-| `completion-report` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/completion-report.schema.json> | `schemas/v1/completion-report.schema.json` |
+| `completion-report` | `v1` | 1 | `current` | <urn:reconc:schema:completion-report:v1:sha256:3bd35ea29e514d2ebc0cc2998a34eb6f4d3d1ed68c8239497ec77ef1d4f28051> | `schemas/v1/completion-report.schema.json` |
 | `custom-runtime-conformance` | `v1` | reconc-custom-runtime-conformance/v1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/custom-runtime-conformance.schema.json> | `schemas/v1/custom-runtime-conformance.schema.json` |
 | `custom-runtime-liveness` | `v1` | reconc-custom-runtime-liveness/v1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/custom-runtime-liveness.schema.json> | `schemas/v1/custom-runtime-liveness.schema.json` |
 | `custom-runtime-manifest` | `v1` | reconc-custom-runtime/v1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/custom-runtime-manifest.schema.json> | `schemas/v1/custom-runtime-manifest.schema.json` |
@@ -283,7 +283,7 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 | `policy-config` | `v2` | - | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v2/policy-config.schema.json> | `schemas/v2/policy-config.schema.json` |
 | `policy-config` | `v3` | - | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v3/policy-config.schema.json> | `schemas/v3/policy-config.schema.json` |
 | `policy-config` | `v4` | - | `legacy` | <urn:reconc:schema:policy-config:v4:sha256:7ee24299b5a1b9d270aa2b5bd75603c25a91711b01a88224a14c664df817d0db> | `schemas/v4/policy-config.schema.json` |
-| `policy-config` | `v5` | - | `current` | <urn:reconc:schema:policy-config:v5:sha256:357908e187404420ce25744dea1485b3cf8dff1401ecac7ffc3a2fe11871bb6c> | `schemas/v5/policy-config.schema.json` |
+| `policy-config` | `v5` | - | `current` | <urn:reconc:schema:policy-config:v5:sha256:46f8757024fa8e538129d987f94eb03a24b7940dafea8f6539abf8c336ea140a> | `schemas/v5/policy-config.schema.json` |
 | `policy-fix-plan` | `v1` | 1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/policy-fix-plan.schema.json> | `schemas/v1/policy-fix-plan.schema.json` |
 | `policy-fix-plan` | `v2` | 2 | `current` | <urn:reconc:schema:policy-fix-plan:v2:sha256:851c5fee27f7392b2129084d59788e0c844233d3b7f73bb7023945672b47c14f> | `schemas/v2/policy-fix-plan.schema.json` |
 | `policy-lock` | `v1` | 1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/policy-lock.schema.json> | `schemas/v1/policy-lock.schema.json` |
@@ -292,9 +292,9 @@ Generated from `internal/schema`. Canonical identities bind content hashes or im
 | `policy-lock` | `v4` | 4 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.4/schemas/v4/policy-lock.schema.json> | `schemas/v4/policy-lock.schema.json` |
 | `policy-lock` | `v5` | 5 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v5/policy-lock.schema.json> | `schemas/v5/policy-lock.schema.json` |
 | `policy-lock` | `v6` | 6 | `legacy` | <urn:reconc:schema:policy-lock:v6:sha256:c2634f6083726b5563de867e4d4ffee325f9336f5dd99bbb6f705223e014cec7> | `schemas/v6/policy-lock.schema.json` |
-| `policy-lock` | `v7` | 7 | `current` | <urn:reconc:schema:policy-lock:v7:sha256:95a6c433806cb547c0227cfcbbe90ab76cc89f20fba7fc000cefd6c492b8724e> | `schemas/v7/policy-lock.schema.json` |
+| `policy-lock` | `v7` | 7 | `current` | <urn:reconc:schema:policy-lock:v7:sha256:19f5ec3683886f6eda61ac18461da71edff07a9fcc86a6f0b632c00745b7aead> | `schemas/v7/policy-lock.schema.json` |
 | `policy-report` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/policy-report.schema.json> | `schemas/v1/policy-report.schema.json` |
-| `proof-bundle` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/proof-bundle.schema.json> | `schemas/v1/proof-bundle.schema.json` |
+| `proof-bundle` | `v1` | 1 | `current` | <urn:reconc:schema:proof-bundle:v1:sha256:0025d87bc09049173eb0aa59e52edfdadbdb8a087aed511223039a20a6be7d4f> | `schemas/v1/proof-bundle.schema.json` |
 | `release-manifest` | `v1` | reconc.release/v1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/release-manifest.schema.json> | `schemas/v1/release-manifest.schema.json` |
 | `repository-install` | `v1` | 1 | `current` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/repository-install.schema.json> | `schemas/v1/repository-install.schema.json` |
 | `repository-sync-plan` | `v1` | reconc.repository-sync-plan/v1 | `legacy` | <https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/repository-sync-plan.schema.json> | `schemas/v1/repository-sync-plan.schema.json` |

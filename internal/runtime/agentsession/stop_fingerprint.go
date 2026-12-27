@@ -750,6 +750,7 @@ func stopPolicyEvidenceRevision(state SessionState) (string, error) {
 
 func stopPolicyEvidenceInputFor(state SessionState) stopPolicyEvidenceInput {
 	return stopPolicyEvidenceInput{
+		Handoffs:       state.Handoffs,
 		ReadPaths:      sortedUniqueExact(state.ReadPaths),
 		WritePaths:     sortedUniqueExact(state.WritePaths),
 		WriteEpochs:    cloneWriteEpochs(state.WriteEpochs),

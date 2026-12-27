@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/Christopher-Schulze/reconc/reconc-v0.9.6/schemas/v1/proof-bundle.schema.json",
+  "$id": "urn:reconc:schema:proof-bundle:v1:sha256:0025d87bc09049173eb0aa59e52edfdadbdb8a087aed511223039a20a6be7d4f",
   "title": "Reconc portable proof bundle v1",
   "type": "object",
   "additionalProperties": false,
@@ -9,7 +9,7 @@
     "$schema": { "type": "string", "format": "uri" },
     "format_version": { "const": "1" },
     "ok": { "type": "boolean" },
-    "decision": { "enum": ["pass", "block"] },
+    "decision": { "enum": ["pass", "block", "open"] },
     "repo_root": { "const": "." },
     "build": { "$ref": "#/$defs/build" },
     "task": { "$ref": "#/$defs/task" },
@@ -41,7 +41,7 @@
     },
     "check": {
       "type": "object", "additionalProperties": false, "required": ["id", "status", "detail"],
-      "properties": { "id":{"type":"string"}, "status":{"enum":["pass","warn","fail"]}, "detail":{"type":"string"} }
+      "properties": { "id":{"type":"string"}, "status":{"enum":["pass","warn","fail","open"]}, "detail":{"type":"string"} }
     },
     "commandProof": {
       "type": "object", "additionalProperties": false,

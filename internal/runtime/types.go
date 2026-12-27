@@ -62,6 +62,8 @@ type Violation struct {
 	// FailedCommand and FailingTests describe the current receipt for Stop.
 	FailedCommand     string      `json:"-"`
 	FailingTests      string      `json:"-"`
+	FailedIDs         []string    `json:"-"`
+	HandoffDigest     string      `json:"-"`
 	RuleID            string      `json:"rule_id"`
 	Kind              policy.Kind `json:"kind"`
 	Mode              policy.Mode `json:"mode"`

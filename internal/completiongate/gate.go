@@ -65,6 +65,7 @@ const (
 	StatusPass Status = "pass"
 	StatusWarn Status = "warn"
 	StatusFail Status = "fail"
+	StatusOpen Status = "open"
 )
 
 // WarningCheckPrefix starts the ID of a check that reports a policy warning.
@@ -295,7 +296,11 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 			add("policy/current", StatusPass, "current candidate policy evaluation is non-blocking", "")
 		} else {
 			for _, violation := range violations {
-				add(checkID(violation), StatusFail, violation.Message, exactPolicyAction(violation))
+				if detail := agentsession.OpenDetail(stateBefore.RepoRoot, stateBefore.SessionID, violation); detail != "" {
+					add(checkID(violation), StatusOpen, detail, "")
+				} else {
+					add(checkID(violation), StatusFail, violation.Message, exactPolicyAction(violation))
+				}
 			}
 		}
 		for _, violation := range policyReport.Violations {
@@ -508,7 +513,7 @@ func (report *Report) FirstFailure() Check {
 func dropRepeatedDecisions(checks []Check) []Check {
 	current := map[string]struct{}{}
 	for _, check := range checks {
-		if check.Status != StatusFail {
+		if check.Status != StatusFail && check.Status != StatusOpen {
 			continue
 		}
 		for _, prefix := range []string{currentCheckPrefix, ChallengeCheckPrefix} {
@@ -539,6 +544,11 @@ func finalize(report *Report) error {
 	}
 	if report.OK {
 		report.Decision = "pass"
+		if slices.ContainsFunc(report.Checks, func(c Check) bool { return c.Status == StatusOpen }) {
+			report.OK = false
+			report.Decision = "open"
+			report.NextAction = "Review the open tests before marking the work done."
+		}
 	} else {
 		report.Decision = "block"
 	}

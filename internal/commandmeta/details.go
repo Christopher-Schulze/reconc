@@ -82,6 +82,10 @@ Location: .reconc/audit.jsonl in the repository, 2 MiB live and two archives.`,
 	"bootstrap": `init is the short way. bootstrap separates the same transaction into a saved
 plan, its application, its verification and its removal.
 An apply without a saved plan takes the same selection flags as plan.`,
+	"handoff": `For a rule with handoff: true, check the current failure against the
+start of this session. Use --contradicts with the full test name and --task
+with four consecutive words from the request to report a conflict. An open
+test remains a failure for the commit gate and CI.`,
 	"failures": `Run tests in private copies with their normal rights. With --base and
 --command no policy or session is required. Compare complete diagnostics
 and check entry into changed functions separately. No receipt is written.
