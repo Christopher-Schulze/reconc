@@ -254,6 +254,13 @@
       "ownership": "pack-file"
     },
     {
+      "path": "tools/reconc/harness/template/audits/required_hook_kinds_test.go",
+      "mode": 420,
+      "size": 1432,
+      "sha256": "6fdeac103c0e947ba368e2395a94a0a33fd95a740d3a5d3455f8a673d32857e6",
+      "ownership": "pack-file"
+    },
+    {
       "path": "tools/reconc/harness/template/audits/run-workflow-audit",
       "mode": 493,
       "size": 3170,
@@ -744,6 +751,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 784148,
-  "digest": "f9c4a3aba51c3ab6e6427ef5fbec3efbf97485ff625434d14d71b3e462302e77"
+  "total_bytes": 785580,
+  "digest": "ed541de36ba77ea9de217586f5ebd89164a041d6ff0d5e07d1b3864ec2dd8e89"
 }
