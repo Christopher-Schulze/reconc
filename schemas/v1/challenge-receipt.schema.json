@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:df3a1c4c9b6ecd7080ab535025658ae67f5bd844700834c4bede271954b22702",
+  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:58ee09136ee3cd73a27f1f11131e65147a20ee7345253e42483dbec7ee3959d6",
   "title": "Reconc challenge receipt v1",
   "type": "object",
   "additionalProperties": false,
@@ -35,6 +35,7 @@
       "properties": {
         "old_code_old_tests": { "$ref": "#/$defs/cell" },
         "old_code_new_tests": { "$ref": "#/$defs/cell" },
+        "old_code_new_build": { "$ref": "#/$defs/cell" },
         "new_code_old_tests": { "$ref": "#/$defs/cell" },
         "new_code_new_tests": { "$ref": "#/$defs/cell" }
       }
@@ -53,6 +54,7 @@
         "tests": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "support": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "build": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "outside_rule": { "type": "integer", "minimum": 0 }
       }
     },

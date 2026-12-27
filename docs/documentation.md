@@ -3710,10 +3710,20 @@ that makes every later one fail, and the answer is then `inconclusive`.
 - **File roles.** Tests are recognized by common names and directories, such as
   `*_test.go`, `test_*.py`, `*.spec.ts`, `tests/`, `testdata/`, and
   `__snapshots__/`. `spec/`, `specs/`, and `fixtures/` count too, except for Go
-  files and below a directory for production code such as `src/`. Dependency manifests, lockfiles, and tool configuration keep
-  their new content and are named as not challenged. A Rust file with a
+  files and below a directory for production code such as `src/`. Test runner settings
+  keep their new content. A Rust file with a
   `#[cfg(test)]` module holds both halves, so only its parts outside of that
   module are taken back.
+- **Build inputs.** When dependency manifests, lockfiles or build files change,
+  Reconc runs the new tests on the old code with both sets of build inputs.
+  The previous tests on the previous code always use the old inputs. The
+  report names the files and shows both outcomes. A failure only with new
+  inputs supports the adaptation. A failure only with old inputs means the
+  tests notice the dependency change while the code can be taken back as a
+  whole. Two passes leave the change unnoticed. If one combination cannot
+  build, the other still contributes evidence. For these comparisons Reconc
+  requests offline dependency resolution in Go, Cargo, pip, uv, npm and Yarn.
+  The test command itself retains its usual network access.
 - **Build failures.** A combination that does not compile says nothing about the
   tests. Go is checked with `go vet`, Rust with `cargo check --tests`,
   TypeScript with the project's own `tsc --noEmit`, and pytest with its
@@ -3768,7 +3778,11 @@ From these parts the change is `supported` if every checked part is noticed, `pa
 only some are, and `unnoticed` if none is. The answer always says how many of the
 changed code lines were checked, and a `supported` with less than half of them
 says so first. `unnoticed` and `not_loaded` then speak only of what could be
-checked. If the previous tests fail on the new code and the budget ends before
+checked. When neither the whole previous code nor its restored behavior
+runs and some lines cannot be checked, silence on the rest gives
+`inconclusive` with `change_not_separable`. Only a separate run measures
+an individual part. Taking back several changes can cancel their effects.
+If the previous tests fail on the new code and the budget ends before
 they ran on the old code, the answer says that this comparison is open. Blank lines, full-line comments, and changes of layout only are
 left out. If the previous tests no longer build with the new code, their files
 are tried one by one; the rest is named and is not a finding, because a changed
@@ -3837,7 +3851,7 @@ The rule asks only after its command is proven for the present content:
 | the result is in `accept` | pass | pass |
 | `unnoticed`, `not_loaded`, or `expectations_changed` | warn | block |
 | no receipt for the present code, tests, command, rule, and base | warn | block |
-| `inconclusive` or `baseline_red` | pass with one visible line | same |
+| `inconclusive` (including incomplete silent line checks) or `baseline_red` | pass with one visible line | same |
 
 `accept` must contain `supported` and may add the results of the third row.
 

@@ -11,6 +11,9 @@ import (
 // FailingCells returns the decisions that were based on named failures.
 func (r Receipt) FailingCells() []Cell {
 	cells := []Cell{r.Cells.NewOld, r.Cells.OldNew, r.Cells.OldOld, r.Cells.NewNew}
+	if r.Cells.MixedBuild != nil {
+		cells = append(cells, *r.Cells.MixedBuild)
+	}
 	if r.OldBehavior != nil {
 		cells = append(cells, r.OldBehavior.NewTests, r.OldBehavior.OldTests)
 	}

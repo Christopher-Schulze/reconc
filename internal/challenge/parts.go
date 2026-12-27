@@ -125,9 +125,6 @@ func (e *examination) examineParts(detail *Detail) error {
 
 func (e *examination) partState(part *Part, loaded map[string]bool) (PartState, error) {
 	removed := part.Kind == PartFile && part.End < part.Start
-	if reads, asked := loaded[part.Path]; asked && !reads && !removed {
-		return PartNotLoaded, nil
-	}
 	without := Arrangement{Without: part}
 	built, known, err := e.workspace.Builds(e.ctx, without)
 	switch {

@@ -73,6 +73,7 @@ type subject struct {
 	base   Base
 	code   []changedFile
 	tests  []changedFile
+	build  []changedFile
 	groups challenge.FileGroups
 	change challenge.Change
 	// relevant narrows paths to those the rule covers.
@@ -272,6 +273,12 @@ func (subject *subject) sort(changed []changedFile) error {
 			}
 			continue
 		case challenge.Support:
+			if challenge.BuildInput(file.path) {
+				subject.build = append(subject.build, file)
+				subject.groups.Build = append(subject.groups.Build, file.path)
+				subject.change.BuildChanged = true
+				continue
+			}
 			subject.groups.Support = append(subject.groups.Support, file.path)
 			continue
 		case challenge.Documentation:
@@ -551,6 +558,20 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, checks
 	}
 	if space.tests, err = prepareVersions(ctx, directory, filepath.Join(private.home, "tests"), subject.base.Commit, subject.tests, moved); err != nil {
 		return statement, err
+	}
+	if subject.change.BuildChanged {
+		// Looking back must not trigger installation of older dependencies.
+		for _, setting := range [][2]string{
+			{"GOPROXY", "off"}, {"GONOPROXY", "none"}, {"GOTOOLCHAIN", "local"},
+			{"CARGO_NET_OFFLINE", "true"}, {"PIP_NO_INDEX", "1"}, {"UV_OFFLINE", "1"},
+			{"npm_config_offline", "true"}, {"YARN_ENABLE_NETWORK", "0"},
+		} {
+			space.environment = setVariable(space.environment, setting[0], setting[1])
+		}
+		space.build, err = prepareVersions(ctx, directory, filepath.Join(private.home, "build"), subject.base.Commit, subject.build, moved)
+		if err != nil {
+			return statement, err
+		}
 	}
 	if space.lines, err = space.code.split(ctx); err != nil {
 		return statement, err

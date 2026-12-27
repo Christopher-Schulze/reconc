@@ -157,8 +157,17 @@ func challengeHeadline(report challengerun.Report) string {
 	if report.Result == challenge.Inconclusive {
 		statement = challengeReasons[report.Reason]
 	}
-	if text := challengePartStatements[report.Result]; text != "" && report.Cells.OldNew.Outcome != challenge.Green {
+	whole, buildOnly := report.Cells.Comparison()
+	if text := challengePartStatements[report.Result]; text != "" && whole != challenge.Green {
 		statement = text
+	}
+	if mixed := report.Cells.MixedBuild; mixed != nil {
+		switch {
+		case report.Result == challenge.PartlyUnnoticed && buildOnly:
+			statement = "the tests distinguish the build inputs but pass with the entire code change taken back"
+		case report.Result == challenge.Supported && mixed.Outcome == challenge.Red && report.Cells.OldNew.Outcome != challenge.Red:
+			statement = "the tests require the code change with the new build inputs"
+		}
 	}
 	if behavior := confirmedOldBehavior(report); behavior != nil {
 		switch report.Result {
@@ -323,6 +332,12 @@ func challengeNotes(report challengerun.Report) []string {
 	}
 	if report.Unclassified && report.Result != challenge.Inconclusive && confirmedOldBehavior(report) == nil {
 		notes = append(notes, "No build check is known here, so a failure may be a build failure; name one with --build.")
+	}
+	if mixed := report.Cells.MixedBuild; mixed != nil {
+		notes = append(notes, fmt.Sprintf("Old code with new tests: %s with new build inputs, %s with old inputs (%s).", mixed.Outcome, report.Cells.OldNew.Outcome, boundedNames(report.Files.Build)))
+		if report.Cells.OldNew.Outcome == challenge.NoBuild {
+			notes = append(notes, "Old build unavailable. Check that the earlier dependencies are installed locally.")
+		}
 	}
 	if len(report.Files.Support) > 0 {
 		notes = append(notes, fmt.Sprintf("Not challenged: %s.", boundedNames(report.Files.Support)))

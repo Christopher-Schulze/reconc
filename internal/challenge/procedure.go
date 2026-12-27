@@ -22,6 +22,7 @@ const AllCode = "*"
 // Arrangement says what the private copy holds. The zero value is the new code
 // with the new tests.
 type Arrangement struct {
+	Build       Side
 	Code, Tests Side
 	// Without is the part to take back.
 	Without *Part
@@ -109,11 +110,18 @@ func (e *examination) run(change Change, detail bool) error {
 		return err
 	}
 	if !change.Mixed {
-		if err := e.combination(&cells.OldNew, Arrangement{Code: Old}); err != nil {
+		if change.BuildChanged {
+			cells.MixedBuild = &Cell{Outcome: NotRun}
+			if err := e.combination(cells.MixedBuild, Arrangement{Code: Old}); err != nil {
+				return err
+			}
+		}
+		if err := e.combination(&cells.OldNew, Arrangement{Code: Old, Build: Old}); err != nil {
 			return err
 		}
 	}
-	if cells.OldNew.Outcome == Green && !change.NoCodeLines && change.PresentCodeFiles > 0 && e.ctx.Err() == nil {
+	whole, buildOnly := cells.Comparison()
+	if whole == Green && !change.NoCodeLines && change.PresentCodeFiles > 0 && e.ctx.Err() == nil {
 		run, err := e.workspace.Test(e.ctx, Arrangement{Unreadable: AllCode})
 		if err != nil {
 			return err
@@ -128,12 +136,12 @@ func (e *examination) run(change Change, detail bool) error {
 	if err := e.previousTests(change); err != nil {
 		return err
 	}
-	if !change.NoCodeLines && (cells.OldNew.Outcome == NoBuild || cells.OldNew.Outcome == Red) && e.ctx.Err() == nil {
-		if err := e.oldBehavior(cells.OldNew.Outcome == NoBuild); err != nil {
+	if !change.NoCodeLines && (whole == NoBuild || whole == Red && (cells.MixedBuild == nil || cells.OldNew.Outcome == NoBuild)) && e.ctx.Err() == nil {
+		if err := e.oldBehavior(whole == NoBuild); err != nil {
 			return err
 		}
 	}
-	split := change.Mixed || cells.OldNew.Outcome == NoBuild && !e.statement.OldBehavior.decides()
+	split := change.Mixed || buildOnly || whole == NoBuild && !e.statement.OldBehavior.decides()
 	if !detail && !split || e.ctx.Err() != nil {
 		return nil
 	}
@@ -165,7 +173,7 @@ func (e *examination) previousTests(change Change) error {
 	if cells.NewOld.Outcome != Red {
 		return nil
 	}
-	return e.combination(&cells.OldOld, Arrangement{Code: Old, Tests: Old})
+	return e.combination(&cells.OldOld, Arrangement{Code: Old, Tests: Old, Build: Old})
 }
 
 func (e *examination) previousTestsOneByOne(tests []string) error {

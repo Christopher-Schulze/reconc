@@ -107,6 +107,8 @@ type Cells struct {
 	OldOld Cell `json:"old_code_old_tests"`
 	// OldNew shows whether the tests notice the change.
 	OldNew Cell `json:"old_code_new_tests"`
+	// MixedBuild runs old code and new tests with the new build inputs.
+	MixedBuild *Cell `json:"old_code_new_build,omitempty"`
 	// NewOld shows whether the previous expectations still hold.
 	NewOld Cell `json:"new_code_old_tests"`
 	// NewNew is the run the author reported.
@@ -115,6 +117,7 @@ type Cells struct {
 
 // Change describes what the procedure needs to know about the change.
 type Change struct {
+	BuildChanged bool
 	// CodeFiles counts the changed code files.
 	CodeFiles int
 	// PresentCodeFiles counts those that still exist after the change.
@@ -149,6 +152,28 @@ type Statement struct {
 	OldBehavior *OldBehavior
 }
 
+// Comparison returns the whole-change observation and whether the tests
+// distinguish only the build inputs. Never use a mixed state as OldOld.
+func (cells Cells) Comparison() (Outcome, bool) {
+	old := cells.OldNew.Outcome
+	if cells.MixedBuild == nil {
+		return old, false
+	}
+	mixed := cells.MixedBuild.Outcome
+	switch {
+	case old == NoBuild:
+		return mixed, false
+	case mixed == NoBuild:
+		return old, false
+	case old != Green && old != Red:
+		return old, false
+	case mixed == Green && old == Red:
+		return Red, true
+	default:
+		return mixed, false
+	}
+}
+
 // decide applies the result table to the cells.
 func decide(change Change, statement Statement) Statement {
 	cells := statement.Cells
@@ -158,10 +183,9 @@ func decide(change Change, statement Statement) Statement {
 			found = append(found, result)
 		}
 	}
-	unnoticed := cells.OldNew.Outcome == Green
-	noticed := cells.OldNew.Outcome == Red
-	partly := false
-	whole := cells.OldNew.Outcome
+	whole, partly := cells.Comparison()
+	unnoticed := whole == Green
+	noticed := whole == Red && !partly
 	if behavior := statement.OldBehavior; behavior.decides() {
 		noticed, partly = behavior.noticed(whole)
 		unnoticed = !noticed && !partly
@@ -169,8 +193,13 @@ func decide(change Change, statement Statement) Statement {
 			whole = Red
 		}
 	}
-	if statement.Detail != nil && !unnoticed && !(partly && statement.OldBehavior.decides()) {
+	if statement.Detail != nil && !unnoticed && !partly {
 		result, checked := statement.Detail.result(whole)
+		if whole != Red && !statement.OldBehavior.decides() && statement.Detail.CheckedLines < statement.Detail.CodeLines &&
+			(result == Unnoticed || result == NotLoaded) {
+			checked = false
+			statement.Reason = ChangeNotSeparable
+		}
 		partly = checked && result == PartlyUnnoticed
 		noticed = checked && result == Supported || !checked && noticed
 		unnoticed = checked && (result == Unnoticed || result == NotLoaded)
@@ -211,6 +240,9 @@ func decide(change Change, statement Statement) Statement {
 }
 
 func reasonFrom(change Change, cells Cells) Reason {
+	if cells.MixedBuild != nil {
+		cells.OldNew.Outcome, _ = cells.Comparison()
+	}
 	for _, cell := range []Cell{cells.NewNew, cells.OldNew, cells.NewOld, cells.OldOld} {
 		switch cell.Outcome {
 		case Unstable:

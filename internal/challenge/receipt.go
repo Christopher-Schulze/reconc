@@ -22,7 +22,7 @@ const (
 	// MaxReceiptSize bounds one encoded receipt.
 	MaxReceiptSize = 2 << 20
 	// ProcedureRevision separates answers produced by different decision rules.
-	ProcedureRevision = 1
+	ProcedureRevision = 2
 )
 
 // Receipt is one completed challenge bound to the exact content it judged. It
@@ -113,6 +113,7 @@ type FileGroups struct {
 	Tests   []string `json:"tests"`
 	Mixed   []string `json:"mixed"`
 	Support []string `json:"support"`
+	Build   []string `json:"build,omitempty"`
 	// OutsideRule counts changed files the rule does not cover.
 	OutsideRule int `json:"outside_rule"`
 }

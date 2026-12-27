@@ -33,6 +33,7 @@ type workspace struct {
 	// environment is complete, including PWD.
 	environment []string
 	code, tests *versions
+	build       *versions
 	checks      []buildCheck
 	// checksPass is nil until the control run on the new state.
 	checksPass *bool
@@ -59,6 +60,11 @@ func (space *workspace) place(arrangement challenge.Arrangement) error {
 			return content{version: oldVersion}
 		}
 		return space.tests.contentOf(arrangement.Tests, path)
+	}
+	if space.build != nil {
+		if err := space.build.put(func(path string) content { return space.build.contentOf(arrangement.Build, path) }); err != nil {
+			return err
+		}
 	}
 	return errors.Join(space.code.put(code), space.tests.put(tests))
 }

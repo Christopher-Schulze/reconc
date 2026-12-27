@@ -42,13 +42,19 @@ var testNames = []string{
 	"*Test.java", "*Tests.java", "*Test.kt", "*Tests.cs", "*Test.cs", "*Test.php", "*Test.scala", "*Spec.scala",
 }
 
-var supportNames = []string{
+var buildNames = []string{
 	"go.mod", "go.sum", "go.work", "go.work.sum", "Cargo.toml", "Cargo.lock", "rust-toolchain*", "package.json", "package-lock.json",
 	"npm-shrinkwrap.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lock", "bun.lockb", "bunfig.toml", "pyproject.toml",
-	"setup.cfg", "setup.py", "tox.ini", "pytest.ini", "requirements*.txt", "uv.lock", "poetry.lock", "pom.xml", "build.gradle*", "settings.gradle*",
+	"setup.cfg", "setup.py", "requirements*.txt", "uv.lock", "poetry.lock", "pom.xml", "build.gradle*", "settings.gradle*",
 	"gradle.properties", "*.csproj", "*.fsproj", "*.vbproj", "*.sln", "composer.json", "composer.lock", "mix.exs", "mix.lock", "*.zon",
-	"build.zig", "Makefile", "*.mk", "CMakeLists.txt", "meson.build", "Dockerfile*", "tsconfig*.json", "jsconfig.json", "*.config.*",
-	".*",
+	"build.zig", "Makefile", "*.mk", "CMakeLists.txt", "meson.build", "Dockerfile*", "tsconfig*.json", "jsconfig.json",
+}
+
+var supportNames = []string{"tox.ini", "pytest.ini", "*.config.*", ".*"}
+
+// BuildInput distinguishes dependency and build inputs from runner settings.
+func BuildInput(name string) bool {
+	return matchesAny(buildNames, path.Base(name))
 }
 
 var documentationNames = []string{"*.md", "*.mdx", "*.rst", "*.adoc", "LICENSE*", "NOTICE*", "CHANGELOG*"}
@@ -70,7 +76,7 @@ func GroupOf(name string, contents ...[]byte) Group {
 		return Tests
 	case matchesAny(documentationNames, base):
 		return Documentation
-	case matchesAny(supportNames, base), strings.HasPrefix(directories[0], ".") && directories[0] != ".":
+	case BuildInput(name), matchesAny(supportNames, base), strings.HasPrefix(directories[0], ".") && directories[0] != ".":
 		return Support
 	}
 	if strings.HasSuffix(base, ".rs") {

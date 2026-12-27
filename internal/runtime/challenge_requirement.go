@@ -84,7 +84,9 @@ func evalChallenge(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs, 
 	violation.Mode = rule.Challenge.Mode
 	if found {
 		violation.Message, violation.Explanation, violation.RecommendedAction = challengeAdvice(rule.ID, evidence.Receipt)
-		violation.Message += failures
+		if failures != "" {
+			violation.Message = strings.TrimSuffix(violation.Message, ".") + failures
+		}
 	} else {
 		violation.challengeArgv = []string{"reconc", "challenge", ".", "--rule", rule.ID}
 		violation.Message = "No challenge shows whether the tests notice this change."
@@ -116,7 +118,8 @@ func challengeAdvice(ruleID string, receipt challenge.Receipt) (message, explana
 		"reconc", "hook", "claim", ".", OperatorChallengeClaimPrefix + ruleID, "--for", "1h", "--user-approved", "--approval-quote", "their words",
 	}) + "`."
 	// Without a run of the whole old code only parts of the change answered.
-	partly := receipt.Cells.OldNew.Outcome != challenge.Green
+	whole, buildOnly := receipt.Cells.Comparison()
+	partly := whole != challenge.Green
 	switch receipt.Result {
 	case challenge.ExpectationsChanged:
 		message = "The previous tests fail on your code and only the edited ones pass."
@@ -129,6 +132,9 @@ func challengeAdvice(ruleID string, receipt challenge.Receipt) (message, explana
 		action = "Run the test that covers them. If none can, say so and ask the user to accept it." + accept
 	case challenge.PartlyUnnoticed:
 		message = "Your tests notice only a part of your change."
+		if buildOnly {
+			message = "Your tests notice the build inputs but also pass with the whole code change taken back."
+		}
 		action = "Add or correct a test that fails without the rest. If the rest is a refactoring with equal behavior, say so and ask the user to accept it." + accept
 	case challenge.Supported:
 		// Every rule accepts this result.
