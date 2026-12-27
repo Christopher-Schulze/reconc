@@ -1,0 +1,135 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"reconc.dev/reconc/internal/challengerun"
+	"reconc.dev/reconc/internal/testresult"
+)
+
+func runFailures(args []string, stdout io.Writer) error {
+	o := challengerun.FailureOptions{Repo: repositoryRoot(".")}
+	format := ""
+	supplied := false
+	fail := func(message string) error { return &CLIError{ExitCode: 1, Message: "reconc failures: " + message} }
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch arg {
+		case "--json":
+			if format != "" {
+				return fail("choose one output format")
+			}
+			format = "json"
+		case "--base", "--rule", "--command", "--budget", "--format":
+			v, ok := nextArgValue(args, &i, arg, argValueNoLeadingDash)
+			if !ok || strings.TrimSpace(v) == "" {
+				return fail(arg + " requires a value")
+			}
+			switch arg {
+			case "--base":
+				o.Base = v
+			case "--rule":
+				o.RuleID = v
+			case "--command":
+				o.Command = v
+			case "--budget":
+				d, err := time.ParseDuration(v)
+				if err != nil || d <= 0 {
+					return fail("expected a positive duration")
+				}
+				o.Budget = d
+			case "--format":
+				if format != "" || v != "markdown" && v != "text" && v != "json" {
+					return fail("choose text, json or markdown once")
+				}
+				format = v
+			}
+		default:
+			if supplied || strings.HasPrefix(arg, "-") {
+				return fail(fmt.Sprintf("unexpected argument %q", arg))
+			}
+			o.Repo = repositoryRoot(arg)
+			supplied = true
+		}
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	report, err := challengerun.Failures(ctx, o)
+	if err != nil {
+		return fail(err.Error())
+	}
+	if format == "json" {
+		if err := json.NewEncoder(stdout).Encode(report); err != nil {
+			return fail(err.Error())
+		}
+	} else {
+		renderFailures(stdout, report, format == "markdown")
+	}
+	if !report.Clear() {
+		return &CLIError{ExitCode: 2}
+	}
+	return nil
+}
+
+func renderFailures(w io.Writer, r challengerun.FailureReport, markdown bool) {
+	cell := func(raw string) string {
+		text := testresult.Display(raw)
+		if !markdown {
+			return text
+		}
+		var b strings.Builder
+		for _, c := range text {
+			if strings.ContainsRune("!\\\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", c) {
+				fmt.Fprintf(&b, "&#%d;", c)
+			} else {
+				b.WriteRune(c)
+			}
+		}
+		return b.String()
+	}
+	fmt.Fprintf(w, "%d failing tests, compared with %s (%s), %d runs\n\n", len(r.Tests), cell(r.Base), cell(r.Source), r.Runs)
+	if markdown && len(r.Tests) > 0 {
+		fmt.Fprintln(w, "| Test | Earlier result | Execution | Earlier diagnostic | Current diagnostic |\n| --- | --- | --- | --- | --- |")
+	}
+	for _, row := range r.Tests {
+		reason := row.Reason
+		if row.Match == testresult.Same {
+			reason = "failed before too, same message"
+		}
+		if reason == "" {
+			reason = "cannot tell"
+		}
+		entry := row.Observation
+		switch row.Entry {
+		case "entered":
+			entry = "enters " + entry
+		case "unknown":
+			entry = "entry unknown: " + entry
+		}
+		if markdown {
+			fmt.Fprintf(w, "| %s | %s | %s | %s | %s |\n", cell(row.ID), cell(reason), cell(entry), cell(row.PreviousMessage), cell(row.Message))
+		} else {
+			fmt.Fprintf(w, "%s  %s  %s\n", cell(row.ID), cell(reason), cell(entry))
+			if row.PreviousMessage != "" {
+				fmt.Fprintln(w, "  Before:", cell(row.PreviousMessage))
+			}
+			if row.Message != "" {
+				fmt.Fprintln(w, "  Now:", cell(row.Message))
+			}
+		}
+	}
+	for _, gap := range r.Gaps {
+		fmt.Fprintln(w, "Cannot tell:", cell(gap))
+	}
+	for _, gap := range r.Unmeasured {
+		fmt.Fprintln(w, "Not measured:", cell(gap))
+	}
+}

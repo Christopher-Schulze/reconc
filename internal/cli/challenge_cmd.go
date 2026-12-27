@@ -298,6 +298,16 @@ func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) 
 
 func challengeNotes(report challengerun.Report) []string {
 	var notes []string
+	if summary := report.FailureSummary(); summary != "" {
+		line := strings.TrimPrefix(summary, ". ")
+		for _, cell := range report.FailingCells() {
+			if !report.Reused && cell.FirstDiagnostic != "" {
+				line += ": " + cell.FirstDiagnostic
+				break
+			}
+		}
+		notes = append(notes, line)
+	}
 	for _, also := range report.Also {
 		note := "Also: " + challengeStatements[also]
 		if also == challenge.OldTestsDoNotBuild {
@@ -370,6 +380,6 @@ func renderChallengeReceipts(stdout io.Writer, root string, decided map[string]b
 		if receipt.Result == challenge.Inconclusive {
 			statement = challengeReasons[receipt.Reason]
 		}
-		fmt.Fprintf(stdout, "challenge: [%s] %s, %s\n", receipt.RuleID, receipt.Result, statement)
+		fmt.Fprintf(stdout, "challenge: [%s] %s, %s%s\n", receipt.RuleID, receipt.Result, statement, receipt.FailureSummary())
 	}
 }

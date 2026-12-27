@@ -27,6 +27,9 @@ func runCodexPostToolUseResolved(root string, body []byte) Result {
 	code, reason := codexTranscriptExit(payload)
 	if reason == "" {
 		response := cloneObject(payload.ToolResponse)
+		if output, ok := payload.Raw["tool_response"].(string); ok && code != 0 {
+			response["stdout"] = output
+		}
 		response["exit_code"] = float64(code)
 		payload.ToolResponse = response
 		payload.Raw["tool_response"] = response

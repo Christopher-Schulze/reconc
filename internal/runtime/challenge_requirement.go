@@ -66,6 +66,7 @@ func evalChallenge(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs, 
 		return nil, fmt.Errorf("read challenge of rule %s: %w", rule.ID, err)
 	}
 	result := evidence.Receipt.Result
+	failures := evidence.Receipt.FailureSummary()
 	switch {
 	case !found:
 	case result == challenge.NoCodeChange:
@@ -73,9 +74,9 @@ func evalChallenge(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs, 
 	case result == challenge.Inconclusive:
 		return pass(fmt.Sprintf("the challenge could not decide (%s), which holds nothing back", evidence.Receipt.Reason))
 	case result == challenge.BaselineRed:
-		return pass("the previous tests already failed before the change, so the challenge says nothing")
+		return pass("the previous tests already failed before the change, so the challenge says nothing" + failures)
 	case slices.Contains(rule.Challenge.Accept, string(result)):
-		return pass("the challenge found: " + string(result))
+		return pass("the challenge found: " + string(result) + failures)
 	case evidence.Accepted:
 		return pass("the user accepted the finding " + string(result) + " for this content")
 	}
@@ -83,6 +84,7 @@ func evalChallenge(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs, 
 	violation.Mode = rule.Challenge.Mode
 	if found {
 		violation.Message, violation.Explanation, violation.RecommendedAction = challengeAdvice(rule.ID, evidence.Receipt)
+		violation.Message += failures
 	} else {
 		violation.challengeArgv = []string{"reconc", "challenge", ".", "--rule", rule.ID}
 		violation.Message = "No challenge shows whether the tests notice this change."

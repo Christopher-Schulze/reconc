@@ -82,6 +82,11 @@ Location: .reconc/audit.jsonl in the repository, 2 MiB live and two archives.`,
 	"bootstrap": `init is the short way. bootstrap separates the same transaction into a saved
 plan, its application, its verification and its removal.
 An apply without a saved plan takes the same selection flags as plan.`,
+	"failures": `Run tests in private copies with their normal rights. With --base and
+--command no policy or session is required. Compare complete diagnostics
+and check entry into changed functions separately. No receipt is written.
+Exit 0 for no failures or matching failures with no entry seen, 2 for
+another finding or incomplete evidence, 1 for an input or runtime error.`,
 	"challenge": `Runs the recorded test command again in a private copy: the old code with the
 new tests, and the new code with the old tests if existing tests were edited.
 --base names the old version; without it, the start of the session, the last

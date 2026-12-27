@@ -18,6 +18,7 @@ import (
 	"reconc.dev/reconc/internal/commandproof"
 	"reconc.dev/reconc/internal/commandreceipt"
 	"reconc.dev/reconc/internal/runtime"
+	"reconc.dev/reconc/internal/testresult"
 	"reconc.dev/reconc/internal/workstate"
 )
 
@@ -513,12 +514,25 @@ func finishCommandObservation(root string, payload *HookPayload, outcome string)
 	if outcome == commandUnfinished || start.Ambiguous {
 		return binding, removeErr
 	}
-	binding.bound, err = storeWorktreeResult(root, start.State, commandRun{command: start.Located, outcome: outcome, startedAt: start.StartedAt})
+	run := commandRun{command: start.Located, outcome: outcome, startedAt: start.StartedAt}
+	if outcome == runtime.CommandOutcomeFailure {
+		var output strings.Builder
+		for _, field := range []string{"stdout", "stderr", "output"} {
+			if part, ok := payload.ToolResponse[field].(string); ok {
+				output.WriteString(part)
+				output.WriteByte('\n')
+			}
+		}
+		output.WriteString(payload.Error)
+		run.failures = testresult.Names(testresult.TextFailures(output.String()))
+	}
+	binding.bound, err = storeWorktreeResult(root, start.State, run)
 	return binding, errors.Join(removeErr, err)
 }
 
 // commandRun is one ended command.
 type commandRun struct {
+	failures  []string
 	command   string
 	outcome   string
 	startedAt time.Time
@@ -555,7 +569,8 @@ func storeStagedWorktreeResult(root, head string, run commandRun) (bool, error) 
 func publishWorktreeResult(root string, state workstate.State, changed []string, run commandRun) (bool, error) {
 	err := commandproof.StoreWorktreeProof(commandreceipt.WorktreeProof{
 		RepoRoot: root, State: state, ChangedDuringRun: changed,
-		Command: run.command, Outcome: run.outcome, StartedAt: run.startedAt.UTC(), CompletedAt: time.Now().UTC(),
+		Failures: run.failures,
+		Command:  run.command, Outcome: run.outcome, StartedAt: run.startedAt.UTC(), CompletedAt: time.Now().UTC(),
 	})
 	if errors.Is(err, commandproof.ErrWorktreeProofTooLarge) {
 		// The result still counts by the order of events.
@@ -611,7 +626,7 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 		latest = max(latest, epoch)
 	}
 	for _, receipt := range currentReceipts(root, proofs, current) {
-		binding := &runtime.ContentBinding{ChangedSince: receipt.stale, ChangedDuringRun: receipt.proof.ChangedDuringRun}
+		binding := &runtime.ContentBinding{ChangedSince: receipt.stale, ChangedDuringRun: receipt.proof.ChangedDuringRun, Failures: receipt.proof.Failures}
 		epoch := uint64(0)
 		if receipt.proven() {
 			epoch = latest

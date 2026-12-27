@@ -1278,6 +1278,11 @@ func encodedJSONStringBytes(value string) int {
 
 func renderStopReason(violations []runtime.Violation, reportPath, feedbackID string, repeated bool, repositoryRunStatus string, lineLimit int) string {
 	var b strings.Builder
+	if len(violations) > 0 && violations[0].FailingTests != "" {
+		b.WriteString(boundedFeedbackLine(violations[0].RecommendedAction, lineLimit))
+		b.WriteByte('\n')
+		violations = violations[1:]
+	}
 	if repeated {
 		b.WriteString(stopFeedbackRepeatedOpening)
 	} else {

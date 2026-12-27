@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/pathidentity"
@@ -406,6 +407,9 @@ func runStopPolicyCheckLockedAttempt(
 	var evidenceRevisionErr error
 	completeEvaluatedState := state
 	blocking := blockingViolations(report)
+	// A stored policy report contains the advice, but not the live command
+	// binding. Re-evaluate that receipt on the next Stop without rerunning tests.
+	needsReceipt := slices.ContainsFunc(blocking, func(v runtime.Violation) bool { return v.FailedCommand != "" })
 	if len(blocking) == 0 && !gitSnapshot.StatusOK && gitMetadataPresent(repoRoot) {
 		// The recorded writes pass, but changes that no tool reported would pass
 		// unseen.
@@ -424,7 +428,7 @@ func runStopPolicyCheckLockedAttempt(
 			return current
 		}
 		evidenceStable = currentRevision == initialEvidenceRevision
-		if cacheInputsStable && evidenceStable {
+		if cacheInputsStable && evidenceStable && !needsReceipt {
 			current.StopPolicyFingerprint = fingerprint
 			current.StopPolicyEvidenceHash = initialEvidenceHash
 			current.StopPolicyReportHash = reportHash

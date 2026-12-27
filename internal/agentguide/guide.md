@@ -349,6 +349,11 @@ Treat `loaded`, `observed`, `enforced`, and `inferred` as distinct states:
 session/init liveness, exact-route liveness, a negative pre-action proof, and a
 weaker host lifecycle respectively.
 
+For a red test, `reconc failures . --base HEAD --command 'go test ./...'`
+compares local edits with HEAD. Use the actual project command and baseline.
+Read the diagnostic comparison and execution observation separately. This
+does not pass the gate. Challenge cells retain test names in `failures`.
+
 - **Claude Code**: strongest integration. `PreToolUse` blocks
   protected file edits before execution, `PostToolUse` records reads /
   writes / commands, `Stop` gates session end, and `SessionStart(compact)`

@@ -59,6 +59,9 @@ const MaxViolationTextBytes = 16 << 10
 // populated where applicable so reports can show "you wrote X, the
 // rule required also writing Y".
 type Violation struct {
+	// FailedCommand and FailingTests describe the current receipt for Stop.
+	FailedCommand     string      `json:"-"`
+	FailingTests      string      `json:"-"`
 	RuleID            string      `json:"rule_id"`
 	Kind              policy.Kind `json:"kind"`
 	Mode              policy.Mode `json:"mode"`

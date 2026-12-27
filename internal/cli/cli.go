@@ -99,6 +99,8 @@ func dispatch(argv []string, version string, stdout, stderr io.Writer) error {
 		return runScan(argv[1:], stdout, stderr)
 	case "challenge":
 		return runChallenge(argv[1:], stdout, stderr)
+	case "failures":
+		return runFailures(argv[1:], stdout)
 	case "exec":
 		return runExec(argv[1:], stdout, stderr)
 	case "hook":

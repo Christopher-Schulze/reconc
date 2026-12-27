@@ -1000,7 +1000,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	violation := buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil)
 	if requireSuccess {
 		scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
-		detail, err := missingSuccessDetail(ctx, inputs, required, scope, latestWriteEpoch(triggered, inputs.WriteEpochs), ruleCommandMatchMode(rule))
+		detail, err := missingSuccessDetail(ctx, inputs, required, scope, latestWriteEpoch(triggered, inputs.WriteEpochs), ruleCommandMatchMode(rule), violation)
 		if err != nil {
 			return nil, err
 		}
@@ -1008,6 +1008,9 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 		if detail != "" {
 			violation.Explanation += " " + detail
 			violation.RecommendedAction = detail + " " + violation.RecommendedAction
+			if violation.FailingTests != "" {
+				violation.RecommendedAction = detail
+			}
 			boundViolationText(violation)
 		}
 	}

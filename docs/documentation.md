@@ -2383,6 +2383,7 @@ Daily:
 - `next` - show the next remediation
 - `done` - task-finish gate
 - `challenge` - ask whether the passing tests notice the change
+- `failures` - compare named failing tests with an earlier revision and observe entry into changed functions
 - `demo` - play a short agent session with real decisions
 - `scan` - count finished agent tasks without a passing test, from local logs
 - `proof` - deterministic portable completion proof
@@ -3595,6 +3596,44 @@ sequences, past sessions, public commits, and agent tasks. Its README has the
 commands, and its plan has the questions and measures. A real agent starts only
 with an explicit owner approval and a cost limit.
 
+### Compare failing tests
+
+Run `reconc failures . --base HEAD --command 'go test ./...'` to compare
+local edits with a commit without recording evidence or changing a verdict.
+For pytest, use the project's own command, for example `python -m pytest`.
+With a policy, omit `--command` and choose a test rule with `--rule` if
+necessary. A session baseline includes unchanged local edits verified against
+the recorded startup content, even after a commit. If original uncommitted
+content can no longer be reconstructed, the comparison reports a gap.
+The default budget is five minutes. Each run has a private copy
+of the checkout and a fresh temporary directory. Like a challenge, this runs
+project code with the caller's permissions. Use only trusted commands and
+revisions or an isolated worker.
+
+The initial run identifies failures. Two runs on each revision compare
+the failing tests. Go uses import paths and subtest names, pytest uses
+node IDs including classes and parameters. The observer distinguishes
+passed, failed, skipped, crashed, timed out, not run and unknown results.
+Setup and teardown errors do not establish an assertion failure.
+Go diagnostics require error marks or an attributable panic. Unmarked
+logs and process exit codes cannot establish equal failures. Only the
+private checkout and temporary roots are interchangeable. Differences
+in values, whitespace, locations and generated subpaths remain visible.
+Varying or incomplete diagnostics leave the comparison undecided.
+
+A separate run inserts stops at the start of changed functions. An entry
+leaves a marker. When one test stops a group, individual runs distinguish
+the tests. No observed entry describes only the measured functions.
+Changes outside them are listed separately. Neither observation establishes
+cause or tells whether the task requires a repair.
+
+`--json` returns format version 1 with the revision, command, run count,
+per-test observations, gaps and unmeasured changes. The live comparison
+can include diagnostic text. `--format markdown` limits the table to one
+line per diagnostic. Exit 0 requires a complete run with no failures or
+matching failures and no entry seen for every one. Other answers exit 2.
+Input and runtime errors without an answer exit 1.
+
 ### Challenge a green result
 
 A fresh, passing test run does not show that a test notices the change.
@@ -3605,6 +3644,12 @@ tests and runs the recorded test command on combinations of old and new:
 | --- | --- | --- |
 | **Old code** | was it green before? | do the tests notice the change? |
 | **New code** | do the previous expectations still hold? | the reported result |
+
+When the runner identifies failures, the affected cells include an optional
+`failures` list. Live text may show a short diagnostic. Stored challenge
+receipts keep names only, so a reused answer omits that diagnostic. A fresh
+failed command receipt can also supply names to Stop. Stop rechecks that
+receipt on each attempt. A later change invalidates that advice.
 
 Two combinations that run the same tests differ only in the code. If the new
 code passes and the old code fails, a test notices the change; if both pass,

@@ -29,3 +29,14 @@ func ActiveSessionStartHead(root string) (string, error) {
 	_, state, err := inspectActiveSessionStateResolved(root)
 	return state.StartHead, err
 }
+
+// ActiveBaseline requires a matching session snapshot, including the
+// identities of files already dirty at startup.
+func ActiveBaseline(root string) (workstate.State, bool, error) {
+	id, state, err := inspectActiveSessionStateResolved(root)
+	if err != nil || id == "" || state.StartHead == "" {
+		return workstate.State{}, false, err
+	}
+	start, found := loadSessionBaseline(root, id)
+	return start.State, found && start.Head == state.StartHead, nil
+}

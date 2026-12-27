@@ -131,7 +131,7 @@ func TestCurrentSchemasUseReleaseIndependentIdentitiesAndRetainPublishedAliases(
 	if config.IntroductionTag != "" || config.DefaultURL != schema.LegacyPolicyConfigV4URL {
 		t.Fatalf("policy-config v4 identity = %#v, want release-independent identity", config)
 	}
-	if !schema.Accepts(schema.ChallengeReceipt, schema.PreviousChallengeReceiptV1URL) || !schema.Accepts(schema.ChallengeReceipt, schema.ChallengeReceiptURL) {
+	if !schema.Accepts(schema.ChallengeReceipt, schema.PreviousChallengeReceiptV1URL) || !schema.Accepts(schema.ChallengeReceipt, schema.BehaviorChallengeReceiptV1URL) || !schema.Accepts(schema.ChallengeReceipt, schema.ChallengeReceiptURL) {
 		t.Fatal("a published identity of the challenge receipt is not accepted")
 	}
 	if !schema.Accepts(schema.PolicyConfig, schema.PreviousPolicyConfigV4URL) {

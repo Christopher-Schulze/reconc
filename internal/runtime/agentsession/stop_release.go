@@ -114,6 +114,13 @@ func releaseNotice(violations []runtime.Violation) string {
 		return ReleaseNoticePrefix
 	}
 	first := violations[0]
+	if first.FailingTests != "" {
+		line := "Reconc: not finished. Failing: " + first.FailingTests
+		if len(violations) > 1 {
+			line += fmt.Sprintf(", and %d more requirements", len(violations)-1)
+		}
+		return line + "."
+	}
 	missing := "rule " + first.RuleID
 	switch {
 	case len(first.RequiredCommands) > 0:

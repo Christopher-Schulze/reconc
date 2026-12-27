@@ -17,6 +17,7 @@ import (
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/shellcommand"
+	"reconc.dev/reconc/internal/testresult"
 )
 
 // maxBehaviorRounds bounds the builds that look for old bodies that do not fit
@@ -47,7 +48,8 @@ type reshaped struct {
 	// no test can notice alone, such as imports.
 	covered, oldCovered, inert, oldInert map[string][]lineRange
 	// tests are the changed tests by file.
-	tests map[string][]string
+	tests      map[string][]string
+	unmeasured []string
 }
 
 func newReshaped() reshaped {
@@ -360,6 +362,7 @@ type helperAnswer struct {
 	Inert      map[string][][2]int `json:"inert"`
 	OldInert   map[string][][2]int `json:"old_inert"`
 	Tests      map[string][]string `json:"tests"`
+	Unmeasured []string            `json:"unmeasured"`
 }
 
 // helper runs a script of Reconc with the interpreter of the project. usable is
@@ -425,6 +428,7 @@ func (space *workspace) helper(ctx context.Context, interpreter, name, script st
 		}
 	}
 	result.names, result.tests = reply.Names, reply.Tests
+	result.unmeasured = reply.Unmeasured
 	return result, true, nil
 }
 
@@ -466,7 +470,7 @@ func (space *workspace) reshapeScript(ctx context.Context, files []versionPair) 
 var (
 	goTestLine    = regexp.MustCompile(`^--- (PASS|FAIL|SKIP): (\S+) \(`)
 	goPackageLine = regexp.MustCompile(`^(?:ok|FAIL)\s+(\S+)\s`)
-	pytestLine    = regexp.MustCompile(`^(PASSED|FAILED|ERROR) (\S+?\.py)::(.+?)(?: - .*)?$`)
+	pytestLine    = regexp.MustCompile(`^(PASSED|FAILED) (\S+?\.py)::(.+)$`)
 )
 
 // labelEnvironment makes go test and pytest name every test they execute.
@@ -513,17 +517,25 @@ func (space *workspace) label(output string) []challenge.TestLabel {
 			}
 			pending = map[string]string{}
 		} else if match := pytestLine.FindStringSubmatch(line); match != nil {
-			name, _, _ := strings.Cut(match[3], "[")
+			id, _ := testresult.PytestSummary(match[3])
+			name, _, _ := strings.Cut(id, "[")
 			for file, tests := range space.labels {
 				if (file == match[2] || strings.HasSuffix(file, "/"+match[2])) && slices.Contains(tests, name) {
-					note(file, name, match[1] != "PASSED")
+					note(file, id, match[1] != "PASSED")
 				}
 			}
 		}
 	}
 	var labels []challenge.TestLabel
 	for _, file := range space.tests.paths {
-		for _, name := range space.labels[file] {
+		var observed []string
+		for key := range ran {
+			if name, ok := strings.CutPrefix(key, file+"\x00"); ok {
+				observed = append(observed, name)
+			}
+		}
+		slices.Sort(observed)
+		for _, name := range observed {
 			key := file + "\x00" + name
 			if !ran[key] || len(labels) == challenge.MaxNames {
 				continue

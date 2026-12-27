@@ -11,7 +11,9 @@ type Run struct {
 	Duration time.Duration
 	// Tests holds the changed tests, if the arrangement asked for them and the
 	// runner names what it executed.
-	Tests []TestLabel
+	Tests           []TestLabel
+	Failures        []string
+	FirstDiagnostic string
 }
 
 // AllCode makes every changed code file unreadable.
@@ -187,6 +189,7 @@ func (e *examination) previousTestsOneByOne(tests []string) error {
 			e.statement.OldTestsNotBuilding = append(e.statement.OldTestsNotBuilding, path)
 		case Red:
 			cell.Outcome = Red
+			cell.Failures, cell.FirstDiagnostic = one.Failures, one.FirstDiagnostic
 			return nil
 		}
 	}
@@ -258,6 +261,9 @@ func (e *examination) test(cell *Cell, arrangement Arrangement) (Outcome, error)
 	cell.Runs++
 	cell.Millis += run.Duration.Milliseconds()
 	e.labels = run.Tests
+	if run.Outcome == Red {
+		cell.Failures, cell.FirstDiagnostic = run.Failures, run.FirstDiagnostic
+	}
 	e.red = run.Outcome == Red || e.red && run.Outcome != Green
 	return run.Outcome, nil
 }

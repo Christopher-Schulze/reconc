@@ -40,6 +40,7 @@ func (result CommandResult) ranInSession() bool {
 
 // ContentBinding relates a command success to the present repository content.
 type ContentBinding struct {
+	Failures []string
 	// Unknown marks a success whose content can no longer be established.
 	Unknown bool
 	// ChangedSince lists paths that differ from the content the command ran on.

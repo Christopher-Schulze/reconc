@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:7a61fa417c387815b4b6059fb15d0c860273130c4f2144a7e1667f8ff73f9648",
+  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:04b3578b2ab1ba497f22b00d1859941d24de3c82bf968237d9f989ed6dd8ffb4",
   "title": "Reconc challenge receipt v1",
   "type": "object",
   "additionalProperties": false,
@@ -98,7 +98,8 @@
       "properties": {
         "outcome": { "enum": ["not_run", "green", "red", "no_build", "timeout", "unstable", "no_tests"] },
         "runs": { "type": "integer", "minimum": 0 },
-        "ms": { "type": "integer", "minimum": 0 }
+        "ms": { "type": "integer", "minimum": 0 },
+        "failures": { "type": "array", "items": { "type": "string" } }
       }
     },
     "detail": {

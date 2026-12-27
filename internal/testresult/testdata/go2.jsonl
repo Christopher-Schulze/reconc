@@ -1,0 +1,219 @@
+{"Action":"start","Package":"example.test/lab"}
+{"Action":"run","Package":"example.test/lab","Test":"TestSame_TempDirFile"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_TempDirFile","Output":"    lab_test.go:36: open <tmp>/TestSame_TempDirFile7429746/001/config.json: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestSame_TempDirFile"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_TempDirFile"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_TempDirFile","Output":"    lab_test.go:36: open <tmp>/TestDifferent_TempDirFile205850312/001/config.json: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_TempDirFile"}
+{"Action":"run","Package":"example.test/lab","Test":"TestSame_CreateTemp"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_CreateTemp","Output":"    lab_test.go:36: open <tmp>/doc2613712614.txt: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestSame_CreateTemp"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_TempPrefix"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_TempPrefix","Output":"    lab_test.go:36: open <tmp>/cache-2439861135: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_TempPrefix"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_ShortNameInTemp"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_ShortNameInTemp","Output":"    lab_test.go:36: open <tmp>/doc2.txt: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_ShortNameInTemp"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_FixedTmp"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_FixedTmp","Output":"    lab_test.go:36: open /tmp/lab-runs/20261227-230910.368/x: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_FixedTmp"}
+{"Action":"run","Package":"example.test/lab","Test":"TestSame_HTTPPort"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_HTTPPort","Output":"    lab_test.go:65: Get \"http://127.0.0.1:61132/a\": dial tcp 127.0.0.1:61132: connect: connection refused\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestSame_HTTPPort"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_HTTPPath"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_HTTPPath","Output":"    lab_test.go:69: Get \"http://127.0.0.1:61134/a\": dial tcp 127.0.0.1:61134: connect: connection refused\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_HTTPPath"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_FixedService"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_FixedService","Output":"    lab_test.go:73: dial tcp 127.0.0.1:1: connect: connection refused\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_FixedService"}
+{"Action":"run","Package":"example.test/lab","Test":"TestSame_FixedService"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_FixedService","Output":"    lab_test.go:77: dial tcp 127.0.0.1:1: connect: connection refused\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestSame_FixedService"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_AssertedPort"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_AssertedPort","Output":"    lab_test.go:80: got localhost:61138 want localhost:8080\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_AssertedPort"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_AssertedTime"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_AssertedTime","Output":"    lab_test.go:83: got 23:09:10.371 want 08:00:00\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_AssertedTime"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_AssertedHash"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_AssertedHash","Output":"    lab_test.go:85: got e18154ae179e667e want 0000000000000000\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_AssertedHash"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_Duration"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_Duration","Output":"    lab_test.go:89: took 1062542 ns, limit 5\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_Duration"}
+{"Action":"run","Package":"example.test/lab","Test":"TestSame_Pointer"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_Pointer","Output":"    lab_test.go:96: got &{0x4ed67009f120 5} and lab.node{next:(*int)(0x4ed67009f128), n:5} (0)\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestSame_Pointer"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_AssertedUint64"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_AssertedUint64","Output":"    lab_test.go:98: got 0x16ad07e177ec064 want 0x0\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_AssertedUint64"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_ConstantInAddressRange"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_ConstantInAddressRange","Output":"    lab_test.go:100: got 0x1234567890 want 0x0\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_ConstantInAddressRange"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_BesidePointer"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_BesidePointer","Output":"    lab_test.go:102: got &{0x4ed67009f1a8 5}\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_BesidePointer"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_Whitespace"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_Whitespace","Output":"    lab_test.go:103: got \"a  b\" want \"a\\tb\"\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_Whitespace"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_RawSpace"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_RawSpace","Output":"    lab_test.go:104: got [a  b] want []\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_RawSpace"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_Number"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_Number","Output":"    lab_test.go:105: got 95, want 90\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_Number"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_ShortHex"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_ShortHex","Output":"    lab_test.go:106: got 0xfe, want 0x0\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_ShortHex"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_Place"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_Place","Output":"    lab_test.go:111: boom\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_Place"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_NumberInTemp"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_NumberInTemp","Output":"    lab_test.go:36: open <tmp>/invoice-10002.json: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_NumberInTemp"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_PortAsValue"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_PortAsValue","Output":"    lab_test.go:115: got dial tcp 127.0.0.1:61139 want dial tcp 127.0.0.1:8080\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_PortAsValue"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_HexAsValue"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_HexAsValue","Output":"    lab_test.go:117: got 0x123456782 want 0x0\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_HexAsValue"}
+{"Action":"run","Package":"example.test/lab","Test":"TestSame_ChangingLog"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_ChangingLog","Output":"    lab_test.go:119: seed 14727775245083064786\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_ChangingLog","Output":"    lab_test.go:120: got 1, want 2\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestSame_ChangingLog"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 0\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 1\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 2\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 3\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 4\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 5\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 6\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 7\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 8\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 9\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 10\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 11\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 12\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 13\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 14\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 15\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 16\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 17\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 18\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 19\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 20\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 21\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 22\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 23\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 24\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 25\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 26\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 27\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 28\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 29\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 30\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 31\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 32\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 33\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 34\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 35\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 36\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 37\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 38\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 39\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 40\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 41\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 42\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 43\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 44\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 45\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 46\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 47\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 48\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 49\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 50\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 51\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 52\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 53\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 54\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 55\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 56\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 57\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 58\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 59\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 60\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 61\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 62\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 63\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 64\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 65\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 66\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 67\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 68\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 69\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 70\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 71\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 72\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 73\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 74\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 75\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 76\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 77\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 78\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 79\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 80\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 81\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 82\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 83\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 84\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 85\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 86\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 87\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 88\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 89\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 90\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 91\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 92\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 93\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 94\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 95\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 96\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 97\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 98\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:124: step 99\n"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog","Output":"    lab_test.go:126: got 1, want 3\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_AfterLongLog"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_MapOrder"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_MapOrder","Output":"    lab_test.go:134: first bad key: 51\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_MapOrder"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_OwnFolder"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_OwnFolder","Output":"    lab_test.go:36: open <tmp>/TestDifferent_OwnFolder100001/001/report.json: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_OwnFolder"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_OwnRandomFolder"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_OwnRandomFolder","Output":"    lab_test.go:36: open <tmp>/TestCannotTell_OwnRandomFolder2673426102/001/report.json: no such file or directory\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_OwnRandomFolder"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_OnlyLog"}
+{"Action":"output","Package":"example.test/lab","Test":"TestCannotTell_OnlyLog","Output":"    lab_test.go:143: starting report\n"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_OnlyLog"}
+{"Action":"run","Package":"example.test/lab","Test":"TestCannotTell_NoMessage"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestCannotTell_NoMessage"}
+{"Action":"run","Package":"example.test/lab","Test":"TestSame_MultiLine"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_MultiLine","Output":"    lab_test.go:145: first line\n","OutputType":"error"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_MultiLine","Output":"          second line\n","OutputType":"error-continue"}
+{"Action":"output","Package":"example.test/lab","Test":"TestSame_MultiLine","Output":"        \tthird, limit 3\n","OutputType":"error-continue"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestSame_MultiLine"}
+{"Action":"run","Package":"example.test/lab","Test":"TestDifferent_MultiLine"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_MultiLine","Output":"    lab_test.go:147: first line\n","OutputType":"error"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_MultiLine","Output":"          second line\n","OutputType":"error-continue"}
+{"Action":"output","Package":"example.test/lab","Test":"TestDifferent_MultiLine","Output":"        \tthird, limit 3\n","OutputType":"error-continue"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestDifferent_MultiLine"}
+{"Action":"run","Package":"example.test/lab","Test":"TestTable"}
+{"Action":"run","Package":"example.test/lab","Test":"TestTable/Same_leaf"}
+{"Action":"output","Package":"example.test/lab","Test":"TestTable/Same_leaf","Output":"    lab_test.go:150: got 1\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestTable/Same_leaf"}
+{"Action":"run","Package":"example.test/lab","Test":"TestTable/Different_leaf"}
+{"Action":"output","Package":"example.test/lab","Test":"TestTable/Different_leaf","Output":"    lab_test.go:151: got 1\n","OutputType":"error"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestTable/Different_leaf"}
+{"Action":"fail","Package":"example.test/lab","Test":"TestTable"}
+{"Action":"fail","Package":"example.test/lab"}

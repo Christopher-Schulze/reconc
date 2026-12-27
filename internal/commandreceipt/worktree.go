@@ -31,6 +31,7 @@ type WorktreeProof struct {
 	ChangedDuringRun []string        `json:"changed_during_run,omitempty"`
 	Command          string          `json:"command"`
 	Outcome          string          `json:"outcome"`
+	Failures         []string        `json:"failures,omitempty"`
 	StartedAt        time.Time       `json:"started_at"`
 	CompletedAt      time.Time       `json:"completed_at"`
 	Digest           string          `json:"digest"`

@@ -92,9 +92,12 @@ const (
 
 // Cell is one combination of old and new.
 type Cell struct {
-	Outcome Outcome `json:"outcome"`
-	Runs    int     `json:"runs"`
-	Millis  int64   `json:"ms"`
+	Outcome  Outcome  `json:"outcome"`
+	Runs     int      `json:"runs"`
+	Millis   int64    `json:"ms"`
+	Failures []string `json:"failures,omitempty"`
+	// FirstDiagnostic is for the live answer only. It never enters a receipt.
+	FirstDiagnostic string `json:"-"`
 }
 
 // Cells holds the four combinations. The first word of each comment is the

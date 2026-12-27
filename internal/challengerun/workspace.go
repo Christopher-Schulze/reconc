@@ -11,6 +11,7 @@ import (
 	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/processgroup"
+	"reconc.dev/reconc/internal/testresult"
 )
 
 const (
@@ -98,6 +99,13 @@ func (space *workspace) test(ctx context.Context, labels bool) (challenge.Run, e
 		run.Outcome = challenge.Green
 	default:
 		run.Outcome = challenge.Red
+		if !result.truncated {
+			items := testresult.TextFailures(result.output)
+			run.Failures = testresult.Names(items)
+			if len(items) > 0 {
+				run.FirstDiagnostic = testresult.Display(items[0].Diagnostic)
+			}
+		}
 	}
 	return run, nil
 }

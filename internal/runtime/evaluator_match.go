@@ -11,6 +11,7 @@ import (
 
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/shellcommand"
+	"reconc.dev/reconc/internal/testresult"
 )
 
 func matchingPathsWithMatchers(matchers *runtimePathMatchers, paths, patterns []string) ([]string, error) {
@@ -393,7 +394,7 @@ const maxStalePathsShown = 8
 
 // missingSuccessDetail explains why no recorded run of a required command
 // counts. It returns "" when none is known.
-func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []string, scope contentScope, minimumEpoch uint64, match policy.CommandMatch) (string, error) {
+func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []string, scope contentScope, minimumEpoch uint64, match policy.CommandMatch, violation *Violation) (string, error) {
 	evidence := ctx.commandEvidence
 	if evidence == nil {
 		evidence = newCommandEvidenceIndex(inputs, ctx.repoRoot)
@@ -447,6 +448,21 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 		case !failed && inputs.UnboundPath != "" && (slices.Contains(during, inputs.UnboundPath) || slices.Contains(since, inputs.UnboundPath)):
 			return inputs.ContentUnknown, nil
 		case failed && len(during)+len(since) == 0:
+			if violation != nil && result.outcome == CommandOutcomeFailure && result.content.proven() {
+				violation.FailedCommand = result.raw
+				names := result.content.Failures
+				if len(names) != 0 {
+					var shown []string
+					for _, name := range names[:min(len(names), 3)] {
+						shown = append(shown, testresult.Display(name))
+					}
+					violation.FailingTests = strings.Join(shown, ", ")
+					if len(names) > 3 {
+						violation.FailingTests += fmt.Sprintf(" and %d more", len(names)-3)
+					}
+					return fmt.Sprintf("%s fails on the present content: %s. Fix the cause and run it again.", testresult.Display(result.raw), violation.FailingTests), nil
+				}
+			}
 			return fmt.Sprintf("The latest run of %s failed on the current content.", quote(result.raw)), nil
 		case failed:
 			continue

@@ -28,6 +28,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc next` | `reconc next [repo] [--all] [evidence flags] [--json]` | show the next open step, or all of them | text, json, file |
 | `reconc done` | `reconc done [repo] [--strict] [--require-clean-git] [--json]` | evidence-complete task-finish gate | text, json |
 | `reconc challenge` | `reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--detail] [--refresh] [--json]` | ask whether the passing tests notice the change | text, json |
+| `reconc failures` | `reconc failures [repo] [--base REF] [--rule ID \| --command CMD] [--budget DURATION] [--json \| --format text\|json\|markdown]` | compare failing tests with an earlier revision | text, json, markdown |
 | `reconc demo` | `reconc demo [--pace]` | play a short agent session with real decisions | text |
 | `reconc scan` | `reconc scan [--days N] [--host claude,codex] [--project PATH] [--json \| --markdown \| --examples N]` | count finished agent tasks without a passing test, from local logs | text, json, markdown |
 | `reconc proof` | `reconc proof [repo] [--format json\|markdown\|in-toto] [--output PATH] \| reconc proof verify FILE [--repo REPO] [--json]` | export or strictly verify a portable completion proof bundle | text, json, markdown, file |
@@ -1196,6 +1197,15 @@ does not build with the new tests and its old behavior gives no answer. The rece
 question until the base, the covered content, the rule, or the command changes;
 `--refresh` runs again. `--json` prints the receipt. See
 [Challenge a green result](documentation.md#challenge-a-green-result).
+
+### `reconc failures [repo] [--base REF] [--rule ID | --command CMD] [--budget DURATION] [--json | --format text|json|markdown]`
+
+Compare failing Go or pytest tests with an earlier revision in private copies.
+Use `--base HEAD --command 'go test ./...'` for local edits without a policy.
+The tests run with their normal permissions. The default budget is five minutes.
+Exit 0 means no failure or matching failures with no entry observed, 2 means
+a different or incomplete answer, and 1 means an input or runtime error.
+See [Compare failing tests](documentation.md#compare-failing-tests).
 
 ### `reconc exec [repo] [--staged] [--shell] -- COMMAND [ARG ...]`
 Execute a command from the repository root and record its real exit status in
