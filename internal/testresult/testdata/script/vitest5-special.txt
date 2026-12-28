@@ -1,0 +1,111 @@
+
+ RUN  v5.1.2 /checkout
+
+ ❯ more/hook.test.mjs (1 test | 1 skipped) 7ms
+ ❯ more/retry.test.mjs (3 tests | 3 failed) 90ms
+   × retried 11ms (retry x2)
+   × same 11ms
+   × same 47ms
+ ❯ more/load.test.mjs (0 test)
+ ❯ more/group.test.mjs (2 tests | 2 failed) 9ms
+   × grouped 1 6ms
+   × grouped 2 2ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  more/hook.test.mjs > hook
+Error: no service
+ ❯ more/hook.test.mjs:1:138
+      1| import { describe, test, expect, beforeAll } from 'vitest'; describe('…
+       |                                                                                                                                          ^
+      2|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯
+
+ FAIL  more/load.test.mjs [ more/load.test.mjs ]
+Error: Cannot find module '../missing.mjs' imported from /checkout/more/load.test.mjs
+ ❯ more/load.test.mjs:1:1
+      1| import '../missing.mjs'; import { describe, test, expect, beforeAll } …
+       | ^
+      2|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  more/group.test.mjs > grouped 1
+ FAIL  more/group.test.mjs > grouped 2
+Error: one text
+ ❯ more/group.test.mjs:1:147
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯
+
+ FAIL  more/retry.test.mjs > retried (initial run, 1st retry, 2nd retry)
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ more/retry.test.mjs:1:137
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯
+
+ FAIL  more/retry.test.mjs > same
+AssertionError: expected 1 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 1
+
+ ❯ more/retry.test.mjs:1:181
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯
+
+ FAIL  more/retry.test.mjs > same
+AssertionError: expected 1 to be 4 // Object.is equality
+
+- Expected
++ Received
+
+- 4
++ 1
+
+ ❯ more/retry.test.mjs:1:225
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯⎯ Uncaught Exception ⎯⎯⎯⎯⎯
+Error: later
+ ❯ Timeout._onTimeout more/late.test.mjs:1:135
+
+ ❯ listOnTimeout node:internal/timers:685:17
+ ❯ process.processTimers node:internal/timers:618:7
+
+This error originated in "more/late.test.mjs" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+The last test to run before this error was "wait". This means either:
+- the error was thrown while Vitest was running this test, or
+- the error was thrown after the test completed, and this was the most recent test at that point.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+
+ Test Files  4 failed | 1 passed (5)
+      Tests  5 failed | 2 passed | 1 skipped (8)
+     Errors  1 error
+   Start at  02:17:50
+   Duration  2.12s (worker 34%, transform 33%, import 23%, tests 10%)
+

@@ -17,7 +17,9 @@ const (
 	Crashed  State = "crashed"
 	TimedOut State = "timed_out"
 	NotRun   State = "not_run"
-	Unknown  State = "unknown"
+	// NotFailed is a test that a complete list of failures does not name.
+	NotFailed State = "not_failed"
+	Unknown   State = "unknown"
 )
 
 type Case struct {
@@ -30,6 +32,8 @@ type Case struct {
 type Report struct {
 	Cases map[string]Case
 	Gaps  []string
+	// Failing is true for a runner that names only its failing tests.
+	Failing bool
 }
 
 func (r *Report) gap(reason string) {
@@ -55,7 +59,12 @@ const NoTests = "no test identified"
 // NamesFailures reports whether the runner of a command is one whose failing
 // tests can be told apart.
 func NamesFailures(command string) bool {
-	return strings.Contains(command, "go test") || strings.Contains(command, "pytest") || strings.Contains(command, "py.test")
+	for _, name := range []string{"go test", "pytest", "py.test", "vitest", "jest", "bun test", "--test", "npm test", "npm t", "npm run test", "pnpm test", "pnpm run test", "yarn test", "yarn run test", "bun run test"} {
+		if strings.Contains(command, name) {
+			return true
+		}
+	}
+	return false
 }
 
 type Match string
@@ -104,10 +113,17 @@ func Headlines(before, now string) (string, string) {
 		}
 	}
 	pick := func(lines []string) string {
-		for _, line := range lines {
+		for i, line := range lines {
 			if text := strings.TrimSpace(line); strings.HasPrefix(line, "E ") {
 				return Display(strings.TrimSpace(text[1:]))
 			} else if text != "" && !bareLocation.MatchString(text) && !strings.HasPrefix(line, "> ") {
+				if strings.HasSuffix(text, ":") {
+					for _, next := range lines[i+1:] {
+						if strings.TrimSpace(next) != "" {
+							return Display(text + " " + strings.TrimSpace(next))
+						}
+					}
+				}
 				return Display(line)
 			}
 		}

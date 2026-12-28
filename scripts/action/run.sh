@@ -308,6 +308,7 @@ if [ "$SUMMARY" = true ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       def code: if . == "" then "" else "<code>" + cell + "</code>" end;
       def answer: if .match == "same" then "failed before too, same message"
         elif .before == "passed" then "**new**, passed before"
+        elif .before == "not_failed" then "**new**, did not fail before"
         elif .match == "different" then "failed before, with another message"
         elif .before == "not_run" and (.reason // "" | startswith("new test")) then "**new** test, not present before"
         else "cannot tell: " + (.reason // "not compared" | if . == "" then "not compared" else . end | cell) end;

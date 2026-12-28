@@ -68,6 +68,9 @@ func (r FailureReport) Clear() bool {
 }
 
 type comparison struct {
+	// script is true once the output came from a JavaScript runner. Such a
+	// command cannot be narrowed to single tests from outside.
+	script          bool
 	checkEdits      bool
 	conflict        string
 	private         *privateCopy
@@ -263,6 +266,10 @@ func (c *comparison) discover(ctx context.Context) (testresult.Report, error) {
 		return full.report, err
 	}
 	report := full.report
+	if report.Failing {
+		c.script = true
+		return report, nil
+	}
 	if len(report.Gaps) > 0 && !slices.Contains(report.Gaps, testresult.NoTests) && !c.python() && ctx.Err() == nil && !slices.ContainsFunc(report.Gaps, func(gap string) bool {
 		return strings.Contains(gap, "build failed") || strings.Contains(gap, "timed out")
 	}) {
@@ -329,6 +336,9 @@ func groups(ids []string, cases map[string]testresult.Case) [][]string {
 func (c *comparison) repeat(ctx context.Context, plan runPlan, known map[string]testresult.Case) (map[string]observation, error) {
 	result := make(map[string]observation)
 	pending := groups(plan.ids, known)
+	if c.script {
+		pending = [][]string{plan.ids}
+	}
 	for len(pending) > 0 {
 		group := pending[0]
 		pending = pending[1:]
@@ -337,7 +347,7 @@ func (c *comparison) repeat(ctx context.Context, plan runPlan, known map[string]
 		if err != nil {
 			return nil, err
 		}
-		if len(group) > 1 && ctx.Err() == nil && (len(seen.report.Gaps) > 0 || len(seen.entries) > 0) {
+		if len(group) > 1 && !c.script && ctx.Err() == nil && (len(seen.report.Gaps) > 0 || len(seen.entries) > 0) {
 			for _, id := range group {
 				pending = append(pending, []string{id})
 			}
@@ -443,10 +453,16 @@ func (c *comparison) compare(ctx context.Context) error {
 			r.Unmeasured = append(r.Unmeasured, probe.unmeasured...)
 		}
 		gap := gapFor(probe.report.Gaps, row.ID)
+		entries, others := probe.entries, ""
+		if c.script {
+			entries, others = probe.scriptEntries(row.ID)
+		}
 		switch {
-		case len(probe.entries) > 0:
+		case len(entries) > 0:
 			row.Entry = "entered"
-			row.Observation = strings.Join(probe.entries, ", ")
+			row.Observation = strings.Join(entries, ", ")
+		case others != "":
+			row.Observation = others + " was entered, the runner does not say by which test"
 		case probe.count == 0:
 			row.Observation = "no changed function measured"
 		case gap != "":
@@ -476,6 +492,9 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 		item, ok := seen.report.Cases[row.ID]
 		if !ok {
 			item = testresult.Case{ID: row.ID, State: testresult.NotRun}
+			if seen.report.Failing {
+				item.State = testresult.NotFailed
+			}
 		}
 		cases[j] = item
 	}
@@ -497,6 +516,8 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 		row.Reason = "did not fail again when repeated"
 	case row.Before == testresult.Passed:
 		row.Reason = "passed before"
+	case row.Before == testresult.NotFailed:
+		row.Reason = "did not fail before"
 	case row.Before == testresult.Skipped:
 		row.Reason = "skipped before"
 	case row.Before == testresult.NotRun:

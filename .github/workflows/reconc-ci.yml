@@ -116,6 +116,9 @@ jobs:
           pytest="$(mktemp -d)"
           RECONC_TEST_PYTEST="$(./scripts/tests/fetch-pytest.sh "$pytest")"
           export RECONC_TEST_PYTEST
+          runners="$(mktemp -d)"
+          RECONC_TEST_SCRIPT_RUNNERS="$(./scripts/tests/fetch-script-runners.sh "$runners")"
+          export RECONC_TEST_SCRIPT_RUNNERS
           ./scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1
           (cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)
 

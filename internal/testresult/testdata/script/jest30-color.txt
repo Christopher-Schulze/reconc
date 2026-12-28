@@ -1,0 +1,101 @@
+  [2mconsole.log[22m
+    noise
+[2m[22m
+[2m      [2mat Object.log ([22m[2m[0m[36mtest/shop.test.js[39m[0m[2m:4:46)[22m[2m[22m
+
+[0m[7m[1m[31m FAIL [39m[22m[27m[0m [2mtest/[22m[1mshop.test.js[22m
+[1m[31m  [1m● [22m[1mshop › fails > with arrow[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m90[39m
+    Received: [31m100[39m
+
+[2m    [0m [90m 2 |[39m describe([32m'shop'[39m[33m,[39m () [33m=>[39m {[22m
+[2m     [90m 3 |[39m   test([32m'passes'[39m[33m,[39m () [33m=>[39m { expect(price([35m1[39m))[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m 4 |[39m   test([32m'fails > with arrow'[39m[33m,[39m () [33m=>[39m { console[33m.[39mlog([32m'noise'[39m)[33m;[39m expect(price([35m100[39m))[33m.[39mtoBe([35m90[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m   |[39m                                                                               [31m[1m^[22m[2m[39m[22m
+[2m     [90m 5 |[39m   describe([32m'nested'[39m[33m,[39m () [33m=>[39m { test([32m'deep'[39m[33m,[39m () [33m=>[39m { expect({ a[33m:[39m [35m1[39m[33m,[39m b[33m:[39m [[35m1[39m[33m,[39m [35m2[39m] })[33m.[39mtoEqual({ a[33m:[39m [35m1[39m[33m,[39m b[33m:[39m [[35m1[39m[33m,[39m [35m3[39m] })[33m;[39m })[33m;[39m })[33m;[39m[22m
+[2m     [90m 6 |[39m   test[33m.[39meach([[35m1[39m[33m,[39m [35m2[39m])([32m'param %i'[39m[33m,[39m (n) [33m=>[39m { expect(n)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m 7 |[39m   test[33m.[39mskip([32m'skipped'[39m[33m,[39m () [33m=>[39m {})[33m;[39m[0m[22m
+
+[2m      [2mat Object.toBe ([22m[2m[0m[36mtest/shop.test.js[39m[0m[2m:4:79)[22m[2m[22m
+
+[1m[31m  [1m● [22m[1mshop › nested › deep[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoEqual[2m([22m[32mexpected[39m[2m) // deep equality[22m
+
+    [32m- Expected  - 1[39m
+    [31m+ Received  + 1[39m
+
+    [2m  Object {[22m
+    [2m    "a": 1,[22m
+    [2m    "b": Array [[22m
+    [2m      1,[22m
+    [32m-     3,[39m
+    [31m+     2,[39m
+    [2m    ],[22m
+    [2m  }[22m
+
+[2m    [0m [90m 3 |[39m   test([32m'passes'[39m[33m,[39m () [33m=>[39m { expect(price([35m1[39m))[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m 4 |[39m   test([32m'fails > with arrow'[39m[33m,[39m () [33m=>[39m { console[33m.[39mlog([32m'noise'[39m)[33m;[39m expect(price([35m100[39m))[33m.[39mtoBe([35m90[39m)[33m;[39m })[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m 5 |[39m   describe([32m'nested'[39m[33m,[39m () [33m=>[39m { test([32m'deep'[39m[33m,[39m () [33m=>[39m { expect({ a[33m:[39m [35m1[39m[33m,[39m b[33m:[39m [[35m1[39m[33m,[39m [35m2[39m] })[33m.[39mtoEqual({ a[33m:[39m [35m1[39m[33m,[39m b[33m:[39m [[35m1[39m[33m,[39m [35m3[39m] })[33m;[39m })[33m;[39m })[33m;[39m[22m
+[2m     [90m   |[39m                                                                               [31m[1m^[22m[2m[39m[22m
+[2m     [90m 6 |[39m   test[33m.[39meach([[35m1[39m[33m,[39m [35m2[39m])([32m'param %i'[39m[33m,[39m (n) [33m=>[39m { expect(n)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m 7 |[39m   test[33m.[39mskip([32m'skipped'[39m[33m,[39m () [33m=>[39m {})[33m;[39m[22m
+[2m     [90m 8 |[39m   test([32m'throws'[39m[33m,[39m () [33m=>[39m { [36mthrow[39m [36mnew[39m [33mError[39m([32m'first line\nsecond line'[39m)[33m;[39m })[33m;[39m[0m[22m
+
+[2m      [2mat Object.toEqual ([22m[2m[0m[36mtest/shop.test.js[39m[0m[2m:5:79)[22m[2m[22m
+
+[1m[31m  [1m● [22m[1mshop › param 2[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m1[39m
+    Received: [31m2[39m
+
+[2m    [0m [90m 4 |[39m   test([32m'fails > with arrow'[39m[33m,[39m () [33m=>[39m { console[33m.[39mlog([32m'noise'[39m)[33m;[39m expect(price([35m100[39m))[33m.[39mtoBe([35m90[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m 5 |[39m   describe([32m'nested'[39m[33m,[39m () [33m=>[39m { test([32m'deep'[39m[33m,[39m () [33m=>[39m { expect({ a[33m:[39m [35m1[39m[33m,[39m b[33m:[39m [[35m1[39m[33m,[39m [35m2[39m] })[33m.[39mtoEqual({ a[33m:[39m [35m1[39m[33m,[39m b[33m:[39m [[35m1[39m[33m,[39m [35m3[39m] })[33m;[39m })[33m;[39m })[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m 6 |[39m   test[33m.[39meach([[35m1[39m[33m,[39m [35m2[39m])([32m'param %i'[39m[33m,[39m (n) [33m=>[39m { expect(n)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m   |[39m                                                    [31m[1m^[22m[2m[39m[22m
+[2m     [90m 7 |[39m   test[33m.[39mskip([32m'skipped'[39m[33m,[39m () [33m=>[39m {})[33m;[39m[22m
+[2m     [90m 8 |[39m   test([32m'throws'[39m[33m,[39m () [33m=>[39m { [36mthrow[39m [36mnew[39m [33mError[39m([32m'first line\nsecond line'[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m 9 |[39m })[33m;[39m[0m[22m
+
+[2m      [2mat toBe ([22m[2m[0m[36mtest/shop.test.js[39m[0m[2m:6:52)[22m[2m[22m
+
+[1m[31m  [1m● [22m[1mshop › throws[39m[22m
+
+    first line
+    second line
+
+[2m    [0m [90m  6 |[39m   test[33m.[39meach([[35m1[39m[33m,[39m [35m2[39m])([32m'param %i'[39m[33m,[39m (n) [33m=>[39m { expect(n)[33m.[39mtoBe([35m1[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m  7 |[39m   test[33m.[39mskip([32m'skipped'[39m[33m,[39m () [33m=>[39m {})[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m  8 |[39m   test([32m'throws'[39m[33m,[39m () [33m=>[39m { [36mthrow[39m [36mnew[39m [33mError[39m([32m'first line\nsecond line'[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m    |[39m                                [31m[1m^[22m[2m[39m[22m
+[2m     [90m  9 |[39m })[33m;[39m[22m
+[2m     [90m 10 |[39m test([32m'top level'[39m[33m,[39m () [33m=>[39m { expect([32m'a'[39m)[33m.[39mtoBe([32m'b'[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m 11 |[39m[0m[22m
+
+[2m      [2mat Object.<anonymous> ([22m[2m[0m[36mtest/shop.test.js[39m[0m[2m:8:32)[22m[2m[22m
+
+[1m[31m  [1m● [22m[1mtop level[39m[22m
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m"b"[39m
+    Received: [31m"a"[39m
+
+[2m    [0m [90m  8 |[39m   test([32m'throws'[39m[33m,[39m () [33m=>[39m { [36mthrow[39m [36mnew[39m [33mError[39m([32m'first line\nsecond line'[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m  9 |[39m })[33m;[39m[22m
+[2m    [31m[1m>[22m[2m[39m[90m 10 |[39m test([32m'top level'[39m[33m,[39m () [33m=>[39m { expect([32m'a'[39m)[33m.[39mtoBe([32m'b'[39m)[33m;[39m })[33m;[39m[22m
+[2m     [90m    |[39m                                       [31m[1m^[22m[2m[39m[22m
+[2m     [90m 11 |[39m[0m[22m
+
+[2m      [2mat Object.toBe ([22m[2m[0m[36mtest/shop.test.js[39m[0m[2m:10:39)[22m[2m[22m
+
+[1mTest Suites: [22m[1m[31m1 failed[39m[22m, 1 total
+[1mTests:       [22m[1m[31m5 failed[39m[22m, [1m[33m1 skipped[39m[22m, [1m[32m2 passed[39m[22m, 8 total
+[1mSnapshots:   [22m0 total
+[1mTime:[22m        0.877 s, estimated 1 s
+[2mRan all test suites[22m[2m matching [22mtest/shop[2m.[22m

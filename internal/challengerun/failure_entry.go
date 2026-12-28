@@ -38,10 +38,14 @@ func (o *observation) markPython(ctx context.Context, space *workspace, v *versi
 
 // instrument only rewrites private versions. A file records entry even when
 // the runner would swallow the stop or discard process output.
-func (o *observation) instrument(ctx context.Context, space *workspace, v *versions, marker string) error {
+func (o *observation) instrument(ctx context.Context, space *workspace, v *versions, marker string, script bool) error {
 	replacements := make(map[string][]byte)
 	if usesPytest(space.command) {
 		if err := o.markPython(ctx, space, v, marker, replacements); err != nil {
+			return err
+		}
+	} else if script {
+		if err := o.markScript(ctx, space, v, marker, replacements); err != nil {
 			return err
 		}
 	} else {

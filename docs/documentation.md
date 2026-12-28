@@ -3629,6 +3629,16 @@ Setup and teardown errors do not establish an assertion failure.
   project. A data race always prints the same line, so it stays undecided.
 - **pytest diagnostics** hold every exception of a chain and all assertion
   lines, at full length whatever the project settings say.
+- **JavaScript runners.** Vitest, Jest, `bun test` and `node --test` are
+  recognized by their text output, also behind a package script. A test is named
+  by its file and the chain of its `describe` names. The list counts only if it
+  is as long as the number in the last lines of the runner; two tests with one
+  name, a file that does not load, a failing hook of a suite and an error outside
+  of a test are gaps. The excerpt of the source beside a failure is not
+  compared, the message, the difference and the places in the project are. If
+  the reporter shortened the values, the test stays undecided. These runners
+  name only failing tests, so an earlier run shows "did not fail before". They
+  cannot be narrowed to single tests from outside, so each run is a whole one.
 - **Interchangeable** are only the private checkout, the private temporary
   directory, the program counter in the signal line of the Go runtime, and an
   address that pytest prints as the identity of an object. Differences in
@@ -3642,6 +3652,9 @@ Setup and teardown errors do not establish an assertion failure.
 A separate run inserts stops at the start of changed functions. An entry
 leaves a marker. When one test stops a group, individual runs distinguish
 the tests, and an entry by another Go package is not counted for them.
+In TypeScript and JavaScript the mark lets the function go on. The project's own
+`typescript` package finds the functions. Vitest and Jest say which test runs;
+with other runners an entry by any test leaves the observation unknown.
 Functions that only moved to another file are unchanged. No observed entry
 describes only the measured functions. Changed constants, types, signatures,
 decorators and other statements outside of function bodies are listed as not
@@ -3664,7 +3677,7 @@ Set `handoff: true` on a blocking `require_command_success` rule to offer
 `reconc handoff .` after a recorded failure on the current content. The
 default is off. Choose `--rule ID` if several eligible rules fail. The
 comparison uses the session start and the failed command. The offer appears
-for Go and pytest commands and wherever the host reported test names. A Codex
+for commands of a known test runner and wherever the host reported test names. A Codex
 child agent gets no offer, because the session start belongs to its parent.
 Every failed test must be accounted for. A later refusal on the same content
 ends an earlier acceptance. A changed failing test disqualifies the request.

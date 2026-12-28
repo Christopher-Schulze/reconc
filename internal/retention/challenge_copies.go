@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/filelock"
@@ -50,7 +51,16 @@ func pruneChallengeCopies(options Options, report *Report) ClassReport {
 	class := ClassReport{Name: challengeCopiesName}
 	root := filepath.Join(options.StateRoot, challengeCopiesName)
 	entries, err := boundedio.ReadDirNoSymlink(root, maxRetentionDirectoryEntries)
-	if errors.Is(err, os.ErrNotExist) {
+	for range 20 {
+		if !errors.Is(err, boundedio.ErrDirectorySnapshotChanged) {
+			break
+		}
+		// Challenges of other repositories come and go. Every copy is checked
+		// by its own lock below.
+		time.Sleep(5 * time.Millisecond)
+		entries, err = boundedio.ReadDirNoSymlink(root, maxRetentionDirectoryEntries)
+	}
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, boundedio.ErrDirectorySnapshotChanged) {
 		return class
 	}
 	if err != nil {

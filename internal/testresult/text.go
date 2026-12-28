@@ -19,6 +19,14 @@ func TextFailures(output string) []Case {
 			return failures
 		}
 	}
+	if IsScript(output) {
+		report := Script(output, false)
+		var failures []Case
+		for _, id := range report.Failures() {
+			failures = append(failures, report.Cases[id])
+		}
+		return failures
+	}
 	var failures, pending []Case
 	for line := range strings.Lines(output) {
 		text := strings.TrimSpace(line)

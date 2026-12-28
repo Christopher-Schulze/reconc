@@ -1,0 +1,68 @@
+FAIL more/retry.test.js
+  ● retried
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+    > 1 | jest.retryTimes(2); test('retried', () => { expect(1).toBe(2); }); test('same', () => { expect(1).toBe(3); }); test('same', () => { expect(1).toBe(4); });
+        |                                                       ^
+      2 |
+
+      at Object.toBe (more/retry.test.js:1:55)
+
+  ● same
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 1
+
+    > 1 | jest.retryTimes(2); test('retried', () => { expect(1).toBe(2); }); test('same', () => { expect(1).toBe(3); }); test('same', () => { expect(1).toBe(4); });
+        |                                                                                                   ^
+      2 |
+
+      at Object.toBe (more/retry.test.js:1:99)
+
+  ● same
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 4
+    Received: 1
+
+    > 1 | jest.retryTimes(2); test('retried', () => { expect(1).toBe(2); }); test('same', () => { expect(1).toBe(3); }); test('same', () => { expect(1).toBe(4); });
+        |                                                                                                                                               ^
+      2 |
+
+      at Object.toBe (more/retry.test.js:1:143)
+
+FAIL more/hook.test.js
+  ● hook › a
+
+    no service
+
+    > 1 | describe('hook', () => { beforeAll(() => { throw new Error('no service'); }); test('a', () => {}); });
+        |                                                  ^
+      2 |
+
+      at Object.<anonymous> (more/hook.test.js:1:50)
+
+FAIL more/load.test.js
+  ● Test suite failed to run
+
+    Cannot find module '../missing.cjs' from 'more/load.test.js'
+
+    > 1 | require('../missing.cjs'); test('x', () => {});
+        | ^
+      2 |
+
+      at Resolver._throwModNotFoundError (node_modules/jest-resolve/build/index.js:1031:11)
+      at Object.require (more/load.test.js:1:1)
+
+Test Suites: 3 failed, 3 total
+Tests:       4 failed, 4 total
+Snapshots:   0 total
+Time:        5.091 s
+Ran all test suites matching more.

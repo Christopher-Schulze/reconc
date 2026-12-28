@@ -109,6 +109,7 @@ func TestHeadlines(t *testing.T) {
 		{"a.py:7\nE   assert 85 == 95\na.py:7: x", "a.py:7\nE   assert 85 == 95\na.py:7: x", "assert 85 == 95", "assert 85 == 95"},
 		{"a.py:7\nE   assert 1", "a.py:7\nE   assert 2", "E   assert 1", "E   assert 2"},
 		{"", "a_test.go:3: old", "", "a_test.go:3: old"},
+		{"", "Expected values to be equal:\n\n90 !== 100", "", "Expected values to be equal: 90 !== 100"},
 	} {
 		if old, now := Headlines(tc[0], tc[1]); old != tc[2] || now != tc[3] {
 			t.Errorf("%q: %q %q", tc, old, now)

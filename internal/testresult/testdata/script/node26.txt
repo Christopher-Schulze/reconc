@@ -1,0 +1,111 @@
+noise
+▶ shop
+  ✔ passes (2.54075ms)
+  ✖ fails > with arrow (1.210458ms)
+  ▶ nested
+    ✖ deep (1.357292ms)
+  ✖ nested (1.475875ms)
+  ﹣ skipped (0.05275ms) # SKIP
+  ▶ throws
+    ✖ sub (0.067792ms)
+  ✖ throws (5.448042ms)
+✖ shop (11.869875ms)
+✖ top level (0.518625ms)
+ℹ tests 7
+ℹ suites 2
+ℹ pass 1
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 309.056458
+
+✖ failing tests:
+
+test at test/shop.test.mjs:6:3
+✖ fails > with arrow (1.210458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  100 !== 90
+  
+      at TestContext.<anonymous> (file:///checkout/test/shop.test.mjs:6:67)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+      at Test.run (node:internal/test_runner/test:1511:12) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 100,
+    expected: 90,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/shop.test.mjs:7:30
+✖ deep (1.357292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      a: 1,
+      b: [
+        1,
+  +     2
+  -     3
+      ]
+    }
+  
+      at TestContext.<anonymous> (file:///checkout/test/shop.test.mjs:7:58)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at node:internal/test_runner/test:1949:81
+      at node:internal/per_context/primordials:567:39
+      at new Promise (<anonymous>)
+      at node:internal/per_context/primordials:558:3
+      at Suite.run (node:internal/test_runner/test:1949:23)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:1018:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { a: 1, b: [ 1, 2 ] },
+    expected: { a: 1, b: [ 1, 3 ] },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/shop.test.mjs:9:41
+✖ sub (0.067792ms)
+  Error: first line
+  second line
+      at TestContext.<anonymous> (file:///checkout/test/shop.test.mjs:9:67)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.start (node:internal/test_runner/test:1306:17)
+      at TestContext.test (node:internal/test_runner/test:409:20)
+      at TestContext.<anonymous> (file:///checkout/test/shop.test.mjs:9:41)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Test.postRun (node:internal/test_runner/test:1588:19)
+
+test at test/shop.test.mjs:11:1
+✖ top level (0.518625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'a' !== 'b'
+  
+      at TestContext.<anonymous> (file:///checkout/test/shop.test.mjs:11:34)
+      at Test.runInAsyncScope (node:internal/test_runner/test:896:14)
+      at Test.run (node:internal/test_runner/test:1446:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:1018:18)
+      at Suite.postRun (node:internal/test_runner/test:1588:19)
+      at Suite.run (node:internal/test_runner/test:1967:10)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:363:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'a',
+    expected: 'b',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

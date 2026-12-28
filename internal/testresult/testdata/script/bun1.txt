@@ -1,0 +1,82 @@
+bun test v1.5.0 (9749a871a)
+
+test/shop.test.mjs:
+noise
+1 | import { describe, test, expect } from 'bun:test';
+2 | import { price } from '../shop.mjs';
+3 | describe('shop', () => {
+4 |   test('passes', () => { expect(price(1)).toBe(1); });
+5 |   test('fails > with arrow', () => { console.log('noise'); expect(price(100)).toBe(90); });
+                                                                                  ^
+error: expect(received).toBe(expected)
+
+Expected: 90
+Received: 100
+
+      at <anonymous> (/checkout/test/shop.test.mjs:5:79)
+(fail) shop > fails > with arrow [4.76ms]
+1 | import { describe, test, expect } from 'bun:test';
+2 | import { price } from '../shop.mjs';
+3 | describe('shop', () => {
+4 |   test('passes', () => { expect(price(1)).toBe(1); });
+5 |   test('fails > with arrow', () => { console.log('noise'); expect(price(100)).toBe(90); });
+6 |   describe('nested', () => { test('deep', () => { expect({ a: 1, b: [1, 2] }).toEqual({ a: 1, b: [1, 3] }); }); });
+                                                                                  ^
+error: expect(received).toEqual(expected)
+
+@@ -4,3 +4,3 @@
+      1,
+-     3,
++     2,
+    ],
+
+- Expected  - 1
++ Received  + 1
+
+      at <anonymous> (/checkout/test/shop.test.mjs:6:79)
+(fail) shop > nested > deep [3.56ms]
+2 | import { price } from '../shop.mjs';
+3 | describe('shop', () => {
+4 |   test('passes', () => { expect(price(1)).toBe(1); });
+5 |   test('fails > with arrow', () => { console.log('noise'); expect(price(100)).toBe(90); });
+6 |   describe('nested', () => { test('deep', () => { expect({ a: 1, b: [1, 2] }).toEqual({ a: 1, b: [1, 3] }); }); });
+7 |   test.each([1, 2])('param %i', (n) => { expect(n).toBe(1); });
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 1
+Received: 2
+
+      at <anonymous> (/checkout/test/shop.test.mjs:7:52)
+(fail) shop > param 2 [0.05ms]
+4 |   test('passes', () => { expect(price(1)).toBe(1); });
+5 |   test('fails > with arrow', () => { console.log('noise'); expect(price(100)).toBe(90); });
+6 |   describe('nested', () => { test('deep', () => { expect({ a: 1, b: [1, 2] }).toEqual({ a: 1, b: [1, 3] }); }); });
+7 |   test.each([1, 2])('param %i', (n) => { expect(n).toBe(1); });
+8 |   test.skip('skipped', () => {});
+9 |   test('throws', () => { throw new Error('first line\nsecond line'); });
+                                                                      ^
+error: first line
+second line
+      at <anonymous> (/checkout/test/shop.test.mjs:9:67)
+(fail) shop > throws [0.06ms]
+ 6 |   describe('nested', () => { test('deep', () => { expect({ a: 1, b: [1, 2] }).toEqual({ a: 1, b: [1, 3] }); }); });
+ 7 |   test.each([1, 2])('param %i', (n) => { expect(n).toBe(1); });
+ 8 |   test.skip('skipped', () => {});
+ 9 |   test('throws', () => { throw new Error('first line\nsecond line'); });
+10 | });
+11 | test('top level', () => { expect('a').toBe('b'); });
+                                           ^
+error: expect(received).toBe(expected)
+
+Expected: "b"
+Received: "a"
+
+      at <anonymous> (/checkout/test/shop.test.mjs:11:39)
+(fail) top level [0.33ms]
+
+ 2 pass
+ 1 skip
+ 5 fail
+ 6 expect() calls
+Ran 8 tests across 1 file. [81.00ms]

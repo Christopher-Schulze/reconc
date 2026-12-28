@@ -29,6 +29,7 @@ type observation struct {
 	// count is the number of changed functions that carry a mark.
 	count      int
 	entries    []string
+	marks      []scriptMark
 	unmeasured []string
 }
 
@@ -103,7 +104,7 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 		c.checkEdits = false
 	}
 	if plan.probe {
-		if err := out.instrument(ctx, space, versions, marker); err != nil {
+		if err := out.instrument(ctx, space, versions, marker, c.script); err != nil {
 			return out, err
 		}
 		if out.count == 0 {
@@ -121,7 +122,11 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 	}
 	c.report.Runs++
 	out.report = result
-	if plan.probe {
+	if plan.probe && c.script {
+		if out.marks, err = readScriptMarks(marker); err != nil {
+			out.report.Gaps = append(out.report.Gaps, "cannot read execution marker")
+		}
+	} else if plan.probe {
 		if out.entries, err = c.readEntries(space, marker, plan.ids); err != nil {
 			out.report.Gaps = append(out.report.Gaps, "cannot read execution marker")
 		}
@@ -252,9 +257,19 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 			env = extend(env, "GOFLAGS", "-run="+selection)
 		}
 	}
+	if !python {
+		env = plainScriptOutput(env)
+	}
 	run, err := space.executeWith(ctx, command, env, maxLabelOutput)
 	if err != nil {
 		return testresult.Report{}, err
+	}
+	if !python && strings.Contains(run.output, "TAP version 13\n") && !run.timedOut {
+		// Node before version 23 prints TAP into a pipe.
+		run, err = space.executeWith(ctx, command, extend(env, "NODE_OPTIONS", "--test-reporter=spec"), maxLabelOutput)
+		if err != nil {
+			return testresult.Report{}, err
+		}
 	}
 	var report testresult.Report
 	if python {
@@ -263,6 +278,8 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 			return testresult.Report{Gaps: []string{"missing or incomplete pytest log"}}, nil
 		}
 		report = testresult.Pytest(string(data), run.exitCode)
+	} else if testresult.IsScript(run.output) {
+		report = testresult.Script(run.output, run.truncated)
 	} else if len(ids) == 0 && !strings.Contains(run.output, `"Action":`) {
 		report = testresult.GoText(run.output)
 	} else {

@@ -438,12 +438,103 @@ const reshape = (files) => {
   return answer;
 };
 
+const isTestFile = (name) => /(^|\/)(__tests__|tests?|spec)\//.test(name) || /[._-](test|spec)\.[cm]?[jt]sx?$/.test(name) || /(^|\/)test\.[cm]?[jt]sx?$/.test(name);
+
+// spliced replaces parts of a text, given as [from, to, text].
+const spliced = (text, parts) => {
+  for (const [from, to, piece] of [...parts].sort((a, b) => b[0] - a[0])) text = text.slice(0, from) + piece + text.slice(to);
+  return text;
+};
+
+// rest lists what a module does outside of its functions, one text per statement.
+const rest = (module) => module.tree.statements.map((statement) => {
+  const from = statement.getStart(module.tree);
+  const parts = module.functions.map((one) => [one, one.node.getStart(module.tree), one.node.getEnd()])
+    .filter(([, start, end]) => start >= from && end <= statement.getEnd()).map(([one, start, end]) => [start - from, end - from, one.key]);
+  return { line: module.lines(statement)[0], text: spliced(module.source(statement), parts) };
+});
+
+const testCall = (node) => {
+  let callee = node.expression;
+  while (callee && !ts.isIdentifier(callee)) callee = callee.expression || callee.tag;
+  if (!callee || !["test", "it", "describe", "suite", "fit", "xit", "fdescribe", "xdescribe"].includes(callee.text)) return undefined;
+  const title = node.arguments[0];
+  return title && ts.isStringLiteralLike(title) ? { group: /describe|suite/.test(callee.text), title: title.text } : undefined;
+};
+
+// testTexts holds the source of every test by its full name, and under "*"
+// what is left of the file without them.
+const testTexts = (module) => {
+  const found = new Map();
+  const parts = [];
+  const visit = (node, names) => {
+    const call = ts.isCallExpression(node) ? testCall(node) : undefined;
+    if (call && !call.group) {
+      found.set([...names, call.title].join(" > "), module.source(node));
+      parts.push([node.getStart(module.tree), node.getEnd(), ""]);
+      return;
+    }
+    for (const child of children(node)) visit(child, call ? [...names, call.title] : names);
+  };
+  visit(module.tree, []);
+  found.set("*", spliced(module.text, parts).replace(/[\s;]+/g, " "));
+  return found;
+};
+
+// enter writes a mark at the start of every changed function and lets it go on.
+const enter = (files, marker) => {
+  const answer = { files: {}, restored: [], emptied: [], unmeasured: [], tests: {} };
+  const parse = (name, text) => (text === null || text === undefined ? undefined : new Module(name, text));
+  const modules = files.map((one) => ({ path: one.path, old: parse(one.path, one.old), fresh: parse(one.path, one.new) }));
+  const moved = new Set();
+  for (const one of modules) if (one.old && !one.fresh) for (const lost of one.old.functions) moved.add(lost.key + "\0" + one.old.source(lost.node));
+  for (const { path: name, old, fresh } of modules) {
+    if (isTestFile(name)) {
+      const before = old ? testTexts(old) : new Map();
+      const now = fresh ? testTexts(fresh) : new Map();
+      answer.tests[name] = [...now].filter(([title, text]) => before.get(title) !== text).map(([title]) => title);
+      continue;
+    }
+    const previous = new Map(old ? old.functions.map((one) => [one.key, old.source(one.node)]) : []);
+    const parts = [];
+    for (const one of fresh ? fresh.functions : []) {
+      const text = fresh.source(one.node);
+      const known = previous.get(one.key);
+      previous.delete(one.key);
+      if (known === text || (!old && moved.has(one.key + "\0" + text)) || !one.node.body) continue;
+      const label = `${one.key} ${name}:${fresh.lines(one.node)[0]}`;
+      const mark = `((label)=>{const j=globalThis[Symbol.for("$$jest-matchers-object")],s=j&&j.state||{},t=s.currentTestName||"",g=globalThis.__reconcEntered||(globalThis.__reconcEntered=new Set()),k=label+"\\0"+t;` +
+        `if(g.has(k))return;g.add(k);(process.getBuiltinModule?process.getBuiltinModule("node:fs"):require("node:fs")).appendFileSync(${JSON.stringify(marker)},JSON.stringify({label,file:s.testPath||"",test:t})+"\\n")})(${JSON.stringify(label)})`;
+      const body = one.node.body;
+      if (ts.isBlock(body)) {
+        let at = body.getStart(fresh.tree) + 1;
+        for (const statement of body.statements) {
+          if (!ts.isExpressionStatement(statement) || !ts.isStringLiteralLike(statement.expression)) break;
+          at = statement.getEnd();
+        }
+        parts.push([at, at, `;${mark};`]);
+      } else {
+        parts.push([body.getStart(fresh.tree), body.getStart(fresh.tree), `(${mark},(`], [body.getEnd(), body.getEnd(), "))"]);
+      }
+      answer.restored.push([name, one.key]);
+    }
+    for (const key of previous.keys()) answer.emptied.push([name, key]);
+    const outside = new Set(old ? rest(old).map((one) => one.text) : []);
+    for (const one of fresh ? rest(fresh) : []) {
+      if (!outside.has(one.text)) answer.unmeasured.push(`${name}:${one.line} ${one.text.split("\n")[0].slice(0, 60)}`);
+    }
+    if (parts.length > 0) answer.files[name] = spliced(fresh.text, parts);
+  }
+  return answer;
+};
+
 const main = () => {
   const [, , question, output] = process.argv;
   let answer;
   try {
     ts = loadParser(process.env.RECONC_RESOLVE_FROM);
-    answer = reshape(JSON.parse(fs.readFileSync(question, "utf8")));
+    const files = JSON.parse(fs.readFileSync(question, "utf8"));
+    answer = process.env.RECONC_ENTRY_MARKER ? enter(files, process.env.RECONC_ENTRY_MARKER) : reshape(files);
   } catch (problem) {
     answer = { error: String(problem) };
   }

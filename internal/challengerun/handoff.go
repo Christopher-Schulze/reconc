@@ -160,6 +160,9 @@ func (c *comparison) checkTests(ctx context.Context, space *workspace, versions 
 			}
 		}
 	}
+	if c.script {
+		return c.checkScriptTests(ctx, space, versions)
+	}
 	files, err = versions.pairs("python")
 	if err != nil || len(files) == 0 {
 		return err
