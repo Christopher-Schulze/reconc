@@ -83,7 +83,7 @@ func Size() int { return  1 }
 				"cart.go:6-13 hunk 8 noticed",
 				"gone.go:1-0 file 2 unnoticed",
 				"new.go:1-4 file 1 not_checkable",
-				"new.go:4-4 statement 1 noticed",
+				"new.go:4-4 function 0 noticed", "new.go:4-4 statement 1 noticed",
 			},
 			code: 16, checked: 11,
 		},

@@ -411,6 +411,10 @@ func evaluatePreToolUseParsed(
 	if len(pendingWrites) == 0 {
 		return Result{ExitCode: 0}
 	}
+	if len(pendingWrites) > maxPathEvidenceItems {
+		// After the write its evidence could no longer be kept.
+		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (pre): one edit of %d files is more than the %d that can be recorded; split it into smaller ones", len(pendingWrites), maxPathEvidenceItems)}
+	}
 	state, err := ensureSessionStateResolved(root, payload.SessionID)
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (pre): %s", err)}

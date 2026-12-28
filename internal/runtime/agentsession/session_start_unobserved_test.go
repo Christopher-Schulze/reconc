@@ -105,7 +105,7 @@ func TestStopWithUnknownStartContentLeavesEarlierChangesAlone(t *testing.T) {
 	if _, err := InitializeSessionState(repo, "s"); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSessionBaseline(root, "s", workstate.State{}, fileChangeTime(info).Add(2_000_000_000)); err != nil {
+	if err := writeSessionBaseline(root, "s", workstate.State{}, fileChangeTime(info).Add(2_000_000_000), nil); err != nil {
 		t.Fatal(err)
 	}
 	if stop := RunStop(repo, stopPayload(t, "s", nil)); stop.ExitCode != 0 || stop.Stdout != "" {

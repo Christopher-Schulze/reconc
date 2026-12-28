@@ -33,6 +33,20 @@ type hunk struct {
 	oldStart, oldSize, newStart, newSize int
 }
 
+// dropped reports whether a removed file belonged to a dependency: it was
+// vendored, or its own manifest went with it.
+func (versions *versions) dropped(name string) bool {
+	if strings.Contains("/"+name, "/vendor/") {
+		return true
+	}
+	for directory := path.Dir(name); directory != "."; directory = path.Dir(directory) {
+		if slices.Contains(versions.goneManifests, directory) {
+			return true
+		}
+	}
+	return false
+}
+
 // partRank puts changes of existing lines before additions to a file, and those
 // before whole files: a silent change of old behavior matters most.
 func partRank(part challenge.Part) int {
@@ -115,7 +129,7 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			if !newFound {
 				body = oldBody
 			}
-			part := challenge.Part{Path: name, Kind: challenge.PartFile, Start: 1, State: challenge.NotTried}
+			part := challenge.Part{Path: name, Kind: challenge.PartFile, Start: 1, State: challenge.NotTried, Dropped: !newFound && versions.dropped(name)}
 			if !isText(oldBody) || !isText(newBody) {
 				part.Lines = 1
 			} else {
@@ -135,6 +149,11 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 		}
 		oldLines, newLines := splitLines(oldBody), splitLines(newBody)
 		tests := rustTestModules(name, newLines)
+		oldStrings, newStrings := linesInStrings(name, oldBody), linesInStrings(name, newBody)
+		inString := func(lines []bool, start, size int) bool {
+			from := lineIndex(start, size)
+			return size > 0 && slices.Contains(lines[from:from+size], true)
+		}
 		for _, one := range separateAdditions(found, oldLines, newLines) {
 			if slices.ContainsFunc(tests, func(module lineRange) bool { return one.newStart >= module.from && one.newStart <= module.to }) {
 				continue
@@ -148,7 +167,7 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			added := newLines[lineIndex(one.newStart, one.newSize):][:one.newSize]
 			code := size
 			switch {
-			case insideBackticks(name, newBody, lineIndex(one.newStart, one.newSize)):
+			case inString(newStrings, one.newStart, one.newSize), inString(oldStrings, one.oldStart, one.oldSize):
 				// White space and comment signs are content there.
 			case sameLayoutFree(name, removed, added):
 				code = 0

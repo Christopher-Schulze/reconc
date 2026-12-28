@@ -107,9 +107,10 @@ func StoreWorktreeProof(proof commandreceipt.WorktreeProof) error {
 		return fmt.Errorf("lock worktree proofs: %w", err)
 	}
 	name := identity + ".json"
-	// Two runs on the same content can end together. The later one decides.
+	// Two runs on the same content can end together. The later one decides. A
+	// larger distance means that the clock was set back in between.
 	if stored, readErr := boundedio.ReadRegularFile(filepath.Join(WorktreeProofDir(proof.RepoRoot), name), commandreceipt.WorktreeMaxSize); readErr == nil {
-		if other, decodeErr := commandreceipt.DecodeWorktree(stored, name, time.Now().UTC(), 0); decodeErr == nil && other.CompletedAt.After(sealed.CompletedAt) {
+		if other, decodeErr := commandreceipt.DecodeWorktree(stored, name, time.Now().UTC(), 0); decodeErr == nil && other.CompletedAt.After(sealed.CompletedAt) && other.CompletedAt.Sub(sealed.CompletedAt) < 2*time.Second {
 			return unlock()
 		}
 	}

@@ -580,6 +580,11 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, checks
 			return statement, err
 		}
 	}
+	for _, file := range subject.build {
+		if !subject.present(file.path) {
+			space.code.goneManifests = append(space.code.goneManifests, path.Dir(file.path))
+		}
+	}
 	if space.lines, err = space.code.split(ctx); err != nil {
 		return statement, err
 	}

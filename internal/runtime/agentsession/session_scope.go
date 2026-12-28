@@ -35,6 +35,9 @@ func sessionBaselinePath(root, sessionID string) string {
 type sessionBaseline struct {
 	workstate.State
 	ObservedAtUnixNano int64 `json:"observed_at_unix_nano,omitempty"`
+	// Unproven are paths of which a commit of this session holds other content
+	// than the one that was judged. Taking the file back brings it forward.
+	Unproven []string `json:"unproven,omitempty"`
 }
 
 // saveSessionBaseline records the content a new session starts from. Outside
@@ -48,12 +51,12 @@ func saveSessionBaseline(root, sessionID string, startedAt time.Time, snapshot s
 	if err != nil && !gitMetadataPresent(root) {
 		return nil
 	}
-	return writeSessionBaseline(root, sessionID, current.state, startedAt)
+	return writeSessionBaseline(root, sessionID, current.state, startedAt, nil)
 }
 
-func writeSessionBaseline(root, sessionID string, state workstate.State, observedAt time.Time) error {
+func writeSessionBaseline(root, sessionID string, state workstate.State, observedAt time.Time, unproven []string) error {
 	path := sessionBaselinePath(root, sessionID)
-	data, err := json.Marshal(sessionBaseline{State: state, ObservedAtUnixNano: observedAt.UnixNano()})
+	data, err := json.Marshal(sessionBaseline{State: state, ObservedAtUnixNano: observedAt.UnixNano(), Unproven: unproven})
 	if err == nil && len(data) > commandreceipt.WorktreeMaxSize {
 		data, err = json.Marshal(sessionBaseline{ObservedAtUnixNano: observedAt.UnixNano()})
 	}
@@ -125,11 +128,13 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 	for index, path := range repositoryRelativePaths(scope.root, state.WritePaths) {
 		recorded[path] = state.WritePaths[index]
 	}
-	var unreported, committed []string
+	var unreported, committed, undone []string
 	for _, path := range scope.changed {
 		written, reported := recorded[path]
 		_, dirty := scope.dirty[path]
 		switch {
+		case !dirty && slices.Contains(scope.baseline.Unproven, path):
+			undone = append(undone, path)
 		case dirty && !reported:
 			unreported = append(unreported, path)
 		case !dirty && reported && state.WriteEpochs[written] > state.VerifiedEpoch:
@@ -140,7 +145,7 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 	}
 	// Without a report only the reflog tells work committed here from commits
 	// that arrived by a pull, a merge, or a checkout.
-	committed = scope.committedHere(committed)
+	committed = append(scope.committedHere(committed), undone...)
 	own := pathSet(withoutForeignWrites(scope.root, scope.sessionID, slices.Concat(unreported, committed)))
 	if len(own) == 0 {
 		return state
@@ -314,7 +319,28 @@ func (scope *sessionScope) verified() error {
 	if !scope.observed || len(scope.changed) == 0 && scope.baseline.Head != "" {
 		return nil
 	}
-	return writeSessionBaseline(scope.root, scope.sessionID, scope.current, scope.openedAt)
+	return writeSessionBaseline(scope.root, scope.sessionID, scope.current, scope.openedAt, scope.unproven())
+}
+
+// unproven lists the changed files whose committed content nobody judged.
+func (scope *sessionScope) unproven() []string {
+	open := map[string]bool{}
+	for _, path := range scope.baseline.Unproven {
+		open[path] = true
+	}
+	if here, comparable := scope.localChanges(); comparable && scope.baseline.Head != scope.current.Head {
+		for path := range here {
+			open[path] = true
+		}
+	}
+	var result []string
+	for path := range open {
+		if _, dirty := scope.current.Paths[path]; dirty {
+			result = append(result, path)
+		}
+	}
+	slices.Sort(result)
+	return result
 }
 
 func (scope *sessionScope) observe(snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) bool {

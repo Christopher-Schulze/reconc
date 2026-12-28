@@ -70,6 +70,8 @@ type Part struct {
 	Beyond bool `json:"beyond,omitempty"`
 	// Switch numbers the part in the switched build of this run.
 	Switch int `json:"-"`
+	// Dropped is a removed file of a dropped dependency.
+	Dropped bool `json:"-"`
 }
 
 // Location names the part for a reader.
@@ -120,13 +122,12 @@ func (detail *Detail) lines(states ...PartState) int {
 
 // result applies the table for parts. whole is what taking back the complete
 // change showed.
-func (detail *Detail) result(whole Outcome, buildChanged bool) (Result, bool) {
+func (detail *Detail) result(whole Outcome) (Result, bool) {
 	count := map[PartState]int{}
 	for _, part := range detail.Parts {
 		// With a dropped dependency its files go as well. Nothing uses them any
 		// more, so no test can miss them.
-		removed := buildChanged && part.Kind == PartFile && part.End < part.Start
-		if !part.Beyond && (part.State == Noticed || !removed || whole != Red) {
+		if !part.Beyond && (part.State == Noticed || !part.Dropped || whole != Red) {
 			count[part.State]++
 		}
 	}
@@ -200,6 +201,8 @@ func (e *examination) partState(part *Part, loaded map[string]bool) (PartState, 
 		return "", err
 	}
 	switch {
+	case cell.Outcome == NoBuild:
+		return NotCheckable, nil
 	case cell.Outcome == Unstable:
 		return PartUnstable, nil
 	case cell.Outcome == Red && cell.Runs > 1:

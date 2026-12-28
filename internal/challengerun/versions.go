@@ -74,6 +74,8 @@ type versions struct {
 	// store holds the directories "new" and "old" of one half of the change.
 	store string
 	paths []string
+	// goneManifests are the directories whose manifest the change removed.
+	goneManifests []string
 	// present is what each file holds now.
 	present map[string]content
 	// behavior holds the texts of the last attempt at the old behavior, round

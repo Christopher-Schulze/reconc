@@ -439,17 +439,26 @@ func (n *commandSemanticNormalizer) normalizeSegment() {
 		return
 	}
 	argument := strings.TrimSpace(string(body[len("cd "):]))
+	quote := ""
 	if strings.HasPrefix(argument, "\"") || strings.HasPrefix(argument, "'") {
-		n.output = append(n.output, body...)
-		return
+		quote = argument[:1]
+		inner := strings.TrimSuffix(argument[1:], quote)
+		if len(inner) != len(argument)-2 || strings.ContainsAny(inner, quote+"$`\\") {
+			n.output = append(n.output, body...)
+			return
+		}
+		argument = inner
 	}
 	cleaned := path.Clean(argument)
 	switch {
 	case cleaned == n.cleanedRoot:
 		n.output = append(n.output, "cd ."...)
 	case strings.HasPrefix(cleaned, n.cleanedRoot+"/"):
-		n.output = append(n.output, "cd "...)
-		n.output = append(n.output, strings.TrimPrefix(cleaned, n.cleanedRoot+"/")...)
+		below := strings.TrimPrefix(cleaned, n.cleanedRoot+"/")
+		if !strings.Contains(below, " ") {
+			quote = ""
+		}
+		n.output = append(n.output, "cd "+quote+below+quote...)
 	default:
 		n.output = append(n.output, body...)
 	}

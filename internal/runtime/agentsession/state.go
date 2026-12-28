@@ -1348,10 +1348,14 @@ func readActiveSessionIDSnapshot(path string) (string, os.FileInfo, error) {
 	return sessionID, info, err
 }
 
+// errActiveSessionDamaged marks a pointer without a usable name. The next
+// event of a host names its session itself and writes the pointer again.
+var errActiveSessionDamaged = errors.New("invalid active session file")
+
 func decodeActiveSessionID(data []byte) (string, error) {
 	sessionID := strings.TrimSuffix(string(data), "\n")
 	if err := validateSessionID(sessionID); err != nil {
-		return "", fmt.Errorf("invalid active session file: %w", err)
+		return "", fmt.Errorf("%w: %w", errActiveSessionDamaged, err)
 	}
 	return sessionID, nil
 }
@@ -1394,7 +1398,7 @@ func writeActiveSessionLockedIfChanged(repoRoot, sessionID string) (bool, error)
 		return false, fmt.Errorf("mkdir active-session dir: %w", err)
 	}
 	current, err := activeSessionMatches(repoRoot, sessionID)
-	if err != nil {
+	if err != nil && !errors.Is(err, errActiveSessionDamaged) {
 		return false, err
 	}
 	if current {

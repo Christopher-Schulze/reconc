@@ -30,9 +30,14 @@ import (
 // change needs their names. One build with switches answers for all of them: a
 // switched-off statement is not executed at all, its variables keep their zero
 // value, and a function that is switched off returns zero values.
+//
+// Number and log stand in a file beside the test binary, because a test can
+// start its own binary with an empty environment. Programs that a test builds
+// inherit them.
 const (
 	switchVariable = "RECONC_SWITCH"
 	switchLog      = "RECONC_SWITCH_LOG"
+	switchFile     = ".reconc-switch"
 	// maxSwitchRounds bounds the builds that look for statements that cannot
 	// stand behind a switch.
 	maxSwitchRounds = 6
@@ -77,10 +82,21 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 	if err != nil || len(packages) == 0 {
 		return err
 	}
+	known := map[string]map[string]bool{}
+	for name := range lines {
+		known[name] = map[string]bool{}
+		if body, found, err := space.code.read("old", name); err == nil && found {
+			if file, err := parseGo(name, body); err == nil {
+				for _, one := range file.functions {
+					known[name][one.key] = true
+				}
+			}
+		}
+	}
 	banned := map[string]bool{}
 	var switched switchedFiles
 	for round := 0; ; round++ {
-		if switched, err = switchFiles(packages, lines, banned, statements); err != nil || len(switched.switches) == 0 {
+		if switched, err = switchFiles(packages, lines, known, banned, statements); err != nil || len(switched.switches) == 0 {
 			// A file that does not parse was named by the build check already.
 			return nil
 		}
@@ -128,6 +144,7 @@ copy=$(mktemp "$RECONC_SWITCH_HOME/run.XXXXXX") || exit 1
 cp "$1" "$copy" && chmod 700 "$copy" || exit 1
 shift
 { printf '%s\000' "$PWD"; for one in "$@"; do printf '%s\000' "$one"; done; } > "$copy.arguments"
+printf '0\n%s.entered\n' "$copy" > "$copy.reconc-switch"
 RECONC_SWITCH_LOG="$copy.entered" exec "$copy" "$@"
 `
 
@@ -146,7 +163,7 @@ func (space *workspace) captureTests(ctx context.Context) ([]testRun, error) {
 		return nil, err
 	}
 	environment := setVariable(slices.Clone(space.environment), "RECONC_SWITCH_HOME", home)
-	environment = extend(environment, "GOFLAGS", "-count=1 -exec="+script)
+	environment = extend(environment, "GOFLAGS", "-count=1 '-exec=\""+script+"\"'")
 	result, err := space.executeWith(ctx, space.command, environment, maxRunOutput)
 	if err != nil || result.exitCode != 0 || result.timedOut {
 		// With every switch on the code has to behave as before.
@@ -193,6 +210,17 @@ func (space *workspace) outcome(ctx context.Context, run testRun, id int) (chall
 	for index, word := range run.arguments {
 		words[index] = quoteArgument(word)
 	}
+	// Every run gets the binary under a name of its own.
+	binary := filepath.Join(temporary, "t"+filepath.Ext(run.arguments[0]))
+	if err := os.Link(run.arguments[0], binary); err != nil {
+		if err := copyOne(run.arguments[0], binary); err != nil {
+			return "", 0, err
+		}
+	}
+	if err := os.WriteFile(binary+switchFile, []byte(strconv.Itoa(id)+"\n\n"), 0o600); err != nil {
+		return "", 0, err
+	}
+	words[0] = quoteArgument(binary)
 	limit := run.limit
 	if limit == 0 {
 		limit = minimumRunLimit
@@ -212,6 +240,8 @@ func (space *workspace) outcome(ctx context.Context, run testRun, id int) (chall
 	return challenge.Green, result.duration, nil
 }
 
+var onePackageAtATime = regexp.MustCompile(`\s-p[= ]1\b`)
+
 // maxSwitchWorkers bounds the binaries that run at the same time.
 const maxSwitchWorkers = 4
 
@@ -219,40 +249,41 @@ const maxSwitchWorkers = 4
 // if they pass that way with every switch on.
 func (space *workspace) trySwitches(ctx context.Context, detail *challenge.Detail, runs []testRun, statements bool) error {
 	workers := min(maxSwitchWorkers, max(1, runtime.NumCPU()/2))
-	for index := range runs {
+	if onePackageAtATime.MatchString(recipe(space.directory, space.command, 3)) {
+		workers = 1
+	}
+	probe := func(times int) (bool, error) {
 		var jobs []func() error
 		var broken atomic.Bool
-		var longest atomic.Int64
-		for range workers {
-			jobs = append(jobs, func() error {
-				outcome, duration, err := space.outcome(ctx, runs[index], 0)
-				if outcome != challenge.Green {
-					broken.Store(true)
-				}
-				for known := longest.Load(); int64(duration) > known && !longest.CompareAndSwap(known, int64(duration)); known = longest.Load() {
-				}
-				return err
-			})
-		}
-		if err := inParallel(workers, jobs); err != nil {
-			return err
-		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		if broken.Load() {
-			workers = 1
-			outcome, duration, err := space.outcome(ctx, runs[index], 0)
-			if err != nil {
-				return err
+		longest := make([]atomic.Int64, len(runs))
+		for range times {
+			for index := range runs {
+				jobs = append(jobs, func() error {
+					outcome, duration, err := space.outcome(ctx, runs[index], 0)
+					if outcome != challenge.Green {
+						broken.Store(true)
+					}
+					for known := longest[index].Load(); int64(duration) > known && !longest[index].CompareAndSwap(known, int64(duration)); known = longest[index].Load() {
+					}
+					return err
+				})
 			}
-			if outcome != challenge.Green {
-				// Alone, without the go command, these tests do not pass.
-				return nil
-			}
-			longest.Store(int64(duration))
 		}
-		runs[index].limit = max(minimumSwitchLimit, 5*time.Duration(longest.Load()))
+		err := inParallel(workers, jobs)
+		for index := range runs {
+			runs[index].limit = max(minimumSwitchLimit, 5*time.Duration(longest[index].Load()))
+		}
+		return !broken.Load(), err
+	}
+	// Different binaries can disturb each other as well as copies of one.
+	passed, err := probe(workers)
+	if err == nil && !passed && workers > 1 && ctx.Err() == nil {
+		workers = 1
+		passed, err = probe(1)
+	}
+	if err != nil || !passed || ctx.Err() != nil {
+		// Without the go command these tests do not pass, so they say nothing.
+		return err
 	}
 	var jobs []func() error
 	functions := 0
@@ -261,9 +292,9 @@ func (space *workspace) trySwitches(ctx context.Context, detail *challenge.Detai
 		if part.Switch == 0 || part.State != challenge.NotTried {
 			continue
 		}
-		if part.Kind == challenge.PartFunction {
+		if part.Kind == challenge.PartFunction && !part.Beyond {
 			functions++
-			part.Beyond = functions > challenge.MaxDecidingFunctions
+			part.Beyond = part.Beyond || functions > challenge.MaxDecidingFunctions
 		}
 		if part.Beyond && !statements {
 			continue
@@ -370,18 +401,22 @@ func (space *workspace) appendSwitches(detail *challenge.Detail, switched switch
 			}
 		}
 	}
-	detail.Parts = slices.DeleteFunc(detail.Parts, func(part challenge.Part) bool { return part.State == challenge.NotCheckable && part.Lines == 0 })
+	appended := []challenge.Part{}
 	for index, one := range switched.switches {
-		if one.part.Lines == 0 || len(detail.Parts) == challenge.MaxParts {
+		if one.part.Lines == 0 && one.part.Kind != challenge.PartFunction || len(detail.Parts)+len(appended) >= challenge.MaxParts {
 			continue
 		}
+		// What stood behind the limit stays there.
+		one.part.Beyond = one.part.Beyond || detail.Parts[lines[one.part.Path][one.part.Start]].Beyond
 		one.part.Switch = index + 1
 		one.part.State = challenge.NotTried
 		if !entered[index+1] {
 			one.part.State = challenge.PartUnnoticed
 		}
-		detail.Parts = append(detail.Parts, one.part)
+		appended = append(appended, one.part)
 	}
+	detail.Parts = slices.DeleteFunc(detail.Parts, func(part challenge.Part) bool { return part.State == challenge.NotCheckable && part.Lines == 0 })
+	detail.Parts = append(detail.Parts, appended...)
 	return nil
 }
 
@@ -482,11 +517,11 @@ func (space *workspace) readTypes(directory, listed string, lines map[string]map
 }
 
 // switchFiles writes the switches into the new text of every file.
-func switchFiles(packages []typedPackage, lines map[string]map[int]int, banned map[string]bool, statements bool) (switchedFiles, error) {
+func switchFiles(packages []typedPackage, lines map[string]map[int]int, known map[string]map[string]bool, banned map[string]bool, statements bool) (switchedFiles, error) {
 	result := switchedFiles{texts: map[string][]byte{}}
 	for _, one := range packages {
 		for _, file := range one.files {
-			writer := switchWriter{file: file, pkg: one, added: lines[file.path], banned: banned, statements: statements, result: &result}
+			writer := switchWriter{file: file, pkg: one, added: lines[file.path], known: known[file.path], banned: banned, statements: statements, result: &result}
 			if err := writer.write(); err != nil {
 				return result, err
 			}
@@ -504,11 +539,23 @@ func switchFiles(packages []typedPackage, lines map[string]map[int]int, banned m
 const switchHelper = `
 
 var reconcSwitch, reconcSwitchLog = func() (int, string) {
+	number, log := reconcSwitchOS.Getenv("` + switchVariable + `"), reconcSwitchOS.Getenv("` + switchLog + `")
+	if number == "" && log == "" {
+		body, _ := reconcSwitchOS.ReadFile(reconcSwitchOS.Args[0] + "` + switchFile + `")
+		target := &number
+		for _, c := range string(body) {
+			if c == '\n' {
+				target = &log
+			} else {
+				*target += string(c)
+			}
+		}
+	}
 	n := 0
-	for _, c := range reconcSwitchOS.Getenv("` + switchVariable + `") {
+	for _, c := range number {
 		n = n*10 + int(c-'0')
 	}
-	return n, reconcSwitchOS.Getenv("` + switchLog + `")
+	return n, log
 }()
 
 var reconcSwitchSeen reconcSwitchSync.Map
@@ -565,9 +612,11 @@ func (space *workspace) dropSwitches(ctx context.Context, switched switchedFiles
 }
 
 type switchWriter struct {
-	file       *goFile
-	pkg        typedPackage
-	added      map[int]int
+	file  *goFile
+	pkg   typedPackage
+	added map[int]int
+	// known are the functions that the earlier version has as well.
+	known      map[string]bool
 	banned     map[string]bool
 	statements bool
 	result     *switchedFiles
@@ -592,7 +641,7 @@ func (w *switchWriter) insert(at token.Pos, cut, rank, order int, text string) {
 func (w *switchWriter) usable(node ast.Node, kind string) (string, bool) {
 	key := fmt.Sprintf("%s:%s:%d", w.file.path, kind, w.file.offset(node.Pos()))
 	_, added := w.added[w.line(node.Pos())]
-	return key, added && !w.banned[key] && len(w.result.switches) < maxSwitches
+	return key, added && !w.banned[key] && (kind == "function" || len(w.result.switches) < maxSwitches)
 }
 
 func (w *switchWriter) add(node ast.Node, kind challenge.PartKind, key string) int {
@@ -623,7 +672,7 @@ func (w *switchWriter) write() error {
 			continue
 		}
 		w.function = one.key
-		if key, ok := w.usable(node, "function"); ok && node.Name.Name != "init" && len(node.Body.List) > 0 {
+		if key, ok := w.usable(node, "function"); ok && !w.known[one.key] && node.Name.Name != "init" && len(node.Body.List) > 0 {
 			id := w.add(node, challenge.PartFunction, key)
 			text, named := w.zeroReturn(node.Type, id)
 			if named {

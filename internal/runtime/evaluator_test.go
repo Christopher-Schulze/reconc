@@ -1333,8 +1333,11 @@ func TestNormalizeCommandSemantics_CdArgEdgeCases(t *testing.T) {
 		{"parent_traversal_back_to_root", "cd " + repo + "/sub/..", "cd ."},
 		{"parent_traversal_to_other_sub", "cd " + repo + "/sub/../other", "cd other"},
 		{"dot_in_middle", "cd " + repo + "/sub/./inner", "cd sub/inner"},
-		{"quoted_arg_left_alone", "cd \"" + repo + "/sub\"", "cd \"" + repo + "/sub\""},
-		{"single_quoted_arg_left_alone", "cd '" + repo + "/sub'", "cd '" + repo + "/sub'"},
+		// Quotes do not change a literal path. A path with spaces needs them.
+		{"quoted_arg", "cd \"" + repo + "/sub\"", "cd sub"},
+		{"single_quoted_arg", "cd '" + repo + "'", "cd ."},
+		{"quoted_arg_with_space", "cd \"" + repo + "/a b\"", "cd \"a b\""},
+		{"quoted_expansion_left_alone", "cd \"" + repo + "/$X\"", "cd \"" + repo + "/$X\""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

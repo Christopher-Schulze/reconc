@@ -613,6 +613,12 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 	}
 	current, err := workStateFromSnapshot(root, snapshot, scanCache)
 	if err != nil {
+		if inputs.ContentUnknown == "" && scanCache != nil {
+			// A new directory is one entry until its files are counted.
+			if full, ok := scanCache.withUntrackedFiles(root, snapshot); ok {
+				inputs.ContentUnknown = contentLimit(full.Status)
+			}
+		}
 		return nil
 	}
 	for path, identity := range current.state.Paths {

@@ -3621,9 +3621,10 @@ Setup and teardown errors do not establish an assertion failure.
 - **Every failure.** A parent test that fails by itself is listed beside its
   subtests. A crash ends its Go package, so the run is repeated without the
   crashing test to find what it hid, at most five times. `-failfast` and `-x`
-  are lifted for these runs. If later tests still did not run, or several test
-  commands are chained with `&&`, the answer names that gap. The command may
-  also run `go vet`, a script or `make`.
+  are lifted for these runs. The command may also run `go vet`, a package script
+  or `make`; Reconc follows it into `package.json` and the Makefile. If later
+  tests still did not run, several test commands follow each other there, or a
+  setting stops the tests at the first failure, the answer names that gap.
 - **Go diagnostics** require error marks or an attributable panic. A failure
   reported before a panic belongs to it, as does the first frame in the
   project. A data race always prints the same line, so it stays undecided.
@@ -3639,6 +3640,8 @@ Setup and teardown errors do not establish an assertion failure.
   the reporter shortened the values, the test stays undecided. These runners
   name only failing tests, so an earlier run shows "did not fail before". They
   cannot be narrowed to single tests from outside, so each run is a whole one.
+  Ignored build results such as `dist/` come from the present code, so the
+  earlier run starts without them; a test that needs them is a gap.
 - **Interchangeable** are only the private checkout, the private temporary
   directory, the program counter in the signal line of the Go runtime, and an
   address that pytest prints as the identity of an object. Differences in
@@ -3654,7 +3657,8 @@ leaves a marker. When one test stops a group, individual runs distinguish
 the tests, and an entry by another Go package is not counted for them.
 In TypeScript and JavaScript the mark lets the function go on. The project's own
 `typescript` package finds the functions. Vitest and Jest say which test runs;
-with other runners an entry by any test leaves the observation unknown.
+with other runners, and for tests that run at the same time, an entry by any test
+leaves the observation unknown.
 Functions that only moved to another file are unchanged. No observed entry
 describes only the measured functions. Changed constants, types, signatures,
 decorators and other statements outside of function bodies are listed as not
@@ -3824,10 +3828,11 @@ uses it any more.
 
 **Added Go code.** Added functions and files often do not build without each other. In Go
 Reconc builds the change once with switches. A switched-off function returns zero values
-at once; with `--detail` every added statement has a switch too. A switched-off statement
+at once; with `--detail` every added statement has a switch too. A function that the earlier
+version has under the same name is no added one. A switched-off statement
 is not executed at all, so a call in it has no effect; its variables keep their zero value. The
 test binaries of the command are kept from one run with every switch on, and then run
-again with one switch off. A place that no test enters is unnoticed without a further run.
+again with one switch off, several at a time if they pass that way. A place that no test enters is unnoticed without a further run.
 A statement that cannot stand behind a switch stays with its function. Statements
 decide nothing: tests need not cover each branch of new code. Function heads, types and constants
 have no switch.
@@ -3843,7 +3848,9 @@ have no switch.
 
 From these parts the change is `supported` if every checked part is noticed, `partly_unnoticed` if
 only some are, and `unnoticed` if none is. Unstable parts and parts that ran into
-the time limit count neither way. The answer always says how many of the
+the time limit count neither way. If the budget ends before the parts were asked, the
+answer is `inconclusive`. Go tests run without the test cache, which cannot
+know every program that a test starts. The answer always says how many of the
 changed code lines were checked, and names the function and the place of up to three
 unnoticed parts at the gate. If only parts could answer, a `supported` with less than half of the
 lines says so first. `unnoticed` and `not_loaded` then speak only of what could be

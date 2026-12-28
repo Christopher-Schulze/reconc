@@ -136,7 +136,7 @@ func codexCompletion(data []byte, p *HookPayload, cwd string) (int, string, bool
 		}
 		if err != nil || item.Type != "CommandExecution" || item.Exit == nil || e.Start <= 0 || e.End < e.Start ||
 			(turn != "" && turn != e.Turn) || len(item.Command) == 0 || command == "" || item.Command[len(item.Command)-1] != command ||
-			!codexDirectoryMatches(item.CWD, cwd) {
+			!codexDirectoryMatches(item.CWD, filepath.Clean(reportedDirectory(p))) {
 			return 0, "inconsistent command identity or result", true
 		}
 		code = *item.Exit

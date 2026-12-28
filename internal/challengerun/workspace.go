@@ -85,7 +85,8 @@ func (space *workspace) Detail(context.Context) (*challenge.Detail, error) {
 }
 
 func (space *workspace) test(ctx context.Context, labels bool) (challenge.Run, error) {
-	environment, limit := space.environment, maxRunOutput
+	// go test cannot know every file and program that a test uses.
+	environment, limit := extend(space.environment, "GOFLAGS", "-count=1"), maxRunOutput
 	if labels {
 		environment, limit = labelEnvironment(environment), maxLabelOutput
 	}
@@ -105,6 +106,7 @@ func (space *workspace) test(ctx context.Context, labels bool) (challenge.Run, e
 		run.Outcome = challenge.Green
 	default:
 		run.Outcome = challenge.Red
+		run.NoBuild = strings.Contains(result.output, " [build failed]") || strings.Contains(result.output, " [setup failed]")
 		if !result.truncated {
 			items := testresult.TextFailures(result.output)
 			run.Failures = testresult.Names(items)

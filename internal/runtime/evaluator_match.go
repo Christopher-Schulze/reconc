@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -217,6 +218,12 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 			result.strippedReady = true
 		}
 		proves := result.normalized
+		if result.outcome != outcome && outcome == CommandOutcomeSuccess {
+			// A wrapper hides a success, but not whose failure this is.
+			if inner := unwrappedTest(proves); inner != proves {
+				proves = inner
+			}
+		}
 		if !successfulCommandMatchesExpected(proves, normalizedExpected, match) {
 			proves = result.stripped
 			if !singleCommandMatchesExpected(proves, normalizedExpected, match) {
@@ -247,6 +254,14 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 		delete(matched, tests)
 	}
 	return out, nil
+}
+
+var testWrapper = regexp.MustCompile(`^(?:set -[a-zA-Z]+ (?:;|&&) |time |env |[A-Za-z_]\w*=[^\s"'$]* )+|(?: \|\| exit \d+)$`)
+
+// unwrappedTest removes what surrounds a single command without running
+// anything of its own.
+func unwrappedTest(command string) string {
+	return testWrapper.ReplaceAllString(command, "")
 }
 
 // contentScope decides whether the content a rule cares about is still the

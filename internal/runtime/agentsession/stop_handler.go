@@ -161,7 +161,8 @@ func runStopResolvedClosing(
 		}); markErr != nil {
 			return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): persist uncertified termination: %s", markErr)}
 		}
-		return Result{ExitCode: 0, Stderr: evidenceOverflowMessage(state) + " Stop released as uncertified because repository run is disabled."}
+		message := evidenceOverflowMessage(state) + " Stop released as uncertified because repository run is disabled."
+		return Result{ExitCode: 0, Notice: "Reconc: not finished. " + message, Stderr: message}
 	}
 	state, _, err = loadedEvidence.load(root, state, stopCache)
 	if err != nil {

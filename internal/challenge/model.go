@@ -194,7 +194,7 @@ func decide(change Change, statement Statement) Statement {
 		}
 	}
 	if statement.Detail != nil && !unnoticed && !partly {
-		result, checked := statement.Detail.result(whole, change.BuildChanged)
+		result, checked := statement.Detail.result(whole)
 		if whole != Red && !statement.OldBehavior.decides() && statement.Detail.CheckedLines < statement.Detail.CodeLines &&
 			(result == Unnoticed || result == NotLoaded) {
 			checked = false

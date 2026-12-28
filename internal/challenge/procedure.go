@@ -9,6 +9,9 @@ import (
 type Run struct {
 	Outcome  Outcome
 	Duration time.Duration
+	// NoBuild is true if the output of a red run says that a test did not
+	// compile. A build check does not always see the same files.
+	NoBuild bool
 	// Tests holds the changed tests, if the arrangement asked for them and the
 	// runner names what it executed.
 	Tests           []TestLabel
@@ -73,10 +76,16 @@ func Examine(ctx context.Context, change Change, workspace Workspace, detail boo
 	if err := examination.control(); err != nil {
 		return Statement{}, err
 	}
-	if ctx.Err() != nil {
-		statement.Reason = BudgetReached
+	if ctx.Err() == nil {
+		return decide(change, statement), nil
 	}
-	return decide(change, statement), nil
+	statement.Reason = BudgetReached
+	answer := decide(change, statement)
+	if answer.Result == Supported && examination.confirming {
+		// The change as a whole is noticed, its parts were not asked yet.
+		answer.Result, answer.Reason = Inconclusive, BudgetReached
+	}
+	return answer, nil
 }
 
 type examination struct {
@@ -85,6 +94,10 @@ type examination struct {
 	statement *Statement
 	// red is true while no green run followed the last red one.
 	red bool
+	// confirming is true once the parts of a noticed change are asked.
+	confirming bool
+	// noBuild is that of the last run.
+	noBuild bool
 	// labels are those of the last run.
 	labels []TestLabel
 }
@@ -170,6 +183,7 @@ func (e *examination) run(change Change, detail bool) error {
 		parts.Parts[0].State, parts.CheckedLines = Noticed, parts.CodeLines
 		return nil
 	}
+	e.confirming = noticed && !split
 	err = e.examineParts(parts, noticed && !split, detail)
 	if err == nil {
 		err = e.examineSwitches(parts, detail)
@@ -261,11 +275,14 @@ func (e *examination) once(cell *Cell, arrangement Arrangement) error {
 	if e.ctx.Err() != nil {
 		return nil
 	}
+	before := e.red
 	outcome, err := e.test(cell, arrangement)
 	if err != nil {
 		return err
 	}
-	cell.Outcome = outcome
+	if cell.Outcome = outcome; outcome == Red && e.noBuild && arrangement != (Arrangement{}) {
+		cell.Outcome, e.red = NoBuild, before
+	}
 	return nil
 }
 
@@ -291,7 +308,7 @@ func (e *examination) test(cell *Cell, arrangement Arrangement) (Outcome, error)
 	}
 	cell.Runs++
 	cell.Millis += run.Duration.Milliseconds()
-	e.labels = run.Tests
+	e.labels, e.noBuild = run.Tests, run.NoBuild
 	if run.Outcome == Red {
 		cell.Failures, cell.FirstDiagnostic = run.Failures, run.FirstDiagnostic
 	}
