@@ -21,6 +21,7 @@ import (
 
 	"reconc.dev/reconc/buildprovenance"
 	"reconc.dev/reconc/internal/releaseauth"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestSemanticVersionOrderingAndValidation(t *testing.T) {
@@ -1067,7 +1068,7 @@ func buildSharedReleaseBinary(root string, version string, sourceDigest string) 
 		"-o", output, "./cmd/reconc",
 	)
 	command.Dir = root
-	command.Env = append(os.Environ(), "CGO_ENABLED=0")
+	command.Env = append(testtemp.BuildEnvironment(), "CGO_ENABLED=0")
 	if body, err := command.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build release binary: %w\n%s", err, body)
 	}

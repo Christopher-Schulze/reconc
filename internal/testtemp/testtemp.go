@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,7 +182,19 @@ func calmChildren() error {
 	if os.Getenv("GOMAXPROCS") != "" {
 		return nil
 	}
+	calmed = true
 	return os.Setenv("GOMAXPROCS", "1")
+}
+
+var calmed bool
+
+// BuildEnvironment is for a test that builds Reconc itself. That is no small
+// module, and with one processor an empty build cache costs minutes.
+func BuildEnvironment() []string {
+	if !calmed {
+		return os.Environ()
+	}
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GOMAXPROCS=") })
 }
 
 func mainWithSetup(useRoot, setup func() (func() error, error), run func() int, diagnostics io.Writer) int {

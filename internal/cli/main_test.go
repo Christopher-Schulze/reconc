@@ -184,7 +184,7 @@ func stageDSHVerificationWorker(staged string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		build := exec.CommandContext(ctx, "go", "build", "-o", worker, "./cmd/reconc")
-		build.Dir = filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+		build.Dir, build.Env = filepath.Clean(filepath.Join(filepath.Dir(source), "..", "..")), testtemp.BuildEnvironment()
 		if output, err := build.CombinedOutput(); err != nil {
 			stagedDSHVerificationWorkerErr = fmt.Errorf("build the DSH verification worker: %w: %s", err, output)
 		}

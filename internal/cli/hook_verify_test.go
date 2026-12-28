@@ -19,6 +19,7 @@ import (
 	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/hooks"
 	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 const hookVerificationLookPathProbeEnv = "RECONC_HOOK_VERIFY_LOOKPATH_PROBE"
@@ -74,7 +75,7 @@ func TestManagedCLIHookVerifyCompletesMatrixWithoutChangingBinary(t *testing.T) 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	build := exec.CommandContext(ctx, "make", "build", "RELEASE_TAG=", "BINDIR="+buildDirectory)
-	build.Dir = moduleRoot
+	build.Dir, build.Env = moduleRoot, testtemp.BuildEnvironment()
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build product CLI: %v: %s", err, output)
 	}

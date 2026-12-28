@@ -116,3 +116,24 @@ func TestHeadlines(t *testing.T) {
 		}
 	}
 }
+
+// A package that does not compile is named, and the others keep their results.
+func TestGoNamesThePackageThatDoesNotBuild(t *testing.T) {
+	const output = `{"ImportPath":"m.test/shop","Action":"build-output","Output":"./shop.go:3:26: cannot use\\n"}
+{"ImportPath":"m.test/shop","Action":"build-fail"}
+{"Action":"start","Package":"m.test/shop"}
+{"Action":"output","Package":"m.test/shop","Output":"FAIL\\tm.test/shop [build failed]\\n"}
+{"Action":"fail","Package":"m.test/shop","Elapsed":0,"FailedBuild":"m.test/shop"}
+{"Action":"run","Package":"m.test/other","Test":"TestA"}
+{"Action":"pass","Package":"m.test/other","Test":"TestA"}
+{"Action":"pass","Package":"m.test/other"}
+`
+	report := Go(output, false)
+	if len(report.Gaps) != 1 || report.Gaps[0] != "m.test/shop: build failed" || report.Cases["m.test/other::TestA"].State != Passed {
+		t.Fatalf("%+v", report)
+	}
+	first, _, _ := strings.Cut(output, "\n{\"Action\":\"start\"")
+	if report = Go(first+"\n", false); len(report.Gaps) != 1 || report.Gaps[0] != "build failed" {
+		t.Fatalf("%+v", report)
+	}
+}

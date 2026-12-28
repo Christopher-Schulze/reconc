@@ -9,7 +9,7 @@ import (
 	"reconc.dev/reconc/internal/lazyregexp"
 )
 
-type goEvent struct{ Action, Package, Test, Output, OutputType string }
+type goEvent struct{ Action, Package, Test, Output, OutputType, FailedBuild string }
 type goCase struct {
 	state                          State
 	active, parent, marked, broken bool
@@ -19,6 +19,8 @@ type goPackage struct {
 	tests         map[string]*goCase
 	trace         strings.Builder
 	ended, failed bool
+	// unbuilt is true if the package or one that it needs did not compile.
+	unbuilt bool
 }
 
 var vetFinding = lazyregexp.New(`^\s*"posn": "[^"]+:\d+:\d+",?\s*$`)
@@ -27,13 +29,14 @@ var vetFinding = lazyregexp.New(`^\s*"posn": "[^"]+:\d+:\d+",?\s*$`)
 func Go(output string, truncated bool) Report {
 	r := Report{Cases: make(map[string]Case)}
 	packages := map[string]*goPackage{}
+	unbuilt := false
 	for line := range strings.Lines(output) {
 		var e goEvent
 		if json.Unmarshal([]byte(line), &e) != nil || e.Package == "" {
 			// The command may also run a vet, a script or make. Only a
 			// broken or foreign event of go test itself leaves a gap.
 			if strings.Contains(line, `"Action":"build-fail"`) {
-				r.gap("build failed")
+				unbuilt = true
 			} else if vetFinding.MatchString(line) {
 				// With -json go vet ends without an error.
 				r.gap("go vet reports a problem")
@@ -55,6 +58,7 @@ func Go(output string, truncated bool) Report {
 			case "pass", "fail", "skip":
 				pkg.ended = true
 				pkg.failed = e.Action == "fail"
+				pkg.unbuilt = e.FailedBuild != ""
 			}
 			continue
 		}
@@ -104,8 +108,14 @@ func Go(output string, truncated bool) Report {
 	if truncated {
 		r.gap("truncated test output")
 	}
+	named := false
 	for _, name := range slices.Sorted(maps.Keys(packages)) {
 		pkg := packages[name]
+		if pkg.unbuilt {
+			named = true
+			r.gap(name + ": build failed")
+			continue
+		}
 		if !pkg.ended {
 			r.gap(name + ": incomplete Go event stream")
 		}
@@ -138,7 +148,10 @@ func Go(output string, truncated bool) Report {
 			r.gap(name + ": process failed without an identified test failure")
 		}
 	}
-	if len(r.Cases) == 0 {
+	if unbuilt && !named {
+		r.gap("build failed")
+	}
+	if len(r.Cases) == 0 && !unbuilt {
 		r.gap(NoTests)
 	}
 	return r
