@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/gitexec"
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 // changeLines is the code change line by line.
@@ -59,13 +59,13 @@ func partRank(part challenge.Part) int {
 	return 0
 }
 
-var functionHeads = map[string]*regexp.Regexp{
-	".go":  regexp.MustCompile(`^func (?:\([^)]*?\*?([\w]+)(?:\[[^\]]*\])?\) )?(\w+)`),
-	".py":  regexp.MustCompile(`^\s*(?:async )?def ()(\w+)`),
-	".rs":  regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))? )?(?:(?:const|async|unsafe) )*fn ()(\w+)`),
-	".js":  regexp.MustCompile(`^\s*(?:export )?(?:default )?(?:(?:async )?function\*? ?()(\w+)|(?:(?:public|private|protected|static|async|override|get|set) )*()(\w+)\([^;]*\{\s*$|(?:const|let|var) ()(\w+)\b.*=>)`),
-	".rb":  regexp.MustCompile(`^\s*def ()([\w.?!]+)`),
-	".php": regexp.MustCompile(`^\s*(?:(?:public|private|protected|static|final|abstract) )*function ()(\w+)`),
+var functionHeads = map[string]*lazyregexp.Pattern{
+	".go":  lazyregexp.New(`^func (?:\([^)]*?\*?([\w]+)(?:\[[^\]]*\])?\) )?(\w+)`),
+	".py":  lazyregexp.New(`^\s*(?:async )?def ()(\w+)`),
+	".rs":  lazyregexp.New(`^\s*(?:pub(?:\([^)]*\))? )?(?:(?:const|async|unsafe) )*fn ()(\w+)`),
+	".js":  lazyregexp.New(`^\s*(?:export )?(?:default )?(?:(?:async )?function\*? ?()(\w+)|(?:(?:public|private|protected|static|async|override|get|set) )*()(\w+)\([^;]*\{\s*$|(?:const|let|var) ()(\w+)\b.*=>)`),
+	".rb":  lazyregexp.New(`^\s*def ()([\w.?!]+)`),
+	".php": lazyregexp.New(`^\s*(?:(?:public|private|protected|static|final|abstract) )*function ()(\w+)`),
 }
 
 // enclosingFunction looks upwards for the head of a function that is indented

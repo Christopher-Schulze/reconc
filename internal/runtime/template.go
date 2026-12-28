@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -234,11 +236,34 @@ func matchTemplateWithMatchers(matchers *runtimeTemplateMatchers, pattern, path 
 //   - If pattern HAS template vars, compiles to a regex with named
 //     groups, matches, and returns (captures, true, nil) on hit. Runtime
 //     plans retain that compiled state; this standalone helper creates an
-//     isolated matcher for compatibility with dynamic callers.
+//     matcher for dynamic callers and keeps it for the next path.
 //
 // Captures map names to captured values; nil on a non-template pattern.
 func MatchTemplate(pattern, path string) (map[string]string, bool, error) {
-	return compileTemplateMatcher(pattern).match(path)
+	return dynamicMatcher(pattern).match(path)
+}
+
+// maxDynamicMatchers bounds the patterns that a long-lived process keeps.
+const maxDynamicMatchers = 1024
+
+var (
+	dynamicMatchers     sync.Map
+	dynamicMatcherCount atomic.Int64
+)
+
+// dynamicMatcher compiles a pattern once. Callers ask for the same few patterns
+// with every changed path.
+func dynamicMatcher(pattern string) *compiledTemplateMatcher {
+	if known, ok := dynamicMatchers.Load(pattern); ok {
+		return known.(*compiledTemplateMatcher)
+	}
+	made := compileTemplateMatcher(pattern)
+	if dynamicMatcherCount.Load() < maxDynamicMatchers {
+		if _, known := dynamicMatchers.LoadOrStore(pattern, &made); !known {
+			dynamicMatcherCount.Add(1)
+		}
+	}
+	return &made
 }
 
 // MatchTemplateAny tries each pattern in order. Returns the first hit

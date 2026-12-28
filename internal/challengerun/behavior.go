@@ -9,13 +9,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/shellcommand"
 	"reconc.dev/reconc/internal/testresult"
 )
@@ -263,7 +263,7 @@ func (versions *versions) uncovered(part challenge.Part, shape reshaped) int {
 	return max(added, removed)
 }
 
-var goDiagnostic = regexp.MustCompile(`(?m)^(?:vet: )?(?:\./)?([^\s:][^:\n]*\.go):(\d+):(?:\d+:)? `)
+var goDiagnostic = lazyregexp.New(`(?m)^(?:vet: )?(?:\./)?([^\s:][^:\n]*\.go):(\d+):(?:\d+:)? `)
 
 // dropBroken finds the old bodies that the compiler rejects.
 func (space *workspace) dropBroken(ctx context.Context, shape reshaped, dropped map[string]bool) (bool, error) {
@@ -450,7 +450,7 @@ func (space *workspace) helper(ctx context.Context, interpreter, name, script st
 	return result, true, nil
 }
 
-var pythonWord = regexp.MustCompile(`^(.*/)?python[0-9.]*$`)
+var pythonWord = lazyregexp.New(`^(.*/)?python[0-9.]*$`)
 
 // pythonInterpreter finds the interpreter behind a test command.
 func (space *workspace) pythonInterpreter() string {
@@ -486,9 +486,9 @@ func (space *workspace) reshapeScript(ctx context.Context, files []versionPair) 
 }
 
 var (
-	goTestLine    = regexp.MustCompile(`^--- (PASS|FAIL|SKIP): (\S+) \(`)
-	goPackageLine = regexp.MustCompile(`^(?:ok|FAIL)\s+(\S+)\s`)
-	pytestLine    = regexp.MustCompile(`^(PASSED|FAILED) (\S+?\.py)::(.+)$`)
+	goTestLine    = lazyregexp.New(`^--- (PASS|FAIL|SKIP): (\S+) \(`)
+	goPackageLine = lazyregexp.New(`^(?:ok|FAIL)\s+(\S+)\s`)
+	pytestLine    = lazyregexp.New(`^(PASSED|FAILED) (\S+?\.py)::(.+)$`)
 )
 
 // labelEnvironment makes go test and pytest name every test they execute.

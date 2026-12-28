@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
 
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/shellcommand"
 	"reconc.dev/reconc/internal/testresult"
@@ -256,7 +256,7 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 	return out, nil
 }
 
-var testWrapper = regexp.MustCompile(`^(?:set -[a-zA-Z]+ (?:;|&&) |time |env |[A-Za-z_]\w*=[^\s"'$]* )+|(?: \|\| exit \d+)$`)
+var testWrapper = lazyregexp.New(`^(?:set -[a-zA-Z]+ (?:;|&&) |time |env |[A-Za-z_]\w*=[^\s"'$]* )+|(?: \|\| exit \d+)$`)
 
 // unwrappedTest removes what surrounds a single command without running
 // anything of its own.
@@ -630,6 +630,10 @@ func latestWriteEpoch(paths []string, epochs map[string]uint64) uint64 {
 // Used only by require_command_success matching (matchingCommandResults), never
 // by forbid_command, so forbid semantics stay exact.
 func stripTrailingRedirects(cmd string) string {
+	if !strings.ContainsAny(cmd, "<>") {
+		// Without a redirection there is nothing to parse for.
+		return strings.TrimSpace(cmd)
+	}
 	stripped, complete := shellcommand.StripTrailingRedirects(cmd)
 	if !complete {
 		return cmd

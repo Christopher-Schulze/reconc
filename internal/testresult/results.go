@@ -2,10 +2,11 @@
 package testresult
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 type State string
@@ -92,7 +93,7 @@ func Compare(runs [4]Case) Match {
 	return Same
 }
 
-var bareLocation = regexp.MustCompile(`^\S+:\d+$`)
+var bareLocation = lazyregexp.New(`^\S+:\d+$`)
 
 // Headlines picks the line of each diagnostic that says most. For two
 // different texts that is the first line in which they differ.

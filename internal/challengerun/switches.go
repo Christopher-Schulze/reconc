@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -24,6 +23,7 @@ import (
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 // Many added Go lines cannot be taken back alone, because the rest of the
@@ -240,7 +240,7 @@ func (space *workspace) outcome(ctx context.Context, run testRun, id int) (chall
 	return challenge.Green, result.duration, nil
 }
 
-var onePackageAtATime = regexp.MustCompile(`\s-p[= ]1\b`)
+var onePackageAtATime = lazyregexp.New(`\s-p[= ]1\b`)
 
 // maxSwitchWorkers bounds the binaries that run at the same time.
 const maxSwitchWorkers = 4
@@ -428,7 +428,7 @@ type typedPackage struct {
 	types     *types.Package
 }
 
-var goTags = regexp.MustCompile(`(?:^|\s)--?tags[= ]('[^']*'|"[^"]*"|\S+)`)
+var goTags = lazyregexp.New(`(?:^|\s)--?tags[= ]('[^']*'|"[^"]*"|\S+)`)
 
 // typedPackages reads the packages with the export data of the go command. A
 // package it cannot read keeps its parts as they are.
@@ -905,4 +905,4 @@ func (w *switchWriter) typeText(kind types.Type) (string, bool) {
 	return text, ok
 }
 
-var foreignName = regexp.MustCompile(`\b\w+\.(\w+)`)
+var foreignName = lazyregexp.New(`\b\w+\.(\w+)`)

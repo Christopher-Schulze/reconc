@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/testresult"
 )
@@ -47,7 +48,7 @@ func usesPytest(command string) bool {
 
 // Verbose output loses the marks of the error lines, and a run that stops at
 // the first failure hides the others. Both flags only change the output.
-var goRunFlag = regexp.MustCompile(`(\bgo test\b[^|;&\n]*?)\s--?(?:test\.)?(?:v|failfast)(?:=\w+)?(\s|$)`)
+var goRunFlag = lazyregexp.New(`(\bgo test\b[^|;&\n]*?)\s--?(?:test\.)?(?:v|failfast)(?:=\w+)?(\s|$)`)
 
 func plainGoTest(command string) string {
 	for {
@@ -60,10 +61,10 @@ func plainGoTest(command string) string {
 }
 
 // goSelection is the user's own choice of tests. Ours lies inside of it.
-var goSelection = regexp.MustCompile(`(\bgo test\b[^|;&\n]*?)\s--?(?:test\.)?(?:run|skip)(?:=|\s+)(?:'[^']*'|"[^"]*"|\S+)`)
+var goSelection = lazyregexp.New(`(\bgo test\b[^|;&\n]*?)\s--?(?:test\.)?(?:run|skip)(?:=|\s+)(?:'[^']*'|"[^"]*"|\S+)`)
 
 // An assignment in the command would hide the one Reconc makes.
-var inlineAssignment = regexp.MustCompile(`(^|[\s;&(])(GOFLAGS|PYTEST_ADDOPTS|PYTHONPATH|NODE_OPTIONS)=`)
+var inlineAssignment = lazyregexp.New(`(^|[\s;&(])(GOFLAGS|PYTEST_ADDOPTS|PYTHONPATH|NODE_OPTIONS)=`)
 
 func keepAssignments(command string) string {
 	return inlineAssignment.ReplaceAllStringFunc(command, func(match string) string {

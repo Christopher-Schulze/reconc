@@ -3,9 +3,10 @@ package testresult
 import (
 	"encoding/json"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 type goEvent struct{ Action, Package, Test, Output, OutputType string }
@@ -138,8 +139,8 @@ func Go(output string, truncated bool) Report {
 	return r
 }
 
-var runningTest = regexp.MustCompile(`(?m)^\s+(Test\S*) \([^)]+\)$`)
-var stackTest = regexp.MustCompile(`(?m)^(?:created by )?[^\s()]+?\.(Test[[:alnum:]_]+)((?:\.func\d+|\.\d+)*)(?:\(| in goroutine )`)
+var runningTest = lazyregexp.New(`(?m)^\s+(Test\S*) \([^)]+\)$`)
+var stackTest = lazyregexp.New(`(?m)^(?:created by )?[^\s()]+?\.(Test[[:alnum:]_]+)((?:\.func\d+|\.\d+)*)(?:\(| in goroutine )`)
 
 func (pkg *goPackage) crash(name string, r *Report) {
 	trace := pkg.trace.String()
@@ -231,7 +232,7 @@ func withoutOffset(file string) string {
 
 // The Go runtime writes the program counter into its own signal line. It
 // names a place in this one binary, and the frame names the same place.
-var signalLine = regexp.MustCompile(`(?m)^(\[signal .*) pc=0x[0-9a-f]+\]$`)
+var signalLine = lazyregexp.New(`(?m)^(\[signal .*) pc=0x[0-9a-f]+\]$`)
 
 func withoutProgramCounter(text string) string {
 	return signalLine.ReplaceAllString(text, "$1]")

@@ -5,19 +5,19 @@ import (
 	"encoding/json"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/retention"
 )
 
 var (
-	testRunner   = regexp.MustCompile(`\bgo test\b|\b(?:pytest|py\.test|vitest|jest|mocha|ava)\b(?:[^./\w-]|$)|\bbun test\b|\bnode\b[^|;&\n]*--test\b`)
-	packageRun   = regexp.MustCompile(`\b(?:npm|pnpm|yarn|bun)\b((?:\s+-{1,2}[\w-]+(?:[= ][\w./@-]+)?)*)\s+(?:run(?:-script)?\s+)?([\w:.-]+)`)
-	makeRun      = regexp.MustCompile(`\bmake\b([^|;&\n]*)`)
-	stopsAtFirst = regexp.MustCompile(`--bail\b(?:[= ]0\b)?|\s-b\b|-failfast\b|\bbail["']?\s*:\s*(?:true|[1-9])`)
+	testRunner   = lazyregexp.New(`\bgo test\b|\b(?:pytest|py\.test|vitest|jest|mocha|ava)\b(?:[^./\w-]|$)|\bbun test\b|\bnode\b[^|;&\n]*--test\b`)
+	packageRun   = lazyregexp.New(`\b(?:npm|pnpm|yarn|bun)\b((?:\s+-{1,2}[\w-]+(?:[= ][\w./@-]+)?)*)\s+(?:run(?:-script)?\s+)?([\w:.-]+)`)
+	makeRun      = lazyregexp.New(`\bmake\b([^|;&\n]*)`)
+	stopsAtFirst = lazyregexp.New(`--bail\b(?:[= ]0\b)?|\s-b\b|-failfast\b|\bbail["']?\s*:\s*(?:true|[1-9])`)
 )
 
 // recipe follows a command into the scripts of package.json and the Makefile,

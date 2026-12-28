@@ -1,9 +1,10 @@
 package testresult
 
 import (
-	"regexp"
 	"slices"
 	"strings"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 // TextFailures extracts display evidence only. Host text does not establish
@@ -56,7 +57,7 @@ func TextFailures(output string) []Case {
 	return failures
 }
 
-var failedGoCase = regexp.MustCompile(`^--- FAIL: (\S+) \(`)
+var failedGoCase = lazyregexp.New(`^--- FAIL: (\S+) \(`)
 
 // PytestSummary keeps separators inside parameter IDs.
 func PytestSummary(rest string) (string, string) {

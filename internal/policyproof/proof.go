@@ -3,6 +3,7 @@
 package policyproof
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/filelock"
@@ -162,6 +164,9 @@ func LoadLatest(repoRoot string) (Record, bool, error) {
 	if err != nil {
 		return Record{}, false, fmt.Errorf("read policy decision proof as a bounded regular file: %w", err)
 	}
+	if known, ok := lastRecord.matching(repoRoot, body); ok {
+		return known, true, nil
+	}
 	var record Record
 	if err := strictjson.Unmarshal(body, &record); err != nil {
 		return Record{}, false, fmt.Errorf("decode policy decision proof: %w", err)
@@ -169,7 +174,42 @@ func LoadLatest(repoRoot string) (Record, bool, error) {
 	if err := validateRecord(record, repoRoot); err != nil {
 		return Record{}, false, err
 	}
-	return record, true, nil
+	lastRecord.keep(repoRoot, body, record)
+	return record.separate(), true, nil
+}
+
+// validatedRecord is the last receipt this process checked. One evaluation
+// reads it at its start and at its end, and equal bytes need no second check.
+type validatedRecord struct {
+	mutex  sync.Mutex
+	root   string
+	body   []byte
+	record Record
+}
+
+var lastRecord validatedRecord
+
+func (last *validatedRecord) matching(root string, body []byte) (Record, bool) {
+	last.mutex.Lock()
+	defer last.mutex.Unlock()
+	if last.root != root || len(last.body) == 0 || !bytes.Equal(last.body, body) {
+		return Record{}, false
+	}
+	return last.record.separate(), true
+}
+
+func (last *validatedRecord) keep(root string, body []byte, record Record) {
+	last.mutex.Lock()
+	defer last.mutex.Unlock()
+	last.root, last.body, last.record = root, body, record.separate()
+}
+
+// separate keeps callers that shorten or annotate a report apart.
+func (record Record) separate() Record {
+	report := *record.Report
+	report.Violations = slices.Clone(report.Violations)
+	record.Report = &report
+	return record
 }
 
 // Path returns the private Reconc-owned receipt location for repoRoot.

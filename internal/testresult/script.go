@@ -1,37 +1,38 @@
 package testresult
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 // The JavaScript runners print each failure as a block. The number in their
 // last lines says whether the blocks are complete.
 var (
-	colorCode    = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
-	vitestCount  = regexp.MustCompile(`^\s+Tests\s+(?:no tests|.*?\d+ (?:failed|passed|skipped|todo))`)
-	vitestFailed = regexp.MustCompile(`^\s+Tests\s+(?:.*\| )?(\d+) failed`)
-	vitestHead   = regexp.MustCompile(`^ FAIL  (.+)$`)
-	vitestSuite  = regexp.MustCompile(`^(\S.*?\.[cm]?[jt]sx?) \[ .+ \]$`)
-	vitestRetry  = regexp.MustCompile(` \((?:initial run|(?:\d+(?:st|nd|rd|th) (?:retry|repeat)))(?:, [^()]*)?\)$`)
-	jestCount    = regexp.MustCompile(`^Tests:\s+.*\d+ total$`)
-	jestFailed   = regexp.MustCompile(`^Tests:\s+(?:.*?, )?(\d+) failed`)
-	jestFile     = regexp.MustCompile(`^ ?(?:FAIL|PASS) {1,2}(.+?\.[cm]?[jt]sx?)(?: \([\d.]+ m?s\))?$`)
-	jestHead     = regexp.MustCompile(`^  ● (.+)$`)
-	bunFile      = regexp.MustCompile(`^(\S.*\.[cm]?[jt]sx?):$`)
-	bunResult    = regexp.MustCompile(`^\((pass|fail|skip|todo)\) (.+?)(?: \[[\d.]+m?s\])?$`)
-	bunMessage   = regexp.MustCompile(`^(?:error|[A-Z]\w*(?:Error|Exception)?): |^error$`)
-	coverageLine = regexp.MustCompile(`^-{5,}\||^=+ Coverage summary`)
-	bunFailed    = regexp.MustCompile(`^ *(\d+) fail$`)
-	bunErrors    = regexp.MustCompile(`^ *(\d+) errors?$`)
-	nodeFailed   = regexp.MustCompile(`^ℹ fail (\d+)$`)
-	nodeLine     = regexp.MustCompile(`^((?:  )*)(▶|✔|✖|﹣|⚠) (.*?)(?: \([\d.]+m?s\))?( # .*)?$`)
-	nodePlace    = regexp.MustCompile(`^test at (.+):\d+:\d+$`)
-	sourceLine   = regexp.MustCompile(`^\s*(?:> *)?\d* *\|`)
-	markedLine   = regexp.MustCompile(`^\s*> *\d+ *\|`)
-	shortValue   = regexp.MustCompile(`\[ ?Array\(\d+\) ?\]|\{ ?Object \(|…`)
+	colorCode    = lazyregexp.New("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+	vitestCount  = lazyregexp.New(`^\s+Tests\s+(?:no tests|.*?\d+ (?:failed|passed|skipped|todo))`)
+	vitestFailed = lazyregexp.New(`^\s+Tests\s+(?:.*\| )?(\d+) failed`)
+	vitestHead   = lazyregexp.New(`^ FAIL  (.+)$`)
+	vitestSuite  = lazyregexp.New(`^(\S.*?\.[cm]?[jt]sx?) \[ .+ \]$`)
+	vitestRetry  = lazyregexp.New(` \((?:initial run|(?:\d+(?:st|nd|rd|th) (?:retry|repeat)))(?:, [^()]*)?\)$`)
+	jestCount    = lazyregexp.New(`^Tests:\s+.*\d+ total$`)
+	jestFailed   = lazyregexp.New(`^Tests:\s+(?:.*?, )?(\d+) failed`)
+	jestFile     = lazyregexp.New(`^ ?(?:FAIL|PASS) {1,2}(.+?\.[cm]?[jt]sx?)(?: \([\d.]+ m?s\))?$`)
+	jestHead     = lazyregexp.New(`^  ● (.+)$`)
+	bunFile      = lazyregexp.New(`^(\S.*\.[cm]?[jt]sx?):$`)
+	bunResult    = lazyregexp.New(`^\((pass|fail|skip|todo)\) (.+?)(?: \[[\d.]+m?s\])?$`)
+	bunMessage   = lazyregexp.New(`^(?:error|[A-Z]\w*(?:Error|Exception)?): |^error$`)
+	coverageLine = lazyregexp.New(`^-{5,}\||^=+ Coverage summary`)
+	bunFailed    = lazyregexp.New(`^ *(\d+) fail$`)
+	bunErrors    = lazyregexp.New(`^ *(\d+) errors?$`)
+	nodeFailed   = lazyregexp.New(`^ℹ fail (\d+)$`)
+	nodeLine     = lazyregexp.New(`^((?:  )*)(▶|✔|✖|﹣|⚠) (.*?)(?: \([\d.]+m?s\))?( # .*)?$`)
+	nodePlace    = lazyregexp.New(`^test at (.+):\d+:\d+$`)
+	sourceLine   = lazyregexp.New(`^\s*(?:> *)?\d* *\|`)
+	markedLine   = lazyregexp.New(`^\s*> *\d+ *\|`)
+	shortValue   = lazyregexp.New(`\[ ?Array\(\d+\) ?\]|\{ ?Object \(|…`)
 )
 
 // IsScript recognizes the output of Vitest, Jest, bun test and node --test.
@@ -146,7 +147,7 @@ func scriptDiagnostic(block []string) string {
 	return text
 }
 
-func sumCounts(lines []string, pattern *regexp.Regexp) int {
+func sumCounts(lines []string, pattern *lazyregexp.Pattern) int {
 	total := 0
 	for _, line := range lines {
 		if match := pattern.FindStringSubmatch(line); match != nil {

@@ -142,6 +142,7 @@ internal/
   hooks/          typed registry + generators + install/uninstall + activation + scaffold sync
   ingest/         discovery + source loading (AGENTS.md, .reconc.yml, presets, globals)
   impactlab/      strict format-2 repository/action corpora, exact action-delta review, and deterministic policy comparison
+  lazyregexp/     patterns that are compiled at their first use
   lockdiff/       structural lockfile comparison with envelope, source-inventory, and provenance reporting
   filelock/       cross-platform process locks
   jsonhash/       SHA-256 identity of a JSON value, computed while it is encoded

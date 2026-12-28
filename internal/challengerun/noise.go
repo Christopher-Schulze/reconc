@@ -5,9 +5,10 @@ import (
 	"go/scanner"
 	"go/token"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 // Comments that start a line, by file extension.
@@ -54,8 +55,8 @@ func countNoise(name string, body []byte, from, size int) int {
 var backtickStrings = []string{".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"}
 
 var (
-	quotedBacktick = regexp.MustCompile("'`'|\"`\"|\\\\`")
-	hereDocument   = regexp.MustCompile(`(?:^|[^<])<<[-~]?\s*["']?([A-Za-z_]\w*)["']?`)
+	quotedBacktick = lazyregexp.New("'`'|\"`\"|\\\\`")
+	hereDocument   = lazyregexp.New(`(?:^|[^<])<<[-~]?\s*["']?([A-Za-z_]\w*)["']?`)
 )
 
 // linesInStrings tells for every line whether it starts inside of a string.

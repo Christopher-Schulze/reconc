@@ -1,15 +1,16 @@
 package testresult
 
 import (
-	"regexp"
 	"strings"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
-var packageResult = regexp.MustCompile(`^(ok|FAIL)\s+(\S+)\s+`)
-var verboseTest = regexp.MustCompile(`^\s*--- (PASS|FAIL|SKIP): (\S+) \(`)
+var packageResult = lazyregexp.New(`^(ok|FAIL)\s+(\S+)\s+`)
+var verboseTest = lazyregexp.New(`^\s*--- (PASS|FAIL|SKIP): (\S+) \(`)
 
 // A test that ends its output without a newline shares the line with its result.
-var gluedTest = regexp.MustCompile(`--- (PASS|FAIL|SKIP): (\S+) \(\d+\.\d+s\)\n$`)
+var gluedTest = lazyregexp.New(`--- (PASS|FAIL|SKIP): (\S+) \(\d+\.\d+s\)\n$`)
 
 // GoText is the unmarked selection control. Only independently marked
 // replays can later establish equality of diagnostic text.
