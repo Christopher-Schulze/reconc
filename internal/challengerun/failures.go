@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/challenge"
+	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 	"reconc.dev/reconc/internal/testresult"
@@ -74,6 +75,7 @@ type comparison struct {
 	checkEdits      bool
 	conflict        string
 	private         *privateCopy
+	links           linkCache
 	checkout, below string
 	changes         []changedFile
 	report          *FailureReport
@@ -156,6 +158,7 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 		return report, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, c.private.close()) }()
+	c.links = openLinks(c.private.home)
 	defer func() {
 		for i := range answer.Tests {
 			row := &answer.Tests[i]
@@ -409,6 +412,7 @@ func (c *comparison) compare(ctx context.Context) error {
 		c.gap(reason)
 	}
 	var runs [4]map[string]observation
+	var before *wholeRun
 	for _, i := range []int{2, 3, 0, 1} {
 		// A conflict concerns a given test on the current solution. The
 		// referenced function may not even exist on the starting revision.
@@ -417,6 +421,21 @@ func (c *comparison) compare(ctx context.Context) error {
 			selection = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == c.conflict })
 			if len(selection) == 0 {
 				runs[i] = map[string]observation{}
+				continue
+			}
+		}
+		// The run of all tests is an observation as well. A second run of a test
+		// alone is needed only where the two do not agree.
+		if i == 3 && c.agree(runs[2], full, selection) {
+			runs[3] = observed(full, selection)
+			continue
+		}
+		if i == 1 && !c.script && c.mayBeOld(runs, selection) {
+			if before, err = c.wholeBefore(ctx); err != nil {
+				return err
+			}
+			if before.hidden == "" && c.agree(runs[0], before.report, selection) {
+				runs[1] = observed(before.report, selection)
 				continue
 			}
 		}
@@ -452,7 +471,7 @@ func (c *comparison) compare(ctx context.Context) error {
 		}
 		c.judge(row, runs)
 	}
-	if err := c.judgeWhole(ctx, full); err != nil {
+	if err := c.judgeWhole(ctx, full, before); err != nil {
 		return err
 	}
 	marked, err := c.repeat(ctx, runPlan{ids: ids, probe: true}, full.Cases)
@@ -548,11 +567,45 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 	}
 }
 
+// wholeRun is the run of all tests on the earlier revision.
+type wholeRun struct {
+	report testresult.Report
+	hidden string
+}
+
+func (c *comparison) wholeBefore(ctx context.Context) (*wholeRun, error) {
+	report, hidden, err := c.discover(ctx, true)
+	return &wholeRun{report: report, hidden: hidden}, err
+}
+
+// agree reports whether these tests ended alone as they did among all tests.
+func (c *comparison) agree(alone map[string]observation, whole testresult.Report, ids []string) bool {
+	return len(whole.Gaps) == 0 && !slices.ContainsFunc(ids, func(id string) bool {
+		seen := alone[id].report
+		return len(seen.Gaps) > 0 || seen.Cases[id] != whole.Cases[id] || c.script && !slices.Equal(seen.Failures(), whole.Failures())
+	})
+}
+
+func observed(report testresult.Report, ids []string) map[string]observation {
+	result := make(map[string]observation, len(ids))
+	for _, id := range ids {
+		result[id] = observation{report: report}
+	}
+	return result
+}
+
+// mayBeOld reports whether a test fails alone as it did before, so the whole
+// earlier run is needed anyway.
+func (c *comparison) mayBeOld(runs [4]map[string]observation, ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool {
+		before := runs[0][id].report.Cases[id]
+		return before.Diagnostic != "" && before == runs[2][id].report.Cases[id]
+	})
+}
+
 // judgeWhole takes back an equal failure that only a test on its own shows. Among
 // all tests it can depend on what an earlier one left behind.
-func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report) error {
-	var before testresult.Report
-	var hidden string
+func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, before *wholeRun) error {
 	for i := range c.report.Tests {
 		row := &c.report.Tests[i]
 		if row.Match != testresult.Same {
@@ -566,16 +619,16 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report) erro
 			}
 			continue
 		}
-		if before.Cases == nil {
+		if before == nil {
 			var err error
-			if before, hidden, err = c.discover(ctx, true); err != nil {
+			if before, err = c.wholeBefore(ctx); err != nil {
 				return err
 			}
 		}
-		earlier, ran := before.Cases[row.ID]
-		gap := gapFor(before.Gaps, row.ID)
+		earlier, ran := before.report.Cases[row.ID]
+		gap := gapFor(before.report.Gaps, row.ID)
 		if gap == "" && !ran {
-			gap = hidden
+			gap = before.hidden
 		}
 		const together = " when all tests ran together"
 		switch {
@@ -600,10 +653,12 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report) erro
 	return nil
 }
 
-// Fresh paths keep a test's writes and temporary files out of every later run.
+// Every run starts from a new copy, which keeps the writes of a test out of the
+// later runs. The path stays the same, because compilers know their earlier
+// results by it.
 func (c *comparison) prepare(ctx context.Context, old bool) (*workspace, *versions, error) {
-	home, err := os.MkdirTemp(c.private.home, "run-")
-	if err != nil {
+	home := filepath.Join(c.private.home, "run")
+	if err := errors.Join(retention.RemoveTree(home), os.Mkdir(home, 0o700)); err != nil {
 		return nil, nil, err
 	}
 	p := privateCopy{home: home, checkout: filepath.Join(home, "tree")}
@@ -630,5 +685,5 @@ func (c *comparison) prepare(ctx context.Context, old bool) (*workspace, *versio
 	}
 	directory := filepath.Join(p.checkout, c.below)
 	env := copyEnvironment(os.Environ(), c.checkout, p.checkout, directory)
-	return &workspace{directory: directory, home: home, command: movedText(c.checkout, p.checkout, c.report.Command), environment: env}, versions, nil
+	return &workspace{directory: directory, home: home, command: movedText(c.checkout, p.checkout, c.report.Command), environment: env, links: c.links}, versions, nil
 }

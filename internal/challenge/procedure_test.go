@@ -13,7 +13,9 @@ type scripted struct {
 	runs    map[string][]Outcome
 	noBuild map[string]bool
 	unknown bool
-	parts   []string
+	// testsTell lets a run of the tests answer for the build check.
+	testsTell bool
+	parts     []string
 	// switches are appended for parts that do not build alone.
 	switches []Part
 	calls    []string
@@ -24,6 +26,8 @@ type scripted struct {
 }
 
 func (s *scripted) OldBehavior(context.Context, bool) (*OldBehavior, error) { return s.behavior, nil }
+
+func (s *scripted) TestsTellBuild(Arrangement) bool { return s.testsTell }
 
 func name(arrangement Arrangement) string {
 	switch {
@@ -283,5 +287,31 @@ func TestDepthNeverChangesTheAnswer(t *testing.T) {
 		if want := 10 * MaxDecidingParts; !detail && got.Detail.CheckedLines != want {
 			t.Errorf("checked %d, want %d", got.Detail.CheckedLines, want)
 		}
+	}
+}
+
+// A short run of the tests answers for the build check. Only a red one that
+// does not name a failed build is still checked.
+func TestShortTestsAnswerForTheBuildCheck(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		outcome []Outcome
+		noBuild bool
+		state   PartState
+		calls   []string
+	}{
+		{"green", []Outcome{Green}, false, PartUnnoticed, []string{"without 1", "unreadable a.go"}},
+		{"red", []Outcome{Red}, false, Noticed, []string{"without 1", "without 1"}},
+		{"red without a build", []Outcome{Red}, true, NotCheckable, []string{"without 1"}},
+		{"unstable", []Outcome{Red, Green}, false, PartUnstable, []string{"without 1", "without 1"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			workspace := &scripted{testsTell: true, runs: map[string][]Outcome{"without 1": test.outcome, "unreadable a.go": {Red}}, noBuild: map[string]bool{"without 1": test.noBuild}}
+			e := &examination{ctx: t.Context(), workspace: workspace, statement: &Statement{}}
+			state, err := e.partState(&Part{Path: "a.go", Kind: PartHunk, Start: 1, End: 1}, map[string]bool{})
+			if err != nil || state != test.state || !slices.Equal(workspace.calls, test.calls) {
+				t.Errorf("%s %v, calls %v, want %s %v", state, err, workspace.calls, test.state, test.calls)
+			}
+		})
 	}
 }

@@ -21,6 +21,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"reconc.dev/reconc/internal/gitexec"
 )
 
 // UseShortRoot points TMPDIR of this process and its children at a fresh
@@ -48,7 +50,33 @@ func UseShortRoot() (cleanup func() error, err error) {
 	if err := os.Setenv("TMPDIR", root); err != nil {
 		return nil, errors.Join(fmt.Errorf("set TMPDIR: %w", err), os.RemoveAll(root))
 	}
+	if err := useDirectGit(root); err != nil {
+		return nil, errors.Join(fmt.Errorf("find Git: %w", err), os.RemoveAll(root))
+	}
 	return func() error { return errors.Join(compactTestLog(log, root), os.RemoveAll(root)) }, nil
+}
+
+// useDirectGit puts the real Git before the stand-in of macOS, which looks for
+// the developer tools on every call and takes three times as long as most of
+// the calls of a test.
+func useDirectGit(root string) error {
+	program := gitexec.Program()
+	if !filepath.IsAbs(program) {
+		return nil
+	}
+	directory := filepath.Join(root, "git-program")
+	// Through a link Git does not find what is installed beside it.
+	installed := filepath.Dir(filepath.Dir(program))
+	helpers := filepath.Join(installed, "libexec", "git-core")
+	templates := filepath.Join(installed, "share", "git-core", "templates")
+	for _, needed := range []string{helpers, templates} {
+		if info, err := os.Stat(needed); err != nil || !info.IsDir() {
+			return nil
+		}
+	}
+	return errors.Join(os.Mkdir(directory, 0o700), os.Symlink(program, filepath.Join(directory, "git")),
+		os.Setenv("GIT_EXEC_PATH", helpers), os.Setenv("GIT_TEMPLATE_DIR", templates),
+		os.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH")))
 }
 
 func testLogPath(arguments []string) string {
@@ -145,7 +173,22 @@ func MainWithSetup(testingMain *testing.M, setup func() (cleanup func() error, e
 	return mainWithSetup(UseShortRoot, setup, testingMain.Run, os.Stderr)
 }
 
+// calmChildren gives every Go program that a test starts one processor. The go
+// command with several of them needs up to two thirds more processor time for a
+// small module, because its threads wait for each other, and is no faster. The
+// running test keeps its own number, which it has read already.
+func calmChildren() error {
+	if os.Getenv("GOMAXPROCS") != "" {
+		return nil
+	}
+	return os.Setenv("GOMAXPROCS", "1")
+}
+
 func mainWithSetup(useRoot, setup func() (func() error, error), run func() int, diagnostics io.Writer) int {
+	if err := calmChildren(); err != nil {
+		fmt.Fprintln(diagnostics, err)
+		return 1
+	}
 	removeRoot, err := useRoot()
 	if err != nil {
 		fmt.Fprintln(diagnostics, err)

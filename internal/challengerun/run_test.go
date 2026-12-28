@@ -38,6 +38,10 @@ func setPrivateState() (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
+	// One small test file needs no second worker.
+	if err := os.Setenv("VITEST_MAX_WORKERS", "1"); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(state))
+	}
 	return func() error { return retention.RemoveTree(state) }, os.Setenv(agentsession.StateRootEnv, state)
 }
 

@@ -222,3 +222,7 @@ func repositoryGitDir(directory string) (string, bool) {
 	}
 	return resolved, true
 }
+
+// Program is the Git that Reconc runs. On macOS that is the program behind the
+// slow stand-in in /usr/bin.
+func Program() string { return gitProgram() }

@@ -204,3 +204,33 @@ func TestSwitchesAgreeWithEditsByHand(t *testing.T) {
 		t.Fatalf("only %d comparisons", compared)
 	}
 }
+
+// Endless recursion is stopped early. A program that really goes deep is not
+// asked at all, so its own depth never looks like a failing test.
+func TestSwitchesAndDeepRecursion(t *testing.T) {
+	const source = "package v\n\nfunc Depth(n int) int {\n\tvar room [1024]byte\n\tif n == 0 {\n\t\treturn int(room[0])\n\t}\n\treturn 1 + Depth(n-1)\n}\n\nfunc Forgotten() int { return 1 }\n"
+	for name, tc := range map[string]struct {
+		depth string
+		state challenge.PartState
+	}{"ends without its condition": {"10", challenge.Noticed}, "deeper than the limit": {"200_000", "not asked"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newProject(t, "go test ./...", files{"go.mod": goModule, "old.go": "package v\n"})
+			p.write(files{"new.go": source, "new_test.go": goTest("Depth", "\tif Depth("+tc.depth+") != "+tc.depth+" {\n\t\tt.Fatal()\n\t}")})
+			p.prove()
+			report := p.challenge(Options{Detail: true})
+			got := challenge.PartState("not asked")
+			for _, part := range report.Detail.Parts {
+				if part.Kind == challenge.PartStatement && part.Start == 5 {
+					got = part.State
+				}
+				if tc.state == "not asked" && part.Kind != challenge.PartFile && part.Kind != challenge.PartHunk {
+					t.Errorf("%+v", part)
+				}
+			}
+			if got != tc.state {
+				t.Errorf("%s, want %s: %+v", got, tc.state, report.Detail)
+			}
+		})
+	}
+}

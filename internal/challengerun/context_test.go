@@ -56,8 +56,8 @@ test("old", () => { throw new Error("old"); });
 	for _, tc := range []struct{ command, program, head string }{
 		{"bun test", "bun", "import { test } from 'bun:test';\nimport { value } from './v.mjs';\n"},
 		{"node --test", "node", "import { test } from 'node:test';\nimport { value } from './v.mjs';\n"},
-		{"npx vitest run", "", "import { test } from 'vitest';\nimport { value } from './v.mjs';\n"},
-		{"npx jest", "", "const { value } = require('./v.cjs');\n"},
+		{"node_modules/.bin/vitest run", "", "import { test } from 'vitest';\nimport { value } from './v.mjs';\n"},
+		{"node_modules/.bin/jest", "", "const { value } = require('./v.cjs');\n"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			if _, err := exec.LookPath(tc.program); tc.program != "" && err != nil {
@@ -67,7 +67,7 @@ test("old", () => { throw new Error("old"); });
 				t.Skip("RECONC_TEST_SCRIPT_RUNNERS names no node_modules")
 			}
 			base := files{"v.mjs": "export const value = 1;\n", "v.cjs": "exports.value = 1;\n", "v.test.js": tc.head + script, ".gitignore": "node_modules\n", "package.json": "{\"private\":true,\"type\":\"module\"}\n"}
-			if tc.command == "npx jest" {
+			if tc.command == "node_modules/.bin/jest" {
 				base["package.json"] = "{\"private\":true}\n"
 			}
 			p := newProject(t, tc.command, base)
@@ -127,13 +127,18 @@ func TestFailuresOnlyInARepeat(t *testing.T) {
 	if _, err := exec.LookPath("bun"); err != nil {
 		t.Skip(err)
 	}
-	for _, failing := range []string{"2", "3"} {
+	// A third run happens only where the first two do not agree.
+	for failing, message := range map[string]string{"2": "'old'", "3": "'run ' + n"} {
 		t.Run(failing, func(t *testing.T) {
 			t.Parallel()
 			log := filepath.Join(t.TempDir(), "runs")
-			p := newProject(t, "bun test", files{"v.js": "export const value = 1;\n", "package.json": "{}\n", "v.test.js": "import { test, expect } from 'bun:test';\nimport { appendFileSync, readFileSync } from 'node:fs';\nappendFileSync('" + log + "', 'x');\nconst n = readFileSync('" + log + "').length;\ntest('always', () => { expect(1).toBe(2); });\ntest('sometimes', () => { expect(n).not.toBe(" + failing + "); });\n"})
+			p := newProject(t, "bun test", files{"v.js": "export const value = 1;\n", "package.json": "{}\n", "v.test.js": "import { test, expect } from 'bun:test';\nimport { appendFileSync, readFileSync } from 'node:fs';\nappendFileSync('" + log + "', 'x');\nconst n = readFileSync('" + log + "').length;\ntest('always', () => { throw new Error(" + message + "); });\ntest('sometimes', () => { expect(n).not.toBe(" + failing + "); });\n"})
 			p.write(files{"v.js": "export const value = 2;\n"})
-			expectRows(t, p.compare(t, "bun test"), false, "v.test.js::sometimes: failed only in a repeat", map[string]wantRow{"always": {"", "", testresult.Same}})
+			want := map[string]wantRow{"always": {"", "", testresult.Same}}
+			if failing == "3" {
+				want["always"] = wantRow{"diagnostic varies across runs", "", testresult.CannotTell}
+			}
+			expectRows(t, p.compare(t, "bun test"), false, "v.test.js::sometimes: failed only in a repeat", want)
 		})
 	}
 }
@@ -149,12 +154,12 @@ func TestJestFilesOfTheRoot(t *testing.T) {
 		if base["package.json"] == "" {
 			base["package.json"] = "{}\n"
 		}
-		p := newProject(t, "npx jest", base)
+		p := newProject(t, "node_modules/.bin/jest", base)
 		if err := os.Symlink(packages, filepath.Join(p.root, "node_modules")); err != nil {
 			t.Fatal(err)
 		}
 		p.write(edit)
-		return p.compare(t, "npx jest")
+		return p.compare(t, "node_modules/.bin/jest")
 	}
 	const old, fresh = "module.exports = function rate() { return 1; };\n", "module.exports = function rate() { return 2; };\n"
 	const charges = "const rate = require('./price');\ntest('charges', () => { rate(); throw new Error('failed'); });\n"

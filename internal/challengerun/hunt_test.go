@@ -101,11 +101,11 @@ func TestHuntedScriptCases(t *testing.T) {
 		build              string
 		want               map[string]wantRow
 	}{
-		{"built from the present code", "npx vitest run", "", files{"src/p.js": "export const p = (n) => n + 1;\n", "a.test.js": head + "import { p } from './dist/p.js';\ntest('new', () => expect(p(1)).toBe(2));\n"},
+		{"built from the present code", "node_modules/.bin/vitest run", "", files{"src/p.js": "export const p = (n) => n + 1;\n", "a.test.js": head + "import { p } from './dist/p.js';\ntest('new', () => expect(p(1)).toBe(2));\n"},
 			files{"src/p.js": "export const p = (n) => n + 3;\n"}, "mkdir -p dist && cp src/p.js dist/p.js", map[string]wantRow{"new": {"incomplete comparison: on the earlier revision: a.test.js: did not load", "", testresult.CannotTell}}},
-		{"named project", "npx vitest run", "", files{"p.js": "export const p = (n) => n + 1;\n", "a.test.js": head + "import { p } from './p.js';\ntest('old', () => { p(1); expect(1).toBe(2); });\n",
+		{"named project", "node_modules/.bin/vitest run", "", files{"p.js": "export const p = (n) => n + 1;\n", "a.test.js": head + "import { p } from './p.js';\ntest('old', () => { p(1); expect(1).toBe(2); });\n",
 			"vitest.config.js": "export default { test: { projects: [{ test: { name: 'unit', include: ['*.test.js'] } }] } };\n"}, files{"p.js": "export const p = (n) => n + 3;\n"}, "", map[string]wantRow{"old": {"", "entered p", testresult.Same}}},
-		{"concurrent tests", "npx vitest run", "", files{"p.js": "export const p = (n) => n + 1;\n", "a.test.js": head + "import { p } from './p.js';\nconst wait = () => new Promise((r) => setTimeout(r, 20));\ntest.concurrent('one', async () => { await wait(); p(1); throw new Error('one'); });\ntest.concurrent('two', async () => { await wait(); throw new Error('two'); });\n"},
+		{"concurrent tests", "node_modules/.bin/vitest run", "", files{"p.js": "export const p = (n) => n + 1;\n", "a.test.js": head + "import { p } from './p.js';\nconst wait = () => new Promise((r) => setTimeout(r, 20));\ntest.concurrent('one', async () => { await wait(); p(1); throw new Error('one'); });\ntest.concurrent('two', async () => { await wait(); throw new Error('two'); });\n"},
 			files{"p.js": "export const p = (n) => n + 3;\n"}, "", map[string]wantRow{"one": {"", "does not say", testresult.Same}, "two": {"", "does not say", testresult.Same}}},
 		{"coverage table", "npx jest --coverage", "", files{"p.cjs": "module.exports = (n) => n + 1;\n", "a.test.cjs": "test('old', () => expect(1).toBe(2));\ntest('x', () => { require('./p.cjs')(1); });\n", "jest.config.cjs": "module.exports = { testMatch: ['**/*.test.cjs'], coverageProvider: 'v8' };\n"},
 			files{"p.cjs": "module.exports = (n) => n > 5 ? 3 : n + 3;\n"}, "", map[string]wantRow{"old": {"", "not_seen", testresult.Same}}},

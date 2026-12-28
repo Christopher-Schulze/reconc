@@ -12,6 +12,7 @@ import (
 	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/processgroup"
+	"reconc.dev/reconc/internal/shellcommand"
 	"reconc.dev/reconc/internal/testresult"
 )
 
@@ -39,11 +40,14 @@ type workspace struct {
 	// checksPass is nil until the control run on the new state.
 	checksPass *bool
 	limit      time.Duration
-	lines      changeLines
+	// first is the duration of the first run.
+	first time.Duration
+	lines changeLines
 	// home is the private directory beside the copy.
 	home string
 	// labels are the changed tests that a runner can name, by file.
 	labels map[string][]string
+	links  linkCache
 	// found keeps where the files are that a runner named.
 	found map[string]string
 }
@@ -76,8 +80,9 @@ func (space *workspace) Test(ctx context.Context, arrangement challenge.Arrangem
 	if err := space.place(arrangement); err != nil {
 		return challenge.Run{}, err
 	}
-	run, err := space.test(ctx, arrangement.Labels && len(space.labels) > 0)
+	run, err := space.test(ctx, arrangement.Labels && len(space.labels) > 0, arrangement.First)
 	if err == nil && space.limit == 0 {
+		space.first = run.Duration
 		space.limit = max(minimumRunLimit, runLimitFactor*run.Duration)
 	}
 	return run, err
@@ -87,13 +92,16 @@ func (space *workspace) Detail(context.Context) (*challenge.Detail, error) {
 	return &challenge.Detail{Parts: space.lines.parts, CodeLines: space.lines.code}, nil
 }
 
-func (space *workspace) test(ctx context.Context, labels bool) (challenge.Run, error) {
+func (space *workspace) test(ctx context.Context, labels, first bool) (challenge.Run, error) {
 	// go test cannot know every file and program that a test uses.
 	environment, limit := extend(space.environment, "GOFLAGS", "-count=1"), maxRunOutput
 	if labels {
 		environment, limit = labelEnvironment(environment), maxLabelOutput
+	} else if first {
+		environment = extend(extend(environment, "GOFLAGS", "-failfast"), "PYTEST_ADDOPTS", "-x")
 	}
-	result, err := space.executeWith(ctx, space.command, environment, limit)
+	space.links.trim()
+	result, err := space.executeWith(ctx, space.command, space.links.use(environment, space.command), limit)
 	run := challenge.Run{Duration: result.duration}
 	if err == nil && labels && !result.truncated {
 		run.Tests = space.label(result.output)
@@ -148,6 +156,25 @@ func (space *workspace) Builds(ctx context.Context, arrangement challenge.Arrang
 	return built, true, err
 }
 
+// shortSuite is a test run that takes hardly longer than a build check.
+const shortSuite = 3 * time.Second
+
+// TestsTellBuild holds for go test: it compiles every package it is asked for
+// and names those that fail. A red run without such a name is still checked,
+// because a command can hide the output. For a long suite the check comes
+// first, or the tests of all other packages would run for nothing.
+func (space *workspace) TestsTellBuild(arrangement challenge.Arrangement) bool {
+	if arrangement.Without != nil && space.code.blocked(*arrangement.Without) {
+		return false
+	}
+	return space.first > 0 && space.first < shortSuite && len(space.checks) == 1 && space.derivedCheck()
+}
+
+func (space *workspace) derivedCheck() bool {
+	check, derived := shellcommand.GoBuildCheck(space.command)
+	return derived && space.checks[0].command == check
+}
+
 func (space *workspace) check(ctx context.Context) (bool, error) {
 	for _, check := range space.checks {
 		result, err := space.execute(ctx, check.command)
@@ -175,12 +202,16 @@ func (space *workspace) execute(ctx context.Context, text string) (execution, er
 }
 
 func (space *workspace) executeWith(ctx context.Context, text string, environment []string, limit int) (execution, error) {
+	return space.executeCommand(ctx, func(ctx context.Context) *exec.Cmd { return processgroup.ShellCommand(ctx, text) }, environment, limit)
+}
+
+func (space *workspace) executeCommand(ctx context.Context, build func(context.Context) *exec.Cmd, environment []string, limit int) (execution, error) {
 	cancel := func() {}
 	if space.limit > 0 {
 		ctx, cancel = context.WithTimeout(ctx, space.limit)
 	}
 	defer cancel()
-	command := processgroup.ShellCommand(ctx, text)
+	command := build(ctx)
 	command.Dir = space.directory
 	command.Env = environment
 	output, err := boundedexec.NewBuffer(limit)

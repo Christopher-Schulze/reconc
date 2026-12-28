@@ -97,6 +97,8 @@ func gateEnvironment(home, repo, state string, project fixture) []string {
 		"CLAUDE_PROJECT_DIR="+repo, "EVIDENCE_STATE="+state, "EVIDENCE_TEST="+project.Test[0],
 		// Go reuses builds across the case directories.
 		"GOFLAGS=-trimpath",
+		// More processors only cost more time in modules this small.
+		"GOMAXPROCS=1",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=suite", "GIT_AUTHOR_EMAIL=suite@example.test",
 		"GIT_COMMITTER_NAME=suite", "GIT_COMMITTER_EMAIL=suite@example.test",
 	)

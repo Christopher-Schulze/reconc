@@ -38,22 +38,29 @@ const shellPath = "/bin/sh"
 // announceScript names its own group to the guard and then becomes the shell
 // that runs the text. An owner that dies right after the start therefore never
 // leaves a group behind that the guard does not know.
-const announceScript = `echo $$ >&3; exec 3>&-; exec /bin/sh -c "$1"`
+const announceScript = `echo "+ $$" >&3; exec 3>&-; exec /bin/sh -c "$1"`
 
 // guardOwned ends the command with this process, even when a host kills
 // it. A command still runs if the watcher cannot start.
 func guardOwned(cmd *exec.Cmd) (protect func() error, release func() error) {
 	none := func() error { return nil }
-	guard, err := StartGuard()
+	owner, err := watcher.start()
 	if err != nil {
 		return none, none
 	}
-	if cmd.Path == shellPath && len(cmd.Args) == 3 && cmd.Args[1] == "-c" && len(cmd.ExtraFiles) == 0 {
-		cmd.Args = []string{shellPath, "-c", announceScript, shellPath, cmd.Args[2]}
-		cmd.ExtraFiles = []*os.File{guard.owner}
-		return none, guard.Release
+	release = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return forgetGroup(owner, cmd.Process.Pid)
 	}
-	return func() error { return guard.Protect(cmd.Process.Pid) }, guard.Release
+	if cmd.Path == shellPath && len(cmd.Args) == 3 && cmd.Args[1] == "-c" && len(cmd.ExtraFiles) == 0 {
+		cmd.Path = SmallShell()
+		cmd.Args = []string{cmd.Path, "-c", announceScript, shellPath, cmd.Args[2]}
+		cmd.ExtraFiles = []*os.File{owner}
+		return none, release
+	}
+	return func() error { return protectGroup(owner, cmd.Process.Pid) }, release
 }
 
 func monitorOwned(ctx context.Context, pid int, done <-chan struct{}, killGrace time.Duration) <-chan error {

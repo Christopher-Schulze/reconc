@@ -194,8 +194,10 @@ func (c *comparison) readEntries(space *workspace, marker string, ids []string) 
 		}
 		label, rest, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
 		directory, program, _ := strings.Cut(rest, "\n")
-		// A program that a test starts can run anywhere.
-		if directory != "" && strings.HasSuffix(program, ".test") && !strings.Contains(program, "/exe/") && !slices.ContainsFunc(ids, func(id string) bool { return space.mayRunIn(directory, id) }) {
+		// A program that a test starts can run anywhere. go run starts it from
+		// its own directory or, if it was built before, from the build cache.
+		started := strings.Contains(program, "/exe/") || strings.HasSuffix(filepath.Dir(program), "-d")
+		if directory != "" && strings.HasSuffix(program, ".test") && !started && !slices.ContainsFunc(ids, func(id string) bool { return space.mayRunIn(directory, id) }) {
 			continue
 		}
 		if !slices.Contains(entries, label) {
@@ -293,6 +295,10 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 			}
 			env = extend(env, "GOFLAGS", "-run="+selection)
 		}
+	}
+	if !python {
+		space.links.trim()
+		env = space.links.use(env, command)
 	}
 	run, err := space.executeWith(ctx, command, env, maxLabelOutput)
 	if err != nil {

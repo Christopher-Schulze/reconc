@@ -47,10 +47,12 @@ endif
 PROVENANCE_PKG := reconc.dev/reconc/buildprovenance
 # Staticcheck and Govulncheck always run at their newest release.
 STATICCHECK_VERSION := latest
-TEST_PARALLELISM ?= 4
+# Fewer tests at the same time need less processor time in total, because they
+# do not wait for each other, and leave the machine to the person who works on it.
+TEST_PARALLELISM ?= 2
 # One package drives hundreds of real sessions and Git repositories in sequence;
 # on a busy machine it needs more than the ten minutes go test allows.
-TEST_TIMEOUT ?= 20m
+TEST_TIMEOUT ?= 30m
 BENCHMARK_COUNT ?= 5
 BENCHMARK_BENCHTIME ?= 250ms
 BENCHMARK_REPETITIONS ?= 3
@@ -103,7 +105,7 @@ check-test-parallelism:
 test-fast: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory reference-docs-check
-	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG))
+	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM) $(PKG))
 	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) ./...)
 
 # The commit gate keeps every functional test and the publication audit and
@@ -113,7 +115,7 @@ test-fast: check-test-parallelism
 test: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory publication-audit
-	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) $(PKG))
+	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM) $(PKG))
 	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) ./...)
 
 GOVULNCHECK_VERSION := latest

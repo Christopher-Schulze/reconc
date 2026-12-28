@@ -67,3 +67,6 @@ func ShellCommand(ctx context.Context, text string) *exec.Cmd {
 
 // End has nothing to do: Windows has no process groups to signal.
 func End(int) error { return nil }
+
+// SmallShell is the shell of a Unix system, if one is installed.
+func SmallShell() string { return "sh" }

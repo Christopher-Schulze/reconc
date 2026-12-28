@@ -148,7 +148,7 @@ require_text "$root/Makefile" "reference-docs-check:"
 require_text "$root/Makefile" '$(GO) run ./scripts/build/reference-docs --root . --check'
 (cd "$root" && make --no-print-directory reference-docs-check) \
   || fail "generated reference drift check failed"
-require_text "$root/Makefile" "TEST_PARALLELISM ?= 4"
+require_text "$root/Makefile" "TEST_PARALLELISM ?= 2"
 require_text "$root/Makefile" "test-fast: check-test-parallelism"
 # shellcheck disable=SC2016 # Match the Make expression literally.
 require_text "$root/Makefile" './scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT)'

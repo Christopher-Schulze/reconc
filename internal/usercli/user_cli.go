@@ -2,11 +2,8 @@
 package usercli
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -163,16 +160,12 @@ type executableTargetInspectionHooks struct {
 func inspectExecutableTargetWithHooks(target, resolved string, hooks executableTargetInspectionHooks) (executableTargetSnapshot, error) {
 	snapshot := executableTargetSnapshot{}
 	err := boundedio.WithRegularFileSnapshot(target, maxBinaryBytes, func(targetFile *os.File, targetInfo os.FileInfo) error {
-		hash := sha256.New()
-		written, err := io.CopyBuffer(hash, targetFile, make([]byte, binaryCopyBufferBytes))
+		digest, written, err := binaryDigests.of(targetFile, targetInfo)
 		if err != nil {
 			return err
 		}
-		if written != targetInfo.Size() {
-			return fmt.Errorf("hashed %d of %d bytes", written, targetInfo.Size())
-		}
-		snapshot.digest = hex.EncodeToString(hash.Sum(nil))
-		if hooks.contentHashed != nil {
+		snapshot.digest = digest
+		if hooks.contentHashed != nil && written > 0 {
 			hooks.contentHashed(target, written)
 		}
 		if hooks.afterHash != nil {
@@ -494,23 +487,17 @@ func fileSHA256(path string) (string, error) {
 }
 
 func fileSHA256Snapshot(path string) (string, os.FileInfo, error) {
-	hash := sha256.New()
 	var opened os.FileInfo
-	err := boundedio.WithRegularFileSnapshot(path, maxBinaryBytes, func(file *os.File, info os.FileInfo) error {
+	var digest string
+	err := boundedio.WithRegularFileSnapshot(path, maxBinaryBytes, func(file *os.File, info os.FileInfo) (err error) {
 		opened = info
-		written, copyErr := io.CopyBuffer(hash, file, make([]byte, binaryCopyBufferBytes))
-		if copyErr != nil {
-			return copyErr
-		}
-		if written != info.Size() {
-			return fmt.Errorf("hashed %d of %d bytes", written, info.Size())
-		}
-		return nil
+		digest, _, err = binaryDigests.of(file, info)
+		return err
 	})
 	if err != nil {
 		return "", nil, fmt.Errorf("open or hash %s for checksum: %w", path, err)
 	}
-	return hex.EncodeToString(hash.Sum(nil)), opened, nil
+	return digest, opened, nil
 }
 
 func ensureRealDirectory(path string) error {

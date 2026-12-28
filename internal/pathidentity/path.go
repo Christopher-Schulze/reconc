@@ -631,3 +631,7 @@ func ExistingAliases(path string) ([]string, error) {
 	}
 	return aliases, nil
 }
+
+// ChangeTime is the last change of a file's content or metadata, which no
+// program can set back. known is false where the system does not tell it.
+func ChangeTime(info os.FileInfo) (nanoseconds int64, known bool) { return changeTime(info) }

@@ -555,7 +555,7 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, checks
 	space := &workspace{
 		directory: directory, command: movedText(checkout, private.checkout, report.Command),
 		environment: copyEnvironment(os.Environ(), checkout, private.checkout, directory),
-		checks:      checks, home: private.home,
+		checks:      checks, home: private.home, links: openLinks(private.home),
 	}
 	for index := range space.checks {
 		space.checks[index].command = movedText(checkout, private.checkout, space.checks[index].command)

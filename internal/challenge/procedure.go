@@ -36,6 +36,9 @@ type Arrangement struct {
 	OldTest string
 	// Labels asks which of the changed tests failed.
 	Labels bool
+	// First ends a run at its first failing test, because nobody asks for the
+	// others.
+	First bool
 }
 
 // Workspace is the private copy a challenge works in.
@@ -46,6 +49,9 @@ type Workspace interface {
 	// Builds reports whether the arrangement compiles. known is false when no
 	// build check exists or the check fails on the unchanged new state.
 	Builds(ctx context.Context, arrangement Arrangement) (built, known bool, err error)
+	// TestsTellBuild is true if a run of the tests is short and says by itself
+	// whether the arrangement compiled.
+	TestsTellBuild(arrangement Arrangement) bool
 	// Detail splits the code change into parts, the largest first.
 	Detail(ctx context.Context) (*Detail, error)
 	// Switches appends the settled parts of added code that cannot be taken
@@ -139,7 +145,7 @@ func (e *examination) run(change Change, detail bool) error {
 	}
 	whole, buildOnly := cells.Comparison()
 	if whole == Green && !change.NoCodeLines && change.PresentCodeFiles > 0 && e.ctx.Err() == nil {
-		run, err := e.workspace.Test(e.ctx, Arrangement{Unreadable: AllCode})
+		run, err := e.workspace.Test(e.ctx, Arrangement{Unreadable: AllCode, First: true})
 		if err != nil {
 			return err
 		}
@@ -287,9 +293,15 @@ func (e *examination) once(cell *Cell, arrangement Arrangement) error {
 }
 
 func (e *examination) again(cell *Cell, arrangement Arrangement) error {
+	// The first run named the failing tests, this one only confirms it.
+	failures, diagnostic := cell.Failures, cell.FirstDiagnostic
+	arrangement.First = !arrangement.Labels
 	second, err := e.test(cell, arrangement)
 	if err != nil {
 		return err
+	}
+	if arrangement.First && len(failures) > 0 {
+		cell.Failures, cell.FirstDiagnostic = failures, diagnostic
 	}
 	switch second {
 	case Red:

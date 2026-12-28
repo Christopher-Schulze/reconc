@@ -11,6 +11,7 @@ import (
 	"go/types"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -134,6 +135,8 @@ type testRun struct {
 	arguments []string
 	entered   map[int]bool
 	limit     time.Duration
+	// longest is the longest run with every switch on.
+	longest time.Duration
 }
 
 // captureScript keeps every test binary that go test starts, and lets it run.
@@ -164,7 +167,7 @@ func (space *workspace) captureTests(ctx context.Context) ([]testRun, error) {
 	}
 	environment := setVariable(slices.Clone(space.environment), "RECONC_SWITCH_HOME", home)
 	environment = extend(environment, "GOFLAGS", "-count=1 '-exec=\""+script+"\"'")
-	result, err := space.executeWith(ctx, space.command, environment, maxRunOutput)
+	result, err := space.executeWith(ctx, space.command, space.links.use(environment, space.command), maxRunOutput)
 	if err != nil || result.exitCode != 0 || result.timedOut {
 		// With every switch on the code has to behave as before.
 		return nil, err
@@ -206,10 +209,6 @@ func (space *workspace) outcome(ctx context.Context, run testRun, id int) (chall
 		return "", 0, err
 	}
 	defer func() { _ = os.RemoveAll(temporary) }()
-	words := make([]string, len(run.arguments))
-	for index, word := range run.arguments {
-		words[index] = quoteArgument(word)
-	}
 	// Every run gets the binary under a name of its own.
 	binary := filepath.Join(temporary, "t"+filepath.Ext(run.arguments[0]))
 	if err := os.Link(run.arguments[0], binary); err != nil {
@@ -220,7 +219,6 @@ func (space *workspace) outcome(ctx context.Context, run testRun, id int) (chall
 	if err := os.WriteFile(binary+switchFile, []byte(strconv.Itoa(id)+"\n\n"), 0o600); err != nil {
 		return "", 0, err
 	}
-	words[0] = quoteArgument(binary)
 	limit := run.limit
 	if limit == 0 {
 		limit = minimumRunLimit
@@ -228,7 +226,10 @@ func (space *workspace) outcome(ctx context.Context, run testRun, id int) (chall
 	one := workspace{directory: run.directory, limit: limit}
 	environment := setVariable(slices.Clone(space.environment), switchVariable, strconv.Itoa(id))
 	environment = setVariable(setVariable(environment, "TMPDIR", temporary), "PWD", run.directory)
-	result, err := one.executeWith(ctx, "exec "+strings.Join(words, " "), environment, maxRunOutput)
+	result, err := one.executeCommand(ctx, func(ctx context.Context) *exec.Cmd {
+		// Hundreds of these runs are shorter than the start of a shell.
+		return exec.CommandContext(ctx, binary, run.arguments[1:]...)
+	}, environment, maxRunOutput)
 	switch {
 	case err != nil:
 		return "", 0, err
@@ -271,7 +272,8 @@ func (space *workspace) trySwitches(ctx context.Context, detail *challenge.Detai
 		}
 		err := inParallel(workers, jobs)
 		for index := range runs {
-			runs[index].limit = max(minimumSwitchLimit, 5*time.Duration(longest[index].Load()))
+			runs[index].longest = time.Duration(longest[index].Load())
+			runs[index].limit = max(minimumSwitchLimit, 5*runs[index].longest)
 		}
 		return !broken.Load(), err
 	}
@@ -300,7 +302,7 @@ func (space *workspace) trySwitches(ctx context.Context, detail *challenge.Detai
 			continue
 		}
 		jobs = append(jobs, func() error {
-			state, err := space.switchState(ctx, runs, part.Switch)
+			state, err := space.switchState(ctx, runs, part.Switch, part.Kind == challenge.PartStatement)
 			if state != "" {
 				part.State = state
 			}
@@ -326,14 +328,21 @@ func inParallel(workers int, jobs []func() error) error {
 	return errors.Join(problems...)
 }
 
-// minimumSwitchLimit is short, because the binary is already built.
-const minimumSwitchLimit = 5 * time.Second
+// Both limits are short, because the binary is already built. A statement
+// decides nothing, and many of them can end in an endless loop.
+const (
+	minimumSwitchLimit    = 5 * time.Second
+	minimumStatementLimit = 2 * time.Second
+)
 
-func (space *workspace) switchState(ctx context.Context, runs []testRun, id int) (challenge.PartState, error) {
+func (space *workspace) switchState(ctx context.Context, runs []testRun, id int, statement bool) (challenge.PartState, error) {
 	settled := true
 	for _, run := range runs {
 		if !run.entered[id] {
 			continue
+		}
+		if statement {
+			run.limit = max(minimumStatementLimit, 5*run.longest)
 		}
 		outcome, _, err := space.outcome(ctx, run, id)
 		if err != nil || ctx.Err() != nil {
@@ -539,6 +548,10 @@ func switchFiles(packages []typedPackage, lines map[string]map[int]int, known ma
 const switchHelper = `
 
 var reconcSwitch, reconcSwitchLog = func() (int, string) {
+	// Without a statement a recursion may never end. By default it takes 1 GB
+	// before it stops. A program that needs more than this fails with every
+	// switch on, and then no switch is asked.
+	reconcSwitchDebug.SetMaxStack(64 << 20)
 	number, log := reconcSwitchOS.Getenv("` + switchVariable + `"), reconcSwitchOS.Getenv("` + switchLog + `")
 	if number == "" && log == "" {
 		body, _ := reconcSwitchOS.ReadFile(reconcSwitchOS.Args[0] + "` + switchFile + `")
@@ -580,7 +593,7 @@ func reconcOn(id int) bool {
 func withSwitchHelper(file *goFile, text []byte) []byte {
 	at := file.offset(file.tree.Name.End())
 	body := string(text)
-	return []byte(body[:at] + "; import reconcSwitchOS \"os\"; import reconcSwitchSync \"sync\"" + body[at:] + switchHelper)
+	return []byte(body[:at] + "; import reconcSwitchOS \"os\"; import reconcSwitchSync \"sync\"; import reconcSwitchDebug \"runtime/debug\"" + body[at:] + switchHelper)
 }
 
 // dropSwitches builds the switched code and bans the places the compiler names.

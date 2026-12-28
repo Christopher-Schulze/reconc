@@ -315,9 +315,11 @@ separate pre-release gate, run only when a release is made: the release names of
 the hook registry, tidy, vet,
 Staticcheck, Govulncheck, uncached race suites in both modules, the
 release-trust failure-path checks, and self-hosting. All targets run at
-most four test processes by default, which leaves half of an eight-core
-development machine free; `TEST_PARALLELISM` accepts a different positive
-integer. The tests of `internal/cli` change the environment of their process and
+most two test processes with two tests each by default. More of them take more
+processor time in total and leave less of a development machine free;
+`TEST_PARALLELISM` accepts a different positive integer. Programs that a test
+starts get one processor, because the `go` command wastes time with several of
+them in small modules. The tests of `internal/cli` change the environment of their process and
 run one after another, so with four or more processes `test-fast` and `test`
 run that package in two processes that together select each test once.
 Unchanged packages answer from the Go test cache. `internal/testtemp` keeps that
@@ -3612,10 +3614,9 @@ of the checkout and a fresh temporary directory. Like a challenge, this runs
 project code with the caller's permissions. Use only trusted commands and
 revisions or an isolated worker.
 
-The initial run identifies failures. Two runs on each revision compare
-the failing tests alone. A failure that is equal there is also compared
-between whole runs, because a test can depend on what an earlier one left
-behind. A test that passed before among all tests is never an old failure. Go uses import paths and subtest names, pytest uses
+The initial run identifies failures. On each revision the failing tests run
+alone and among all tests, because a test can depend on what an earlier one
+left behind. Where the two do not agree, the tests run alone once more. A test that passed before among all tests is never an old failure. Go uses import paths and subtest names, pytest uses
 node IDs including classes and parameters. The observer distinguishes
 passed, failed, skipped, crashed, timed out, not run and unknown results.
 Setup and teardown errors do not establish an assertion failure.
@@ -3839,6 +3840,8 @@ version has under the same name is no added one. A switched-off statement
 is not executed at all, so a call in it has no effect; its variables keep their zero value. The
 test binaries of the command are kept from one run with every switch on, and then run
 again with one switch off, several at a time if they pass that way. A place that no test enters is unnoticed without a further run.
+These runs stop a recursion at 64 MB of stack, because without one statement it may never end. If the tests need
+more than that with every switch on, no switch is asked.
 A statement that cannot stand behind a switch stays with its function. Statements
 decide nothing: tests need not cover each branch of new code. Function heads, types and constants
 have no switch.
@@ -3870,6 +3873,12 @@ left out. If the previous tests no longer build with the new code, their files
 are tried one by one; the rest is named and is not a finding, because a changed
 interface causes it as well. A part can also be noticed because the halves of a
 change need each other, so `noticed` is no proof of a good test.
+
+**Cost.** A run that only has to show whether some test fails ends at the first failing
+one in Go and pytest. For a short Go suite the test run itself answers whether the code builds.
+The same Go test program is linked once per challenge or comparison: a small wrapper given as
+`-toolexec` keeps it in the private copy under the name that Go makes of all its inputs. A wrapper of
+your own stays in use instead.
 
 **Isolation.** All runs happen in a private copy of the checkout below the Reconc
 state directory. macOS clones it with one call and Linux shares blocks per file;

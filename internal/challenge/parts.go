@@ -186,19 +186,34 @@ func (e *examination) examineSwitches(detail *Detail, all bool) error {
 
 func (e *examination) partState(part *Part, loaded map[string]bool) (PartState, error) {
 	removed := part.Kind == PartFile && part.End < part.Start
-	without := Arrangement{Without: part}
-	built, known, err := e.workspace.Builds(e.ctx, without)
-	switch {
-	case err != nil:
-		return "", err
-	case e.ctx.Err() != nil:
-		return NotTried, nil
-	case known && !built:
-		return NotCheckable, nil
-	}
+	without := Arrangement{Without: part, First: true}
 	cell := Cell{Outcome: NotRun}
-	if err := e.repeated(&cell, without); err != nil {
-		return "", err
+	testFirst := e.workspace.TestsTellBuild(without)
+	if testFirst {
+		if err := e.once(&cell, without); err != nil {
+			return "", err
+		}
+	}
+	known := true
+	if !testFirst || cell.Outcome == Red {
+		built, asked, err := e.workspace.Builds(e.ctx, without)
+		switch {
+		case err != nil:
+			return "", err
+		case e.ctx.Err() != nil:
+			return NotTried, nil
+		case asked && !built:
+			return NotCheckable, nil
+		}
+		known = asked
+		if testFirst {
+			err = e.again(&cell, without)
+		} else {
+			err = e.repeated(&cell, without)
+		}
+		if err != nil {
+			return "", err
+		}
 	}
 	switch {
 	case cell.Outcome == NoBuild:
@@ -217,7 +232,7 @@ func (e *examination) partState(part *Part, loaded map[string]bool) (PartState, 
 	}
 	reads, asked := loaded[part.Path]
 	if !asked {
-		run, err := e.workspace.Test(e.ctx, Arrangement{Unreadable: part.Path})
+		run, err := e.workspace.Test(e.ctx, Arrangement{Unreadable: part.Path, First: true})
 		if err != nil {
 			return "", err
 		}
