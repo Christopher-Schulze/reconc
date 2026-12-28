@@ -21,6 +21,8 @@ def pytest_configure(config):
     config.option.verbose = max(config.option.verbose, 2)
     # A run that stops at the first failure hides the others.
     config.option.maxfail = 0
+    if config.option.tbstyle in ("native", "line", "no"):
+        config.option.tbstyle = "auto"
 
 
 @pytest.hookimpl(trylast=True)
@@ -65,9 +67,26 @@ def diagnostic(report):
     return "\n".join(lines)
 
 
+# Subtests report before the test that holds them.
+parts = {}
+
+
 def pytest_runtest_logreport(report):
     message = diagnostic(report) if report.when == "call" and report.failed else ""
-    emit(phase=report.when, id=report.nodeid, outcome=report.outcome, diagnostic=message)
+    if hasattr(report, "context"):
+        if report.failed:
+            context = report.context
+            name = f"{getattr(context, 'msg', None)} {sorted(dict(getattr(context, 'kwargs', None) or {}).items())!r}"
+            parts.setdefault(report.nodeid, []).append((name, message))
+        return
+    outcome = report.outcome
+    failed = parts.pop(report.nodeid, []) if report.when == "call" else []
+    if failed:
+        outcome = "failed"
+        complete = all(text for _, text in failed) and (message or not report.failed or not report.longrepr or len(failed) > 0)
+        own = [message] if message else []
+        message = "\n".join([f"subtest {name}\n{text}" for name, text in failed] + own) if complete else ""
+    emit(phase=report.when, id=report.nodeid, outcome=outcome, diagnostic=message)
 
 
 def stable_addresses():

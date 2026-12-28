@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"reconc.dev/reconc/internal/atomicfile"
+	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/proofbundle"
 )
 
@@ -23,6 +24,9 @@ func runProofExport(args []string, version string, stdout io.Writer) error {
 	}
 	if options.format == "in-toto" {
 		return exportStatement(options, version, stdout)
+	}
+	if discovery, err := ingest.DiscoverPolicyRepo(options.repo); err == nil && !discovery.Discovered {
+		return &CLIError{ExitCode: 1, Message: "reconc proof: no policy markers found; run `reconc init .`"}
 	}
 	bundle, err := proofbundle.Generate(options.repo, version)
 	if err != nil {

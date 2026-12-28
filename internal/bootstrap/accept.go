@@ -67,6 +67,9 @@ func acceptManagedCandidatesLocked(plan *Plan, report *Report) (*ManagedAcceptan
 		if err != nil {
 			return result, fmt.Errorf("read managed acceptance target %s: %w", action.Path, err)
 		}
+		if bytesSHA256(current) == action.ExistingSHA256 && currentMode.Perm()&0o200 == 0 {
+			return result, fmt.Errorf("%s is read-only; make it writable and run the command again", action.Path)
+		}
 		if bytesSHA256(current) != action.ExistingSHA256 || !modeSatisfies(currentMode, action.Mode) {
 			return result, fmt.Errorf("managed acceptance target drifted since planning: %s", action.Path)
 		}

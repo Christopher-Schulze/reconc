@@ -44,7 +44,12 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 		selected = v
 	}
 	if selected.RuleID == "" {
-		return "", errors.New("no enabled rule has a completed failure on the current content")
+		for _, v := range report.Violations {
+			if v.IsBlocking() && v.FailedCommand != "" && (rule == "" || v.RuleID == rule) {
+				return "", fmt.Errorf("the failed command belongs to rule %s, which does not allow a handoff (handoff: true in .reconc.yml, a decision of the user)", v.RuleID)
+			}
+		}
+		return "", errors.New("no rule with handoff: true has a completed failure on the current content")
 	}
 	if contradicts != "" && !state.ContainsQuote(quote) {
 		return "", fmt.Errorf("%s: quotation unverified, use at least four consecutive words from one user prompt", testresult.Display(contradicts))

@@ -231,7 +231,9 @@ func matchingCommandResultsSinceWithEvidence(evidence *commandEvidenceIndex, cac
 			}
 			matched[tests] = append(matched[tests], result)
 		case attributed:
-			delete(matched, tests)
+			// The commands of one rule are spellings of one test, so a later
+			// failure of any of them ends an earlier success of another.
+			clear(matched)
 		case len(matched[tests]) > 0:
 			// A failed chain ends only an earlier success of the same chain.
 			matched[tests] = slices.DeleteFunc(matched[tests], func(run *normalizedCommandEvidence) bool { return run.stripped == result.stripped })
@@ -423,6 +425,9 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 				return part.enclosed && singleCommandMatchesExpected(part.command, normalizedExpected, match)
 			}) {
 				return fmt.Sprintf("%s passed, but the steps around the tests may have exchanged files, so nobody knows which content passed.", quote(result.raw)), nil
+			}
+			if result.epoch >= minimumEpoch && slices.ContainsFunc(normalizedExpected, func(one string) bool { return one != "" && strings.Contains(result.normalized, one) }) {
+				return fmt.Sprintf("%s ran, but its result does not count, because it is not the required command alone.", quote(result.raw)), nil
 			}
 			continue
 		}

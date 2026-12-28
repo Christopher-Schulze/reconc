@@ -90,10 +90,16 @@ func failureTarget(ctx context.Context, o FailureOptions) (root string, report F
 		if err != nil {
 			return "", report, err
 		}
-		if len(subject.rule.Commands) != 1 {
+		if len(subject.rule.Commands) == 0 {
 			return "", report, errors.New("select one test command with --command")
 		}
-		report.Command = runtime.RunnableCommand(subject.root, subject.rule.Commands[0])
+		// Several commands of a rule are spellings of one test. The recorded
+		// run names the one that works here.
+		command := subject.rule.Commands[0]
+		if proof, _ := subject.provenRun(); proof.Command != "" && len(subject.rule.Commands) > 1 {
+			command = proof.Command
+		}
+		report.Command = runtime.RunnableCommand(subject.root, command)
 		report.Base, report.Source, report.RuleID = subject.base.Commit, subject.base.Source, subject.rule.ID
 		return subject.root, report, nil
 	}
@@ -395,8 +401,8 @@ func (c *comparison) compare(ctx context.Context) error {
 	if len(ids) == 0 || len(full.Gaps) > 0 {
 		return nil
 	}
-	if stopsEarly(r.Command) {
-		c.gap("the command stops at its first failing part")
+	if reason := hiddenFailures(filepath.Join(c.checkout, c.below), r.Command, c.script); reason != "" {
+		c.gap(reason)
 	}
 	var runs [4]map[string]observation
 	for _, i := range []int{2, 3, 0, 1} {
@@ -552,6 +558,11 @@ func (c *comparison) prepare(ctx context.Context, old bool) (*workspace, *versio
 	versions, err := prepareVersions(ctx, p.checkout, filepath.Join(home, "versions"), c.report.Base, c.changes, moved)
 	if err != nil {
 		return nil, nil, err
+	}
+	if old && c.script {
+		if err := removeBuildOutput(ctx, p.checkout); err != nil {
+			return nil, nil, err
+		}
 	}
 	if old {
 		if err := versions.put(func(string) content { return content{version: oldVersion} }); err != nil {

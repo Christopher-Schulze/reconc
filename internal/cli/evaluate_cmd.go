@@ -330,6 +330,9 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 	defer joinOutputCloseError(&resultErr, closeOutput)
 	if nextOnly {
 		next := nextRemediation(plan)
+		if len(inputs.WritePaths) > 0 {
+			next = beforeWriteRemediation(plan, next)
+		}
 		if next == nil {
 			if jsonOut {
 				payload := map[string]interface{}{
@@ -679,6 +682,19 @@ func nextRemediation(plan *runtime.FixPlan) *runtime.Remediation {
 		}
 	}
 	return &plan.Remediations[0]
+}
+
+// beforeWriteRemediation answers a question about a write that has not happened:
+// what forbids it or has to come first goes before what follows it.
+func beforeWriteRemediation(plan *runtime.FixPlan, next *runtime.Remediation) *runtime.Remediation {
+	for _, kind := range []policy.Kind{policy.KindDenyWrite, policy.KindRequireRead} {
+		for i := range plan.Remediations {
+			if one := &plan.Remediations[i]; one.Priority == "blocking" && one.Kind == kind {
+				return one
+			}
+		}
+	}
+	return next
 }
 
 func writeNextRemediationText(writer io.Writer, remediation *runtime.Remediation) {

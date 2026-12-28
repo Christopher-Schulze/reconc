@@ -2,6 +2,7 @@ package testresult
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -10,7 +11,7 @@ import (
 // last lines says whether the blocks are complete.
 var (
 	colorCode    = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
-	vitestCount  = regexp.MustCompile(`^\s+Tests\s+.*?(\d+) (?:failed|passed|skipped|todo)`)
+	vitestCount  = regexp.MustCompile(`^\s+Tests\s+(?:no tests|.*?\d+ (?:failed|passed|skipped|todo))`)
 	vitestFailed = regexp.MustCompile(`^\s+Tests\s+(?:.*\| )?(\d+) failed`)
 	vitestHead   = regexp.MustCompile(`^ FAIL  (.+)$`)
 	vitestSuite  = regexp.MustCompile(`^(\S.*?\.[cm]?[jt]sx?) \[ .+ \]$`)
@@ -21,6 +22,8 @@ var (
 	jestHead     = regexp.MustCompile(`^  ● (.+)$`)
 	bunFile      = regexp.MustCompile(`^(\S.*\.[cm]?[jt]sx?):$`)
 	bunResult    = regexp.MustCompile(`^\((pass|fail|skip|todo)\) (.+?)(?: \[[\d.]+m?s\])?$`)
+	bunMessage   = regexp.MustCompile(`^(?:error|[A-Z]\w*(?:Error|Exception)?): |^error$`)
+	coverageLine = regexp.MustCompile(`^-{5,}\||^=+ Coverage summary`)
 	bunFailed    = regexp.MustCompile(`^ *(\d+) fail$`)
 	bunErrors    = regexp.MustCompile(`^ *(\d+) errors?$`)
 	nodeFailed   = regexp.MustCompile(`^ℹ fail (\d+)$`)
@@ -32,27 +35,34 @@ var (
 )
 
 // IsScript recognizes the output of Vitest, Jest, bun test and node --test.
-func IsScript(output string) bool { return scriptRunner(plainLines(output)) != "" }
+func IsScript(output string) bool { return len(scriptRunners(plainLines(output))) > 0 }
 
 func plainLines(output string) []string {
 	output = colorCode.ReplaceAllString(strings.ReplaceAll(output, "\r\n", "\n"), "")
 	return strings.Split(output, "\n")
 }
 
-func scriptRunner(lines []string) string {
+// scriptRunners lists every runner that left its summary. A workspace can use
+// more than one.
+func scriptRunners(lines []string) []string {
+	var found []string
 	for _, line := range lines {
+		name := ""
 		switch {
 		case vitestCount.MatchString(line):
-			return "vitest"
+			name = "vitest"
 		case jestCount.MatchString(line):
-			return "jest"
+			name = "jest"
 		case strings.HasPrefix(line, "bun test v"):
-			return "bun"
+			name = "bun"
 		case nodeFailed.MatchString(line):
-			return "node"
+			name = "node"
+		}
+		if name != "" && !slices.Contains(found, name) {
+			found = append(found, name)
 		}
 	}
-	return ""
+	return found
 }
 
 // Script names the failures of a JavaScript runner. It lists no passing test,
@@ -61,19 +71,21 @@ func Script(output string, truncated bool) Report {
 	r := Report{Cases: map[string]Case{}, Failing: true}
 	lines := plainLines(output)
 	var found []Case
-	count := -1
-	switch scriptRunner(lines) {
-	case "vitest":
-		found, count = vitestBlocks(&r, lines)
-	case "jest":
-		found, count = jestBlocks(&r, lines)
-	case "bun":
-		found, count = bunBlocks(&r, lines)
-	case "node":
-		found, count = nodeBlocks(&r, lines)
-	default:
+	runners := scriptRunners(lines)
+	for _, runner := range runners {
+		blocks := map[string]func(*Report, []string) ([]Case, int){"vitest": vitestBlocks, "jest": jestBlocks, "bun": bunBlocks, "node": nodeBlocks}[runner]
+		cases, count := blocks(&r, lines)
+		found = append(found, cases...)
+		if count != len(cases) {
+			r.gap("the runner counts " + strconv.Itoa(count) + " failing tests, its output names " + strconv.Itoa(len(cases)))
+		}
+	}
+	if len(runners) == 0 {
 		r.gap(NoTests)
 		return r
+	}
+	if slices.ContainsFunc(lines, packageResult.MatchString) || strings.Contains(output, "short test summary info") {
+		r.gap("another test runner shares this output")
 	}
 	for _, item := range found {
 		if known, again := r.Cases[item.ID]; again {
@@ -88,9 +100,6 @@ func Script(output string, truncated bool) Report {
 	}
 	if truncated {
 		r.gap("truncated test output")
-	}
-	if count != len(found) {
-		r.gap("the runner counts " + strconv.Itoa(count) + " failing tests, its output names " + strconv.Itoa(len(found)))
 	}
 	return r
 }
@@ -161,7 +170,8 @@ func vitestBlocks(r *Report, lines []string) ([]Case, int) {
 		case strings.HasPrefix(lines[i], "⎯") && strings.Contains(lines[i], " Unhandled Error"):
 			r.gap("an error outside of a test")
 		}
-		if !vitestHead.MatchString(lines[i]) {
+		if !vitestHead.MatchString(lines[i]) || jestFile.MatchString(lines[i]) {
+			// Jest pads the same word when it prints colors.
 			continue
 		}
 		// Tests that fail with one and the same error share a block.
@@ -210,7 +220,7 @@ func jestBlocks(r *Report, lines []string) ([]Case, int) {
 		}
 		start := i + 1
 		for i++; i < len(lines); i++ {
-			if jestHead.MatchString(lines[i]) || jestFile.MatchString(lines[i]) || strings.HasPrefix(lines[i], " › ") ||
+			if jestHead.MatchString(lines[i]) || jestFile.MatchString(lines[i]) || strings.HasPrefix(lines[i], " › ") || coverageLine.MatchString(lines[i]) ||
 				strings.HasPrefix(lines[i], "Test Suites: ") || strings.HasPrefix(lines[i], "Summary of all failing tests") || strings.HasPrefix(lines[i], "  console.") {
 				break
 			}
@@ -246,7 +256,7 @@ func bunBlocks(r *Report, lines []string) ([]Case, int) {
 		if match[1] != "fail" {
 			continue
 		}
-		for len(block) > 0 && !strings.HasPrefix(block[0], "error: ") && !strings.HasPrefix(block[0], "error\n") {
+		for len(block) > 0 && !bunMessage.MatchString(block[0]) {
 			block = block[1:]
 		}
 		found = append(found, scriptCase(file, match[2], block))
@@ -259,9 +269,15 @@ func bunBlocks(r *Report, lines []string) ([]Case, int) {
 
 func nodeBlocks(r *Report, lines []string) ([]Case, int) {
 	// The tree has the full names, the list at the end has files and messages.
-	var leaves []string
+	// A parent stands behind its children in both, but only a parent that
+	// failed by itself has a message.
+	type failure struct {
+		name   string
+		parent bool
+	}
+	var failed []failure
 	var open []string
-	parents, end := 0, len(lines)
+	end := len(lines)
 	for i, line := range lines {
 		if strings.HasPrefix(line, "✖ failing tests:") {
 			end = i
@@ -279,15 +295,16 @@ func nodeBlocks(r *Report, lines []string) ([]Case, int) {
 		if depth < len(open) && open[depth] == name {
 			open = open[:depth]
 			if match[2] == "✖" {
-				parents++
+				failed = append(failed, failure{strings.Join(append(open[:depth:depth], name), " > "), true})
 			}
 			continue
 		}
 		if match[2] == "✖" {
-			leaves = append(leaves, strings.Join(append(open[:min(depth, len(open)):min(depth, len(open))], name), " > "))
+			failed = append(failed, failure{strings.Join(append(open[:min(depth, len(open)):min(depth, len(open))], name), " > "), false})
 		}
 	}
 	var found []Case
+	next, silent := 0, 0
 	for i := end; i < len(lines); i++ {
 		place := nodePlace.FindStringSubmatch(lines[i])
 		if place == nil || i+1 >= len(lines) {
@@ -298,20 +315,31 @@ func nodeBlocks(r *Report, lines []string) ([]Case, int) {
 		for i++; i+1 < len(lines) && !nodePlace.MatchString(lines[i+1]); i++ {
 			continue
 		}
-		if head == nil || len(found) >= len(leaves) || leaves[len(found)] != head[3] && !strings.HasSuffix(leaves[len(found)], " > "+head[3]) {
+		matches := func() bool {
+			return head != nil && (failed[next].name == head[3] || strings.HasSuffix(failed[next].name, " > "+head[3]))
+		}
+		for next < len(failed) && failed[next].parent && !matches() {
+			next++
+			silent++
+		}
+		if next == len(failed) || !matches() {
 			r.gap("the two failure lists of node differ")
 			return found, len(found)
 		}
 		if strings.HasSuffix(head[3], place[1]) {
 			r.gap(place[1] + ": did not load")
 		}
-		found = append(found, scriptCase(place[1], leaves[len(found)], lines[start:min(i+1, len(lines))]))
+		found = append(found, scriptCase(place[1], failed[next].name, lines[start:min(i+1, len(lines))]))
+		next++
 	}
 	count := sumCounts(lines, nodeFailed)
-	if len(found) != len(leaves) {
-		return found, count
+	for ; next < len(failed); next++ {
+		if !failed[next].parent {
+			return found, count
+		}
+		silent++
 	}
-	if count > len(found) && count-len(found) <= parents {
+	if count > len(found) && count-len(found) <= silent {
 		// Node also counts a test whose subtest failed.
 		count = len(found)
 	}

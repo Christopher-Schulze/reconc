@@ -139,7 +139,7 @@ func Go(output string, truncated bool) Report {
 }
 
 var runningTest = regexp.MustCompile(`(?m)^\s+(Test\S*) \([^)]+\)$`)
-var stackTest = regexp.MustCompile(`(?m)^(?:created by )?[^\s]+?\.(Test[[:alnum:]_]+)((?:\.func\d+|\.\d+)*)(?:\(| in goroutine )`)
+var stackTest = regexp.MustCompile(`(?m)^(?:created by )?[^\s()]+?\.(Test[[:alnum:]_]+)((?:\.func\d+|\.\d+)*)(?:\(| in goroutine )`)
 
 func (pkg *goPackage) crash(name string, r *Report) {
 	trace := pkg.trace.String()

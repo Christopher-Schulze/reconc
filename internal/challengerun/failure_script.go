@@ -45,9 +45,19 @@ func readScriptMarks(marker string) ([]scriptMark, error) {
 		if err := json.Unmarshal([]byte(line), &mark); err != nil {
 			return nil, err
 		}
+		if mark.File != "" && concurrent(mark.File) {
+			// The runner names the test that started last.
+			mark.Test = ""
+		}
 		marks = append(marks, mark)
 	}
 	return marks, nil
+}
+
+// concurrent reports whether tests of a file can run at the same time.
+func concurrent(file string) bool {
+	body, err := boundedio.ReadRegularFile(file, maxSourceFile)
+	return err != nil || strings.Contains(string(body), "concurrent")
 }
 
 // scriptEntries returns the changed functions that one test entered, and one
@@ -57,7 +67,7 @@ func (o observation) scriptEntries(id string) (entries []string, other string) {
 	// Jest joins the names with blanks.
 	plain := func(name string) string { return strings.ReplaceAll(name, " > ", " ") }
 	for _, mark := range o.marks {
-		if mark.File != "" && filepath.ToSlash(mark.File) != file && !strings.HasSuffix(filepath.ToSlash(mark.File), "/"+file) {
+		if mark.File != "" && !namesFile(file, filepath.ToSlash(mark.File)) {
 			continue
 		}
 		switch {
@@ -69,6 +79,21 @@ func (o observation) scriptEntries(id string) (entries []string, other string) {
 	}
 	slices.Sort(entries)
 	return entries, other
+}
+
+// namesFile compares the file of a report with a full path. Vitest and Jest put
+// the name of a project before it.
+func namesFile(reported, full string) bool {
+	for {
+		if full == reported || strings.HasSuffix(full, "/"+reported) {
+			return true
+		}
+		_, rest, found := strings.Cut(reported, " ")
+		if !found {
+			return false
+		}
+		reported = rest
+	}
 }
 
 func (space *workspace) scriptHelper(ctx context.Context, files []versionPair, marker string) (reshaped, bool, error) {
@@ -111,7 +136,7 @@ func (c *comparison) checkScriptTests(ctx context.Context, space *workspace, ver
 		row := &c.report.Tests[i]
 		file, test, _ := strings.Cut(row.ID, "::")
 		for _, pair := range files {
-			if pair.path != file && !strings.HasSuffix(pair.path, "/"+file) {
+			if !namesFile(file, "/"+pair.path) {
 				continue
 			}
 			changed := shape.tests[pair.path]

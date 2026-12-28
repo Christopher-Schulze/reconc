@@ -74,7 +74,8 @@ func decodeTOMLSectionBoolean(data []byte, section, key string) (tomlBooleanSema
 	if err := toml.Unmarshal(data, &document); err != nil {
 		return result, fmt.Errorf("invalid TOML: %w", err)
 	}
-	if _, exists := document[key]; exists {
+	// Codex itself keeps inline hooks in a root table of the same name.
+	if value, exists := document[key]; exists && !isTOMLTable(value) {
 		return result, fmt.Errorf("%s is at the TOML root; expected [%s]", key, section)
 	}
 	rawSection, sectionExists := document[section]
@@ -97,6 +98,11 @@ func decodeTOMLSectionBoolean(data []byte, section, key string) (tomlBooleanSema
 	result.enabled = enabled
 	result.present = true
 	return result, nil
+}
+
+func isTOMLTable(value interface{}) bool {
+	_, table := value.(map[string]interface{})
+	return table
 }
 
 type tomlSectionLocation struct {

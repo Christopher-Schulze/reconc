@@ -173,8 +173,8 @@ func (o *observation) markGo(pair versionPair, moved map[string]string, marker s
 				continue
 			}
 			location := fmt.Sprintf("%s %s:%d", fn.key, pair.path, file.set.Position(fn.node.Pos()).Line)
-			code := fmt.Sprintf(" if mark, err := %s.CreateTemp(%q, %q); err != nil { %s.Exit(87) } else if _, err := mark.WriteString(%s + %s); err != nil { %s.Exit(87) }; %s.Exit(86); ",
-				alias, filepath.Dir(marker), filepath.Base(marker)+"-*", alias, strconv.Quote(location+"\n"), directory, alias, alias)
+			code := fmt.Sprintf(" if mark, err := %s.CreateTemp(%q, %q); err != nil { %s.Exit(87) } else if _, err := mark.WriteString(%s + %s + \"\\n\" + %s.Args[0]); err != nil { %s.Exit(87) }; %s.Exit(86); ",
+				alias, filepath.Dir(marker), filepath.Base(marker)+"-*", alias, strconv.Quote(location+"\n"), directory, alias, alias, alias)
 			at := file.offset(fn.node.Body.Lbrace) + 1
 			body = body[:at] + code + body[at:]
 			o.count++

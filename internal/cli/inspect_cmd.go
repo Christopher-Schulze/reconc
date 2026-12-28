@@ -223,13 +223,13 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 			healthy = true
 		}
 		if _, session, err := agentsession.HandoffSession(discovery.RepoRoot); err == nil {
-			if session.UncertifiedTermination {
-				issues = append(issues, "the last Stop released work without proof; run `reconc done .`")
-			}
-			if len(session.Handoffs) > 0 {
+			if session.UncertifiedTermination || len(session.Handoffs) > 0 {
 				report, err := completiongate.Evaluate(discovery.RepoRoot, completiongate.Options{})
+				if session.UncertifiedTermination && (err != nil || !report.OK && report.Decision != "open") {
+					issues = append(issues, "the last Stop released work without proof; run `reconc done .`")
+				}
 				if err != nil {
-					issues = append(issues, "cannot verify open tests: "+err.Error())
+					issues = append(issues, "cannot verify the finished work: "+err.Error())
 				} else {
 					for _, check := range report.Checks {
 						if check.Status == completiongate.StatusOpen {
@@ -485,7 +485,7 @@ func validatePolicyReadOnlySnapshot(bundle *ingest.SourceBundle, parsed *parser.
 }
 
 func renderDoctorText(r ingest.DiscoveryResult, w io.Writer) error {
-	fmt.Fprintf(w, "reconc doctor (Phase 1: discovery only)\n")
+	fmt.Fprintf(w, "reconc doctor (which policy files were found)\n")
 	fmt.Fprintf(w, "  start path:  %s\n", r.StartPath)
 	fmt.Fprintf(w, "  repo root:   %s\n", r.RepoRoot)
 	fmt.Fprintf(w, "  discovered:  %v\n", r.Discovered)
@@ -499,6 +499,7 @@ func renderDoctorText(r ingest.DiscoveryResult, w io.Writer) error {
 			fmt.Fprintf(w, "    - %s\n", wn)
 		}
 	}
+	fmt.Fprintln(w, "  `reconc doctor --deep` checks the lockfile, the hooks and the rules.")
 	return nil
 }
 

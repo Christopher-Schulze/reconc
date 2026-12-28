@@ -73,7 +73,7 @@ func TestReviewedGoFailures(t *testing.T) {
 			files{}, false, "", map[string]wantRow{"TestAOld": old, "TestLater": regression}},
 		{"chained commands", "go test ./... && go test -run X ./...",
 			files{"a_test.go": head + "func TestOld(t *testing.T) { t.Error(\"old\") }\n"},
-			files{}, false, "stops at its first failing part", map[string]wantRow{"TestOld": old}},
+			files{}, false, "a failure can hide the later ones", map[string]wantRow{"TestOld": old}},
 		{"vet before the tests", "go vet ./... && go test ./...",
 			files{"a_test.go": head + "func TestOld(t *testing.T) { t.Error(\"old\") }\nfunc TestSkipped(t *testing.T) { t.Skip() }\n"},
 			files{}, true, "", map[string]wantRow{"TestOld": old}},

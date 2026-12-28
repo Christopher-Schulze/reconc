@@ -249,6 +249,9 @@ func runHookStatus(args []string, stdout io.Writer) error {
 			continue
 		}
 		live := "no event seen yet"
+		if report.Kind == hooks.KindGitPreCommit {
+			live = "Git runs it at every commit"
+		}
 		if report.LastSeen != "" {
 			live = fmt.Sprintf("routes %d/%d seen; last %s", len(report.LiveEvents), len(report.ExpectedEvents), report.LastSeen)
 		} else if report.LivenessError != "" {

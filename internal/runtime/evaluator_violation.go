@@ -159,7 +159,7 @@ func explainViolation(
 	case policy.KindDenyWrite:
 		fallback := joinForHumans(stringListField(rule, "paths"))
 		return fmt.Sprintf("Write activity %s matched deny_write rule %s.", pathList, quote(id)),
-			fmt.Sprintf("Avoid writing paths matching %s.", fallback)
+			fmt.Sprintf("Avoid writing paths matching %s. If %s is already changed, restore it, or ask the user to change the rule.", fallback, pathList)
 	case policy.KindRequireRead:
 		return fmt.Sprintf("Write activity %s triggered require_read rule %s, but no required read matched %s.", pathList, quote(id), requiredPathList),
 			fmt.Sprintf("Read at least one path matching %s before modifying %s.", requiredPathList, pathList)

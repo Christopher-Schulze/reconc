@@ -59,9 +59,21 @@ func plainGoTest(command string) string {
 	}
 }
 
-// stopsEarly reports a chain of test commands of which a failure hides the rest.
-func stopsEarly(command string) bool {
-	return strings.Contains(command, "&&") && strings.Count(command, "go test")+strings.Count(command, "pytest") > 1
+// goSelection is the user's own choice of tests. Ours lies inside of it.
+var goSelection = regexp.MustCompile(`(\bgo test\b[^|;&\n]*?)\s--?(?:test\.)?(?:run|skip)(?:=|\s+)(?:'[^']*'|"[^"]*"|\S+)`)
+
+// An assignment in the command would hide the one Reconc makes.
+var inlineAssignment = regexp.MustCompile(`(^|[\s;&(])(GOFLAGS|PYTEST_ADDOPTS|PYTHONPATH|NODE_OPTIONS)=`)
+
+func keepAssignments(command string) string {
+	return inlineAssignment.ReplaceAllStringFunc(command, func(match string) string {
+		separator := " "
+		if strings.HasSuffix(match, "PYTHONPATH=") {
+			separator = string(os.PathListSeparator)
+		}
+		name := strings.TrimRight(strings.TrimLeft(match, " \t\n;&("), "=")
+		return match + `"$` + name + separator + `"`
+	})
 }
 
 func setVariable(env []string, key, value string) []string {
@@ -135,8 +147,15 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 	if err != nil {
 		return out, err
 	}
+	checkout, err := filepath.EvalSymlinks(versions.root)
+	if err != nil {
+		return out, err
+	}
 	for id, item := range out.report.Cases {
 		item.Diagnostic = diagnosticRoot(item.Diagnostic, versions.root, "<checkout>")
+		if checkout != versions.root {
+			item.Diagnostic = diagnosticRoot(item.Diagnostic, checkout, "<real checkout>")
+		}
 		if resolved != tmp {
 			// The same directory under its real name stays distinguishable.
 			item.Diagnostic = diagnosticRoot(item.Diagnostic, resolved, "<real tmp>")
@@ -160,8 +179,10 @@ func (c *comparison) readEntries(space *workspace, marker string, ids []string) 
 		if err != nil {
 			return nil, err
 		}
-		label, directory, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
-		if directory != "" && !slices.ContainsFunc(ids, func(id string) bool { return space.mayRunIn(directory, id) }) {
+		label, rest, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+		directory, program, _ := strings.Cut(rest, "\n")
+		// A program that a test starts can run anywhere.
+		if directory != "" && strings.HasSuffix(program, ".test") && !strings.Contains(program, "/exe/") && !slices.ContainsFunc(ids, func(id string) bool { return space.mayRunIn(directory, id) }) {
 			continue
 		}
 		if !slices.Contains(entries, label) {
@@ -219,7 +240,7 @@ func diagnosticRoot(text, root, label string) string {
 }
 
 func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testresult.Report, error) {
-	env, ids, command := space.environment, plan.ids, space.command
+	env, ids, command := space.environment, plan.ids, keepAssignments(space.command)
 	log := filepath.Join(space.home, "cases.jsonl")
 	python := usesPytest(command)
 	if python {
@@ -254,6 +275,9 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 			env = extend(env, "GOFLAGS", "-skip="+skip)
 		}
 		if selection := selectedGoTests(ids); selection != "" {
+			for previous := ""; previous != command; {
+				previous, command = command, goSelection.ReplaceAllString(command, "$1")
+			}
 			env = extend(env, "GOFLAGS", "-run="+selection)
 		}
 	}

@@ -11,7 +11,7 @@ func TestDenyWriteExplanationUsesOnlyDeniedRulePaths(t *testing.T) {
 	t.Parallel()
 	rule := &policy.Rule{ID: "generated", Kind: policy.KindDenyWrite, Paths: []string{"generated/**"}}
 	wantExplanation := `Write activity generated/output.go matched deny_write rule "generated".`
-	wantRecommendation := "Avoid writing paths matching generated/**."
+	wantRecommendation := "Avoid writing paths matching generated/**. If generated/output.go is already changed, restore it, or ask the user to change the rule."
 	for _, requiredPaths := range [][]string{nil, {"unreachable/**"}} {
 		explanation, recommendation := explainViolation(
 			rule.ID, rule.Kind, rule, []string{"generated/output.go"}, nil, requiredPaths, nil, nil,

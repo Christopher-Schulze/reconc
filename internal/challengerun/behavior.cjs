@@ -503,7 +503,7 @@ const enter = (files, marker) => {
       previous.delete(one.key);
       if (known === text || (!old && moved.has(one.key + "\0" + text)) || !one.node.body) continue;
       const label = `${one.key} ${name}:${fresh.lines(one.node)[0]}`;
-      const mark = `((label)=>{const j=globalThis[Symbol.for("$$jest-matchers-object")],s=j&&j.state||{},t=s.currentTestName||"",g=globalThis.__reconcEntered||(globalThis.__reconcEntered=new Set()),k=label+"\\0"+t;` +
+      const mark = `((label)=>{const j=globalThis[Symbol.for("$$jest-matchers-object")],s=j&&j.state||{},t=s.currentTestName||"",g=globalThis.__reconcEntered||(globalThis.__reconcEntered=new Set()),k=label+"\\0"+t+"\\0"+(s.testPath||"");` +
         `if(g.has(k))return;g.add(k);(process.getBuiltinModule?process.getBuiltinModule("node:fs"):require("node:fs")).appendFileSync(${JSON.stringify(marker)},JSON.stringify({label,file:s.testPath||"",test:t})+"\\n")})(${JSON.stringify(label)})`;
       const body = one.node.body;
       if (ts.isBlock(body)) {

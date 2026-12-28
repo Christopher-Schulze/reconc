@@ -133,7 +133,7 @@ rules:
 | --- | --- |
 | `reconc demo` | See what Reconc does. |
 | `reconc init` | Set up this repository. |
-| `reconc status` | See if everything is all right. |
+| `reconc status` | See if Reconc is set up and working here. |
 | `reconc next` | See what is missing, with the exact command. |
 | `reconc done` | Ask if the work may be called finished. |
 | `reconc exec` | Run a command and record its real result. |
