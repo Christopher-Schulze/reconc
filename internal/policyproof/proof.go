@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -204,10 +205,23 @@ func (last *validatedRecord) keep(root string, body []byte, record Record) {
 	last.root, last.body, last.record = root, body, record.separate()
 }
 
-// separate keeps callers that shorten or annotate a report apart.
+// separate copies everything a caller could change, so the kept receipt stays
+// as it was validated.
 func (record Record) separate() Record {
 	report := *record.Report
+	report.Actions, report.RuleIDs = slices.Clone(report.Actions), slices.Clone(report.RuleIDs)
+	inputs := &report.Inputs
+	inputs.ReadPaths, inputs.WritePaths = slices.Clone(inputs.ReadPaths), slices.Clone(inputs.WritePaths)
+	inputs.WriteEpochs = maps.Clone(inputs.WriteEpochs)
+	inputs.Commands, inputs.Claims = slices.Clone(inputs.Commands), slices.Clone(inputs.Claims)
+	inputs.CommandResults = slices.Clone(inputs.CommandResults)
 	report.Violations = slices.Clone(report.Violations)
+	for index := range report.Violations {
+		one := &report.Violations[index]
+		for _, list := range []*[]string{&one.MatchedPaths, &one.MatchedCommands, &one.MatchedClaims, &one.RequiredPaths, &one.RequiredCommands, &one.RequiredClaims} {
+			*list = slices.Clone(*list)
+		}
+	}
 	record.Report = &report
 	return record
 }

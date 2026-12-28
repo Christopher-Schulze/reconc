@@ -154,7 +154,7 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			from := lineIndex(start, size)
 			return size > 0 && slices.Contains(lines[from:from+size], true)
 		}
-		for _, one := range separateAdditions(found, oldLines, newLines) {
+		for _, one := range separateAdditions(separateFunctions(name, found, oldLines, newLines), oldLines, newLines) {
 			if slices.ContainsFunc(tests, func(module lineRange) bool { return one.newStart >= module.from && one.newStart <= module.to }) {
 				continue
 			}
@@ -212,6 +212,76 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 		lines.parts = lines.parts[:challenge.MaxParts]
 	}
 	return lines, nil
+}
+
+// functionHead is a line that starts a function.
+type functionHead struct {
+	index, indent int
+	name          string
+}
+
+func headsIn(name string, lines [][]byte, from, size int) []functionHead {
+	var heads []functionHead
+	for index := from; index < from+size; index++ {
+		// Only the line itself: the search upwards ends at once.
+		if found := enclosingFunction(name, lines[index:index+1], 0); found != "" {
+			heads = append(heads, functionHead{index: index, indent: len(lines[index]) - len(bytes.TrimLeft(lines[index], " \t")), name: found})
+		}
+	}
+	return heads
+}
+
+// separateFunctions cuts one run of changed lines before every function in it.
+// Functions of one line stand side by side, and the tested one would hide the
+// change of its neighbor.
+func separateFunctions(name string, found []hunk, before, lines [][]byte) []hunk {
+	var result []hunk
+	for _, one := range found {
+		oldAt, newAt := lineIndex(one.oldStart, one.oldSize), lineIndex(one.newStart, one.newSize)
+		oldEnd, newEnd := oldAt+one.oldSize, newAt+one.newSize
+		oldHeads, newHeads := headsIn(name, before, oldAt, one.oldSize), headsIn(name, lines, newAt, one.newSize)
+		if len(newHeads) == 0 || len(oldHeads) == 0 || len(oldHeads)+len(newHeads) < 3 {
+			result = append(result, one)
+			continue
+		}
+		// A function inside of another one stays with it.
+		indent := min(oldHeads[0].indent, newHeads[0].indent)
+		inner := func(head functionHead) bool { return head.indent > indent }
+		oldHeads, newHeads = slices.DeleteFunc(oldHeads, inner), slices.DeleteFunc(newHeads, inner)
+		cut := func(oldTo, newTo int) {
+			if newTo == newAt {
+				// Removed lines alone say nothing. They stay with what follows.
+				return
+			}
+			part := hunk{oldStart: oldAt + 1, oldSize: oldTo - oldAt, newStart: newAt + 1, newSize: newTo - newAt}
+			if part.oldSize == 0 {
+				part.oldStart--
+			}
+			result = append(result, part)
+			oldAt, newAt = oldTo, newTo
+		}
+		named := func(heads []functionHead, name string) int {
+			return slices.IndexFunc(heads, func(head functionHead) bool { return head.name == name })
+		}
+		for index, head := range newHeads {
+			known := named(oldHeads, head.name)
+			if known < 0 && len(oldHeads) > 0 && named(newHeads[index:], oldHeads[0].name) < 0 {
+				// The function has another name now.
+				known = 0
+			}
+			switch {
+			case known >= 0:
+				cut(oldHeads[known].index, head.index)
+				oldHeads = oldHeads[known+1:]
+			case len(oldHeads) > 0:
+				cut(oldHeads[0].index, head.index)
+			default:
+				cut(oldEnd, head.index)
+			}
+		}
+		cut(oldEnd, newEnd)
+	}
+	return result
 }
 
 // likeness counts the bytes that two lines share at both ends.

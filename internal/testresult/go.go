@@ -21,6 +21,8 @@ type goPackage struct {
 	ended, failed bool
 }
 
+var vetFinding = lazyregexp.New(`^\s*"posn": "[^"]+:\d+:\d+",?\s*$`)
+
 // Go consumes go test -json. A package failure cannot stand in for a test.
 func Go(output string, truncated bool) Report {
 	r := Report{Cases: make(map[string]Case)}
@@ -32,6 +34,9 @@ func Go(output string, truncated bool) Report {
 			// broken or foreign event of go test itself leaves a gap.
 			if strings.Contains(line, `"Action":"build-fail"`) {
 				r.gap("build failed")
+			} else if vetFinding.MatchString(line) {
+				// With -json go vet ends without an error.
+				r.gap("go vet reports a problem")
 			} else if strings.HasPrefix(line, `{"Time":`) || strings.HasPrefix(line, `{"Action":`) {
 				r.gap("unrecognized Go event")
 			}

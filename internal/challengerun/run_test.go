@@ -210,7 +210,7 @@ func TestMatrix(t *testing.T) {
 		{"rust file with its own tests", shellCommand, shellBase,
 			files{"lib.rs": "fn a() {}\n#[cfg(test)]\nmod tests {}\n"}, challenge.NotLoaded, "", ""},
 		{"rust file with its own tests, noticed", "sh test.sh", files{"lib.rs": "fn a() {}\n#[cfg(test)]\nmod tests {}\n", "test.sh": "grep -q 'fn a' lib.rs\n"},
-			files{"lib.rs": "fn a() { b() }\nfn b() {}\n#[cfg(test)]\nmod tests { }\n", "test.sh": "grep -q 'fn b' lib.rs\n"}, challenge.Supported, "", ""},
+			files{"lib.rs": "fn a() { b() }\nfn b() {}\n#[cfg(test)]\nmod tests { }\n", "test.sh": "grep -q '{ b() }' lib.rs && grep -q 'fn b' lib.rs\n"}, challenge.Supported, "", ""},
 		{"flaky test", shellCommand, files{"total.sh": "echo 1\n", "test.sh": "count=$(cat .git/runs 2>/dev/null || echo 0)\necho $((count + 1)) > .git/runs\ntest \"$(sh total.sh)\" = 2 || test $((count % 2)) = 1\n"},
 			files{"total.sh": "echo 2\n"}, challenge.Inconclusive, "", challenge.ReasonUnstable},
 	} {

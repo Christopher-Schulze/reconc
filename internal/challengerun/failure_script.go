@@ -13,16 +13,6 @@ import (
 	"reconc.dev/reconc/internal/boundedio"
 )
 
-// plainScriptOutput asks for the full text report. Some runners shorten it
-// for an agent, and Vitest repeats every failure for GitHub.
-func plainScriptOutput(env []string) []string {
-	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains([]string{"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "AGENT", "AI_AGENT", "REPL_ID", "GITHUB_ACTIONS", "FORCE_COLOR"}, name)
-	})
-	return setVariable(env, "NO_COLOR", "1")
-}
-
 // scriptMark is one entry into a changed function. Vitest and Jest say which
 // test runs, other runners leave the test empty.
 type scriptMark struct {
@@ -85,6 +75,11 @@ func (o observation) scriptEntries(id string) (entries []string, other string) {
 // the name of a project before it.
 func namesFile(reported, full string) bool {
 	for {
+		for _, above := range []string{"./", "../"} {
+			for strings.HasPrefix(reported, above) {
+				reported = reported[len(above):]
+			}
+		}
 		if full == reported || strings.HasSuffix(full, "/"+reported) {
 			return true
 		}

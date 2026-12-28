@@ -304,3 +304,81 @@ func TestAdditionsAreSeparatedFromChanges(t *testing.T) {
 		}
 	}
 }
+
+// Every cut keeps all lines in their order, so taking all parts back gives the
+// old text.
+func TestFunctionsSideBySideAreSeparated(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, now string
+		want              []hunk
+	}{
+		{"both changed", "A1 B1", "A2 B2", []hunk{{1, 1, 1, 1}, {2, 1, 2, 1}}},
+		{"one added between", "A1 B1", "A2 N1 B2", []hunk{{1, 1, 1, 1}, {1, 0, 2, 1}, {2, 1, 3, 1}}},
+		{"one added in front", "A1", "N1 A2", []hunk{{0, 0, 1, 1}, {1, 1, 2, 1}}},
+		{"one added behind", "A1", "A2 N1", []hunk{{1, 1, 1, 1}, {1, 0, 2, 1}}},
+		{"one removed between", "A1 G1 B1", "A2 B2", []hunk{{1, 2, 1, 1}, {3, 1, 2, 1}}},
+		{"one removed in front", "G1 A1", "A2", []hunk{{1, 2, 1, 1}}},
+		{"one renamed", "A1 B1", "A2 C2", []hunk{{1, 1, 1, 1}, {2, 1, 2, 1}}},
+		{"another order", "A1 B1", "B2 A2", []hunk{{1, 1, 1, 1}, {2, 1, 2, 1}}},
+		{"one only", "A1", "A2", []hunk{{1, 1, 1, 1}}},
+	} {
+		for extension, form := range map[string]string{".go": "func %s() int { return %s }\n", ".py": "def %s(): return %s\n", ".js": "const %s = () => %s;\n"} {
+			text := func(words string) [][]byte {
+				body := ""
+				for word := range strings.FieldsSeq(words) {
+					body += fmt.Sprintf(form, word[:1], word[1:])
+				}
+				return splitLines([]byte(body))
+			}
+			before, now := text(tc.before), text(tc.now)
+			whole := hunk{1, len(before), 1, len(now)}
+			got := separateFunctions("x"+extension, []hunk{whole}, before, now)
+			if tc.name != "another order" && !slices.Equal(got, tc.want) {
+				t.Errorf("%s %s: %v, want %v", tc.name, extension, got, tc.want)
+			}
+			oldAt, newAt := 0, 0
+			for _, one := range got {
+				if lineIndex(one.oldStart, one.oldSize) != oldAt || lineIndex(one.newStart, one.newSize) != newAt {
+					t.Errorf("%s %s: a gap in %v", tc.name, extension, got)
+				}
+				oldAt, newAt = oldAt+one.oldSize, newAt+one.newSize
+			}
+			if oldAt != len(before) || newAt != len(now) {
+				t.Errorf("%s %s: lost lines in %v", tc.name, extension, got)
+			}
+		}
+	}
+}
+
+func TestChangedFunctionsSideBySide(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, place string
+		base, edit           files
+	}{
+		{"go", "go test ./...", "fees.go:4 in Cap", files{"go.mod": goModule, "fees.go": "package v\n\nfunc Fee() int { return 1 }\nfunc Cap() int { return 100 }\n"},
+			files{"fees.go": "package v\n\nfunc Fee() int { return 2 }\nfunc Cap() int { return 200 }\n", "fees_test.go": goTest("Fee", "\tif Fee() != 2 {\n\t\tt.Fatal()\n\t}")}},
+		{"python", "python3 -B -m unittest", "fees.py:2 in cap", files{"fees.py": "def fee(): return 1\ndef cap(): return 100\n"},
+			files{"fees.py": "def fee(): return 2\ndef cap(): return 200\n", "test_fees.py": "import unittest, fees\n\nclass T(unittest.TestCase):\n    def test_fee(self):\n        self.assertEqual(fees.fee(), 2)\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if program, _, _ := strings.Cut(tc.command, " "); program != "go" {
+				if _, err := exec.LookPath(program); err != nil {
+					t.Skip(err)
+				}
+			}
+			p := newProject(t, tc.command, tc.base)
+			p.write(tc.edit)
+			p.prove()
+			for _, options := range []Options{{}, {Detail: true}} {
+				report := p.challenge(options)
+				p.expect(report, challenge.PartlyUnnoticed, "")
+				if !slices.ContainsFunc(report.Detail.Parts, func(part challenge.Part) bool {
+					return part.State == challenge.PartUnnoticed && part.Place() == tc.place
+				}) {
+					t.Errorf("%+v", report.Detail)
+				}
+			}
+		})
+	}
+}

@@ -22,7 +22,8 @@ var (
 	jestFile     = lazyregexp.New(`^ ?(?:FAIL|PASS) {1,2}(.+?\.[cm]?[jt]sx?)(?: \([\d.]+ m?s\))?$`)
 	jestHead     = lazyregexp.New(`^  ● (.+)$`)
 	bunFile      = lazyregexp.New(`^(\S.*\.[cm]?[jt]sx?):$`)
-	bunResult    = lazyregexp.New(`^\((pass|fail|skip|todo)\) (.+?)(?: \[[\d.]+m?s\])?$`)
+	// With colors bun prints signs in place of the words.
+	bunResult    = lazyregexp.New(`^(\((?:pass|fail|skip|todo)\)|[✓✗»✎]) (.+?)(?: \[[\d.]+m?s\])?$`)
 	bunMessage   = lazyregexp.New(`^(?:error|[A-Z]\w*(?:Error|Exception)?): |^error$`)
 	coverageLine = lazyregexp.New(`^-{5,}\||^=+ Coverage summary`)
 	bunFailed    = lazyregexp.New(`^ *(\d+) fail$`)
@@ -32,6 +33,7 @@ var (
 	nodePlace    = lazyregexp.New(`^test at (.+):\d+:\d+$`)
 	sourceLine   = lazyregexp.New(`^\s*(?:> *)?\d* *\|`)
 	markedLine   = lazyregexp.New(`^\s*> *\d+ *\|`)
+	goSummary    = lazyregexp.New(`^(?:ok  |FAIL)\t\S`)
 	shortValue   = lazyregexp.New(`\[ ?Array\(\d+\) ?\]|\{ ?Object \(|…`)
 )
 
@@ -85,7 +87,7 @@ func Script(output string, truncated bool) Report {
 		r.gap(NoTests)
 		return r
 	}
-	if slices.ContainsFunc(lines, packageResult.MatchString) || strings.Contains(output, "short test summary info") {
+	if slices.ContainsFunc(lines, goSummary.MatchString) || strings.Contains(output, "short test summary info") {
 		r.gap("another test runner shares this output")
 	}
 	for _, item := range found {
@@ -107,6 +109,8 @@ func Script(output string, truncated bool) Report {
 
 func scriptCase(file, name string, block []string) Case {
 	name = strings.ReplaceAll(name, " › ", " > ")
+	// Jest writes ./ before a file of the root, also behind the name of a project.
+	file = strings.TrimPrefix(strings.Replace(file, " ./", " ", 1), "./")
 	return Case{ID: file + "::" + name, State: Failed, Diagnostic: scriptDiagnostic(block)}
 }
 
@@ -241,6 +245,8 @@ func bunBlocks(r *Report, lines []string) ([]Case, int) {
 	var found []Case
 	file, start := "", 0
 	for i, line := range lines {
+		// On GitHub every file is a group, and each failure is repeated.
+		line = strings.TrimPrefix(line, "::group::")
 		if match := bunFile.FindStringSubmatch(line); match != nil {
 			file, start = match[1], i+1
 			continue
@@ -254,9 +260,10 @@ func bunBlocks(r *Report, lines []string) ([]Case, int) {
 		}
 		block := lines[start:i]
 		start = i + 1
-		if match[1] != "fail" {
+		if match[1] != "(fail)" && match[1] != "✗" {
 			continue
 		}
+		block = slices.DeleteFunc(slices.Clone(block), func(line string) bool { return strings.HasPrefix(line, "::error file=") })
 		for len(block) > 0 && !bunMessage.MatchString(block[0]) {
 			block = block[1:]
 		}

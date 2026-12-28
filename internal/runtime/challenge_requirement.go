@@ -147,7 +147,7 @@ func challengeAdvice(ruleID string, receipt challenge.Receipt) (message, explana
 	}
 	explanation = fmt.Sprintf("`%s` was repeated with the change taken back, compared with %s. Result: %s.", receipt.Command, receipt.BaseSource, receipt.Result)
 	if places := unnoticedPlaces(receipt.Detail); places != "" {
-		explanation += " Not noticed: " + places + "."
+		message += " No test notices " + places + "."
 	}
 	return message, explanation, message + " " + action
 }

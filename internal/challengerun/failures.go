@@ -265,31 +265,32 @@ func (c *comparison) gap(reason string) {
 }
 
 // discover runs the whole command. A crash hides every later test of its
-// package, so these run once more without the crashing test.
-func (c *comparison) discover(ctx context.Context) (testresult.Report, error) {
-	full, err := c.run(ctx, runPlan{})
+// package, so these run once more without the crashing test. hidden says that
+// some tests still did not run.
+func (c *comparison) discover(ctx context.Context, old bool) (report testresult.Report, hidden string, err error) {
+	// The events carry the message of each failure, the text does not.
+	full, err := c.run(ctx, runPlan{old: old, events: true})
 	if err != nil {
-		return full.report, err
+		return full.report, "", err
 	}
-	report := full.report
+	report = full.report
 	if report.Failing {
-		c.script = true
-		return report, nil
+		return report, "", nil
 	}
 	if len(report.Gaps) > 0 && !slices.Contains(report.Gaps, testresult.NoTests) && !c.python() && ctx.Err() == nil && !slices.ContainsFunc(report.Gaps, func(gap string) bool {
 		return strings.Contains(gap, "build failed") || strings.Contains(gap, "timed out")
 	}) {
-		// Text can be ambiguous where events are not.
-		events, err := c.run(ctx, runPlan{events: true})
+		// A command that filters its output can break the events.
+		text, err := c.run(ctx, runPlan{old: old})
 		if err != nil {
-			return report, err
+			return report, "", err
 		}
-		if len(events.report.Gaps) == 0 {
-			report = events.report
+		if len(text.report.Gaps) == 0 {
+			report = text.report
 		}
 	}
 	if len(report.Gaps) > 0 || c.python() {
-		return report, nil
+		return report, "", nil
 	}
 	var skip []string
 	for range maxCrashRounds {
@@ -300,12 +301,12 @@ func (c *comparison) discover(ctx context.Context) (testresult.Report, error) {
 			}
 		}
 		if len(skip) == before {
-			return report, nil
+			return report, "", nil
 		}
 		slices.Sort(skip)
-		rest, err := c.run(ctx, runPlan{skip: skip})
+		rest, err := c.run(ctx, runPlan{old: old, events: true, skip: skip})
 		if err != nil {
-			return report, err
+			return report, "", err
 		}
 		if len(rest.report.Gaps) > 0 || slices.ContainsFunc(skip, func(id string) bool { return rest.report.Cases[id].State == testresult.Crashed }) {
 			break
@@ -316,8 +317,7 @@ func (c *comparison) discover(ctx context.Context) (testresult.Report, error) {
 			}
 		}
 	}
-	c.gap("tests after the crash of " + testresult.Display(skip[0]) + " did not run")
-	return report, nil
+	return report, "tests after the crash of " + testresult.Display(skip[0]) + " did not run", nil
 }
 
 // groups keeps crashing tests apart, because one of them ends all others.
@@ -386,11 +386,15 @@ func newFailureRow(item testresult.Case) FailureRow {
 }
 
 func (c *comparison) compare(ctx context.Context) error {
-	full, err := c.discover(ctx)
+	full, hidden, err := c.discover(ctx, false)
 	if err != nil {
 		return err
 	}
 	r := c.report
+	c.script = full.Failing
+	if hidden != "" {
+		c.gap(hidden)
+	}
 	for _, gap := range full.Gaps {
 		c.gap(gap)
 	}
@@ -420,7 +424,7 @@ func (c *comparison) compare(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if i != 2 {
+		if i < 2 {
 			continue
 		}
 		// Text output shows a parent only through its failing child. The
@@ -430,7 +434,7 @@ func (c *comparison) compare(ctx context.Context) error {
 				if slices.Contains(ids, other) {
 					continue
 				}
-				if strings.HasPrefix(id, other+"/") {
+				if i == 2 && strings.HasPrefix(id, other+"/") {
 					ids = append(ids, other)
 					runs[i][other] = runs[i][id]
 					r.Tests = append(r.Tests, newFailureRow(runs[i][id].report.Cases[other]))
@@ -447,6 +451,9 @@ func (c *comparison) compare(ctx context.Context) error {
 			continue
 		}
 		c.judge(row, runs)
+	}
+	if err := c.judgeWhole(ctx, full); err != nil {
+		return err
 	}
 	marked, err := c.repeat(ctx, runPlan{ids: ids, probe: true}, full.Cases)
 	if err != nil {
@@ -539,6 +546,58 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 			}
 		}
 	}
+}
+
+// judgeWhole takes back an equal failure that only a test on its own shows. Among
+// all tests it can depend on what an earlier one left behind.
+func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report) error {
+	var before testresult.Report
+	var hidden string
+	for i := range c.report.Tests {
+		row := &c.report.Tests[i]
+		if row.Match != testresult.Same {
+			continue
+		}
+		present := now.Cases[row.ID]
+		if c.script {
+			// Every run of these commands is a whole one.
+			if present.Diagnostic != row.Message {
+				row.Match, row.Reason = testresult.CannotTell, "diagnostic varies across runs"
+			}
+			continue
+		}
+		if before.Cases == nil {
+			var err error
+			if before, hidden, err = c.discover(ctx, true); err != nil {
+				return err
+			}
+		}
+		earlier, ran := before.Cases[row.ID]
+		gap := gapFor(before.Gaps, row.ID)
+		if gap == "" && !ran {
+			gap = hidden
+		}
+		const together = " when all tests ran together"
+		switch {
+		case gap != "":
+			gap = "on the earlier revision: " + gap
+			row.Before, row.Reason = testresult.Unknown, "incomplete comparison: "+gap
+			c.gap(gap)
+		case !ran:
+			row.Before, row.Reason = testresult.NotRun, "did not run before"+together
+		case earlier.State != testresult.Failed && earlier.State != testresult.Crashed:
+			row.Before, row.Reason = earlier.State, string(earlier.State)+" before"+together
+		case present.Diagnostic == "" || earlier.Diagnostic == "":
+			row.Reason = "missing complete diagnostic" + together
+		case present != earlier:
+			row.Before, row.Reason = earlier.State, "another failure"+together
+			row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
+		default:
+			continue
+		}
+		row.Match = testresult.CannotTell
+	}
+	return nil
 }
 
 // Fresh paths keep a test's writes and temporary files out of every later run.

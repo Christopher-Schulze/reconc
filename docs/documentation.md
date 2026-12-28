@@ -3613,10 +3613,15 @@ project code with the caller's permissions. Use only trusted commands and
 revisions or an isolated worker.
 
 The initial run identifies failures. Two runs on each revision compare
-the failing tests. Go uses import paths and subtest names, pytest uses
+the failing tests alone. A failure that is equal there is also compared
+between whole runs, because a test can depend on what an earlier one left
+behind. A test that passed before among all tests is never an old failure. Go uses import paths and subtest names, pytest uses
 node IDs including classes and parameters. The observer distinguishes
 passed, failed, skipped, crashed, timed out, not run and unknown results.
 Setup and teardown errors do not establish an assertion failure.
+Tests see the environment of the caller. Only `PWD`, `TMPDIR`, paths into the
+checkout and the variables that bind Git to one repository change, and the
+settings that ask a runner for its full report are added.
 
 - **Every failure.** A parent test that fails by itself is listed beside its
   subtests. A crash ends its Go package, so the run is repeated without the
@@ -3634,8 +3639,8 @@ Setup and teardown errors do not establish an assertion failure.
   recognized by their text output, also behind a package script. A test is named
   by its file and the chain of its `describe` names. The list counts only if it
   is as long as the number in the last lines of the runner; two tests with one
-  name, a file that does not load, a failing hook of a suite and an error outside
-  of a test are gaps. The excerpt of the source beside a failure is not
+  name, a file that does not load or cannot be found, an error in a `before` or `after` hook
+  and an error outside of a test are gaps. The excerpt of the source beside a failure is not
   compared, the message, the difference and the places in the project are. If
   the reporter shortened the values, the test stays undecided. These runners
   name only failing tests, so an earlier run shows "did not fail before". They
@@ -3809,7 +3814,8 @@ and what the change removed is back for the old bodies and the old tests.
 **Per line.** Tests that notice a change as a whole can still miss a part of it, for
 example a changed limit beside a new, tested function. So every noticed change is also
 checked in parts, whether or not somebody asks. Starting from the new code with the new
-tests, each run of changed lines and each added or removed file is taken back alone:
+tests, each run of changed lines and each added or removed file is taken back alone. Functions
+that changed on neighboring lines are taken back one by one:
 changes of existing lines first, then additions to a file, then whole files, each group
 by size. If the change is a single part, the run of the whole old code has answered it.
 If the old code does not build with the new tests and its old behavior gives no answer,
@@ -3873,7 +3879,8 @@ linked worktree or a submodule gets a Git directory of its own that only reads
 the original objects. `PWD`, and paths into the repository in environment
 variables, in the commands, and in symbolic links, point to the copy. A changed
 file below a symbolic link that the change does not contain ends as
-`copy_unavailable`, because the link can lead to other files of the user. Git variables of a surrounding hook are removed.
+`copy_unavailable`, because the link can lead to other files of the user. Variables that bind Git to
+one repository, as a surrounding hook sets them, are removed.
 Each repository has one copy path, guarded by a lock and removed on every exit.
 A timeout, an interrupt, and the death of Reconc end the whole process group.
 

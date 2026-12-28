@@ -144,6 +144,18 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 			out.report.Gaps = append(out.report.Gaps, "cannot read execution marker")
 		}
 	}
+	if out.report.Failing {
+		for _, id := range out.report.Failures() {
+			file, _, _ := strings.Cut(id, "::")
+			switch {
+			case space.scriptFile(file) == "":
+				// Neither its own edits nor its calls can be told then.
+				out.report.Gaps = append(out.report.Gaps, id+": the file of this test was not found")
+			case space.inScriptHook(out.report.Cases[id].Diagnostic):
+				out.report.Gaps = append(out.report.Gaps, id+": failed in a hook around the tests")
+			}
+		}
+	}
 	resolved, err := filepath.EvalSymlinks(tmp)
 	if err != nil {
 		return out, err
@@ -281,9 +293,6 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 			}
 			env = extend(env, "GOFLAGS", "-run="+selection)
 		}
-	}
-	if !python {
-		env = plainScriptOutput(env)
 	}
 	run, err := space.executeWith(ctx, command, env, maxLabelOutput)
 	if err != nil {

@@ -55,3 +55,7 @@ func (pattern *Pattern) ReplaceAllString(source, replacement string) string {
 func (pattern *Pattern) ReplaceAllStringFunc(source string, replace func(string) string) string {
 	return pattern.get().ReplaceAllStringFunc(source, replace)
 }
+
+func (pattern *Pattern) FindAllStringIndex(s string, n int) [][]int {
+	return pattern.get().FindAllStringIndex(s, n)
+}

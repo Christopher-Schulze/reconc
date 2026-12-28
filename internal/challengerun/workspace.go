@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,8 @@ type workspace struct {
 	home string
 	// labels are the changed tests that a runner can name, by file.
 	labels map[string][]string
+	// found keeps where the files are that a runner named.
+	found map[string]string
 }
 
 func (space *workspace) place(arrangement challenge.Arrangement) error {
@@ -226,13 +229,18 @@ func ranNoTests(command string, exitCode int, output string) bool {
 	return empty
 }
 
-// copyEnvironment is the environment of the caller, moved into the copy. Git
-// variables of a running hook would lead back to the original.
+// repositoryVariables bind Git to one repository. Those of a running hook would
+// lead back to the original.
+var repositoryVariables = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS"}
+
+// copyEnvironment is the environment of the caller, moved into the copy. A test
+// can read all of it, so nothing else changes.
 func copyEnvironment(environment []string, original, target, directory string) []string {
 	moved := make([]string, 0, len(environment)+1)
 	for _, entry := range environment {
 		name, value, found := strings.Cut(entry, "=")
-		if !found || name == "PWD" || name == "OLDPWD" || strings.HasPrefix(name, "GIT_") {
+		if !found || name == "PWD" || name == "OLDPWD" || slices.Contains(repositoryVariables, name) {
 			continue
 		}
 		parts := strings.Split(value, string(os.PathListSeparator))
