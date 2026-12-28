@@ -20,6 +20,7 @@ mkdir -p "$release"
 cp "$binary" "$release/$asset"
 (cd "$release" && checksum "$asset" > SHA256SUMS)
 
+user_home=$HOME
 export HOME="$lab/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$lab/gitconfig"
 mkdir -p "$HOME"
 git config --global user.name test
@@ -241,6 +242,80 @@ expect "a failed test is not run again" 1 block "The required command failed."
 change "$twice" src/c.txt
 action "$twice" RECONC_INPUT_RUN_TESTS=true
 expect "another spelling helps if the first cannot start" 0 pass
+
+# One old failure, one new failure and one unstable test.
+goshop() {
+  mkdir -p "$lab/$1"
+  (
+    cd "$lab/$1"
+    git init -q
+    cat > .reconc.yml <<'POLICY'
+rules:
+  - id: tests
+    kind: require_command_success
+    mode: block
+    when_paths: ["**/*.go"]
+    commands: ["go test ./..."]
+    message: Run the tests.
+POLICY
+    printf 'module m.test/shop\n\ngo 1.27\n' > go.mod
+    printf 'package shop\n\nfunc Cost() int { return 95 }\n' > shop.go
+    cat > shop_test.go <<'GO'
+package shop
+
+import (
+	"testing"
+	"time"
+)
+
+func TestOld(t *testing.T) { t.Error("missing | service [x](http://evil.test) @all `code` \x1b[31m") }
+func TestCost(t *testing.T) {
+	if Cost() != 95 {
+		t.Error("wrong price")
+	}
+}
+func TestClock(t *testing.T) { t.Error(time.Now().UnixNano()) }
+GO
+    "$binary" refresh . > /dev/null
+    git add -A
+    git add -f .reconc/policy.lock.json
+    git commit -qm base
+    printf 'package shop\n\nfunc Cost() int { return 85 }\n' > shop.go
+    git commit -qam change
+  )
+}
+export GOCACHE GOMODCACHE
+GOCACHE="$(HOME="$user_home" go env GOCACHE)"
+GOMODCACHE="$(HOME="$user_home" go env GOMODCACHE)"
+goshop shop
+shop="$lab/shop"
+action "$shop" RECONC_INPUT_RUN_TESTS=true
+expect "old, new and unstable failures are told apart" 1 block \
+  "| <code>m.test/shop::TestCost</code> | **new**, passed before | enters Cost shop.go:3 |" \
+  "| <code>m.test/shop::TestOld</code> | failed before too, same message | no entry seen in 1 changed functions |" \
+  "| <code>m.test/shop::TestClock</code> | cannot tell: diagnostic varies across runs |" "failures-path=$run"
+grep -Eq '\[x\]|http://|@all|`' "$run/summary" && problem "active Markdown in the summary"
+grep -q "$(printf '\033')" "$run/summary" && problem "control characters in the summary"
+jq -e '.[0].tests | length == 3' "$(sed -n 's/^failures-path=//p' "$run/output")" > /dev/null || problem "content of the comparison"
+git clone -q --depth 1 "file://$shop" "$lab/shallow"
+action "$lab/shallow" RECONC_INPUT_RUN_TESTS=true RECONC_EVENT_BEFORE="$(commit_of "$shop" HEAD^)"
+expect "a shallow push gets the same table" 1 block "**new**, passed before" "failed before too"
+action "$shop" RECONC_INPUT_RUN_TESTS=true RECONC_INPUT_FAILURE_MINUTES=0
+expect "the comparison can be turned off" 1 block
+grep -q 'Failing tests of' "$run/summary" && problem "a comparison without time"
+action "$shop" RECONC_INPUT_RUN_TESTS=true RECONC_INPUT_FAILURE_MINUTES=x
+expect "a wrong number of minutes" 1 "" "must be a number of minutes"
+(cd "$shop" && printf 'package shop\n\nfunc Cost() int { return "x" }\n' > shop.go && git commit -qam broken)
+action "$shop" RECONC_INPUT_RUN_TESTS=true
+expect "code that does not build gives a reason" 1 block "Could not compare: m.test/shop: build failed."
+action "$main" RECONC_EVENT_BEFORE="$base" RECONC_INPUT_RUN_TESTS=true RECONC_INPUT_SUMMARY=true
+expect "a runner without test names gives one line" 1 block "Could not compare: no test identified."
+git -C "$main" checkout -q "$base"
+change "$main" src/fine.txt
+action "$main" RECONC_INPUT_RUN_TESTS=true
+expect "without a failure nothing is compared" 0 pass "failures-path="
+grep -q 'compare' "$run/summary" "$run/log" && problem "a comparison without a failure"
+git -C "$main" checkout -q main
 
 action "$main" RECONC_INPUT_BASE="$base" RECONC_INPUT_HEAD="$base" RECONC_INPUT_RUN_TESTS=true
 expect "run-tests needs the judged commit" 1 "" "Check out head"

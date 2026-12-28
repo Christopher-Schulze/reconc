@@ -182,12 +182,47 @@ run_required() {
   done
 }
 
+# compare_failures asks for every failed command which of its failing tests
+# failed at the base as well. It explains the result and never changes it.
+compare_failures() {
+  local command code left item token end=$((SECONDS + FAILURE_MINUTES * 60))
+  failures="$work/failures.json"
+  printf '[]' > "$failures"
+  while IFS= read -r command; do
+    left=$((end - SECONDS))
+    code=0
+    : > "$work/error"
+    if [ "$left" -lt 1 ]; then
+      code=1
+      printf 'the time limit of %s minutes was used up before' "$FAILURE_MINUTES" > "$work/error"
+    else
+      printf '::group::Reconc compares the failing tests with the base: %s\n' "$(escape_data "$command")"
+      token="reconc-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+      printf '::stop-commands::%s\n' "$token"
+      "$reconc" failures . --base "$base" --command "$command" --budget "${left}s" --json > "$work/item" 2> "$work/error" || code=$?
+      printf '\n::%s::\n::endgroup::\n' "$token"
+    fi
+    if { [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; } && jq -e .tests "$work/item" > /dev/null 2>&1; then
+      item=$work/item
+    else
+      item=$work/unknown
+      jq -n --arg command "$command" --rawfile error "$work/error" \
+        '{command: $command, tests: [], gaps: [], error: ($error | .[0:500])}' > "$item"
+    fi
+    jq -c --slurpfile item "$item" '. + $item' "$failures" > "$work/next"
+    mv -f "$work/next" "$failures"
+  done < <(jq -r '.[] | select(contains("\n") | not)' "$work/failed")
+}
+
 [ -f .reconc/policy.lock.json ] \
   || fail "this checkout has no .reconc/policy.lock.json. Run \`reconc init .\` or \`reconc refresh .\` and commit the file."
 RUN_TESTS=$(flag run-tests "$RECONC_INPUT_RUN_TESTS")
 STRICT=$(flag strict "$RECONC_INPUT_STRICT")
 SUMMARY=$(flag summary "$RECONC_INPUT_SUMMARY")
 ATTEST=$(flag attest "$RECONC_INPUT_ATTEST")
+FAILURE_MINUTES=${RECONC_INPUT_FAILURE_MINUTES:-5}
+[[ $FAILURE_MINUTES =~ ^[0-9]{1,3}$ ]] || fail "input failure-minutes must be a number of minutes"
+FAILURE_MINUTES=$((10#$FAILURE_MINUTES))
 version=$(release_version)
 install_reconc "$version"
 choose_range
@@ -195,12 +230,16 @@ choose_range
 evidence=()
 report="$work/report.json"
 statement=""
+failures=""
 printf '[]' > "$work/tried"
 evaluate
 if [ "$RUN_TESTS" = true ]; then
   [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$head^{tree}")" ] \
     || fail "run-tests would test the checked-out commit, not head. Check out head, or leave out one of the two inputs."
   run_required
+  if [ "$FAILURE_MINUTES" -gt 0 ] && jq -e 'length > 0' "$work/failed" > /dev/null; then
+    compare_failures
+  fi
 fi
 
 # One rule, one state. Session evidence does not exist in CI, so a rule that
@@ -261,7 +300,33 @@ if [ "$SUMMARY" = true ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       "\nCI cannot see what an agent read, ran, or confirmed in its session."
       + (if $tests == "false" and any(.state == "unchecked" and .command != "") then " With `run-tests: true` the required commands run here." else "" end)
       else empty end),
-    "\nReconc \($version)"' "$work/rules" >> "$GITHUB_STEP_SUMMARY"
+    empty' "$work/rules" >> "$GITHUB_STEP_SUMMARY"
+  if [ -n "$failures" ]; then
+    jq -r '
+      def cell: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("[[:cntrl:]]+"; " ")
+        | gsub("\\|"; "&#124;") | gsub("`"; "&#96;") | gsub("\\["; "&#91;") | gsub("\\*"; "&#42;") | gsub("_"; "&#95;") | gsub("@"; "&#64;") | gsub("~"; "&#126;") | gsub("://"; "&#58;//") | gsub("\\\\"; "&#92;");
+      def code: if . == "" then "" else "<code>" + cell + "</code>" end;
+      def answer: if .match == "same" then "failed before too, same message"
+        elif .before == "passed" then "**new**, passed before"
+        elif .match == "different" then "failed before, with another message"
+        elif .before == "not_run" and (.reason // "" | startswith("new test")) then "**new** test, not present before"
+        else "cannot tell: " + (.reason // "not compared" | if . == "" then "not compared" else . end | cell) end;
+      def entry: if .entry == "entered" then "enters " + (.observation | cell)
+        elif .entry == "not_seen" then .observation | cell
+        else "entry unknown: " + (.observation | cell) end;
+      .[]
+      | "\nFailing tests of \(.command | code)\(if .error then "" else ", compared with \(.base[0:12] | code)" end)\n",
+        (if .error then "Could not compare: \(.error | cell)"
+         elif (.tests | length) == 0 then "Could not compare: \((.gaps[0] // "the command names no failing test") | cell)."
+         else "| Test | Before this change | Changed code | First line |\n|---|---|---|---|",
+           (.tests[:50][] | "| \(.id | code) | \(answer) | \(entry) | \(.line // "" | code) |"),
+           (if (.tests | length) > 50 then "\n\(.tests | length - 50) more tests are in the JSON answer." else empty end),
+           (.gaps[] | "\nCannot tell: \(cell)."),
+           (if (.unmeasured | length) > 0 then "\nNot measured: \(.unmeasured[:10] | map(code) | join(", "))\(if (.unmeasured | length) > 10 then " and \(.unmeasured | length - 10) more" else "" end)." else empty end)
+         end)' "$failures" >> "$GITHUB_STEP_SUMMARY"
+    printf '\nThe comparison explains the failure and does not change the result.\n' >> "$GITHUB_STEP_SUMMARY"
+  fi
+  printf '\nReconc %s\n' "$version" >> "$GITHUB_STEP_SUMMARY"
 fi
 
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -269,6 +334,7 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
     printf 'decision=%s\n' "$decision"
     printf 'violations=%s\n' "$(jq '[.[] | select(.state != "unchecked")] | length' "$work/rules")"
     printf 'report-path=%s\n' "$report"
+    printf 'failures-path=%s\n' "$failures"
     printf 'statement-path=%s\n' "$statement"
   } >> "$GITHUB_OUTPUT"
 fi

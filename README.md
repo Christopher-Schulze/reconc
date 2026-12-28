@@ -119,6 +119,7 @@ rules:
 | --- | --- |
 | Tests on the final code | [Binds each result to the content it ran on](docs/documentation.md#content-bound-command-evidence), also for [dependent packages](docs/documentation.md#tests-of-dependent-packages) of a workspace. |
 | Tests that notice a mistake | [Challenges a green run](docs/documentation.md#challenge-a-green-result): do the new tests fail on the old code, and is each changed line noticed? |
+| "That test was already broken" | [Runs the failing test on the old code](docs/documentation.md#compare-failing-tests) and says whether it failed the same way before, and whether it enters changed code. |
 | Protected files | [Blocks edits](docs/documentation.md#repository-policy) of the paths you name, for example generated files or secrets, before they happen where the agent allows it. |
 | Forgotten follow-ups | Requires that files change together, for example code and its documentation. |
 | Rules for your stack | Offers 18 [assurance packs](docs/documentation.md#policy-packs-and-native-assurance) for languages, frameworks, and package managers. None is switched on silently. |
@@ -136,6 +137,7 @@ rules:
 | `reconc next` | See what is missing, with the exact command. |
 | `reconc done` | Ask if the work may be called finished. |
 | `reconc exec` | Run a command and record its real result. |
+| `reconc failures` | See which failing tests failed before your change. |
 | `reconc scan` | Count how often an agent finished without a test. |
 | `reconc doctor` | Inspect the installation and how to repair it. |
 
@@ -164,7 +166,15 @@ jobs:
 The [GitHub Action](docs/documentation.md#github-action) writes the decision and
 each missing proof into the job summary. A broken rule fails the job. Without
 `run-tests` a test rule is reported as "not checked here" and does not fail it,
-because CI cannot see the agent session. Pin the action to a release tag or
+because CI cannot see the agent session. If tests fail, a table shows which of them
+failed before the change:
+
+| Test | Before this change | Changed code |
+| --- | --- | --- |
+| `TestFeed` | failed before too, same message | no entry seen in 1 changed functions |
+| `TestDiscount` | **new**, passed before | enters Discounted discount.go:4 |
+
+Pin the action to a release tag or
 commit if you need fixed behavior.
 
 ### Look back at past sessions

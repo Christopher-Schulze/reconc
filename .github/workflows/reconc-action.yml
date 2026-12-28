@@ -7,6 +7,8 @@ on:
       - action.yml
       - scripts/action/**
       - internal/cireport/**
+      - internal/challengerun/**
+      - internal/testresult/**
       - internal/cli/ci_*.go
       - scripts/tests/github-action.sh
       - .github/workflows/reconc-action.yml
@@ -15,6 +17,8 @@ on:
       - action.yml
       - scripts/action/**
       - internal/cireport/**
+      - internal/challengerun/**
+      - internal/testresult/**
       - internal/cli/ci_*.go
       - scripts/tests/github-action.sh
       - .github/workflows/reconc-action.yml

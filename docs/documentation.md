@@ -3652,7 +3652,8 @@ The table shows the first line in which two diagnostics differ.
 
 `--json` returns format version 1 with the revision, command, run count,
 per-test observations, gaps and unmeasured changes. The live comparison
-can include diagnostic text. `--format markdown` limits the table to one
+can include diagnostic text; `previous_line` and `line` hold the decisive line
+of each message, shortened for display. `--format markdown` limits the table to one
 line per diagnostic. Exit 0 requires a complete run with no failures or
 matching failures and no entry seen for every one. Other answers exit 2.
 Input and runtime errors without an answer exit 1.
@@ -3945,11 +3946,12 @@ The compiled policy `.reconc/policy.lock.json` has to be in the commit.
 | `version` | release of the used tag, else the latest | Reconc release |
 | `base`, `head` | from the event | compared commits |
 | `run-tests` | `false` | run each required command once and use its result; the judged commit must be checked out |
+| `failure-minutes` | `5` | time for comparing failing tests with the base, for all commands together; `0` turns it off |
 | `strict` | `false` | fail also on warnings and unchecked rules |
 | `summary` | `true` | write the job summary |
 | `attest` | `false` | write an in-toto statement; combine it with `run-tests` |
 
-Outputs: `decision`, `violations`, `report-path`, `statement-path`.
+Outputs: `decision`, `violations`, `report-path`, `failures-path`, `statement-path`.
 
 - **What CI can know.** An agent session leaves nothing in CI. A rule that needs a
   read, a command, or a claim from the session is reported as "not checked here",
@@ -3957,6 +3959,14 @@ Outputs: `decision`, `violations`, `report-path`, `statement-path`.
   required commands run in the job, and their result decides. A failed command is
   not run again. If a rule names several spellings of one test, the next one runs
   only if the one before could not start.
+- **Old and new failures.** With `run-tests: true` each failed required command
+  goes through [`reconc failures`](#compare-failing-tests) against the base. The
+  job summary then has a row for each failing test: whether it failed before in
+  the same way, whether it enters changed code, and the first line of the
+  failure without control characters or active Markdown. `failures-path` names
+  a JSON list with one answer per command. Where no comparison is possible, the
+  summary gives the reason. The result of the job stays the same: an old failure
+  still fails it. Without a failure nothing more runs.
 - **Decision.** `block` fails the job. `warn` and `unchecked` fail it only with
   `strict: true`.
 - **Commits.** The action works with the default shallow checkout and fetches one

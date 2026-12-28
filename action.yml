@@ -24,6 +24,9 @@ inputs:
   summary:
     description: Write the job summary.
     default: "true"
+  failure-minutes:
+    description: With run-tests, how many minutes the comparison of failing tests with the base may take in all. 0 turns it off.
+    default: "5"
   attest:
     description: Write an in-toto statement for a following attestation step.
     default: "false"
@@ -38,6 +41,9 @@ outputs:
   report-path:
     description: Path of the JSON report.
     value: ${{ steps.reconc.outputs.report-path }}
+  failures-path:
+    description: Path of the JSON comparison of failing tests with the base, empty if no required command failed.
+    value: ${{ steps.reconc.outputs.failures-path }}
   statement-path:
     description: Path of the in-toto statement, empty without attest.
     value: ${{ steps.reconc.outputs.statement-path }}
@@ -57,6 +63,7 @@ runs:
         RECONC_INPUT_STRICT: ${{ inputs.strict }}
         RECONC_INPUT_SUMMARY: ${{ inputs.summary }}
         RECONC_INPUT_ATTEST: ${{ inputs.attest }}
+        RECONC_INPUT_FAILURE_MINUTES: ${{ inputs.failure-minutes }}
         RECONC_EVENT_BEFORE: ${{ github.event.before }}
         RECONC_EVENT_PR_BASE: ${{ github.event.pull_request.base.sha }}
         RECONC_EVENT_PR_HEAD: ${{ github.event.pull_request.head.sha }}

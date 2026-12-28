@@ -33,8 +33,12 @@ type FailureRow struct {
 	Reason          string           `json:"reason,omitempty"`
 	PreviousMessage string           `json:"previous_message,omitempty"`
 	Message         string           `json:"message,omitempty"`
-	Entry           string           `json:"entry"`
-	Observation     string           `json:"observation"`
+	// PreviousLine and Line are the decisive line of each message, shortened
+	// and without control characters.
+	PreviousLine string `json:"previous_line,omitempty"`
+	Line         string `json:"line,omitempty"`
+	Entry        string `json:"entry"`
+	Observation  string `json:"observation"`
 }
 
 type FailureReport struct {
@@ -143,6 +147,12 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 		return report, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, c.private.close()) }()
+	defer func() {
+		for i := range answer.Tests {
+			row := &answer.Tests[i]
+			row.PreviousLine, row.Line = testresult.Headlines(row.PreviousMessage, row.Message)
+		}
+	}()
 	initial, err := agentsession.CaptureWorkContent(c.checkout)
 	if err != nil {
 		return report, err
@@ -253,7 +263,7 @@ func (c *comparison) discover(ctx context.Context) (testresult.Report, error) {
 		return full.report, err
 	}
 	report := full.report
-	if len(report.Gaps) > 0 && !c.python() && ctx.Err() == nil && !slices.ContainsFunc(report.Gaps, func(gap string) bool {
+	if len(report.Gaps) > 0 && !slices.Contains(report.Gaps, testresult.NoTests) && !c.python() && ctx.Err() == nil && !slices.ContainsFunc(report.Gaps, func(gap string) bool {
 		return strings.Contains(gap, "build failed") || strings.Contains(gap, "timed out")
 	}) {
 		// Text can be ambiguous where events are not.
