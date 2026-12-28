@@ -51,12 +51,13 @@ func TestNewNamesDoNotHideWhatATestShows(t *testing.T) {
 			challenge.Green, challenge.Green, map[string]challenge.Shows{"TestCalls": challenge.ShowsOld}},
 		{"one real assertion", base, files{"a.go": goSubtract + twice, "b_test.go": calls, "c_test.go": asserts, "d_test.go": guards}, challenge.Supported, challenge.BehaviorConfirmed,
 			challenge.Green, challenge.Red, map[string]challenge.Shows{"TestCalls": challenge.ShowsOld, "TestAsserts": challenge.ShowsNew, "TestGuards": challenge.ShowsOld}},
-		// The empty String method changes what the old function prints.
+		// The empty String method changes what the old function prints. The added
+		// functions switched off one by one still show what the new test needs.
 		{"an empty body breaks old behavior", files{"go.mod": goModule, "p.go": breaks, "p_test.go": goTest("Show", "\tif Show(3) == \"\" {\n\t\tt.Fatal()\n\t}")},
 			files{"p.go": breaks + "\nfunc (p Price) String() string { return \"3 EUR\" }\n\nfunc Free() bool { return true }\n",
 				"q_test.go": goTest("New", "\tif Show(3) != \"3 EUR\" || !Free() {\n\t\tt.Fatal()\n\t}")},
-			challenge.Inconclusive, challenge.BehaviorOldTestsFail, challenge.Red, challenge.NotRun, map[string]challenge.Shows{}},
-		{"no old test", files{"go.mod": goModule, "a.go": goSubtract}, files{"a.go": goSubtract + twice, "b_test.go": asserts}, challenge.Inconclusive, challenge.BehaviorUnconfirmed,
+			challenge.Supported, challenge.BehaviorOldTestsFail, challenge.Red, challenge.NotRun, map[string]challenge.Shows{}},
+		{"no old test", files{"go.mod": goModule, "a.go": goSubtract}, files{"a.go": goSubtract + twice, "b_test.go": asserts}, challenge.Supported, challenge.BehaviorUnconfirmed,
 			challenge.NoTests, challenge.NotRun, map[string]challenge.Shows{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -246,7 +247,8 @@ func TestAnOldBodyThatDoesNotBuildIsEmptied(t *testing.T) {
 	})
 	project.prove()
 	report := project.challenge(Options{})
-	project.expect(report, challenge.Supported, "")
+	// No test notices the changed sum in a.go.
+	project.expect(report, challenge.PartlyUnnoticed, "")
 	behavior := report.OldBehavior
 	if behavior == nil || behavior.State != challenge.BehaviorConfirmed || !slices.Equal(functions(behavior.Emptied), []string{"Double", "Size"}) || !slices.Equal(functions(behavior.Restored), []string{"Total"}) {
 		t.Fatalf("behavior %+v", behavior)
@@ -573,9 +575,11 @@ func TestTypeScriptNamesDoNotHideWhatATestShows(t *testing.T) {
 		state      challenge.BehaviorState
 	}{
 		{"asserts nothing", "total.twice(2)", true, challenge.Unnoticed, challenge.BehaviorConfirmed},
-		{"one real assertion", "expect(total.twice(2)).toBe(4)", true, challenge.Supported, challenge.BehaviorConfirmed},
+		// The changed default value stays silent beside the noticed function.
+		{"one real assertion", "expect(total.twice(2)).toBe(4)", true, challenge.PartlyUnnoticed, challenge.BehaviorConfirmed},
 		{"only a default value is noticed", "total.twice(2); expect(total.scale(3)).toBe(6)", true, challenge.PartlyUnnoticed, challenge.BehaviorConfirmed},
-		{"no parser", "total.twice(2)", false, challenge.Supported, challenge.BehaviorUnsupported},
+		{"both are asserted", "expect(total.twice(2)).toBe(4); expect(total.scale(3)).toBe(6)", true, challenge.Supported, challenge.BehaviorConfirmed},
+		{"no parser", "total.twice(2)", false, challenge.PartlyUnnoticed, challenge.BehaviorUnsupported},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			project := newProject(t, "bun test", base)

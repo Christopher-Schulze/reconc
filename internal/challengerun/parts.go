@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,7 +33,67 @@ type hunk struct {
 	oldStart, oldSize, newStart, newSize int
 }
 
-// split divides the change into whole files and hunks, the largest first.
+// partRank puts changes of existing lines before additions to a file, and those
+// before whole files: a silent change of old behavior matters most.
+func partRank(part challenge.Part) int {
+	switch {
+	case part.Kind == challenge.PartFile:
+		return 2
+	case part.OldEnd < part.OldStart:
+		return 1
+	}
+	return 0
+}
+
+var functionHeads = map[string]*regexp.Regexp{
+	".go":  regexp.MustCompile(`^func (?:\([^)]*?\*?([\w]+)(?:\[[^\]]*\])?\) )?(\w+)`),
+	".py":  regexp.MustCompile(`^\s*(?:async )?def ()(\w+)`),
+	".rs":  regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))? )?(?:(?:const|async|unsafe) )*fn ()(\w+)`),
+	".js":  regexp.MustCompile(`^\s*(?:export )?(?:default )?(?:(?:async )?function\*? ?()(\w+)|(?:(?:public|private|protected|static|async|override|get|set) )*()(\w+)\([^;]*\{\s*$|(?:const|let|var) ()(\w+)\b.*=>)`),
+	".rb":  regexp.MustCompile(`^\s*def ()([\w.?!]+)`),
+	".php": regexp.MustCompile(`^\s*(?:(?:public|private|protected|static|final|abstract) )*function ()(\w+)`),
+}
+
+// enclosingFunction looks upwards for the head of a function that is indented
+// less than the line, or is the line itself.
+func enclosingFunction(name string, lines [][]byte, index int) string {
+	extension := path.Ext(name)
+	if language(name) == "script" {
+		extension = ".js"
+	}
+	head := functionHeads[extension]
+	if head == nil || index < 0 || index >= len(lines) {
+		return ""
+	}
+	indent := func(line []byte) int { return len(line) - len(bytes.TrimLeft(line, " \t")) }
+	limit := indent(lines[index]) + 1
+	for ; index >= 0; index-- {
+		line := bytes.TrimRight(lines[index], "\r\n")
+		if len(bytes.TrimSpace(line)) == 0 || indent(line) >= limit {
+			continue
+		}
+		limit = indent(line)
+		match := head.FindSubmatch(line)
+		if match == nil {
+			if limit == 0 && len(line) > 0 && line[0] != '}' && line[0] != ')' {
+				return ""
+			}
+			continue
+		}
+		var words []string
+		for _, word := range match[1:] {
+			if len(word) > 0 {
+				words = append(words, string(word))
+			}
+		}
+		if word := words[len(words)-1]; word != "if" && word != "for" && word != "while" && word != "switch" && word != "catch" {
+			return strings.Join(words, ".")
+		}
+	}
+	return ""
+}
+
+// split divides the change into whole files and hunks.
 func (versions *versions) split(ctx context.Context) (changeLines, error) {
 	var lines changeLines
 	hunks, err := versions.hunks(ctx)
@@ -74,7 +135,7 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 		}
 		oldLines, newLines := splitLines(oldBody), splitLines(newBody)
 		tests := rustTestModules(name, newLines)
-		for _, one := range found {
+		for _, one := range separateAdditions(found, oldLines, newLines) {
 			if slices.ContainsFunc(tests, func(module lineRange) bool { return one.newStart >= module.from && one.newStart <= module.to }) {
 				continue
 			}
@@ -108,10 +169,18 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			part.End = part.Start + one.newSize - 1
 			part.OldStart = lineIndex(one.oldStart, one.oldSize) + 1
 			part.OldEnd = part.OldStart + one.oldSize - 1
+			if part.End >= part.Start {
+				part.Function = enclosingFunction(name, newLines, part.Start-1)
+			} else {
+				part.Function = enclosingFunction(name, oldLines, part.OldStart-1)
+			}
 			lines.parts = append(lines.parts, part)
 		}
 	}
 	slices.SortStableFunc(lines.parts, func(a, b challenge.Part) int {
+		if order := partRank(a) - partRank(b); order != 0 {
+			return order
+		}
 		if a.Lines != b.Lines {
 			return b.Lines - a.Lines
 		}
@@ -124,6 +193,56 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 		lines.parts = lines.parts[:challenge.MaxParts]
 	}
 	return lines, nil
+}
+
+// likeness counts the bytes that two lines share at both ends.
+func likeness(a, b []byte) int {
+	short, count := min(len(a), len(b)), 0
+	for count < short && a[count] == b[count] {
+		count++
+	}
+	for tail := 1; tail <= short-count && a[len(a)-tail] == b[len(b)-tail]; tail++ {
+		count++
+	}
+	return count
+}
+
+// separateAdditions splits a changed line from new code right beside it. Git
+// joins them, and the noticed new code would then hide the silent change.
+func separateAdditions(found []hunk, before, lines [][]byte) []hunk {
+	blank := func(index int) bool { return len(bytes.TrimSpace(lines[index])) == 0 }
+	var result []hunk
+	for _, one := range found {
+		first, last := one.newStart-1, one.newStart-1+one.newSize
+		if one.oldSize == 0 || one.newSize <= one.oldSize {
+			result = append(result, one)
+			continue
+		}
+		cut := -1
+		for index := first + one.oldSize; index < last; index++ {
+			if blank(index) {
+				cut = index
+				break
+			}
+		}
+		// The changed line looks like its old one, at the start or at the end.
+		atStart := likeness(before[one.oldStart-1], lines[first]) >= likeness(before[one.oldStart+one.oldSize-2], lines[last-1])
+		if cut >= 0 && atStart {
+			changed := hunk{oldStart: one.oldStart, oldSize: one.oldSize, newStart: one.newStart, newSize: cut - first}
+			// The old lines end where the new code was added.
+			added := hunk{oldStart: one.oldStart + one.oldSize - 1, newStart: cut + 1, newSize: last - cut}
+			result = append(result, changed, added)
+			continue
+		}
+		if cut = last - one.oldSize - 1; cut >= first && blank(cut) {
+			added := hunk{oldStart: one.oldStart - 1, newStart: one.newStart, newSize: cut + 1 - first}
+			changed := hunk{oldStart: one.oldStart, oldSize: one.oldSize, newStart: cut + 2, newSize: one.oldSize}
+			result = append(result, added, changed)
+			continue
+		}
+		result = append(result, one)
+	}
+	return result
 }
 
 // lineIndex turns a start of a hunk header into the index of its first line.

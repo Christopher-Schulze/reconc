@@ -33,7 +33,11 @@ type goFunction struct {
 }
 
 func parseGo(name string, source []byte) (*goFile, error) {
-	file := &goFile{path: name, source: source, set: token.NewFileSet(), names: map[string]bool{}}
+	return parseGoIn(token.NewFileSet(), name, source)
+}
+
+func parseGoIn(set *token.FileSet, name string, source []byte) (*goFile, error) {
+	file := &goFile{path: name, source: source, set: set, names: map[string]bool{}}
 	tree, err := parser.ParseFile(file.set, name, source, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err

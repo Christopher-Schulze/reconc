@@ -32,8 +32,10 @@ func TestOldBehaviorDecidesOnlyWhenItIsConfirmed(t *testing.T) {
 		state   BehaviorState
 		calls   []string
 	}{
-		{name: "the tests show the new behavior", old: NoBuild, outside: outside("a"), runs: map[string][]Outcome{"behavior/old": green, "behavior/new": red},
-			result: Supported, state: BehaviorConfirmed, calls: []string{"new/new", "old/new", "behavior/old", "behavior/new", "behavior/new", "new/new"}},
+		{name: "the tests show the new behavior", old: NoBuild, outside: outside("a"), runs: map[string][]Outcome{"behavior/old": green, "behavior/new": red, "without 1": red},
+			result: Supported, state: BehaviorConfirmed, calls: []string{"new/new", "old/new", "behavior/old", "behavior/new", "behavior/new", "without 1", "without 1", "new/new"}},
+		{name: "a part of the new behavior is not noticed", old: NoBuild, outside: outside("a"), runs: map[string][]Outcome{"behavior/old": green, "behavior/new": red, "without 1": green, "unreadable part": red},
+			result: PartlyUnnoticed, state: BehaviorConfirmed},
 		{name: "the old code only lacked the names", old: NoBuild, outside: none, runs: map[string][]Outcome{"behavior/old": green, "behavior/new": green},
 			result: Unnoticed, state: BehaviorConfirmed, calls: []string{"new/new", "old/new", "behavior/old", "behavior/new"}},
 		{name: "the same without a build check", old: Red, outside: none, runs: map[string][]Outcome{"behavior/old": green, "behavior/new": green}, result: Unnoticed, state: BehaviorConfirmed},
@@ -47,7 +49,7 @@ func TestOldBehaviorDecidesOnlyWhenItIsConfirmed(t *testing.T) {
 			result: Unnoticed, state: BehaviorConfirmed},
 		{name: "old tests break, so the lines answer", old: NoBuild, outside: none, runs: map[string][]Outcome{"behavior/old": red, "without 1": green, "unreadable part": red}, result: Unnoticed, state: BehaviorOldTestsFail},
 		{name: "old tests break, so a red stays", old: Red, outside: none, runs: map[string][]Outcome{"behavior/old": red}, result: Supported, state: BehaviorOldTestsFail},
-		{name: "unchanged tests confirm", old: NoBuild, outside: none, noBuild: map[string]bool{"behavior/old": true}, runs: map[string][]Outcome{"behavior/old": red, "behavior/absent": green, "behavior/new": red},
+		{name: "unchanged tests confirm", old: NoBuild, outside: none, noBuild: map[string]bool{"behavior/old": true}, runs: map[string][]Outcome{"behavior/old": red, "behavior/absent": green, "behavior/new": red, "without 1": red},
 			result: Supported, state: BehaviorConfirmed},
 		{name: "no old test runs", old: NoBuild, outside: none, runs: map[string][]Outcome{"behavior/old": {NoTests}, "without 1": red}, result: Supported, state: BehaviorUnconfirmed},
 		{name: "a new test is unstable", old: NoBuild, outside: none, runs: map[string][]Outcome{"behavior/old": green, "behavior/new": {Red, Green}, "without 1": red}, result: Supported, state: BehaviorNotSettled},
@@ -72,7 +74,7 @@ func TestOldBehaviorDecidesOnlyWhenItIsConfirmed(t *testing.T) {
 			if test.calls != nil && !slices.Equal(workspace.calls, test.calls) {
 				t.Fatalf("runs %v, want %v", workspace.calls, test.calls)
 			}
-			if (got.Detail != nil) != (test.old == NoBuild && test.state != BehaviorConfirmed) {
+			if (got.Detail != nil) != (test.old == NoBuild && test.state != BehaviorConfirmed || test.state == BehaviorConfirmed && got.OldBehavior.NewTests.Outcome == Red || test.state == BehaviorOldTestsFail) {
 				t.Errorf("detail = %+v", got.Detail)
 			}
 		})

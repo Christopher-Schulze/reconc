@@ -45,6 +45,9 @@ type Workspace interface {
 	Builds(ctx context.Context, arrangement Arrangement) (built, known bool, err error)
 	// Detail splits the code change into parts, the largest first.
 	Detail(ctx context.Context) (*Detail, error)
+	// Switches appends the settled parts of added code that cannot be taken
+	// back alone: functions, and with statements also every statement.
+	Switches(ctx context.Context, detail *Detail, statements bool) error
 	// OldBehavior prepares the side Behavior. It returns nil if that side would
 	// say nothing new. noBuild is true when the old code does not build with the
 	// new tests; otherwise only names that no build check looks for can be missing.
@@ -53,7 +56,8 @@ type Workspace interface {
 
 // Examine runs the procedure: each combination only if an earlier answer needs
 // it, and every red that decides something twice. The change is split into
-// parts if its halves cannot be separated, or if detail is wanted.
+// parts if its halves cannot be separated, if the tests notice it as a whole,
+// or if detail is wanted.
 func Examine(ctx context.Context, change Change, workspace Workspace, detail bool) (Statement, error) {
 	statement := Statement{Canary: CanaryNotRun, Cells: Cells{
 		OldOld: Cell{Outcome: NotRun}, OldNew: Cell{Outcome: NotRun}, NewOld: Cell{Outcome: NotRun}, NewNew: Cell{Outcome: NotRun},
@@ -142,15 +146,34 @@ func (e *examination) run(change Change, detail bool) error {
 		}
 	}
 	split := change.Mixed || buildOnly || whole == NoBuild && !e.statement.OldBehavior.decides()
-	if !detail && !split || e.ctx.Err() != nil {
+	// Tests that notice the change as a whole can still miss a part of it. The
+	// parts are checked whether or not anybody asks for them, so the depth of the
+	// question never changes the answer.
+	noticed := whole == Red
+	if behavior := e.statement.OldBehavior; behavior.decides() {
+		noticed = behavior.NewTests.Outcome == Red
+	}
+	noticed = noticed && !change.NoCodeLines
+	if !detail && !split && !noticed || e.ctx.Err() != nil {
 		return nil
 	}
 	parts, err := e.workspace.Detail(e.ctx)
 	if err != nil {
 		return err
 	}
+	if len(parts.Parts) == 0 && !split && !detail {
+		return nil
+	}
 	e.statement.Detail = parts
-	err = e.examineParts(parts)
+	if len(parts.Parts) == 1 && parts.Parts[0].Lines == parts.CodeLines && whole == Red && noticed && !split && cells.MixedBuild == nil {
+		// The only part is the whole change, and that run is done.
+		parts.Parts[0].State, parts.CheckedLines = Noticed, parts.CodeLines
+		return nil
+	}
+	err = e.examineParts(parts, noticed && !split, detail)
+	if err == nil {
+		err = e.examineSwitches(parts, detail)
+	}
 	parts.CheckedLines = parts.lines(Noticed, PartUnnoticed, PartNotLoaded)
 	return err
 }

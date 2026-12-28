@@ -82,9 +82,10 @@ func Size() int { return  1 }
 				"cart.go:5-4 hunk 3 not_checkable",
 				"cart.go:6-13 hunk 8 noticed",
 				"gone.go:1-0 file 2 unnoticed",
-				"new.go:1-4 file 2 not_checkable",
+				"new.go:1-4 file 1 not_checkable",
+				"new.go:4-4 statement 1 noticed",
 			},
-			code: 16, checked: 10,
+			code: 16, checked: 11,
 		},
 		{
 			name: "python", command: "python3 -m unittest",
@@ -285,4 +286,21 @@ func TestShortBudgetKeepsFinishedParts(t *testing.T) {
 	}
 	project.expect(report, challenge.Unnoticed, "")
 	project.expectNoCopy()
+}
+
+func TestAdditionsAreSeparatedFromChanges(t *testing.T) {
+	lines := splitLines([]byte("alpha 2\n\nnew1\nnew2\n\nbeta 2\n"))
+	for _, tc := range []struct {
+		one  hunk
+		want []hunk
+	}{
+		{hunk{1, 1, 1, 4}, []hunk{{1, 1, 1, 1}, {1, 0, 2, 3}}},
+		{hunk{5, 1, 3, 4}, []hunk{{4, 0, 3, 3}, {5, 1, 6, 1}}},
+		{hunk{1, 1, 3, 2}, []hunk{{1, 1, 3, 2}}},
+		{hunk{1, 0, 1, 4}, []hunk{{1, 0, 1, 4}}},
+	} {
+		if got := separateAdditions([]hunk{tc.one}, splitLines([]byte("alpha 1\n\n\n\nbeta 1\n")), lines); !slices.Equal(got, tc.want) {
+			t.Errorf("%v: %v, want %v", tc.one, got, tc.want)
+		}
+	}
 }

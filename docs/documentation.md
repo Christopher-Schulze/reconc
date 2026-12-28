@@ -3802,24 +3802,51 @@ and what the change removed is back for the old bodies and the old tests.
   and restored TypeScript files are not type-checked. Other languages, Rust included,
   are answered per line.
 
-**Per line.** If the old code does not build with the new tests and its old behavior
-gives no answer, the answer comes from parts of the change, as it does with
-`--detail`. Starting from the new code with the new tests, each added or removed file and
-each run of changed lines is taken back alone, the largest first:
+**Per line.** Tests that notice a change as a whole can still miss a part of it, for
+example a changed limit beside a new, tested function. So every noticed change is also
+checked in parts, whether or not somebody asks. Starting from the new code with the new
+tests, each run of changed lines and each added or removed file is taken back alone:
+changes of existing lines first, then additions to a file, then whole files, each group
+by size. If the change is a single part, the run of the whole old code has answered it.
+If the old code does not build with the new tests and its old behavior gives no answer,
+the answer comes from the parts alone.
+
+| Limit | Meaning |
+| --- | --- |
+| 6 parts | that are run to confirm a noticed change; 12 with those that do not build |
+| 20 functions | added Go functions that are switched off |
+
+The limits count parts and not seconds, so a busy machine gives the same answer. What
+lies behind them decides nothing and is named as not checked. `--detail` shows it as
+well, and `--detail` and `--refresh` never change the result for the same content, base
+and tests. A removed file of a dropped dependency decides nothing either, because nothing
+uses it any more.
+
+**Added Go code.** Added functions and files often do not build without each other. In Go
+Reconc builds the change once with switches. A switched-off function returns zero values
+at once; with `--detail` every added statement has a switch too. A switched-off statement
+is not executed at all, so a call in it has no effect; its variables keep their zero value. The
+test binaries of the command are kept from one run with every switch on, and then run
+again with one switch off. A place that no test enters is unnoticed without a further run.
+A statement that cannot stand behind a switch stays with its function. Statements
+decide nothing: tests need not cover each branch of new code. Function heads, types and constants
+have no switch.
 
 | State | Meaning |
 | --- | --- |
 | `noticed` | without the part the tests fail, twice |
 | `unnoticed` | without the part the tests pass |
 | `not_loaded` | as `unnoticed`, and the command never loads the file |
-| `not_checkable` | the code does not build without the part |
+| `not_checkable` | the code does not build without the part, and no switch covers it |
 | `unstable` | a repeated run gave another outcome |
-| `not_tried` | the budget ended first |
+| `not_tried` | the budget ended first, a run did not end in time, or the part lies behind the limit |
 
 From these parts the change is `supported` if every checked part is noticed, `partly_unnoticed` if
-only some are, and `unnoticed` if none is. The answer always says how many of the
-changed code lines were checked, and a `supported` with less than half of them
-says so first. `unnoticed` and `not_loaded` then speak only of what could be
+only some are, and `unnoticed` if none is. Unstable parts and parts that ran into
+the time limit count neither way. The answer always says how many of the
+changed code lines were checked, and names the function and the place of up to three
+unnoticed parts at the gate. If only parts could answer, a `supported` with less than half of the
+lines says so first. `unnoticed` and `not_loaded` then speak only of what could be
 checked. When neither the whole previous code nor its restored behavior
 runs and some lines cannot be checked, silence on the rest gives
 `inconclusive` with `change_not_separable`. Only a separate run measures

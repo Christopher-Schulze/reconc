@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -140,7 +141,7 @@ func renderChallenge(stdout io.Writer, report challengerun.Report) {
 	fmt.Fprintf(stdout, "%s   %s\n", name, challengeHeadline(report))
 	notes := challengeNotes(report)
 	switch behavior := confirmedOldBehavior(report); {
-	case report.Detail != nil:
+	case report.Detail != nil && (report.Detailed || !partsConfirm(report)):
 		renderChallengeParts(stdout, report.Detail, maxChallengeLines-1-len(notes))
 	case behavior != nil:
 		renderOldBehavior(stdout, behavior)
@@ -150,6 +151,13 @@ func renderChallenge(stdout io.Writer, report challengerun.Report) {
 	for _, note := range notes {
 		fmt.Fprintln(stdout, note)
 	}
+}
+
+// partsConfirm reports a change whose checked parts all are noticed. The
+// combinations say more about it than an empty list of places.
+func partsConfirm(report challengerun.Report) bool {
+	return report.Result != challenge.PartlyUnnoticed && report.Result != challenge.Unnoticed && report.Result != challenge.NotLoaded &&
+		!slices.Contains(report.Also, challenge.PartlyUnnoticed) && (report.Cells.OldNew.Outcome == challenge.Red || confirmedOldBehavior(report) != nil)
 }
 
 func challengeHeadline(report challengerun.Report) string {
@@ -179,7 +187,7 @@ func challengeHeadline(report challengerun.Report) string {
 	}
 	if detail := report.Detail; detail != nil {
 		size := fmt.Sprintf("checked %d of %d changed code lines", detail.CheckedLines, detail.CodeLines)
-		if report.Result == challenge.Supported && 2*detail.CheckedLines < detail.CodeLines {
+		if report.Result == challenge.Supported && whole != challenge.Red && confirmedOldBehavior(report) == nil && 2*detail.CheckedLines < detail.CodeLines {
 			return "the tests notice the checked lines, but less than half is checked (" + size + ")"
 		}
 		return statement + " (" + size + ")"
@@ -263,9 +271,17 @@ func renderChallengeCells(stdout io.Writer, report challengerun.Report) {
 func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) {
 	var unnoticed []string
 	other := map[challenge.PartState]int{}
-	listed := 0
+	listed, behind := 0, 0
 	for _, part := range detail.Parts {
 		listed += part.Lines
+		beyond := ""
+		if part.Beyond {
+			if part.State == challenge.NotTried {
+				behind += part.Lines
+				continue
+			}
+			beyond = "behind the limit: "
+		}
 		text := "no test fails without them"
 		if part.Lines == 1 {
 			text = "no test fails without it"
@@ -278,7 +294,7 @@ func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) 
 			other[part.State] += part.Lines
 			continue
 		}
-		unnoticed = append(unnoticed, fmt.Sprintf("  %-40s %-9s %s", part.Location(), countOf(part.Lines, "line"), text))
+		unnoticed = append(unnoticed, fmt.Sprintf("  %-40s %-9s %s", part.Place(), countOf(part.Lines, "line"), beyond+text))
 	}
 	other[challenge.NotTried] += detail.CodeLines - listed
 	var rest []string
@@ -293,6 +309,9 @@ func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) 
 		if lines := other[state.state]; lines > 0 {
 			rest = append(rest, fmt.Sprintf("Not checked: %s, %s.", countOf(lines, "line"), state.text))
 		}
+	}
+	if behind > 0 {
+		rest = append(rest, fmt.Sprintf("Not checked: %s behind the limit of single parts; --detail shows them.", countOf(behind, "line")))
 	}
 	room -= len(rest)
 	if len(unnoticed) > room {

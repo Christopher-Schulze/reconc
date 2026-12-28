@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:58ee09136ee3cd73a27f1f11131e65147a20ee7345253e42483dbec7ee3959d6",
+  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:f02a49133c792c5f47ea6de9463bd0417f384cff8c65649143be92a083a71a9d",
   "title": "Reconc challenge receipt v1",
   "type": "object",
   "additionalProperties": false,
@@ -133,13 +133,15 @@
       "required": ["path", "kind", "start", "end", "old_start", "old_end", "lines", "state"],
       "properties": {
         "path": { "type": "string", "minLength": 1 },
-        "kind": { "enum": ["file", "hunk"] },
+        "kind": { "enum": ["file", "hunk", "function", "statement"] },
         "start": { "type": "integer", "minimum": 0 },
         "end": { "type": "integer", "minimum": 0 },
         "old_start": { "type": "integer", "minimum": 0 },
         "old_end": { "type": "integer", "minimum": 0 },
         "lines": { "type": "integer", "minimum": 0 },
-        "state": { "enum": ["noticed", "unnoticed", "not_loaded", "not_checkable", "unstable", "not_tried"] }
+        "state": { "enum": ["noticed", "unnoticed", "not_loaded", "not_checkable", "unstable", "not_tried"] },
+        "function": { "type": "string", "minLength": 1 },
+        "beyond": { "type": "boolean" }
       }
     }
   }

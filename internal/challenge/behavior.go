@@ -163,7 +163,7 @@ func (e *examination) oldBehavior(noBuild bool) error {
 	}
 	behavior.State = BehaviorConfirmed
 	if outside := behavior.Outside; outside != nil && behavior.NewTests.Outcome == Green {
-		if err := e.examineParts(outside); err != nil {
+		if err := e.examineParts(outside, false, true); err != nil {
 			return err
 		}
 		outside.CheckedLines = outside.lines(Noticed, PartUnnoticed, PartNotLoaded)

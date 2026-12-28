@@ -14,9 +14,11 @@ type scripted struct {
 	noBuild map[string]bool
 	unknown bool
 	parts   []string
-	calls   []string
-	cancel  context.CancelFunc
-	stopAt  string
+	// switches are appended for parts that do not build alone.
+	switches []Part
+	calls    []string
+	cancel   context.CancelFunc
+	stopAt   string
 	// behavior is what OldBehavior returns.
 	behavior *OldBehavior
 }
@@ -59,6 +61,15 @@ func (s *scripted) Test(_ context.Context, arrangement Arrangement) (Run, error)
 
 func (s *scripted) Builds(_ context.Context, arrangement Arrangement) (bool, bool, error) {
 	return !s.noBuild[name(arrangement)], !s.unknown, nil
+}
+
+func (s *scripted) Switches(_ context.Context, detail *Detail, statements bool) error {
+	for _, one := range s.switches {
+		if one.Kind == PartFunction || statements {
+			detail.Parts = append(detail.Parts, one)
+		}
+	}
+	return nil
 }
 
 // Detail gives one part of ten lines per entry of parts.
@@ -203,8 +214,11 @@ func TestExamineParts(t *testing.T) {
 			noBuild: map[string]bool{"old/new": true}, parts: []string{"a", "a"}, result: NotLoaded, states: []PartState{PartNotLoaded, PartNotLoaded}, checked: 20},
 		{name: "nothing builds", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red},
 			noBuild: map[string]bool{"old/new": true, "without 1": true}, parts: []string{"a"}, result: Inconclusive, reason: ChangeNotSeparable, states: []PartState{NotCheckable}},
-		{name: "only the whole is noticed", change: plain, detail: true, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": green, "unreadable a": red},
-			parts: []string{"a"}, result: PartlyUnnoticed, states: []PartState{PartUnnoticed}, checked: 10},
+		{name: "only the whole is noticed", change: plain, detail: true, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": green, "without 2": green, "unreadable a": red},
+			parts: []string{"a", "a"}, result: PartlyUnnoticed, states: []PartState{PartUnnoticed, PartUnnoticed}, checked: 20},
+		{name: "the only part is the whole", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red}, parts: []string{"a"}, result: Supported, states: []PartState{Noticed}, checked: 10},
+		{name: "a silent part without anybody asking", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": green, "without 2": red, "unreadable a": red},
+			parts: []string{"a", "b"}, result: PartlyUnnoticed, states: []PartState{PartUnnoticed, Noticed}, checked: 20},
 		{name: "wanted detail of an unnoticed change", change: plain, detail: true, runs: map[string][]Outcome{"new/new": green, "old/new": green, "canary": red, "without 1": green, "unreadable a": red},
 			parts: []string{"a"}, result: Unnoticed, states: []PartState{PartUnnoticed}, checked: 10},
 		{name: "unstable and hanging parts", change: mixed, runs: map[string][]Outcome{"new/new": green, "without 1": {Red, Green}, "without 2": {Timeout}, "without 3": red},
@@ -243,5 +257,31 @@ func TestExamineParts(t *testing.T) {
 				t.Errorf("states %v checked %d, want %v %d", states, got.Detail.CheckedLines, test.states, test.checked)
 			}
 		})
+	}
+}
+
+// What lies behind the limit is shown on demand and never changes the answer.
+func TestDepthNeverChangesTheAnswer(t *testing.T) {
+	green, red := []Outcome{Green}, []Outcome{Red}
+	runs := map[string][]Outcome{"new/new": green, "old/new": red, "unreadable a": red}
+	var parts []string
+	for index := range MaxDecidingParts + 3 {
+		parts = append(parts, "a")
+		runs[fmt.Sprint("without ", index+1)] = red
+	}
+	last := fmt.Sprint("without ", len(parts))
+	runs[last] = green
+	for _, detail := range []bool{false, true} {
+		workspace := &scripted{runs: runs, parts: parts}
+		got, err := Examine(context.Background(), Change{CodeFiles: 1, PresentCodeFiles: 1}, workspace, detail)
+		if err != nil || got.Result != Supported || !got.Detail.Limited() {
+			t.Fatalf("detail %v: %s %v", detail, got.Result, err)
+		}
+		if state := got.Detail.Parts[len(parts)-1].State; (state == PartUnnoticed) != detail || slices.Contains(workspace.calls, last) != detail {
+			t.Errorf("detail %v: %s %v", detail, state, workspace.calls)
+		}
+		if want := 10 * MaxDecidingParts; !detail && got.Detail.CheckedLines != want {
+			t.Errorf("checked %d, want %d", got.Detail.CheckedLines, want)
+		}
 	}
 }

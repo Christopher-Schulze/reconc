@@ -267,7 +267,32 @@ var goDiagnostic = regexp.MustCompile(`(?m)^(?:vet: )?(?:\./)?([^\s:][^:\n]*\.go
 
 // dropBroken finds the old bodies that the compiler rejects.
 func (space *workspace) dropBroken(ctx context.Context, shape reshaped, dropped map[string]bool) (bool, error) {
+	places, err := space.goErrors(ctx)
+	if err != nil {
+		return false, err
+	}
 	found := false
+	for _, place := range places {
+		name := closestPath(shape.files, place.file)
+		if name == "" {
+			continue
+		}
+		key := name + " " + goDeclarationAt(name, shape.files[name], place.line)
+		if !strings.HasSuffix(key, " ") && !dropped[key] {
+			dropped[key], found = true, true
+		}
+	}
+	return found, nil
+}
+
+type goErrorPlace struct {
+	file string
+	line int
+}
+
+// goErrors lists the places that the compiler rejects in the present copy.
+func (space *workspace) goErrors(ctx context.Context) ([]goErrorPlace, error) {
+	var places []goErrorPlace
 	for _, check := range space.checks {
 		text, isGo := strings.CutPrefix(check.command, "go vet "+shellcommand.GoTypeCheck)
 		before := ""
@@ -279,24 +304,17 @@ func (space *workspace) dropBroken(ctx context.Context, shape reshaped, dropped 
 		// The compiler lists all errors of a package, the vet tool only one.
 		result, err := space.execute(ctx, before+"go build -gcflags=-e -o "+os.DevNull+text)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		for _, match := range goDiagnostic.FindAllStringSubmatch(result.output, -1) {
 			line, err := strconv.Atoi(match[2])
 			if err != nil {
 				continue
 			}
-			name := closestPath(shape.files, filepath.ToSlash(match[1]))
-			if name == "" {
-				continue
-			}
-			key := name + " " + goDeclarationAt(name, shape.files[name], line)
-			if !strings.HasSuffix(key, " ") && !dropped[key] {
-				dropped[key], found = true, true
-			}
+			places = append(places, goErrorPlace{file: filepath.ToSlash(match[1]), line: line})
 		}
 	}
-	return found, nil
+	return places, nil
 }
 
 // closestPath finds the changed file that a tool names relative to its own

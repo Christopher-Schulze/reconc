@@ -9,6 +9,17 @@ import (
 // as lines that were not checked.
 const MaxParts = 1000
 
+const (
+	// MaxDecidingParts bounds the parts that are run to confirm a supported
+	// change. It counts parts and not seconds, so a busy machine gives the
+	// same answer.
+	MaxDecidingParts = 6
+	// maxDecidingAttempts also counts parts that do not build.
+	maxDecidingAttempts = 12
+	// MaxDecidingFunctions bounds the added functions that are switched off.
+	MaxDecidingFunctions = 20
+)
+
 // PartKind is the size of one piece of the code change.
 type PartKind string
 
@@ -17,6 +28,10 @@ const (
 	PartFile PartKind = "file"
 	// PartHunk is one run of changed lines.
 	PartHunk PartKind = "hunk"
+	// PartFunction is an added function that returns zero values at once.
+	PartFunction PartKind = "function"
+	// PartStatement is an added statement that is not executed.
+	PartStatement PartKind = "statement"
 )
 
 // PartState is what taking one part back showed.
@@ -49,6 +64,12 @@ type Part struct {
 	OldEnd   int       `json:"old_end"`
 	Lines    int       `json:"lines"`
 	State    PartState `json:"state"`
+	// Function encloses the first line, where its head is easy to see.
+	Function string `json:"function,omitempty"`
+	// Beyond marks a part behind the limit. It is shown but decides nothing.
+	Beyond bool `json:"beyond,omitempty"`
+	// Switch numbers the part in the switched build of this run.
+	Switch int `json:"-"`
 }
 
 // Location names the part for a reader.
@@ -62,6 +83,19 @@ func (part Part) Location() string {
 		return fmt.Sprintf("%s:%d", part.Path, part.Start)
 	}
 	return fmt.Sprintf("%s:%d-%d", part.Path, part.Start, part.End)
+}
+
+// Place adds the function to the location.
+func (part Part) Place() string {
+	if part.Function == "" {
+		return part.Location()
+	}
+	return part.Location() + " in " + part.Function
+}
+
+// Limited reports whether parts that could still count were left out.
+func (detail *Detail) Limited() bool {
+	return detail != nil && slices.ContainsFunc(detail.Parts, func(part Part) bool { return part.Beyond })
 }
 
 // Detail is the answer per changed line.
@@ -86,10 +120,15 @@ func (detail *Detail) lines(states ...PartState) int {
 
 // result applies the table for parts. whole is what taking back the complete
 // change showed.
-func (detail *Detail) result(whole Outcome) (Result, bool) {
+func (detail *Detail) result(whole Outcome, buildChanged bool) (Result, bool) {
 	count := map[PartState]int{}
 	for _, part := range detail.Parts {
-		count[part.State]++
+		// With a dropped dependency its files go as well. Nothing uses them any
+		// more, so no test can miss them.
+		removed := buildChanged && part.Kind == PartFile && part.End < part.Start
+		if !part.Beyond && (part.State == Noticed || !removed || whole != Red) {
+			count[part.State]++
+		}
 	}
 	unnoticed := count[PartUnnoticed] + count[PartNotLoaded]
 	switch {
@@ -106,21 +145,42 @@ func (detail *Detail) result(whole Outcome) (Result, bool) {
 }
 
 // examineParts takes back one part after the other. Every part starts from the
-// new code with the new tests.
-func (e *examination) examineParts(detail *Detail) error {
+// new code with the new tests. With limited, the parts behind the limit decide
+// nothing, and only all asks for them.
+func (e *examination) examineParts(detail *Detail, limited, all bool) error {
 	loaded := map[string]bool{}
+	tested := 0
 	for index := range detail.Parts {
 		part := &detail.Parts[index]
+		if limited && (tested >= MaxDecidingParts || index >= maxDecidingAttempts) {
+			part.Beyond = true
+			if !all {
+				continue
+			}
+		}
 		if e.ctx.Err() != nil {
-			return nil
+			// The rest of the loop only marks what lies behind the limit.
+			continue
 		}
 		state, err := e.partState(part, loaded)
 		if err != nil {
 			return err
 		}
 		part.State = state
+		if state != NotCheckable {
+			tested++
+		}
 	}
 	return nil
+}
+
+// examineSwitches asks about added functions, and on demand about every added
+// statement, in one build for all of them.
+func (e *examination) examineSwitches(detail *Detail, all bool) error {
+	if e.ctx.Err() != nil || !slices.ContainsFunc(detail.Parts, func(part Part) bool { return part.State == NotCheckable }) {
+		return nil
+	}
+	return e.workspace.Switches(e.ctx, detail, all)
 }
 
 func (e *examination) partState(part *Part, loaded map[string]bool) (PartState, error) {

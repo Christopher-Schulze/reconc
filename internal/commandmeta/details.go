@@ -95,8 +95,9 @@ another finding or incomplete evidence, 1 for an input or runtime error.`,
 new tests, and the new code with the old tests if existing tests were edited.
 --base names the old version; without it, the start of the session, the last
 commit, the upstream branch or the parent commit is used. --build names a
-command that fails if a combination does not compile. --detail takes the change
-back part by part and names the lines no test notices. If the old code can fail
+command that fails if a combination does not compile. A noticed change is also
+taken back part by part, up to a fixed number of parts; --detail shows the parts
+behind that limit and every added Go statement, and never changes the result. If the old code can fail
 only because it lacks new names, the tests also run on the new code with its old
 behavior (Go, Python, TypeScript, JavaScript); without an answer there, the parts
 decide. An unchanged question is answered from its receipt; --refresh runs again.

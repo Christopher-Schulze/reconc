@@ -22,7 +22,7 @@ const (
 	// MaxReceiptSize bounds one encoded receipt.
 	MaxReceiptSize = 2 << 20
 	// ProcedureRevision separates answers produced by different decision rules.
-	ProcedureRevision = 2
+	ProcedureRevision = 3
 )
 
 // Receipt is one completed challenge bound to the exact content it judged. It
@@ -222,7 +222,7 @@ func (detail *Detail) validate(changedLines int) error {
 	}
 	for _, part := range detail.Parts {
 		if !slices.Contains([]PartState{Noticed, PartUnnoticed, PartNotLoaded, NotCheckable, PartUnstable, NotTried}, part.State) ||
-			!slices.Contains([]PartKind{PartFile, PartHunk}, part.Kind) {
+			!slices.Contains([]PartKind{PartFile, PartHunk, PartFunction, PartStatement}, part.Kind) {
 			return errors.New("challenge receipt has an unknown part")
 		}
 	}

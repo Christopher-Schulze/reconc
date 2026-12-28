@@ -175,11 +175,11 @@ func unnoticedPlaces(detail *challenge.Detail) string {
 	hidden := 0
 	for _, part := range detail.Parts {
 		switch {
-		case part.State != challenge.PartUnnoticed && part.State != challenge.PartNotLoaded:
+		case part.Beyond || part.State != challenge.PartUnnoticed && part.State != challenge.PartNotLoaded:
 		case len(places) == shown:
 			hidden++
 		default:
-			places = append(places, part.Location())
+			places = append(places, part.Place())
 		}
 	}
 	text := strings.Join(places, ", ")
