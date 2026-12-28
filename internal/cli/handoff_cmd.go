@@ -41,6 +41,9 @@ func runHandoff(args []string, out io.Writer) error {
 	if root == "" {
 		root = "."
 	}
+	if _, err := os.Stat(repositoryRoot(root)); err != nil {
+		return fail(err.Error())
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	detail, err := challengerun.Handoff(ctx, repositoryRoot(root), rule, test, quote)

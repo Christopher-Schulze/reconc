@@ -254,9 +254,16 @@ func (subject *subject) sort(changed []changedFile) error {
 	if err != nil {
 		return err
 	}
-	subject.groups = challenge.FileGroups{Code: []string{}, Tests: []string{}, Mixed: []string{}, Support: []string{}, OutsideRule: len(changed) - len(paths)}
+	uncoveredManifests := 0
 	for _, file := range changed {
-		if !covered[file.path] {
+		if !covered[file.path] && challenge.VendorManifest(file.path) {
+			uncoveredManifests++
+		}
+	}
+	subject.groups = challenge.FileGroups{Code: []string{}, Tests: []string{}, Mixed: []string{}, Support: []string{}, OutsideRule: len(changed) - len(paths) - uncoveredManifests}
+	for _, file := range changed {
+		// The vendor list follows go.mod, also where no rule names it.
+		if !covered[file.path] && !challenge.VendorManifest(file.path) {
 			continue
 		}
 		present := subject.present(file.path)
@@ -562,7 +569,7 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, checks
 	if subject.change.BuildChanged {
 		// Looking back must not trigger installation of older dependencies.
 		for _, setting := range [][2]string{
-			{"GOPROXY", "off"}, {"GONOPROXY", "none"}, {"GOTOOLCHAIN", "local"},
+			{"GOPROXY", "off"}, {"GONOPROXY", "none"},
 			{"CARGO_NET_OFFLINE", "true"}, {"PIP_NO_INDEX", "1"}, {"UV_OFFLINE", "1"},
 			{"npm_config_offline", "true"}, {"YARN_ENABLE_NETWORK", "0"},
 		} {

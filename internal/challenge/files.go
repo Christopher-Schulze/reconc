@@ -54,7 +54,12 @@ var supportNames = []string{"tox.ini", "pytest.ini", "*.config.*", ".*"}
 
 // BuildInput distinguishes dependency and build inputs from runner settings.
 func BuildInput(name string) bool {
-	return matchesAny(buildNames, path.Base(name))
+	return matchesAny(buildNames, path.Base(name)) || VendorManifest(name)
+}
+
+// VendorManifest is the list that go build checks against go.mod.
+func VendorManifest(name string) bool {
+	return path.Base(name) == "modules.txt" && path.Base(path.Dir(name)) == "vendor"
 }
 
 var documentationNames = []string{"*.md", "*.mdx", "*.rst", "*.adoc", "LICENSE*", "NOTICE*", "CHANGELOG*"}

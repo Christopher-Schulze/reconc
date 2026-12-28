@@ -315,6 +315,10 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 		return &CLIError{ExitCode: 1, Message: prefix + "append audit evidence: " + err.Error()}
 	}
 	attachClaimRemediation(report, repo)
+	var open []string
+	if !hasExplicitEvidence(inputs) {
+		open = takeOpenPoints(report, repo)
+	}
 	plan := runtime.BuildFixPlan(report)
 	if hasExplicitEvidence(inputs) {
 		plan.Summary = whatIfSummary + plan.Summary
@@ -363,9 +367,13 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 			return &CLIError{ExitCode: 1, Message: prefix + "json encode: " + err.Error()}
 		}
 	} else {
+		writeOpenPoints(out, open)
 		fmt.Fprint(out, runtime.RenderFixPlanText(plan))
 	}
 
+	if len(open) > 0 && !slices.ContainsFunc(report.Violations, runtime.Violation.IsBlocking) {
+		return commitOutput(closeOutput, &CLIError{ExitCode: 3})
+	}
 	if report.Decision == runtime.DecisionBlock {
 		return commitOutput(closeOutput, &CLIError{ExitCode: 2, Message: ""})
 	}
@@ -475,6 +483,11 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 	failed := completion.FirstFailure()
 	if completion.PolicyReport != nil && completion.PolicyReport.Decision == runtime.DecisionBlock &&
 		(strings.HasPrefix(failed.ID, "policy/current/") || strings.HasPrefix(failed.ID, completiongate.ChallengeCheckPrefix)) {
+		if !jsonOut {
+			writeOpenPoints(out, takeOpenPoints(completion.PolicyReport, candidate.RepoRoot))
+		} else {
+			takeOpenPoints(completion.PolicyReport, candidate.RepoRoot)
+		}
 		return writeNextStep(out, closeOutput, completion.PolicyReport, candidate.RepoRoot, jsonOut)
 	}
 	if jsonOut {
@@ -490,6 +503,30 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 		fmt.Fprintf(out, "next: [blocking] %s\nwhy: %s\ndo: %s\n", style.ruleID(failed.ID), failed.Detail, completion.NextAction)
 	}
 	return commitOutput(closeOutput, &CLIError{ExitCode: 2, Message: ""})
+}
+
+// takeOpenPoints removes what a checked handoff left open. The other
+// requirements are the next steps, the open points stay visible beside them.
+func takeOpenPoints(report *runtime.CheckReport, repo string) []string {
+	var open []string
+	var pending []runtime.Violation
+	for _, violation := range report.Violations {
+		if detail := agentsession.OpenDetail(repo, "", violation); detail != "" {
+			open = append(open, violation.RuleID+": "+detail)
+			continue
+		}
+		pending = append(pending, violation)
+	}
+	if len(open) > 0 {
+		report.Violations = pending
+	}
+	return open
+}
+
+func writeOpenPoints(out io.Writer, open []string) {
+	for _, point := range open {
+		fmt.Fprintln(out, "open:", point)
+	}
 }
 
 func writeNextStep(out io.Writer, closeOutput func(bool) error, report *runtime.CheckReport, repo string, jsonOut bool) error {

@@ -2,6 +2,7 @@
 package testresult
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -48,6 +49,15 @@ func (r Report) Failures() []string {
 	return names
 }
 
+// NoTests is the gap of a run in which no test was found at all.
+const NoTests = "no test identified"
+
+// NamesFailures reports whether the runner of a command is one whose failing
+// tests can be told apart.
+func NamesFailures(command string) bool {
+	return strings.Contains(command, "go test") || strings.Contains(command, "pytest") || strings.Contains(command, "py.test")
+}
+
 type Match string
 
 const (
@@ -71,6 +81,39 @@ func Compare(runs [4]Case) Match {
 		return Different
 	}
 	return Same
+}
+
+var bareLocation = regexp.MustCompile(`^\S+:\d+$`)
+
+// Headlines picks the line of each diagnostic that says most. For two
+// different texts that is the first line in which they differ.
+func Headlines(before, now string) (string, string) {
+	old, current := strings.Split(before, "\n"), strings.Split(now, "\n")
+	if before != "" && now != "" && before != now {
+		for i := range max(len(old), len(current)) {
+			left, right := "", ""
+			if i < len(old) {
+				left = old[i]
+			}
+			if i < len(current) {
+				right = current[i]
+			}
+			if left != right {
+				return Display(left), Display(right)
+			}
+		}
+	}
+	pick := func(lines []string) string {
+		for _, line := range lines {
+			if text := strings.TrimSpace(line); strings.HasPrefix(line, "E ") {
+				return Display(strings.TrimSpace(text[1:]))
+			} else if text != "" && !bareLocation.MatchString(text) && !strings.HasPrefix(line, "> ") {
+				return Display(line)
+			}
+		}
+		return Display(lines[0])
+	}
+	return pick(old), pick(current)
 }
 
 // Display is for one-line messages only. Matching always uses the full text.

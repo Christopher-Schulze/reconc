@@ -107,6 +107,7 @@ func renderFailures(w io.Writer, r challengerun.FailureReport, markdown bool) {
 		if reason == "" {
 			reason = "cannot tell"
 		}
+		before, now := testresult.Headlines(row.PreviousMessage, row.Message)
 		entry := row.Observation
 		switch row.Entry {
 		case "entered":
@@ -115,14 +116,14 @@ func renderFailures(w io.Writer, r challengerun.FailureReport, markdown bool) {
 			entry = "entry unknown: " + entry
 		}
 		if markdown {
-			fmt.Fprintf(w, "| %s | %s | %s | %s | %s |\n", cell(row.ID), cell(reason), cell(entry), cell(row.PreviousMessage), cell(row.Message))
+			fmt.Fprintf(w, "| %s | %s | %s | %s | %s |\n", cell(row.ID), cell(reason), cell(entry), cell(before), cell(now))
 		} else {
 			fmt.Fprintf(w, "%s  %s  %s\n", cell(row.ID), cell(reason), cell(entry))
-			if row.PreviousMessage != "" {
-				fmt.Fprintln(w, "  Before:", cell(row.PreviousMessage))
+			if before != "" {
+				fmt.Fprintln(w, "  Before:", cell(before))
 			}
-			if row.Message != "" {
-				fmt.Fprintln(w, "  Now:", cell(row.Message))
+			if now != "" {
+				fmt.Fprintln(w, "  Now:", cell(now))
 			}
 		}
 	}

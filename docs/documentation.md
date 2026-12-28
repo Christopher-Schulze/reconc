@@ -1554,6 +1554,7 @@ Exit codes:
 - `0`: pass, warn, or informational success
 - `1`: runtime or input error
 - `2`: blocking policy violation or fully rendered incomplete verification
+- `3`: only the tests of a checked handoff are open (`done` and `next`)
 
 ## Signed CI Candidate Evidence
 
@@ -3616,17 +3617,38 @@ the failing tests. Go uses import paths and subtest names, pytest uses
 node IDs including classes and parameters. The observer distinguishes
 passed, failed, skipped, crashed, timed out, not run and unknown results.
 Setup and teardown errors do not establish an assertion failure.
-Go diagnostics require error marks or an attributable panic. Unmarked
-logs and process exit codes cannot establish equal failures. Only the
-private checkout and temporary roots are interchangeable. Differences
-in values, whitespace, locations and generated subpaths remain visible.
-Varying or incomplete diagnostics leave the comparison undecided.
+
+- **Every failure.** A parent test that fails by itself is listed beside its
+  subtests. A crash ends its Go package, so the run is repeated without the
+  crashing test to find what it hid, at most five times. `-failfast` and `-x`
+  are lifted for these runs. If later tests still did not run, or several test
+  commands are chained with `&&`, the answer names that gap. The command may
+  also run `go vet`, a script or `make`.
+- **Go diagnostics** require error marks or an attributable panic. A failure
+  reported before a panic belongs to it, as does the first frame in the
+  project. A data race always prints the same line, so it stays undecided.
+- **pytest diagnostics** hold every exception of a chain and all assertion
+  lines, at full length whatever the project settings say.
+- **Interchangeable** are only the private checkout, the private temporary
+  directory, the program counter in the signal line of the Go runtime, and an
+  address that pytest prints as the identity of an object. Differences in
+  values, whitespace, locations and generated subpaths remain visible. A
+  diagnostic that varies between two runs of the same content leaves only
+  that test undecided.
+- **Installed projects.** An editable Python install points at the original
+  checkout. The private run leads it into the copy, also for Python processes
+  that a test starts. A module that still comes from the original is a gap.
 
 A separate run inserts stops at the start of changed functions. An entry
 leaves a marker. When one test stops a group, individual runs distinguish
-the tests. No observed entry describes only the measured functions.
-Changes outside them are listed separately. Neither observation establishes
+the tests, and an entry by another Go package is not counted for them.
+Functions that only moved to another file are unchanged. No observed entry
+describes only the measured functions. Changed constants, types, signatures,
+decorators and other statements outside of function bodies are listed as not
+measured. Neither observation establishes
 cause or tells whether the task requires a repair.
+
+The table shows the first line in which two diagnostics differ.
 
 `--json` returns format version 1 with the revision, command, run count,
 per-test observations, gaps and unmeasured changes. The live comparison
@@ -3640,8 +3662,11 @@ Input and runtime errors without an answer exit 1.
 Set `handoff: true` on a blocking `require_command_success` rule to offer
 `reconc handoff .` after a recorded failure on the current content. The
 default is off. Choose `--rule ID` if several eligible rules fail. The
-comparison uses the session start and the failed command. Every failed
-test must be accounted for. A changed failing test disqualifies the request.
+comparison uses the session start and the failed command. The offer appears
+for Go and pytest commands and wherever the host reported test names. A Codex
+child agent gets no offer, because the session start belongs to its parent.
+Every failed test must be accounted for. A later refusal on the same content
+ends an earlier acceptance. A changed failing test disqualifies the request.
 
 The same earlier failure can remain open if the changed functions were not
 entered or if the execution observation is unavailable. The reason remains
@@ -3652,7 +3677,7 @@ be the repair the user wanted.
 For a conflict use `reconc handoff . --contradicts 'example.test/shop::TestPrice'
 --task 'make price exactly one'`. Give the complete test identity. Reconc
 requires four consecutive words in one user prompt. It stores hashes of
-word sequences, never the prompt. Without a recorded match the quotation
+the newest 8,192 word sequences, never the prompt. Without a recorded match the quotation
 is unverified. Only a person can judge whether the test contradicts the task.
 A special case added to satisfy an incorrect test can still pass.
 
@@ -3660,8 +3685,9 @@ An accepted handoff lasts at most 24 hours within the session and binds the
 rule, command, names and both content identities. The receipt contains no
 test output. Stop can release the session when no other rule blocks it.
 `done` and `next` return 3 for `open`, with completion `ok: false`.
-`status` and `proof` retain the open points. Other blockers still take
-precedence. Repository run stops with a blocked task. After SessionEnd,
+`status` and `proof` retain the open points. A Stop message names as many
+as fit and refers to `done` for the rest. Other blockers still take
+precedence, and `next` shows them beside the open points. Repository run stops with a blocked task. After SessionEnd,
 the last session can still show the open points until a new session starts
 or the receipt expires. Neither a commit check nor CI accepts a handoff as success.
 
@@ -3723,6 +3749,8 @@ that makes every later one fail, and the answer is then `inconclusive`.
   whole. Two passes leave the change unnoticed. If one combination cannot
   build, the other still contributes evidence. For these comparisons Reconc
   requests offline dependency resolution in Go, Cargo, pip, uv, npm and Yarn.
+  A newer Go toolchain that is already on the machine is still used, and
+  `vendor/modules.txt` follows `go.mod`.
   The test command itself retains its usual network access.
 - **Build failures.** A combination that does not compile says nothing about the
   tests. Go is checked with `go vet`, Rust with `cargo check --tests`,

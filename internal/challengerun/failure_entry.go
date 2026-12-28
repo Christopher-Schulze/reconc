@@ -2,9 +2,11 @@ package challengerun
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"fmt"
 	"go/ast"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +40,7 @@ func (o *observation) markPython(ctx context.Context, space *workspace, v *versi
 // the runner would swallow the stop or discard process output.
 func (o *observation) instrument(ctx context.Context, space *workspace, v *versions, marker string) error {
 	replacements := make(map[string][]byte)
-	if strings.Contains(space.command, "pytest") || strings.Contains(space.command, "py.test") {
+	if usesPytest(space.command) {
 		if err := o.markPython(ctx, space, v, marker, replacements); err != nil {
 			return err
 		}
@@ -47,11 +49,12 @@ func (o *observation) instrument(ctx context.Context, space *workspace, v *versi
 		if err != nil {
 			return err
 		}
+		moved := deletedFunctions(files)
 		for _, pair := range files {
 			if strings.HasSuffix(pair.path, "_test.go") {
 				continue
 			}
-			if err := o.markGo(pair, marker, replacements); err != nil {
+			if err := o.markGo(pair, moved, marker, replacements); err != nil {
 				o.unmeasured = append(o.unmeasured, pair.path+": cannot parse")
 			}
 		}
@@ -71,7 +74,26 @@ func (o *observation) instrument(ctx context.Context, space *workspace, v *versi
 	})
 }
 
-func (o *observation) markGo(pair versionPair, marker string, replacements map[string][]byte) error {
+// deletedFunctions holds the functions of files that are gone. A moved file
+// keeps its functions, and moving alone changes nothing that a test can enter.
+func deletedFunctions(files []versionPair) map[string]string {
+	found := make(map[string]string)
+	for _, pair := range files {
+		if pair.hasNew || !pair.hasOld {
+			continue
+		}
+		file, err := parseGo(pair.path, pair.old)
+		if err != nil {
+			continue
+		}
+		for _, fn := range file.functions {
+			found[file.tree.Name.Name+"."+fn.key] = file.text(fn.node.Pos(), fn.node.End())
+		}
+	}
+	return found
+}
+
+func (o *observation) markGo(pair versionPair, moved map[string]string, marker string, replacements map[string][]byte) error {
 	old := map[string]string{}
 	declarations := map[string]string{}
 	record := func(file *goFile, previous bool) {
@@ -108,8 +130,9 @@ func (o *observation) markGo(pair versionPair, marker string, replacements map[s
 			return err
 		}
 		record(before, true)
+		seen := map[string]int{}
 		for _, fn := range before.functions {
-			old[fn.key] = before.text(fn.node.Pos(), fn.node.End())
+			old[numbered(fn.key, seen)] = before.text(fn.node.Pos(), fn.node.End())
 		}
 	}
 	if pair.hasNew {
@@ -121,7 +144,7 @@ func (o *observation) markGo(pair versionPair, marker string, replacements map[s
 		alias := "reconcEntryOS"
 		addImport := true
 		for _, spec := range file.tree.Imports {
-			if spec.Path.Value == `"os"` {
+			if spec.Path.Value == `"os"` && (spec.Name == nil || spec.Name.Name != "_" && spec.Name.Name != ".") {
 				alias = "os"
 				if spec.Name != nil {
 					alias = spec.Name.Name
@@ -130,14 +153,24 @@ func (o *observation) markGo(pair versionPair, marker string, replacements map[s
 			}
 		}
 		changed := false
-		for _, fn := range slices.Backward(file.functions) {
-			prior := old[fn.key]
-			delete(old, fn.key)
+		seen := map[string]int{}
+		keys := make([]string, len(file.functions))
+		for i, fn := range file.functions {
+			keys[i] = numbered(fn.key, seen)
+		}
+		directory := fmt.Sprintf("reconcEntryDirectory%x", sha256.Sum256([]byte(pair.path)))[:36]
+		for i, fn := range slices.Backward(file.functions) {
+			prior, known := old[keys[i]]
+			delete(old, keys[i])
+			if !known && !pair.hasOld {
+				prior = moved[file.tree.Name.Name+"."+fn.key]
+			}
 			if fn.node.Body == nil || prior == file.text(fn.node.Pos(), fn.node.End()) {
 				continue
 			}
 			location := fmt.Sprintf("%s %s:%d", fn.key, pair.path, file.set.Position(fn.node.Pos()).Line)
-			code := fmt.Sprintf(" if err := %s.WriteFile(%q, []byte(%s), 0600); err != nil { %s.Exit(87) }; %s.Exit(86); ", alias, marker, strconv.Quote(location), alias, alias)
+			code := fmt.Sprintf(" if mark, err := %s.CreateTemp(%q, %q); err != nil { %s.Exit(87) } else if _, err := mark.WriteString(%s + %s); err != nil { %s.Exit(87) }; %s.Exit(86); ",
+				alias, filepath.Dir(marker), filepath.Base(marker)+"-*", alias, strconv.Quote(location+"\n"), directory, alias, alias)
 			at := file.offset(fn.node.Body.Lbrace) + 1
 			body = body[:at] + code + body[at:]
 			o.count++
@@ -149,6 +182,8 @@ func (o *observation) markGo(pair versionPair, marker string, replacements map[s
 				at := file.offset(file.tree.Name.End())
 				body = body[:at] + "\nimport " + alias + " \"os\"\n" + body[at:]
 			}
+			// The directory at the start names the package of the test process.
+			body += fmt.Sprintf("\nvar %s, _ = %s.Getwd()\n", directory, alias)
 			replacements[pair.path] = []byte(body)
 		}
 	}
@@ -159,4 +194,13 @@ func (o *observation) markGo(pair versionPair, marker string, replacements map[s
 		o.unmeasured = append(o.unmeasured, pair.path+": deleted "+name)
 	}
 	return nil
+}
+
+// numbered tells several functions of one name apart, such as init.
+func numbered(key string, seen map[string]int) string {
+	seen[key]++
+	if seen[key] == 1 {
+		return key
+	}
+	return fmt.Sprintf("%s#%d", key, seen[key])
 }

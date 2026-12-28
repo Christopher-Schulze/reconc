@@ -3,7 +3,6 @@ package agentsession
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 
 	"reconc.dev/reconc/internal/runtime"
@@ -97,11 +96,7 @@ func runUserPromptResolved(root string, payloadBytes []byte) Result {
 	if !state.UserPromptSeen || state.StopBlocks != 0 || len(windows) != 0 {
 		_, err = mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
 			state.UserPromptSeen, state.StopBlocks = true, 0
-			if room := 4096 - len(state.PromptDigests); room > 0 {
-				state.PromptDigests = append(state.PromptDigests, windows[:min(room, len(windows))]...)
-				slices.Sort(state.PromptDigests)
-				state.PromptDigests = slices.Compact(state.PromptDigests)
-			}
+			state.PromptDigests = rememberPrompt(state.PromptDigests, windows)
 			return state
 		})
 	}

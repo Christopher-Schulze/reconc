@@ -17,14 +17,50 @@ import (
 	"reconc.dev/reconc/internal/testresult"
 )
 
-//go:embed reconc_cases.py
-var pytestObserver string
+var (
+	//go:embed reconc_cases.py
+	pytestObserver string
+	//go:embed sitecustomize.py
+	pythonRedirect string
+)
 
 type observation struct {
-	report     testresult.Report
+	report testresult.Report
+	// count is the number of changed functions that carry a mark.
 	count      int
-	entered    string
+	entries    []string
 	unmeasured []string
+}
+
+// runPlan says what one run of the command is for. Without ids it is whole.
+type runPlan struct {
+	old, probe, events bool
+	ids, skip          []string
+}
+
+func (c *comparison) python() bool { return usesPytest(c.report.Command) }
+
+func usesPytest(command string) bool {
+	return strings.Contains(command, "pytest") || strings.Contains(command, "py.test")
+}
+
+// Verbose output loses the marks of the error lines, and a run that stops at
+// the first failure hides the others. Both flags only change the output.
+var goRunFlag = regexp.MustCompile(`(\bgo test\b[^|;&\n]*?)\s--?(?:test\.)?(?:v|failfast)(?:=\w+)?(\s|$)`)
+
+func plainGoTest(command string) string {
+	for {
+		plain := goRunFlag.ReplaceAllString(command, "$1$2")
+		if plain == command {
+			return plain
+		}
+		command = plain
+	}
+}
+
+// stopsEarly reports a chain of test commands of which a failure hides the rest.
+func stopsEarly(command string) bool {
+	return strings.Contains(command, "&&") && strings.Count(command, "go test")+strings.Count(command, "pytest") > 1
 }
 
 func setVariable(env []string, key, value string) []string {
@@ -48,8 +84,8 @@ func selectedGoTests(ids []string) string {
 	return strings.Join(names, "|")
 }
 
-func (c *comparison) run(ctx context.Context, old bool, ids []string, probe bool) (out observation, resultErr error) {
-	space, versions, err := c.prepare(ctx, old)
+func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, resultErr error) {
+	space, versions, err := c.prepare(ctx, plan.old)
 	if err != nil {
 		return out, err
 	}
@@ -60,13 +96,13 @@ func (c *comparison) run(ctx context.Context, old bool, ids []string, probe bool
 	}
 	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(tmp)) }()
 	marker := filepath.Join(space.home, "entered")
-	if c.checkEdits && !old && len(ids) != 0 {
+	if c.checkEdits && !plan.old && len(plan.ids) != 0 {
 		if err := c.checkTests(ctx, space, versions); err != nil {
 			return out, err
 		}
 		c.checkEdits = false
 	}
-	if probe {
+	if plan.probe {
 		if err := out.instrument(ctx, space, versions, marker); err != nil {
 			return out, err
 		}
@@ -75,26 +111,81 @@ func (c *comparison) run(ctx context.Context, old bool, ids []string, probe bool
 		}
 	}
 	space.environment = setVariable(space.environment, "TMPDIR", tmp)
-	result, err := space.observeCases(ctx, ids)
+	if usesPytest(space.command) {
+		space.environment = setVariable(space.environment, "RECONC_ORIGINAL", c.checkout)
+		space.environment = setVariable(space.environment, "RECONC_PRIVATE", versions.root)
+	}
+	result, err := space.observeCases(ctx, plan)
 	if err != nil {
 		return out, err
 	}
 	c.report.Runs++
 	out.report = result
-	if probe {
-		data, err := boundedio.ReadRegularFile(marker, maxRunOutput)
-		if err == nil {
-			out.entered = strings.TrimSpace(string(data))
-		} else if !errors.Is(err, os.ErrNotExist) {
+	if plan.probe {
+		if out.entries, err = c.readEntries(space, marker, plan.ids); err != nil {
 			out.report.Gaps = append(out.report.Gaps, "cannot read execution marker")
 		}
 	}
+	resolved, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		return out, err
+	}
 	for id, item := range out.report.Cases {
 		item.Diagnostic = diagnosticRoot(item.Diagnostic, versions.root, "<checkout>")
+		if resolved != tmp {
+			// The same directory under its real name stays distinguishable.
+			item.Diagnostic = diagnosticRoot(item.Diagnostic, resolved, "<real tmp>")
+		}
 		item.Diagnostic = diagnosticRoot(item.Diagnostic, tmp, "<tmp>")
 		out.report.Cases[id] = item
 	}
 	return out, nil
+}
+
+// readEntries returns the changed functions that these tests entered. In Go
+// every package is a process of its own, and another one may enter by itself.
+func (c *comparison) readEntries(space *workspace, marker string, ids []string) ([]string, error) {
+	files, err := filepath.Glob(marker + "*")
+	if err != nil {
+		return nil, err
+	}
+	var entries []string
+	for _, file := range files {
+		data, err := boundedio.ReadRegularFile(file, maxRunOutput)
+		if err != nil {
+			return nil, err
+		}
+		label, directory, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+		if directory != "" && !slices.ContainsFunc(ids, func(id string) bool { return space.mayRunIn(directory, id) }) {
+			continue
+		}
+		if !slices.Contains(entries, label) {
+			entries = append(entries, label)
+		}
+	}
+	slices.Sort(entries)
+	return entries, nil
+}
+
+// mayRunIn is false only for the directory of another package with tests.
+func (space *workspace) mayRunIn(directory, id string) bool {
+	pkg, _, _ := strings.Cut(id, "::")
+	root, err := filepath.EvalSymlinks(space.directory)
+	if err != nil {
+		return true
+	}
+	if directory, err = filepath.EvalSymlinks(directory); err != nil {
+		return true
+	}
+	below, err := filepath.Rel(root, directory)
+	if err != nil || !filepath.IsLocal(below) {
+		return true
+	}
+	if space.inPackage(filepath.ToSlash(filepath.Join(below, "x.go")), pkg) {
+		return true
+	}
+	tests, err := filepath.Glob(filepath.Join(directory, "*_test.go"))
+	return err != nil || len(tests) == 0
 }
 
 // Unlike commands, a diagnostic has no path aliases. Preserve every byte
@@ -111,8 +202,8 @@ func diagnosticRoot(text, root, label string) string {
 			return b.String()
 		}
 		b.WriteString(before)
-		left := before == "" || strings.ContainsRune(" \t\n\r=:([\"'", rune(before[len(before)-1]))
-		right := after == "" || strings.ContainsRune("/\\ \t\n\r:)]\"'", rune(after[0]))
+		left := before == "" || strings.ContainsRune(" \t\n\r=:([{<,\"'`", rune(before[len(before)-1])) || strings.HasSuffix(before, "://")
+		right := after == "" || strings.ContainsRune("/\\ \t\n\r:)]}>,;\"'`", rune(after[0]))
 		if left && right {
 			b.WriteString(label)
 		} else {
@@ -122,16 +213,19 @@ func diagnosticRoot(text, root, label string) string {
 	}
 }
 
-func (space *workspace) observeCases(ctx context.Context, ids []string) (testresult.Report, error) {
-	env := space.environment
+func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testresult.Report, error) {
+	env, ids, command := space.environment, plan.ids, space.command
 	log := filepath.Join(space.home, "cases.jsonl")
-	python := strings.Contains(space.command, "pytest") || strings.Contains(space.command, "py.test")
+	python := usesPytest(command)
 	if python {
 		data, err := json.Marshal(ids)
 		if err != nil {
 			return testresult.Report{}, err
 		}
 		if err := os.WriteFile(filepath.Join(space.home, "reconc_cases.py"), []byte(pytestObserver), 0600); err != nil {
+			return testresult.Report{}, err
+		}
+		if err := os.WriteFile(filepath.Join(space.home, "sitecustomize.py"), []byte(pythonRedirect), 0600); err != nil {
 			return testresult.Report{}, err
 		}
 		search := space.home
@@ -144,15 +238,21 @@ func (space *workspace) observeCases(ctx context.Context, ids []string) (testres
 		env = setVariable(env, "RECONC_CASE_LOG", log)
 		env = setVariable(env, "RECONC_CASE_IDS", string(data))
 		env = extend(env, "PYTEST_ADDOPTS", "-p reconc_cases -vv --color=no")
-	} else if len(ids) == 0 && !strings.Contains(space.command, "-json") {
+	} else if command = plainGoTest(command); len(ids) == 0 && !plan.events && !strings.Contains(command, "-json") {
 		env = extend(env, "GOFLAGS", "-v -count=1")
+		if skip := selectedGoTests(plan.skip); skip != "" {
+			env = extend(env, "GOFLAGS", "-skip="+skip)
+		}
 	} else {
 		env = extend(env, "GOFLAGS", "-json -count=1")
+		if skip := selectedGoTests(plan.skip); skip != "" {
+			env = extend(env, "GOFLAGS", "-skip="+skip)
+		}
 		if selection := selectedGoTests(ids); selection != "" {
 			env = extend(env, "GOFLAGS", "-run="+selection)
 		}
 	}
-	run, err := space.executeWith(ctx, space.command, env, maxLabelOutput)
+	run, err := space.executeWith(ctx, command, env, maxLabelOutput)
 	if err != nil {
 		return testresult.Report{}, err
 	}
@@ -167,6 +267,12 @@ func (space *workspace) observeCases(ctx context.Context, ids []string) (testres
 		report = testresult.GoText(run.output)
 	} else {
 		report = testresult.Go(run.output, run.truncated)
+	}
+	if (len(ids) > 0 || len(plan.skip) > 0) && (run.exitCode == 0 || python && run.exitCode == 5) {
+		// None of the selected tests exists here. That is an answer.
+		if report.Gaps = slices.DeleteFunc(report.Gaps, func(gap string) bool { return gap == testresult.NoTests }); len(report.Cases) == 0 {
+			return report, nil
+		}
 	}
 	switch {
 	case run.timedOut:

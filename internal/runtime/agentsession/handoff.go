@@ -41,15 +41,34 @@ func quoteDigests(text string) []string {
 		return !unicode.IsLetter(c) && !unicode.IsNumber(c)
 	})
 	var result []string
-	for i := 3; i < len(words) && i < 8195; i++ {
-		result = append(result, hashBytes([]byte(strings.Join(words[i-3:i+1], " "))))
+	for i := 3; i < len(words) && len(result) < maxPromptDigests; i++ {
+		result = append(result, hashBytes([]byte(strings.Join(words[i-3:i+1], " ")))[:promptDigestLength])
 	}
 	return result
 }
 
+const (
+	maxPromptDigests   = 8192
+	promptDigestLength = 16
+)
+
+// rememberPrompt keeps the newest prompts, so a long first one leaves room.
+func rememberPrompt(known, added []string) []string {
+	seen := make(map[string]struct{}, len(added))
+	for _, digest := range added {
+		seen[digest] = struct{}{}
+	}
+	kept := slices.DeleteFunc(slices.Clone(known), func(digest string) bool {
+		_, again := seen[digest]
+		return again
+	})
+	kept = append(kept, added...)
+	return kept[max(0, len(kept)-maxPromptDigests):]
+}
+
 func (s SessionState) ContainsQuote(text string) bool {
 	for _, digest := range quoteDigests(text) {
-		if _, ok := slices.BinarySearch(s.PromptDigests, digest); ok {
+		if slices.ContainsFunc(s.PromptDigests, func(known string) bool { return strings.HasPrefix(known, digest) }) {
 			return true
 		}
 	}
@@ -111,54 +130,72 @@ func HandoffSession(root string) (string, SessionState, error) {
 // OpenDetail leaves the policy verdict blocking. Only Stop and the completion
 // summary distinguish a checked handoff from other outstanding work.
 func OpenDetail(root, session string, v runtime.Violation) string {
-	detail, _ := handoffResult(root, session, v)
-	return detail
+	points, _ := handoffResult(root, session, v)
+	return strings.Join(points, ". ")
 }
 
-func handoffResult(root, session string, v runtime.Violation) (open, refused string) {
+// maxOpenNotice leaves room for the other parts of a Stop message.
+const maxOpenNotice = 2 << 10
+
+// openNotice names as many open points as a Stop message can carry.
+func openNotice(points []string) string {
+	text := ""
+	for i, point := range points {
+		if i > 0 && len(text)+len(point) > maxOpenNotice {
+			return fmt.Sprintf("%s. And %d more, see reconc done", text, len(points)-i)
+		}
+		if i > 0 {
+			text += ". "
+		}
+		text += point
+	}
+	return text
+}
+
+func handoffResult(root, session string, v runtime.Violation) (open []string, refused string) {
 	if v.HandoffDigest == "" || v.FailedCommand == "" {
-		return "", ""
+		return nil, ""
 	}
 	id, state, err := HandoffSession(root)
 	if err != nil || id == "" || session != "" && id != session {
-		return "", ""
+		return nil, ""
 	}
 	h, ok := state.Handoffs[v.RuleID]
 	age := time.Since(h.Completed)
 	if !ok || h.RuleDigest != v.HandoffDigest || h.Command != v.FailedCommand || age < 0 || age >= 24*time.Hour {
-		return "", ""
+		return nil, ""
 	}
 	start, found := loadSessionBaseline(root, id)
 	if !found || start.Head == "" || start.Head != state.StartHead {
-		return "", ""
+		return nil, ""
 	}
 	base, err := start.State.Digest()
 	if err != nil || base != h.Start {
-		return "", ""
+		return nil, ""
 	}
 	work, err := CaptureWorkContent(root)
 	if err != nil {
-		return "", ""
+		return nil, ""
 	}
 	current, err := work.State().Digest()
 	if err != nil || current != h.Content {
-		return "", ""
+		return nil, ""
 	}
 	if h.Refusal != "" {
-		return "", testresult.Display(h.Refusal)
+		return nil, testresult.Display(h.Refusal)
 	}
 	if len(h.Points) == 0 {
-		return "", ""
+		return nil, ""
 	}
 	for _, name := range v.FailedIDs {
 		if !slices.ContainsFunc(h.Points, func(p OpenPoint) bool { return p.Test == name }) {
-			return "", ""
+			return nil, ""
 		}
 	}
 	var points []string
 	for _, p := range h.Points {
 		if p.Test == "" || !p.Conflict && p.Observation == "" {
-			return "", ""
+			return nil, ""
 		}
 		reason := "reported conflict, quotation found in the task, meaning unchecked"
 		if !p.Conflict {
@@ -169,5 +206,5 @@ func handoffResult(root, session string, v runtime.Violation) (open, refused str
 	for _, gap := range h.Gaps {
 		points = append(points, "not measured: "+testresult.Display(gap))
 	}
-	return strings.Join(points, ". "), ""
+	return points, ""
 }

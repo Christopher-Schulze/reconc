@@ -126,6 +126,7 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 	if o.Budget == 0 {
 		o.Budget = DefaultBudget
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, o.Budget)
 	defer cancel()
 	top, err := git(ctx, root, "rev-parse", "--show-toplevel")
@@ -133,9 +134,9 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 		return report, err
 	}
 	c := comparison{checkout: strings.TrimSuffix(top, "\n"), report: &report, checkEdits: o.checkEdits, conflict: o.conflict}
-	c.below, err = filepath.Rel(c.checkout, root)
-	if err != nil || !filepath.IsLocal(c.below) {
-		return report, errors.New("test directory outside checkout")
+	c.below, err = belowCheckout(c.checkout, root)
+	if err != nil {
+		return report, err
 	}
 	c.private, err = openCopy(ctx, root)
 	if err != nil {
@@ -188,6 +189,9 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 		}
 	}
 	err = c.compare(ctx)
+	if parent.Err() != nil {
+		return report, errors.New("interrupted, nothing was changed")
+	}
 	if ctx.Err() != nil {
 		report.Gaps = append(report.Gaps, "comparison time limit reached")
 		return report, nil
@@ -209,104 +213,234 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 	return report, nil
 }
 
+// belowCheckout is the place of the test directory in the checkout. Git names
+// the checkout as it is on disk, the caller may use another letter case.
+func belowCheckout(checkout, root string) (string, error) {
+	top, err := os.Stat(checkout)
+	if err != nil {
+		return "", err
+	}
+	for directory, below := root, "."; ; {
+		info, err := os.Stat(directory)
+		if err != nil {
+			return "", err
+		}
+		if os.SameFile(top, info) {
+			return below, nil
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return "", errors.New("test directory outside checkout")
+		}
+		directory, below = parent, filepath.Join(filepath.Base(directory), below)
+	}
+}
+
+// maxCrashRounds bounds the repeats that look behind crashing tests.
+const maxCrashRounds = 5
+
+func (c *comparison) gap(reason string) {
+	if !slices.Contains(c.report.Gaps, reason) {
+		c.report.Gaps = append(c.report.Gaps, reason)
+	}
+}
+
+// discover runs the whole command. A crash hides every later test of its
+// package, so these run once more without the crashing test.
+func (c *comparison) discover(ctx context.Context) (testresult.Report, error) {
+	full, err := c.run(ctx, runPlan{})
+	if err != nil {
+		return full.report, err
+	}
+	report := full.report
+	if len(report.Gaps) > 0 && !c.python() && ctx.Err() == nil && !slices.ContainsFunc(report.Gaps, func(gap string) bool {
+		return strings.Contains(gap, "build failed") || strings.Contains(gap, "timed out")
+	}) {
+		// Text can be ambiguous where events are not.
+		events, err := c.run(ctx, runPlan{events: true})
+		if err != nil {
+			return report, err
+		}
+		if len(events.report.Gaps) == 0 {
+			report = events.report
+		}
+	}
+	if len(report.Gaps) > 0 || c.python() {
+		return report, nil
+	}
+	var skip []string
+	for range maxCrashRounds {
+		before := len(skip)
+		for id, item := range report.Cases {
+			if item.State == testresult.Crashed && !slices.Contains(skip, id) {
+				skip = append(skip, id)
+			}
+		}
+		if len(skip) == before {
+			return report, nil
+		}
+		slices.Sort(skip)
+		rest, err := c.run(ctx, runPlan{skip: skip})
+		if err != nil {
+			return report, err
+		}
+		if len(rest.report.Gaps) > 0 || slices.ContainsFunc(skip, func(id string) bool { return rest.report.Cases[id].State == testresult.Crashed }) {
+			break
+		}
+		for id, item := range rest.report.Cases {
+			if known, ok := report.Cases[id]; !ok || known.State != testresult.Crashed {
+				report.Cases[id] = item
+			}
+		}
+	}
+	c.gap("tests after the crash of " + testresult.Display(skip[0]) + " did not run")
+	return report, nil
+}
+
+// groups keeps crashing tests apart, because one of them ends all others.
+func groups(ids []string, cases map[string]testresult.Case) [][]string {
+	var together []string
+	var result [][]string
+	for _, id := range ids {
+		if cases[id].State == testresult.Crashed {
+			result = append(result, []string{id})
+		} else {
+			together = append(together, id)
+		}
+	}
+	if len(together) > 0 {
+		result = append([][]string{together}, result...)
+	}
+	return result
+}
+
+// repeat runs only the named tests. A gap that several tests share is
+// narrowed down by running each of them alone.
+func (c *comparison) repeat(ctx context.Context, plan runPlan, known map[string]testresult.Case) (map[string]observation, error) {
+	result := make(map[string]observation)
+	pending := groups(plan.ids, known)
+	for len(pending) > 0 {
+		group := pending[0]
+		pending = pending[1:]
+		plan.ids = group
+		seen, err := c.run(ctx, plan)
+		if err != nil {
+			return nil, err
+		}
+		if len(group) > 1 && ctx.Err() == nil && (len(seen.report.Gaps) > 0 || len(seen.entries) > 0) {
+			for _, id := range group {
+				pending = append(pending, []string{id})
+			}
+			continue
+		}
+		for _, id := range group {
+			result[id] = seen
+		}
+	}
+	return result, nil
+}
+
+// gapFor returns the first gap that concerns this test. Another package of
+// the same run can fail on its own.
+func gapFor(gaps []string, id string) string {
+	pkg, _, isGo := strings.Cut(id, "::")
+	for _, gap := range gaps {
+		subject, _, found := strings.Cut(gap, ": ")
+		subject, _, _ = strings.Cut(subject, "::")
+		if isGo && found && subject != pkg && strings.Contains(subject, "/") && !strings.Contains(subject, " ") {
+			continue
+		}
+		return gap
+	}
+	return ""
+}
+
+func newFailureRow(item testresult.Case) FailureRow {
+	return FailureRow{ID: item.ID, Current: item.State, Before: testresult.Unknown, Match: testresult.CannotTell, Entry: "unknown", Observation: "not measured", Message: item.Diagnostic}
+}
+
 func (c *comparison) compare(ctx context.Context) error {
-	full, err := c.run(ctx, false, nil, false)
+	full, err := c.discover(ctx)
 	if err != nil {
 		return err
 	}
 	r := c.report
-	r.Gaps = append(r.Gaps, full.report.Gaps...)
-	ids := full.report.Failures()
-	for _, id := range ids {
-		item := full.report.Cases[id]
-		r.Tests = append(r.Tests, FailureRow{ID: id, Current: item.State, Before: testresult.Unknown, Match: testresult.CannotTell, Entry: "unknown", Observation: "not measured", Message: item.Diagnostic})
+	for _, gap := range full.Gaps {
+		c.gap(gap)
 	}
-	if len(ids) == 0 || len(r.Gaps) > 0 {
+	ids := full.Failures()
+	for _, id := range ids {
+		r.Tests = append(r.Tests, newFailureRow(full.Cases[id]))
+	}
+	if len(ids) == 0 || len(full.Gaps) > 0 {
 		return nil
 	}
-	// A conflict concerns a given test on the current solution. The
-	// referenced function may not even exist on the starting revision.
-	prior := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == c.conflict })
-	var runs [4]testresult.Report
+	if stopsEarly(r.Command) {
+		c.gap("the command stops at its first failing part")
+	}
+	var runs [4]map[string]observation
 	for _, i := range []int{2, 3, 0, 1} {
+		// A conflict concerns a given test on the current solution. The
+		// referenced function may not even exist on the starting revision.
 		selection := ids
 		if i < 2 {
-			if len(prior) == 0 {
-				return nil
+			selection = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == c.conflict })
+			if len(selection) == 0 {
+				runs[i] = map[string]observation{}
+				continue
 			}
-			selection = prior
 		}
-		result, err := c.run(ctx, i < 2, selection, false)
+		runs[i], err = c.repeat(ctx, runPlan{old: i < 2, ids: selection}, full.Cases)
 		if err != nil {
 			return err
 		}
-		runs[i] = result.report
-		if len(result.report.Gaps) > 0 {
-			r.Gaps = append(r.Gaps, result.report.Gaps...)
+		if i != 2 {
+			continue
 		}
-		if i >= 2 && !slices.Equal(ids, result.report.Failures()) {
-			r.Gaps = append(r.Gaps, "selected tests did not reproduce the original failure list")
-		}
-	}
-	for i := range r.Tests {
-		row := &r.Tests[i]
-		var cases [4]testresult.Case
-		for j, run := range runs {
-			item, ok := run.Cases[row.ID]
-			if !ok {
-				item = testresult.Case{ID: row.ID, State: testresult.NotRun}
-			}
-			cases[j] = item
-		}
-		row.Before = cases[0].State
-		row.PreviousMessage, row.Message = cases[0].Diagnostic, cases[2].Diagnostic
-		row.Match = testresult.Compare(cases)
-		switch {
-		case cases[0].State != cases[1].State || cases[2].State != cases[3].State:
-			row.Before = testresult.Unknown
-			row.Reason = "unstable test outcome"
-		case row.Before == testresult.Passed:
-			row.Reason = "passed before"
-		case row.Before == testresult.NotRun:
-			row.Reason = "test not found on baseline"
-		case row.Match == testresult.Different:
-			row.Reason = "different failure"
-		case row.Match == testresult.CannotTell:
-			row.Reason = "diagnostic varies across runs"
-			for _, item := range cases {
-				if item.Diagnostic == "" {
-					row.Reason = "missing complete diagnostic"
-					break
+		// Text output shows a parent only through its failing child. The
+		// events also show a failure of the parent itself.
+		for _, id := range slices.Clone(ids) {
+			for _, other := range runs[i][id].report.Failures() {
+				if slices.Contains(ids, other) {
+					continue
+				}
+				if strings.HasPrefix(id, other+"/") {
+					ids = append(ids, other)
+					runs[i][other] = runs[i][id]
+					r.Tests = append(r.Tests, newFailureRow(runs[i][id].report.Cases[other]))
+				} else {
+					c.gap(testresult.Display(other) + ": failed only in a repeat")
 				}
 			}
 		}
-		if len(r.Gaps) > 0 {
-			row.Match = testresult.CannotTell
-			row.Reason = "incomplete comparison"
-		}
 	}
-	marked, err := c.run(ctx, false, ids, true)
+	for i := range r.Tests {
+		row := &r.Tests[i]
+		if row.ID == c.conflict {
+			row.Reason = "not compared"
+			continue
+		}
+		c.judge(row, runs)
+	}
+	marked, err := c.repeat(ctx, runPlan{ids: ids, probe: true}, full.Cases)
 	if err != nil {
 		return err
 	}
-	r.Unmeasured = append(r.Unmeasured, marked.unmeasured...)
 	for i := range r.Tests {
 		row := &r.Tests[i]
-		probe := marked
-		if marked.entered != "" && len(ids) > 1 {
-			probe, err = c.run(ctx, false, []string{row.ID}, true)
-			if err != nil {
-				return err
-			}
+		probe := marked[row.ID]
+		if i == 0 {
+			r.Unmeasured = append(r.Unmeasured, probe.unmeasured...)
 		}
+		gap := gapFor(probe.report.Gaps, row.ID)
 		switch {
-		case probe.entered != "":
+		case len(probe.entries) > 0:
 			row.Entry = "entered"
-			row.Observation = probe.entered
+			row.Observation = strings.Join(probe.entries, ", ")
 		case probe.count == 0:
 			row.Observation = "no changed function measured"
-		case len(probe.report.Gaps) > 0:
-			row.Observation = probe.report.Gaps[0]
+		case gap != "":
+			row.Observation = gap
 		case probe.report.Cases[row.ID].State != row.Current:
 			row.Observation = "marked run did not reproduce the failure"
 		default:
@@ -315,6 +449,59 @@ func (c *comparison) compare(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// judge compares two earlier and two present runs of one test.
+func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
+	var cases [4]testresult.Case
+	gap := ""
+	for j, run := range runs {
+		seen := run[row.ID]
+		if found := gapFor(seen.report.Gaps, row.ID); found != "" && gap == "" {
+			gap = found
+			if j < 2 {
+				gap = "on the earlier revision: " + found
+			}
+		}
+		item, ok := seen.report.Cases[row.ID]
+		if !ok {
+			item = testresult.Case{ID: row.ID, State: testresult.NotRun}
+		}
+		cases[j] = item
+	}
+	failing := func(state testresult.State) bool {
+		return state == testresult.Failed || state == testresult.Crashed
+	}
+	row.Before = cases[0].State
+	row.PreviousMessage, row.Message = cases[0].Diagnostic, cases[2].Diagnostic
+	row.Match = testresult.Compare(cases)
+	switch {
+	case gap != "":
+		row.Before, row.Match = testresult.Unknown, testresult.CannotTell
+		row.Reason = "incomplete comparison: " + gap
+		c.gap(gap)
+	case cases[0].State != cases[1].State || cases[2].State != cases[3].State:
+		row.Before = testresult.Unknown
+		row.Reason = "unstable test outcome"
+	case !failing(cases[2].State):
+		row.Reason = "did not fail again when repeated"
+	case row.Before == testresult.Passed:
+		row.Reason = "passed before"
+	case row.Before == testresult.Skipped:
+		row.Reason = "skipped before"
+	case row.Before == testresult.NotRun:
+		row.Reason = "new test, not present before"
+	case row.Match == testresult.Different:
+		row.Reason = "different failure"
+	case row.Match == testresult.CannotTell:
+		row.Reason = "diagnostic varies across runs"
+		for _, item := range cases {
+			if item.Diagnostic == "" {
+				row.Reason = "missing complete diagnostic"
+				break
+			}
+		}
+	}
 }
 
 // Fresh paths keep a test's writes and temporary files out of every later run.

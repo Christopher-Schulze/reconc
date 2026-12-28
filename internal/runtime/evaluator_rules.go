@@ -12,6 +12,7 @@ import (
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/templates"
+	"reconc.dev/reconc/internal/testresult"
 )
 
 func ruleScopeMatchesWithMatchers(matchers *runtimePathMatchers, rule *policy.Rule, inputs ExecutionInputs) (bool, error) {
@@ -1010,12 +1011,15 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 			if err != nil {
 				return nil, err
 			}
-			detail += " If the failure is not yours to fix: reconc handoff ."
+			// reconc exec leaves the output to the terminal and knows no names.
+			if violation.FailingTests != "" || testresult.NamesFailures(violation.FailedCommand) {
+				detail += HandoffOffer
+			}
 		}
 		if detail != "" {
 			violation.Explanation += " " + detail
 			violation.RecommendedAction = detail + " " + violation.RecommendedAction
-			if violation.FailingTests != "" || violation.HandoffDigest != "" {
+			if violation.FailingTests != "" {
 				violation.RecommendedAction = detail
 			}
 			boundViolationText(violation)

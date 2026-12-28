@@ -251,10 +251,16 @@ func renderText(view *View) string {
 		}
 	}
 	if view.Completion != nil && !view.Completion.OK {
-		fmt.Fprintf(&b, "\nCompletion blockers:\n")
-		for _, check := range view.Completion.Checks {
-			if check.Status == completiongate.StatusFail {
-				fmt.Fprintf(&b, "  - [%s] %s\n", check.ID, check.Detail)
+		for _, group := range []struct {
+			title  string
+			status completiongate.Status
+		}{{"Completion blockers", completiongate.StatusFail}, {"Open, not done", completiongate.StatusOpen}} {
+			title := "\n" + group.title + ":\n"
+			for _, check := range view.Completion.Checks {
+				if check.Status == group.status {
+					fmt.Fprintf(&b, "%s  - [%s] %s\n", title, check.ID, check.Detail)
+					title = ""
+				}
 			}
 		}
 	}

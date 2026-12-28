@@ -89,7 +89,15 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 		case row.ID == contradicts:
 			found, p.Conflict = true, true
 		case row.Match != testresult.Same:
-			return "", fmt.Errorf("%w. Earlier: %s. Now: %s", refuse(name+": "+row.Reason), testresult.Display(row.PreviousMessage), testresult.Display(row.Message))
+			earlier, now := testresult.Headlines(row.PreviousMessage, row.Message)
+			err := refuse(name + ": " + row.Reason)
+			if earlier != "" {
+				err = fmt.Errorf("%w. Earlier: %s", err, earlier)
+			}
+			if now != "" {
+				err = fmt.Errorf("%w. Now: %s", err, now)
+			}
+			return "", err
 		case row.Entry == "entered":
 			return "", refuse(name + ": enters " + testresult.Display(row.Observation))
 		case row.Entry == "not_seen":

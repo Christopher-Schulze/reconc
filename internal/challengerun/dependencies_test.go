@@ -129,14 +129,35 @@ func TestBuildComparisonKeepsManagersOffline(t *testing.T) {
 	const command = "sh test.sh"
 	p := newProject(t, command, files{
 		"price.sh": "echo 1\n",
-		"test.sh":  "test $(sh price.sh) = 2 || exit 1\nif test -f nested/go.mod; then test \"$GOPROXY:$CARGO_NET_OFFLINE:$PIP_NO_INDEX:$npm_config_offline\" = off:true:1:true; fi\n",
+		"test.sh":  "test $(sh price.sh) = 2 || exit 1\nif test -f nested/go.mod; then test \"$GOPROXY:$CARGO_NET_OFFLINE:$PIP_NO_INDEX:$npm_config_offline:$GOTOOLCHAIN\" = off:true:1:true:go1.99.0+auto; fi\n",
 	})
 	p.write(files{"price.sh": "echo 2\n", "nested/go.mod": goModule})
 	t.Setenv("GOPROXY", "off")
+	// A newer toolchain that is on the machine answers without the network.
+	t.Setenv("GOTOOLCHAIN", "go1.99.0+auto")
 	t.Setenv("CARGO_NET_OFFLINE", "true")
 	t.Setenv("PIP_NO_INDEX", "1")
 	t.Setenv("npm_config_offline", "true")
 	p.prove()
 	t.Setenv("GOPROXY", "direct")
 	p.expect(p.challenge(Options{}), challenge.Supported, "")
+}
+
+// go build refuses a vendor directory whose list does not fit go.mod.
+func TestDroppedVendoredDependency(t *testing.T) {
+	p := newProject(t, "go test ./...", files{
+		"go.mod":                           "module m.test\n\ngo 1.27\n\nrequire example.test/rate v0.0.0\n\nreplace example.test/rate => ../rate\n",
+		"vendor/modules.txt":               "# example.test/rate v0.0.0 => ../rate\n## explicit; go 1.27\nexample.test/rate\n# example.test/rate => ../rate\n",
+		"vendor/example.test/rate/rate.go": "package rate\n\nconst Value = 1\n",
+		"price.go":                         "package shop\n\nimport \"example.test/rate\"\n\nfunc Price() int { return rate.Value }\n",
+	})
+	p.write(files{"go.mod": "module m.test\n\ngo 1.27\n", "price.go": "package shop\n\nfunc Price() int { return 2 }\n",
+		"price_test.go": "package shop\n\nimport \"testing\"\n\nfunc TestPrice(t *testing.T) { if Price() != 2 { t.Fatal(Price()) } }\n"})
+	p.sh("rm -r vendor")
+	p.prove()
+	report := p.challenge(Options{})
+	p.expect(report, challenge.Supported, "")
+	if report.Cells.OldNew.Outcome != challenge.Red || len(report.Files.Build) != 2 {
+		t.Fatalf("%+v %+v", report.Cells, report.Files)
+	}
 }

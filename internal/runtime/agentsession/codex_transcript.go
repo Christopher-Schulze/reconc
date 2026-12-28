@@ -32,7 +32,14 @@ func codexTranscriptExit(p *HookPayload) (int, string) {
 	sessions := filepath.Join(home, "sessions")
 	rel, err := filepath.Rel(sessions, path)
 	if err != nil || !filepath.IsLocal(rel) {
-		return 0, "log outside Codex sessions"
+		// Codex may name its home by the real path.
+		if home, err = filepath.EvalSymlinks(home); err != nil {
+			return 0, unavailable
+		}
+		sessions = filepath.Join(home, "sessions")
+		if rel, err = filepath.Rel(sessions, path); err != nil || !filepath.IsLocal(rel) {
+			return 0, "log outside Codex sessions"
+		}
 	}
 	info, err := os.Lstat(sessions)
 	if err != nil || !info.IsDir() {
@@ -58,7 +65,8 @@ func codexTranscriptExit(p *HookPayload) (int, string) {
 	}
 	const limit = 4 << 20
 	offset := max(0, info.Size()-limit)
-	reader := io.NewSectionReader(f, offset, limit)
+	// Records that arrive during the wait lie behind the present end.
+	reader := io.NewSectionReader(f, offset, 2*limit)
 	data := make([]byte, info.Size()-offset)
 	if _, err := io.ReadFull(reader, data); err != nil {
 		return 0, unavailable

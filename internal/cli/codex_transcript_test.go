@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
@@ -83,5 +85,57 @@ func TestCodexNativeResult(t *testing.T) {
 				t.Fatalf("results %v %s", state.CommandResults, diag)
 			}
 		})
+	}
+}
+
+func codexOutcome(t *testing.T, repo, session, path string) string {
+	t.Helper()
+	body := fmt.Sprintf(`{"session_id":%q,"turn_id":"turn","cwd":%q,"transcript_path":%q,"tool_name":"Bash","tool_input":{"command":"go test ./..."},"tool_use_id":"run","tool_response":"ok"}`, session, repo, path)
+	_, diag, _ := runWithStdin(t, body, "hook", "runtime", "codex-post-tool-use", repo)
+	state, err := agentsession.LoadSessionState(repo, session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.CommandResults) != 1 {
+		return diag
+	}
+	return string(state.CommandResults[0].Outcome)
+}
+
+func TestCodexRecordArrivesInLongLog(t *testing.T) {
+	repo := bootstrapE2ERepo(t)
+	path := codexLog(t, strings.Repeat(" ", 5<<20)+"\n")
+	written := make(chan error, 1)
+	go func() {
+		time.Sleep(40 * time.Millisecond)
+		log, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err == nil {
+			_, err = log.WriteString(codexRecord(repo, "run", "go test ./..."))
+			err = errors.Join(err, log.Close())
+		}
+		written <- err
+	}()
+	got := codexOutcome(t, repo, "long", path)
+	if err := <-written; err != nil || got != "success" {
+		t.Fatalf("%v %s", err, got)
+	}
+}
+
+func TestCodexHomeBehindLink(t *testing.T) {
+	repo := bootstrapE2ERepo(t)
+	path := codexLog(t, codexRecord(repo, "run", "go test ./..."))
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "codex")
+	if err := os.Symlink(filepath.Dir(filepath.Dir(real)), link); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("CODEX_HOME", link)
+	for i, name := range []string{real, filepath.Join(link, "sessions", "rollout.jsonl")} {
+		if got := codexOutcome(t, repo, fmt.Sprint("link", i), name); got != "success" {
+			t.Errorf("%s: %s", name, got)
+		}
 	}
 }

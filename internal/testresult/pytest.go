@@ -15,9 +15,9 @@ func Pytest(data string, exit int) Report {
 	ended := false
 	for line := range strings.Lines(data) {
 		var e struct {
-			Phase, ID, Outcome, Diagnostic string
-			IDs                            []string
-			Status                         *int
+			Phase, ID, Outcome, Diagnostic, Path string
+			IDs                                  []string
+			Status                               *int
 		}
 		if ended || json.Unmarshal([]byte(line), &e) != nil {
 			r.gap("invalid pytest record")
@@ -33,6 +33,8 @@ func Pytest(data string, exit int) Report {
 				}
 				r.Cases[id] = Case{ID: id, State: NotRun}
 			}
+		case "outside":
+			r.gap(e.Path + ": loaded from the original checkout, not from the private copy")
 		case "end":
 			ended = e.Status != nil && *e.Status == exit
 		case "setup", "call", "teardown":
@@ -69,8 +71,10 @@ func Pytest(data string, exit int) Report {
 			r.gap("pytest collection or reporting failure")
 		}
 	}
-	if !ended || len(r.Cases) == 0 {
+	if !ended {
 		r.gap("incomplete pytest report")
+	} else if len(r.Cases) == 0 {
+		r.gap(NoTests)
 	}
 	for _, id := range slices.Sorted(maps.Keys(r.Cases)) {
 		c := r.Cases[id]

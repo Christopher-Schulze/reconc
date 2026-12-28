@@ -45,6 +45,11 @@ func runCodexSubagentStopResolved(root string, body []byte, evaluator *runtime.E
 
 func codexSubagentPolicyDecision(root string, payload *HookPayload, state SessionState, checked stopPolicyCheckResult) Result {
 	violations := blockingViolations(checked.Report)
+	for i := range violations {
+		// A handoff belongs to the session of the parent.
+		violations[i].Explanation = strings.ReplaceAll(violations[i].Explanation, runtime.HandoffOffer, "")
+		violations[i].RecommendedAction = strings.ReplaceAll(violations[i].RecommendedAction, runtime.HandoffOffer, "")
+	}
 	if len(violations) == 0 {
 		currentTask, err := captureStopTaskSnapshot(root)
 		if err != nil || !reflect.DeepEqual(checked.TaskSnapshot, currentTask) || (!checked.GitSnapshotCurrent && checked.GitSnapshot != stopPolicyGitSnapshotFor(root)) {

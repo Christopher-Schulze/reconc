@@ -22,6 +22,7 @@ func cloneSessionState(state SessionState) SessionState {
 		state.commandTexts = texts
 	}
 	state.Claims = cloneSessionStrings(state.Claims)
+	state.Handoffs = maps.Clone(state.Handoffs)
 	state.ClaimApprovalQuotes = maps.Clone(state.ClaimApprovalQuotes)
 	state.CommandResults = cloneSessionCommandResults(state.CommandResults)
 	state.PendingToolCalls = cloneSessionPendingToolCalls(state.PendingToolCalls)

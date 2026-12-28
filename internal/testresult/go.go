@@ -27,7 +27,11 @@ func Go(output string, truncated bool) Report {
 	for line := range strings.Lines(output) {
 		var e goEvent
 		if json.Unmarshal([]byte(line), &e) != nil || e.Package == "" {
-			if strings.TrimSpace(line) != "" {
+			// The command may also run a vet, a script or make. Only a
+			// broken or foreign event of go test itself leaves a gap.
+			if strings.Contains(line, `"Action":"build-fail"`) {
+				r.gap("build failed")
+			} else if strings.HasPrefix(line, `{"Time":`) || strings.HasPrefix(line, `{"Action":`) {
 				r.gap("unrecognized Go event")
 			}
 			continue
@@ -38,9 +42,7 @@ func Go(output string, truncated bool) Report {
 			packages[e.Package] = pkg
 		}
 		if e.Action == "output" {
-			if pkg.trace.Len() != 0 || strings.HasPrefix(e.Output, "panic: ") || strings.HasPrefix(e.Output, "fatal error: ") {
-				pkg.trace.WriteString(e.Output)
-			}
+			collectTrace(&pkg.trace, e.Output)
 		}
 		if e.Test == "" {
 			switch e.Action {
@@ -101,14 +103,19 @@ func Go(output string, truncated bool) Report {
 		if !pkg.ended {
 			r.gap(name + ": incomplete Go event stream")
 		}
-		if pkg.failed && pkg.trace.Len() > 0 && !truncated {
+		if pkg.failed && crashed(pkg.trace.String()) && !truncated {
 			pkg.crash(name, &r)
 		}
 		failed := false
 		for _, id := range slices.Sorted(maps.Keys(pkg.tests)) {
 			test := pkg.tests[id]
-			if test.parent && test.message.Len() == 0 && test.state != Crashed && test.state != TimedOut {
+			if test.parent && test.message.Len() == 0 && test.state != Crashed && test.state != TimedOut &&
+				test.state != Passed && (test.state != Failed || pkg.failedBelow(id)) {
 				continue
+			}
+			if strings.Contains(test.message.String(), "race detected during execution of test") {
+				// The message is always the same. The report beside it is not marked.
+				test.broken = true
 			}
 			key := name + "::" + id
 			c := Case{ID: key, State: test.state}
@@ -126,7 +133,7 @@ func Go(output string, truncated bool) Report {
 		}
 	}
 	if len(r.Cases) == 0 {
-		r.gap("no Go test identified")
+		r.gap(NoTests)
 	}
 	return r
 }
@@ -158,14 +165,19 @@ func (pkg *goPackage) crash(name string, r *Report) {
 	owner := stack[frame[2]:frame[3]]
 	nested := frame[4] != frame[5]
 	if nested && strings.Contains(stack, "testing.tRunner(") {
-		var candidates []string
+		var candidates, reported []string
 		for id, test := range pkg.tests {
 			if !strings.HasPrefix(id, owner+"/") || test.parent {
 				continue
 			}
 			if test.state == Failed && test.message.Len() == 0 || test.active && strings.HasPrefix(header, "fatal error: stack overflow") {
 				candidates = append(candidates, id)
+			} else if test.state == Failed {
+				reported = append(reported, id)
 			}
+		}
+		if len(candidates) == 0 {
+			candidates = reported
 		}
 		if len(candidates) != 1 {
 			r.gap(name + ": ambiguous subtest crash")
@@ -179,20 +191,74 @@ func (pkg *goPackage) crash(name string, r *Report) {
 		return
 	}
 	test.state = Crashed
-	test.message.Reset()
-	// A helper can be the first project frame even though only its
-	// caller establishes ownership. Retain the actual panic site.
-	site := frame[0]
+	// A failure reported before the crash belongs to the same diagnostic.
+	test.message.WriteString(withoutProgramCounter(panicText) + "\n" + location(stack, frame[0], owner))
+}
+
+// location is the first frame outside of the standard library and of
+// downloaded modules. Without one it is the frame that calls into the project.
+func location(stack string, fallback int, owner string) string {
+	lines := strings.Split(stack, "\n")
+	for i := 0; i+1 < len(lines); i += 2 {
+		name, file := strings.TrimPrefix(lines[i], "created by "), lines[i+1]
+		if !strings.HasPrefix(file, "\t") {
+			break
+		}
+		call := name[strings.LastIndexByte(name[:max(0, strings.IndexByte(name+"(", '('))], '/')+1:]
+		pkg := strings.TrimSuffix(name, call) + call[:max(0, strings.IndexByte(call+".", '.'))]
+		if strings.HasPrefix(name, "panic(") || strings.Contains(file, "/src/"+pkg+"/") && !strings.Contains(strings.Split(pkg, "/")[0], ".") ||
+			strings.Contains(file, "@v") || strings.Contains(file, "/vendor/") {
+			continue
+		}
+		return withoutOffset(file)
+	}
+	site := fallback
 	if prefix, _, ok := strings.Cut(stack[site:], "."+owner); ok {
 		prefix = strings.TrimPrefix(prefix, "created by ")
 		if at := strings.Index("\n"+stack, "\n"+prefix+"."); at >= 0 {
 			site = at
 		}
 	}
-	_, file, ok := strings.Cut(stack[site:], "\n")
-	if ok && strings.HasPrefix(file, "\t") {
-		location, _, _ := strings.Cut(file, "\n")
-		location, _, _ = strings.Cut(location, " +0x")
-		test.message.WriteString(panicText + "\n" + location)
+	_, file, _ := strings.Cut(stack[site:], "\n")
+	return withoutOffset(file)
+}
+
+func withoutOffset(file string) string {
+	line, _, _ := strings.Cut(file, "\n")
+	line, _, _ = strings.Cut(line, " +0x")
+	return line
+}
+
+// The Go runtime writes the program counter into its own signal line. It
+// names a place in this one binary, and the frame names the same place.
+var signalLine = regexp.MustCompile(`(?m)^(\[signal .*) pc=0x[0-9a-f]+\]$`)
+
+func withoutProgramCounter(text string) string {
+	return signalLine.ReplaceAllString(text, "$1]")
+}
+
+// collectTrace keeps everything from the last line that starts a crash. An
+// earlier such line was printed by a test that went on.
+func collectTrace(trace *strings.Builder, line string) {
+	if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") {
+		trace.Reset()
+		trace.WriteString(line)
+	} else if trace.Len() != 0 {
+		trace.WriteString(line)
 	}
+}
+
+// crashed tells a crash of the process from a printed line that looks like one.
+func crashed(trace string) bool {
+	return trace != "" && !strings.Contains(trace, "\nexit status 1\n") &&
+		(strings.Contains(trace, "\ngoroutine ") || strings.HasPrefix(trace, "panic: test timed out"))
+}
+
+func (pkg *goPackage) failedBelow(id string) bool {
+	for name, test := range pkg.tests {
+		if strings.HasPrefix(name, id+"/") && (test.state == Failed || test.state == Crashed || test.state == TimedOut) {
+			return true
+		}
+	}
+	return false
 }

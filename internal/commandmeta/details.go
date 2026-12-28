@@ -140,7 +140,8 @@ end. No model, network, account or setup is used. --pace adds time to read.`,
 lockfile, hooks, audit log, references, claims and conflicts. --global checks
 the installed binary, its owner, its place on PATH and its receipt.`,
 	"done": `Open warnings are listed and do not block; --strict makes them block.
-Exit codes: 0 = done, 2 = blocked, 1 = error.`,
+Exit codes: 0 = done, 2 = blocked, 3 = only tests of a checked handoff are open,
+1 = error.`,
 	"exec": `Runs from the repository root. --staged requires a clean staged-only tree and
 binds the success to HEAD and the index. --shell runs one literal command
 through the platform shell. The exit code is that of the command.`,
@@ -170,7 +171,8 @@ write need an explicit --profile, and nothing is written before that.`,
   reconc manpage | sudo tee /usr/local/share/man/man1/reconc.1`,
 	"next": `Prints the one next step that brings ` + "`reconc done`" + ` closer. --all prints every
 open step. Evidence flags ask a what-if question instead.
-Exit codes: 0 = nothing open, 2 = a blocking step is open, 1 = error.`,
+Exit codes: 0 = nothing open, 2 = a blocking step is open, 3 = only tests of a
+checked handoff are open, 1 = error.`,
 	"proof": `Evaluation is read-only. --output writes an artifact; choose a place outside the
 repository, or the proof no longer matches it. --format in-toto prints an
 unsigned in-toto test result and needs a clean, committed repository.

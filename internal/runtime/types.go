@@ -52,6 +52,9 @@ const CheckReportFormatVersion = "1"
 // limits; only Message, Explanation, and RecommendedAction use this boundary.
 const MaxViolationTextBytes = 16 << 10
 
+// HandoffOffer follows the names of the failing tests where a rule allows it.
+const HandoffOffer = " If the failure is not yours to fix: reconc handoff ."
+
 // Violation describes one rule that fired during evaluation.
 //
 // "Matched" fields capture what the agent actually did that triggered

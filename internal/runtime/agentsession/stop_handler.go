@@ -204,8 +204,8 @@ func runStopResolvedClosing(
 	var open, refused []string
 	var pending []runtime.Violation
 	for _, v := range violations {
-		if detail, rejection := handoffResult(root, state.SessionID, v); detail != "" {
-			open = append(open, detail)
+		if points, rejection := handoffResult(root, state.SessionID, v); len(points) != 0 {
+			open = append(open, points...)
 		} else {
 			if rejection != "" {
 				refused = append(refused, rejection)
@@ -224,7 +224,7 @@ func runStopResolvedClosing(
 			}
 			currentRun, _ := loadRepositoryRunStateResolved(root)
 			logErr := logRunStopDecision(root, "policy_block_released", payload, runtimeName, currentRun, currentRun, true, len(open))
-			notice := "Reconc: open, not done. " + strings.Join(open, ". ")
+			notice := "Reconc: open, not done. " + openNotice(open)
 			return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice, bestEffortStopDecisionDiagnostic(logErr))}
 		}
 	}
@@ -241,10 +241,10 @@ func runStopResolvedClosing(
 				logErr := logRunStopDecision(root, "policy_block_released", payload, runtimeName, currentRun, currentRun, true, len(violations))
 				notice := releaseNotice(violations)
 				if len(refused) != 0 {
-					notice += " Handoff refused: " + strings.Join(refused, ". ")
+					notice += " Handoff refused: " + openNotice(refused)
 				}
 				if len(open) != 0 {
-					notice += " Open: " + strings.Join(open, ". ")
+					notice += " Open: " + openNotice(open)
 				}
 				return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice,
 					joinStderr(stopBlockStateDiagnostic(settleErr), bestEffortStopDecisionDiagnostic(logErr)))}
