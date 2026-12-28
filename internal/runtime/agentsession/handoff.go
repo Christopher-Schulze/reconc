@@ -94,6 +94,10 @@ type OpenPoint struct {
 }
 
 func SaveHandoff(root, session, rule string, receipt Handoff) error {
+	root, err := ResolveRepoRoot(root)
+	if err != nil {
+		return err
+	}
 	id, err := ResolveActiveSessionID(root)
 	if err != nil {
 		return err

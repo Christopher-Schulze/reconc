@@ -317,7 +317,7 @@ func runFixCommand(command string, args []string, nextOnly bool, reconcVersion s
 	attachClaimRemediation(report, repo)
 	var open []string
 	if !hasExplicitEvidence(inputs) {
-		open = takeOpenPoints(report, repo)
+		open = takeOpenPoints(report)
 	}
 	plan := runtime.BuildFixPlan(report)
 	if hasExplicitEvidence(inputs) {
@@ -487,9 +487,9 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 	if completion.PolicyReport != nil && completion.PolicyReport.Decision == runtime.DecisionBlock &&
 		(strings.HasPrefix(failed.ID, "policy/current/") || strings.HasPrefix(failed.ID, completiongate.ChallengeCheckPrefix)) {
 		if !jsonOut {
-			writeOpenPoints(out, takeOpenPoints(completion.PolicyReport, candidate.RepoRoot))
+			writeOpenPoints(out, takeOpenPoints(completion.PolicyReport))
 		} else {
-			takeOpenPoints(completion.PolicyReport, candidate.RepoRoot)
+			takeOpenPoints(completion.PolicyReport)
 		}
 		return writeNextStep(out, closeOutput, completion.PolicyReport, candidate.RepoRoot, jsonOut)
 	}
@@ -510,11 +510,11 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 
 // takeOpenPoints removes what a checked handoff left open. The other
 // requirements are the next steps, the open points stay visible beside them.
-func takeOpenPoints(report *runtime.CheckReport, repo string) []string {
+func takeOpenPoints(report *runtime.CheckReport) []string {
 	var open []string
 	var pending []runtime.Violation
 	for _, violation := range report.Violations {
-		if detail := agentsession.OpenDetail(repo, "", violation); detail != "" {
+		if detail := agentsession.OpenDetail(report.RepoRoot, "", violation); detail != "" {
 			open = append(open, violation.RuleID+": "+detail)
 			continue
 		}

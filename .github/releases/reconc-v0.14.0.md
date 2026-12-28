@@ -43,6 +43,7 @@ code as it was before and says which failures are old and which are new.
   when the files are reset afterwards.
 - A later failure ends an earlier success also in another spelling of the same test.
 - `reconc init` accepts inline hooks in `.codex/config.toml`.
+- `cd` into the repository counts also with quotes and through a symbolic link.
 - A damaged session pointer repairs itself, and an unwritable state folder no longer
   holds an agent.
 - Clearer next steps for planned writes, forbidden files, read-only files and runs that

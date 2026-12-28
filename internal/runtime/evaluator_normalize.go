@@ -450,6 +450,14 @@ func (n *commandSemanticNormalizer) normalizeSegment() {
 		argument = inner
 	}
 	cleaned := path.Clean(argument)
+	if path.IsAbs(cleaned) && cleaned != n.cleanedRoot && !strings.HasPrefix(cleaned, n.cleanedRoot+"/") {
+		// The repository can be named through a link, as below /tmp on macOS.
+		if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+			if resolved = filepath.ToSlash(resolved); resolved == n.cleanedRoot || strings.HasPrefix(resolved, n.cleanedRoot+"/") {
+				cleaned = resolved
+			}
+		}
+	}
 	switch {
 	case cleaned == n.cleanedRoot:
 		n.output = append(n.output, "cd ."...)
