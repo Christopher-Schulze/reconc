@@ -74,3 +74,20 @@ func TestGoBuildCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestGoTestOf(t *testing.T) {
+	for command, want := range map[string]string{
+		"go test ./...": "go test m/a m/b",
+		"cd sub && go test -short -tags x ./a ./b": "cd sub && go test -short -tags x m/a m/b",
+		"go test -tags='a b' ./...":                "go test '-tags=a b' m/a m/b",
+		"go test -run TestA ./...":                 "",
+		"go test -race -count 1 -timeout=9m ./...": "go test -race '-count=1' '-timeout=9m' m/a m/b",
+		"go test -coverprofile=c.out -v ./...":     "go test -v m/a m/b",
+		"make test":                                "",
+	} {
+		got, limited := GoTestOf(command, []string{"m/a", "m/b"})
+		if got != want || limited != (want != "") {
+			t.Errorf("GoTestOf(%q) = %q, %t; want %q", command, got, limited, want)
+		}
+	}
+}

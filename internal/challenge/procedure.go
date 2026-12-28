@@ -39,6 +39,8 @@ type Arrangement struct {
 	// First ends a run at its first failing test, because nobody asks for the
 	// others.
 	First bool
+	// Narrow runs only the tests given to Workspace.Narrow.
+	Narrow bool
 }
 
 // Workspace is the private copy a challenge works in.
@@ -52,6 +54,9 @@ type Workspace interface {
 	// TestsTellBuild is true if a run of the tests is short and says by itself
 	// whether the arrangement compiled.
 	TestsTellBuild(arrangement Arrangement) bool
+	// Narrow prepares runs of these tests alone. It reports false if the command
+	// cannot be limited to them.
+	Narrow(failures []string) bool
 	// Detail splits the code change into parts, the largest first.
 	Detail(ctx context.Context) (*Detail, error)
 	// Switches appends the settled parts of added code that cannot be taken
@@ -100,6 +105,8 @@ type examination struct {
 	statement *Statement
 	// red is true while no green run followed the last red one.
 	red bool
+	// narrow is true if the tests that notice the change as a whole can run alone.
+	narrow bool
 	// confirming is true once the parts of a noticed change are asked.
 	confirming bool
 	// noBuild is that of the last run.
@@ -190,11 +197,31 @@ func (e *examination) run(change Change, detail bool) error {
 		return nil
 	}
 	e.confirming = noticed && !split
+	if whole == Red && len(parts.Parts) > 1 {
+		if err := e.narrowTests(cells.OldNew.Failures); err != nil {
+			return err
+		}
+	} else if behavior := e.statement.OldBehavior; behavior.decides() && len(parts.Parts) > 1 {
+		if err := e.narrowTests(behavior.NewTests.Failures); err != nil {
+			return err
+		}
+	}
 	err = e.examineParts(parts, noticed && !split, detail)
 	if err == nil {
 		err = e.examineSwitches(parts, detail)
 	}
 	parts.CheckedLines = parts.lines(Noticed, PartUnnoticed, PartNotLoaded)
+	return err
+}
+
+// narrowTests lets the parts ask first the tests that notice the whole change.
+// They count only if they pass alone on the complete new state.
+func (e *examination) narrowTests(failures []string) error {
+	if len(failures) == 0 || e.ctx.Err() != nil || !e.workspace.Narrow(failures) {
+		return nil
+	}
+	run, err := e.workspace.Test(e.ctx, Arrangement{Narrow: true})
+	e.narrow = err == nil && run.Outcome == Green
 	return err
 }
 

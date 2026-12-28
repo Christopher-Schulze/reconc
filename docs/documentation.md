@@ -3874,7 +3874,9 @@ are tried one by one; the rest is named and is not a finding, because a changed
 interface causes it as well. A part can also be noticed because the halves of a
 change need each other, so `noticed` is no proof of a good test.
 
-**Cost.** A run that only has to show whether some test fails ends at the first failing
+**Cost.** The tests that fail on the old code are asked first about each part, alone and in Go
+only with their packages. They must pass that way on the complete change. All tests run for a part only
+if these pass without it. A run that only has to show whether some test fails ends at the first failing
 one in Go and pytest. For a short Go suite the test run itself answers whether the code builds.
 The same Go test program is linked once per challenge or comparison: a small wrapper given as
 `-toolexec` keeps it in the private copy under the name that Go makes of all its inputs. A wrapper of

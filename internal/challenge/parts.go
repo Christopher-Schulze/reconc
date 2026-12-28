@@ -184,9 +184,50 @@ func (e *examination) examineSwitches(detail *Detail, all bool) error {
 	return e.workspace.Switches(e.ctx, detail, all)
 }
 
+// narrowState asks only the tests that notice the whole change. An empty state
+// means that they pass without this part, so all tests have to answer.
+func (e *examination) narrowState(part *Part) (PartState, error) {
+	without := Arrangement{Without: part, First: true, Narrow: true}
+	built, known, err := e.workspace.Builds(e.ctx, without)
+	switch {
+	case err != nil:
+		return "", err
+	case e.ctx.Err() != nil:
+		return NotTried, nil
+	case !known:
+		return "", nil
+	case !built:
+		return NotCheckable, nil
+	}
+	before := e.red
+	cell := Cell{Outcome: NotRun}
+	if err := e.repeated(&cell, without); err != nil {
+		return "", err
+	}
+	switch cell.Outcome {
+	case NoBuild:
+		return NotCheckable, nil
+	case Unstable:
+		return PartUnstable, nil
+	case Red:
+		if cell.Runs > 1 {
+			return Noticed, nil
+		}
+		return NotTried, nil
+	}
+	e.red = before
+	return "", nil
+}
+
 func (e *examination) partState(part *Part, loaded map[string]bool) (PartState, error) {
 	removed := part.Kind == PartFile && part.End < part.Start
 	without := Arrangement{Without: part, First: true}
+	if e.narrow {
+		state, err := e.narrowState(part)
+		if state != "" || err != nil {
+			return state, err
+		}
+	}
 	cell := Cell{Outcome: NotRun}
 	testFirst := e.workspace.TestsTellBuild(without)
 	if testFirst {

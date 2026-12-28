@@ -37,7 +37,7 @@ exit 0
 
 // maxLinks bounds the kept programs. They go with the private copy.
 const (
-	maxLinks       = 512 << 20
+	maxLinks       = 2 << 30
 	maxLinkEntries = 4096
 )
 
@@ -94,7 +94,7 @@ func (cache linkCache) trim() {
 			total += info.Size()
 		}
 	}
-	if free, err := freeSpace(cache.directory); total > maxLinks || err != nil || free < keepFree {
+	if free, err := freeSpace(cache.directory); total > maxLinks || err != nil || free < 2*keepFree {
 		_ = retention.RemoveTree(cache.directory)
 		_ = cache.fill()
 	}

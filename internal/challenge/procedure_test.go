@@ -15,7 +15,9 @@ type scripted struct {
 	unknown bool
 	// testsTell lets a run of the tests answer for the build check.
 	testsTell bool
-	parts     []string
+	// narrows lets the known tests run alone, as calls with the word known.
+	narrows bool
+	parts   []string
 	// switches are appended for parts that do not build alone.
 	switches []Part
 	calls    []string
@@ -27,9 +29,15 @@ type scripted struct {
 
 func (s *scripted) OldBehavior(context.Context, bool) (*OldBehavior, error) { return s.behavior, nil }
 
+func (s *scripted) Narrow([]string) bool { return s.narrows }
+
 func (s *scripted) TestsTellBuild(Arrangement) bool { return s.testsTell }
 
 func name(arrangement Arrangement) string {
+	if arrangement.Narrow {
+		arrangement.Narrow = false
+		return "known " + name(arrangement)
+	}
 	switch {
 	case arrangement.Unreadable == AllCode:
 		return "canary"
@@ -313,5 +321,38 @@ func TestShortTestsAnswerForTheBuildCheck(t *testing.T) {
 				t.Errorf("%s %v, calls %v, want %s %v", state, err, workspace.calls, test.state, test.calls)
 			}
 		})
+	}
+}
+
+// The tests that notice the whole change answer first for each part.
+func TestKnownTestsAnswerFirst(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		known   []Outcome
+		noBuild bool
+		state   PartState
+		calls   []string
+	}{
+		{"noticed", []Outcome{Red}, false, Noticed, []string{"known without 1", "known without 1"}},
+		{"not by them", []Outcome{Green}, false, PartUnnoticed, []string{"known without 1", "without 1", "unreadable a.go"}},
+		{"none of them there", []Outcome{NoTests}, false, PartUnnoticed, []string{"known without 1", "without 1", "unreadable a.go"}},
+		{"unstable", []Outcome{Red, Green}, false, PartUnstable, []string{"known without 1", "known without 1"}},
+		{"does not build", nil, true, NotCheckable, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			workspace := &scripted{runs: map[string][]Outcome{"known without 1": test.known, "without 1": {Green}, "unreadable a.go": {Red}}, noBuild: map[string]bool{"known without 1": test.noBuild}}
+			e := &examination{ctx: t.Context(), workspace: workspace, statement: &Statement{}, narrow: true}
+			state, err := e.partState(&Part{Path: "a.go", Kind: PartHunk, Start: 1, End: 1}, map[string]bool{})
+			if err != nil || state != test.state || !slices.Equal(workspace.calls, test.calls) {
+				t.Errorf("%s %v, calls %v, want %s %v", state, err, workspace.calls, test.state, test.calls)
+			}
+		})
+	}
+	// Tests that fail alone on the new state say nothing about a part.
+	for outcome, want := range map[Outcome]bool{Green: true, Red: false, NoTests: false} {
+		e := &examination{ctx: t.Context(), workspace: &scripted{narrows: true, runs: map[string][]Outcome{"known new/new": {outcome}}}, statement: &Statement{}}
+		if err := e.narrowTests([]string{"m/a::TestA"}); err != nil || e.narrow != want {
+			t.Errorf("%s: %v %v", outcome, e.narrow, err)
+		}
 	}
 }

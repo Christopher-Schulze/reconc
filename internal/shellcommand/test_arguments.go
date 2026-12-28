@@ -208,23 +208,47 @@ const GoTypeCheck = "-nilfunc"
 // the same packages and their tests compile. It reports false for any other
 // command and for arguments whose meaning it does not know.
 func GoBuildCheck(command string) (string, bool) {
+	return goCommand(command, []string{"go", "vet", GoTypeCheck}, nil, false)
+}
+
+// GoTestOf limits a `go test` command to packages. It reports false where
+// GoBuildCheck does, and for a command that selects tests itself.
+func GoTestOf(command string, packages []string) (string, bool) {
+	return goCommand(command, []string{"go", "test"}, packages, true)
+}
+
+func goCommand(command string, check, packages []string, tests bool) (string, bool) {
 	before, arguments := finalStaticCall(command)
 	if len(arguments) < 2 || arguments[0] != "go" || arguments[1] != "test" {
 		return "", false
 	}
-	rest, _ := testRunners[0].split(arguments[2:])
-	check := []string{"go", "vet", GoTypeCheck}
+	rest, neutral := testRunners[0].split(arguments[2:])
+	if tests {
+		// These change how a test runs. Only the measurement of coverage does not.
+		for _, option := range neutral {
+			if !strings.HasPrefix(option, "-cover") {
+				check = append(check, option)
+			}
+		}
+	}
 	for index := 0; index < len(rest); index++ {
 		argument := rest[index]
 		if !strings.HasPrefix(argument, "-") {
-			check = append(check, argument)
+			if !tests {
+				check = append(check, argument)
+			}
 			continue
 		}
 		name, _, joined := strings.Cut("-"+strings.TrimLeft(argument, "-"), "=")
 		kept := name == "-tags" || name == "-mod" || name == "-modfile"
 		switch {
 		case name == "-short":
+			if tests {
+				check = append(check, argument)
+			}
 			continue
+		case tests && (name == "-run" || name == "-skip"):
+			return "", false
 		case !kept && name != "-run" && name != "-skip":
 			return "", false
 		case !joined && index+1 == len(rest):
@@ -239,6 +263,7 @@ func GoBuildCheck(command string) (string, bool) {
 			check = append(check, values...)
 		}
 	}
+	check = append(check, packages...)
 	for index, argument := range check {
 		quoted, err := syntax.Quote(argument, syntax.LangPOSIX)
 		if err != nil {

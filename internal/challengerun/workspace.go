@@ -11,6 +11,7 @@ import (
 
 	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/challenge"
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/processgroup"
 	"reconc.dev/reconc/internal/shellcommand"
 	"reconc.dev/reconc/internal/testresult"
@@ -48,6 +49,7 @@ type workspace struct {
 	// labels are the changed tests that a runner can name, by file.
 	labels map[string][]string
 	links  linkCache
+	narrow narrowRun
 	// found keeps where the files are that a runner named.
 	found map[string]string
 }
@@ -80,7 +82,7 @@ func (space *workspace) Test(ctx context.Context, arrangement challenge.Arrangem
 	if err := space.place(arrangement); err != nil {
 		return challenge.Run{}, err
 	}
-	run, err := space.test(ctx, arrangement.Labels && len(space.labels) > 0, arrangement.First)
+	run, err := space.test(ctx, arrangement)
 	if err == nil && space.limit == 0 {
 		space.first = run.Duration
 		space.limit = max(minimumRunLimit, runLimitFactor*run.Duration)
@@ -92,16 +94,22 @@ func (space *workspace) Detail(context.Context) (*challenge.Detail, error) {
 	return &challenge.Detail{Parts: space.lines.parts, CodeLines: space.lines.code}, nil
 }
 
-func (space *workspace) test(ctx context.Context, labels, first bool) (challenge.Run, error) {
+func (space *workspace) test(ctx context.Context, arrangement challenge.Arrangement) (challenge.Run, error) {
+	labels := arrangement.Labels && len(space.labels) > 0
 	// go test cannot know every file and program that a test uses.
 	environment, limit := extend(space.environment, "GOFLAGS", "-count=1"), maxRunOutput
 	if labels {
 		environment, limit = labelEnvironment(environment), maxLabelOutput
-	} else if first {
+	} else if arrangement.First {
 		environment = extend(extend(environment, "GOFLAGS", "-failfast"), "PYTEST_ADDOPTS", "-x")
 	}
+	command := space.command
+	if arrangement.Narrow {
+		command = space.narrow.command
+		environment = extend(environment, space.narrow.variable, space.narrow.value)
+	}
 	space.links.trim()
-	result, err := space.executeWith(ctx, space.command, space.links.use(environment, space.command), limit)
+	result, err := space.executeWith(ctx, command, space.links.use(environment, command), limit)
 	run := challenge.Run{Duration: result.duration}
 	if err == nil && labels && !result.truncated {
 		run.Tests = space.label(result.output)
@@ -170,7 +178,54 @@ func (space *workspace) TestsTellBuild(arrangement challenge.Arrangement) bool {
 	return space.first > 0 && space.first < shortSuite && len(space.checks) == 1 && space.derivedCheck()
 }
 
+// narrowRun limits a run to known tests. In Go it also names their packages, or
+// every other one would be built and linked for nothing.
+type narrowRun struct{ command, variable, value string }
+
+// maxNarrowTests bounds the names in one selection.
+const maxNarrowTests = 30
+
+var plainTestName = lazyregexp.New(`^\w+$`)
+
+// Narrow limits go test and pytest by name. A selection of the user stays alone,
+// because the last one would win.
+func (space *workspace) Narrow(failures []string) bool {
+	python := usesPytest(space.command)
+	if !python && !space.derivedCheck() || python && strings.Contains(space.command, " -k") {
+		return false
+	}
+	var names, packages []string
+	for _, failure := range failures {
+		parts := strings.Split(failure, "::")
+		name := parts[len(parts)-1]
+		if python {
+			name, _, _ = strings.Cut(name, "[")
+		} else {
+			name, _, _ = strings.Cut(name, "/")
+		}
+		if len(parts) < 2 || !plainTestName.MatchString(name) {
+			return false
+		}
+		if len(names) < maxNarrowTests && !slices.Contains(names, name) {
+			names = append(names, name)
+			if !slices.Contains(packages, parts[0]) {
+				packages = append(packages, parts[0])
+			}
+		}
+	}
+	if python {
+		space.narrow = narrowRun{space.command, "PYTEST_ADDOPTS", "-k '" + strings.Join(names, " or ") + "'"}
+		return true
+	}
+	command, limited := shellcommand.GoTestOf(space.command, packages)
+	space.narrow = narrowRun{command, "GOFLAGS", "-run=^(" + strings.Join(names, "|") + ")$"}
+	return limited
+}
+
 func (space *workspace) derivedCheck() bool {
+	if len(space.checks) != 1 {
+		return false
+	}
 	check, derived := shellcommand.GoBuildCheck(space.command)
 	return derived && space.checks[0].command == check
 }
