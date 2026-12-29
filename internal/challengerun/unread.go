@@ -10,6 +10,8 @@ import (
 	"reconc.dev/reconc/internal/lazyregexp"
 )
 
+var typedScripts = []string{".cts", ".mts", ".ts", ".tsx"}
+
 // unreadLines finds the lines that no running program reads, so no test can notice
 // them: declarations without a name in Go, docstrings and imports for a type checker
 // in Python, types in TypeScript.
@@ -32,7 +34,7 @@ func unreadLines(name string, body []byte) noise {
 	case extension == ".py":
 		pythonTexts(string(body), mark)
 		pythonTypeImports(name, body, mark)
-	case slices.Contains([]string{".ts", ".tsx", ".mts", ".cts"}, extension):
+	case slices.Contains(typedScripts, extension):
 		scriptTypes(name, body, mark)
 	}
 	return unread
@@ -196,8 +198,11 @@ var (
 	scriptType      = lazyregexp.New(`^(?:export\s+)?(?:default\s+)?(?:declare\s+(?:global|module|namespace|const|let|var|function|class|abstract|enum|type|interface)\b|type\s+[\w$]+\s*[<=]|interface\s+[\w$]+)|^(?:import|export)\s+type\b\s*(?:[{*]|[\w$]+\s+from\b)`)
 	scriptInterface = lazyregexp.New(`^(?:export\s+)?(?:default\s+)?(?:declare\s+)?interface\s`)
 	// Between these a type goes on in the next line.
-	typeGoesOn   = lazyregexp.New(`(?:[=|&,?:<(\[{.]|=>|\b(?:extends|keyof|typeof|infer|readonly|is|in|from|type|asserts|declare))$`)
-	typeContinue = lazyregexp.New(`^(?:[=|&,?:.)\]}>]|(?:extends|from|is)\b)`)
+	typeGoesOn   = lazyregexp.New(`(?:[=|&,?:<(\[{.]|=>|(?:^|[^.\w$])(?:extends|keyof|typeof|infer|readonly|is|from|asserts))$`)
+	typeContinue = lazyregexp.New(`^(?:[=|&,?:.)\]}>]|extends\b|from\s*["'])`)
+	// The names in the braces of an import or export, one behind the other.
+	scriptList  = lazyregexp.New(`^(?:import|export)\s*\{`)
+	inlineTypes = lazyregexp.New(`^\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?\s*(?:,|$)`)
 )
 
 // scriptTypes finds the outermost declarations of TypeScript that leave nothing in
@@ -206,7 +211,14 @@ func scriptTypes(name string, body []byte, mark func(from, to int)) {
 	lines := splitLines(body)
 	o := newOutline(name, lines)
 	for index := 0; index < len(lines); index++ {
-		if o.text[index] || o.silent(index) || !scriptType.MatchString(string(lines[index])) {
+		if o.text[index] || o.silent(index) {
+			continue
+		}
+		if scriptList.MatchString(string(lines[index])) {
+			index = listTypes(lines, index, mark)
+			continue
+		}
+		if !scriptType.MatchString(string(lines[index])) {
 			continue
 		}
 		if before := o.before[index]; before >= 0 && continuing.MatchString(o.code(before)) {
@@ -219,11 +231,70 @@ func scriptTypes(name string, body []byte, mark func(from, to int)) {
 	}
 }
 
+// onlyTypes reports whether a list of names holds nothing but types.
+func onlyTypes(list string) bool {
+	some := false
+	for strings.TrimSpace(list) != "" {
+		one := inlineTypes.FindStringSubmatch(list)
+		if one == nil {
+			return false
+		}
+		some, list = true, list[len(one[0]):]
+	}
+	return some
+}
+
+// listTypes finds the types in the braces of an import or export that starts at a
+// line, and returns the last line of the braces.
+func listTypes(lines [][]byte, first int, mark func(from, to int)) int {
+	_, text, _ := strings.Cut(string(lines[first]), "{")
+	list, last := "", first
+	for ; !strings.Contains(text, "}"); text = string(lines[last]) {
+		if last > first && onlyTypes(text) {
+			mark(last, last)
+		}
+		if last++; last == len(lines) {
+			return first
+		}
+		list += text
+	}
+	text, _, _ = strings.Cut(text, "}")
+	if end := typeEnd(lines, first, false); end >= last && onlyTypes(list+text) {
+		mark(first, end)
+		return end
+	}
+	return last
+}
+
+// withoutListTypes drops the types from the braces of imports and exports, so what
+// is left is what a program reads.
+func withoutListTypes(name string, lines [][]byte) [][]byte {
+	if !slices.Contains(typedScripts, path.Ext(name)) {
+		return lines
+	}
+	kept := slices.Clone(lines)
+	for index, raw := range lines {
+		head, rest, _ := strings.Cut(string(raw), "{")
+		list, tail, closed := strings.Cut(rest, "}")
+		if !closed || !scriptList.MatchString(string(raw)) {
+			continue
+		}
+		var names []string
+		for one := range strings.SplitSeq(list, ",") {
+			if one = strings.TrimSpace(one); one != "" && !onlyTypes(one) {
+				names = append(names, one)
+			}
+		}
+		kept[index] = []byte(head + "{ " + strings.Join(names, ", ") + " }" + tail)
+	}
+	return kept
+}
+
 // typeEnd returns the last line of the type that starts at a line, or -1 if it has
 // no clear end. braced is true if it ends with its closing bracket.
 func typeEnd(lines [][]byte, first int, braced bool) int {
-	depth := 0
-	code := make([]string, len(lines)-first)
+	// complete is the last line if the next code does not go on with the type.
+	depth, complete := 0, -1
 	comment, quote := false, byte(0)
 	for index := first; index < len(lines); index++ {
 		line, kept := strings.TrimRight(string(lines[index]), "\r\n"), strings.Builder{}
@@ -246,6 +317,12 @@ func typeEnd(lines [][]byte, first int, braced bool) int {
 			case strings.HasPrefix(rest, "/*"):
 				comment = true
 				at++
+			case complete >= 0 && letter != ' ' && letter != '\t':
+				if !typeContinue.MatchString(rest) {
+					return complete
+				}
+				complete = -1
+				at--
 			case letter == '"' || letter == '\'' || letter == '`':
 				quote = letter
 				kept.WriteString("''")
@@ -274,17 +351,10 @@ func typeEnd(lines [][]byte, first int, braced bool) int {
 		if quote != '`' {
 			quote = 0
 		}
-		code[index-first] = strings.TrimSpace(kept.String())
-		if comment || quote != 0 || depth > 0 || braced || code[index-first] == "" || typeGoesOn.MatchString(code[index-first]) {
-			continue
-		}
-		next := index + 1
-		for next < len(lines) && (strings.TrimSpace(string(lines[next])) == "" || strings.HasPrefix(strings.TrimSpace(string(lines[next])), "//")) {
-			next++
-		}
-		if next == len(lines) || !typeContinue.MatchString(strings.TrimSpace(string(lines[next]))) {
-			return index
+		code := strings.TrimSpace(kept.String())
+		if !comment && quote == 0 && depth == 0 && !braced && code != "" && !typeGoesOn.MatchString(code) {
+			complete = index
 		}
 	}
-	return -1
+	return complete
 }

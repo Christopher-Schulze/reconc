@@ -134,6 +134,62 @@ function run(): void {
 }
 ~export default interface Last {}
 `,
+		"ends.ts": `~type From = typeof Array.from
+export const a = 1
+~type Kind = Node.type
+
+run()
+~type In = $in
+const b = 1
+~type Is = typeof Object.is
+~
+~  | 'a'
+const c = 1
+~type Unit =
+~  /** one */
+~  | { a: 1 }
+~  /* two
+~     lines */
+~  | 'b' // three
+~  /* four */ | 'c'
+/** of the function */
+function run() {}
+~export type { A } from
+~  './a'
+const d = 1
+~type Source = A
+from([1]).subscribe(run)
+~type Guard = B
+is(run)
+~export type { B }
+~from './b'
+`,
+		"lists.ts": `~import { type A } from './a'
+~import { type A as B, type C, } from './a'
+~export { type A } from './a'
+~import {
+~  type A,
+~  type B as C,
+~} from './a';
+import {
+  one,
+~  type A,
+~  type B, type C as D
+} from './a'
+import { type as x } from './a'
+import { type } from './a'
+import {
+  type as x,
+} from './a'
+import {} from './a'
+import { type A, one } from './a'
+import { type A } from './a'; run()
+const list = {
+  type
+}
+`,
+		"strings.ts": "const a = /[`/]/.test(b)\n~type A = 1\n// one ` only\n~type B = 1\n/* ` */ const c = 4 / 2 // `\n~type C = 1\nconst d = '`' + \"it's `\"\n~type D = 1\n" +
+			"const e = `${f(`\ntype E = 1\n`, { g: '}' })}\ntype F = 1\n\\`\ntype G = 1\n`\n~type H = 1\nconst h = [1].map((one) => /`/.exec(one))\n~type I = 1\nconst i = b ? 1 / 2 : `\ntype J = 1 / 2`\n~type K = 1\n",
 		"one.ts":     "interface A { a: 1 } const b = 1\ntype B = 1; run()\n",
 		"open.ts":    "type A = {\n  a: 1\n",
 		"plain.js":   "interface = 1\ntype A = 1\n",
@@ -185,6 +241,8 @@ func TestUnreadChangesAskForNothing(t *testing.T) {
 		{"types alone", false, files{"fee.ts": script, "fee.test.ts": scriptTest("1")}, files{"fee.ts": types + script}, challenge.NoCodeChange},
 		{"types beside code", false, files{"fee.ts": script}, files{"fee.ts": types + two.Replace(script), "fee.test.ts": scriptTest("2")}, challenge.Supported},
 		{"types in a file of their own", false, files{"fee.ts": script}, files{"types.ts": types, "fee.ts": "import type { Price } from './types'\n\nexport function fee(): number {\n  const one: Price = { cents: 2 }\n  return one.cents\n}\n", "fee.test.ts": scriptTest("2")}, challenge.Supported},
+		{"an untested value below a type without a semicolon", false, files{"fee.ts": script}, files{"fee.ts": two.Replace(script) + "\nexport type Make = typeof Array.from\n\nexport const cap = 3\n", "fee.test.ts": scriptTest("2")}, challenge.PartlyUnnoticed},
+		{"a type in an import", false, files{"fee.ts": "import { one } from './one'\n\n" + script + "\nexport { one }\n", "one.ts": "export const one = 1\nexport type One = 1\n"}, files{"fee.ts": "import { one, type One } from './one'\n\n" + two.Replace(script) + "\nexport { one }\n\nexport type Two = One\n", "fee.test.ts": scriptTest("2")}, challenge.Supported},
 		{"an untested value below types", false, files{"fee.ts": script}, files{"fee.ts": types + two.Replace(script) + "\nexport const cap = 3\n", "fee.test.ts": scriptTest("2")}, challenge.PartlyUnnoticed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

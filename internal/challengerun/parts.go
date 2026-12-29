@@ -226,7 +226,7 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			case inString(newStrings, one.newStart, one.newSize), inString(oldStrings, one.oldStart, one.oldSize):
 				// White space and comment signs are content there.
 				return without(oldUnread, newUnread)
-			case sameLayoutFree(name, removed, added):
+			case sameLayoutFree(name, removed, added), sameLayoutFree(name, withoutListTypes(name, removed), withoutListTypes(name, added)):
 				return 0
 			}
 			return without(oldNoise, newNoise)

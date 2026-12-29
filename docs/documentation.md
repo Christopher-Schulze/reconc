@@ -3812,12 +3812,12 @@ that makes every later one fail, and the answer is then `inconclusive`.
   changed and the tests pass with and without them, the answer is
   `no_code_change` and asks for nothing. The same holds for what no running program reads:
   Python docstrings, `if TYPE_CHECKING:` blocks and `.pyi` files; the outermost `interface`, `type`,
-  `declare`, `import type` and `export type` of TypeScript and `.d.ts` files; and Go declarations with
-  the name `_`, as in `var _ io.Reader = (*File)(nil)` or the checks that `stringer` writes. A Go value
-  that calls a function has an effect and counts. If a test does notice such a change, for example the
-  help text of a command that comes from a docstring, the answer is `supported`.
-  Compiler directives such as `//go:` count
-  as code. A changed line inside a multi-line string that looks like a comment
+  `declare`, `import type` and `export type` of TypeScript, the types in the braces of an import or
+  export, as in `import { type Fee }`, and `.d.ts` files; and Go declarations with the name `_`, as in
+  `var _ io.Reader = (*File)(nil)` or the checks that `stringer` writes. A Go value that calls a
+  function has an effect and counts. If a test does notice such a change, for example the help text of
+  a command that comes from a docstring, the answer is `supported`. Compiler directives such as
+  `//go:` count as code. A changed line inside a multi-line string that looks like a comment
   is taken for one. White space inside of a line counts as layout only in the source
   files of languages that Reconc knows, never in a data file such as a table.
 - **What it is compared with.** `--base`, else the commit the session started

@@ -67,10 +67,7 @@ func (silent noise) count(from, size int) int {
 // of its own.
 var backtickStrings = []string{".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"}
 
-var (
-	quotedBacktick = lazyregexp.New("'`'|\"`\"|\\\\`")
-	hereDocument   = lazyregexp.New(`(?:^|[^<])<<[-~]?\s*["']?([A-Za-z_]\w*)["']?`)
-)
+var hereDocument = lazyregexp.New(`(?:^|[^<])<<[-~]?\s*["']?([A-Za-z_]\w*)["']?`)
 
 // linesInStrings tells for every line whether it starts inside of a string.
 // White space and comment signs are content there.
@@ -102,13 +99,7 @@ func linesInStrings(name string, body []byte) []bool {
 			}
 		}
 	case slices.Contains(backtickStrings, extension):
-		open := false
-		for index, raw := range lines {
-			inside[index] = open
-			if bytes.Count(quotedBacktick.ReplaceAll(raw, nil), []byte("`"))%2 == 1 {
-				open = !open
-			}
-		}
+		scriptStrings(string(body), mark)
 	case extension == ".py":
 		pythonStrings(string(body), mark)
 	default:
