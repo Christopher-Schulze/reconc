@@ -210,13 +210,18 @@ func TestNoise(t *testing.T) {
 		{"a.go", "//go:build linux\n// +build linux\n//go:embed a\n", 0},
 		{"a.go", "// #include <a.h>\nimport \"C\"\n", 0},
 		{"a.go", "/* a */ x()\n", 0},
+		{"a.go", "package a\n//line a.y:900\nfunc _() {\n\tx()\n}\n", 3},
+		{"a.go", "package a\ntype T int\nvar _ I = T(0)\nvar _, _ I = &T{}, new(T)\nvar _ = (*b.T)(nil)\ntype _ = T\nconst _ = uint(1)\n", 5},
+		{"a.go", "package a\nvar _ = b.T(0)\nvar _ = add()\nvar _ = <-c\nvar _, x = 1, 2\nvar _ = func() int { return add() }()\n", 0},
+		{"a.go", "package a\nvar (\n\t_ I = (*T)(nil)\n\tx = 1\n)\nconst (\n\ta = iota\n\t_\n\tb\n)\n", 1},
+		{"a.go", "package a\nfunc _( {\n", 0},
 		{"a.py", "#!/usr/bin/env python3\n# one\nx = 1\n", 1},
 		{"a.c", "#include <a.h>\n// one\n", 1},
 		{"a.sql", "-- one\nselect 1;\n", 1},
 		{"a.unknown", "// one\n# two\n", 0},
 		{"a.php", "#[Attribute]\n// one\n", 1},
 	} {
-		if got := countNoise(test.name, []byte(test.body), 0, countLines([]byte(test.body))); got != test.want {
+		if got := noiseOf(test.name, []byte(test.body)).count(0, countLines([]byte(test.body))); got != test.want {
 			t.Errorf("%s %q: noise %d, want %d", test.name, test.body, got, test.want)
 		}
 	}

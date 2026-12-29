@@ -28,7 +28,7 @@ const (
 	PartFile PartKind = "file"
 	// PartHunk is one run of changed lines.
 	PartHunk PartKind = "hunk"
-	// PartFunction is an added function that returns zero values at once.
+	// PartFunction is an added function that does nothing and returns zero values.
 	PartFunction PartKind = "function"
 	// PartStatement is an added statement that is not executed.
 	PartStatement PartKind = "statement"

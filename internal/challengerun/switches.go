@@ -89,9 +89,9 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 	if err != nil || len(packages) == 0 {
 		return err
 	}
-	known := map[string]map[string][]string{}
-	for name := range lines {
-		known[name] = space.earlierFunctions(name)
+	known, err := space.earlierFunctions()
+	if err != nil {
+		return err
 	}
 	banned := map[string]bool{}
 	var switched switchedFiles
@@ -140,24 +140,60 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 	return err
 }
 
-// earlierFunctions names the Go functions that the earlier version of a file has,
-// each with its text.
-func (space *workspace) earlierFunctions(name string) map[string][]string {
-	known := map[string][]string{}
-	if body, found, err := space.code.read("old", name); err == nil && found {
-		if file, err := parseGo(name, body); err == nil {
-			for _, one := range file.functions {
-				known[one.key] = append(known[one.key], one.text())
-			}
-		}
-	}
-	return known
+// earlierFunctions holds texts by the name of the function: here those of the earlier
+// version of the same file, gone those that other files of the package lost.
+type earlierFunctions struct{ here, gone map[string][]string }
+
+// has reports whether a function is no added one: its file had one of that name, or
+// it only moved from another file. Only init can stand in a file twice, so there the
+// text tells an old one.
+func (known earlierFunctions) has(one *goFunction) bool {
+	return one.key != "init" && len(known.here[one.key]) > 0 || slices.Contains(known.here[one.key], one.text()) || slices.Contains(known.gone[one.key], one.text())
 }
 
-// Apart cuts the added functions that no switch asked about out of their parts: init
-// functions, and all of them if the command runs its tests in a way that no switch
-// reaches. A part that is nothing but its function was taken back already.
+// earlierFunctions reads the changed Go files. One that does not parse has none.
+func (space *workspace) earlierFunctions() (map[string]earlierFunctions, error) {
+	pairs, err := space.code.pairs("go")
+	if err != nil {
+		return nil, err
+	}
+	found, gone := map[string]earlierFunctions{}, map[string]map[string][]string{}
+	for _, pair := range pairs {
+		texts := func(present bool, body []byte) map[string][]string {
+			known := map[string][]string{}
+			if file, err := parseGo(pair.path, body); present && err == nil {
+				for _, one := range file.functions {
+					known[one.key] = append(known[one.key], one.text())
+				}
+			}
+			return known
+		}
+		directory := path.Dir(pair.path)
+		if gone[directory] == nil {
+			gone[directory] = map[string][]string{}
+		}
+		before, after := texts(pair.hasOld, pair.old), texts(pair.hasNew, pair.new)
+		for key, all := range before {
+			for _, text := range all {
+				if !slices.Contains(after[key], text) {
+					gone[directory][key] = append(gone[directory][key], text)
+				}
+			}
+		}
+		found[pair.path] = earlierFunctions{here: before, gone: gone[directory]}
+	}
+	return found, nil
+}
+
+// Apart takes the added functions that no switch asked about out of their parts, for
+// example all of them if the command runs its tests in a way that no switch reaches.
+// Such a function gets an empty body, so what calls it still builds. A noticed part
+// that is nothing but its function was taken back already.
 func (space *workspace) Apart(detail *challenge.Detail) ([]challenge.Part, error) {
+	known, err := space.earlierFunctions()
+	if err != nil {
+		return nil, err
+	}
 	var pieces []challenge.Part
 	for index := range detail.Parts {
 		part := &detail.Parts[index]
@@ -172,39 +208,31 @@ func (space *workspace) Apart(detail *challenge.Detail) ([]challenge.Part, error
 		if err != nil {
 			continue
 		}
-		known := space.earlierFunctions(part.Path)
-		code := func(from, to int) int { return to - from + 1 - countNoise(part.Path, body, from-1, to-from+1) }
+		silent := noiseOf(part.Path, body)
+		code := func(from, to int) int { return to - from + 1 - silent.count(from-1, to-from+1) }
 		whole := code(part.Start, part.End)
 		for _, one := range file.functions {
-			line := func(at token.Pos) int { return file.set.Position(at).Line }
-			head, start, end := line(one.node.Pos()), line(one.node.Pos()), line(one.node.End())
-			if one.node.Doc != nil {
-				start = line(one.node.Doc.Pos())
-			}
+			at := file.lines(one.node.Pos(), one.node.End())
 			asked := slices.ContainsFunc(detail.Parts, func(other challenge.Part) bool {
-				return other.Kind == challenge.PartFunction && other.Path == part.Path && other.Start == head
+				return other.Kind == challenge.PartFunction && other.Path == part.Path && other.Start == at.from
 			})
-			// Only init can stand in a file twice, so there the text tells an old one.
-			old := len(known[one.key]) > 0 && (one.key != "init" || slices.Contains(known[one.key], one.text()))
-			if asked || old || one.key == "_" || head < part.Start || end > part.End || one.node.Body == nil || len(one.node.Body.List) == 0 || len(detail.Parts)+len(pieces) >= challenge.MaxParts {
+			if asked || !one.does() || known[part.Path].has(one) || at.from < part.Start || at.to > part.End || len(detail.Parts)+len(pieces) >= challenge.MaxParts {
 				continue
 			}
-			start = max(start, part.Start)
-			lines := code(start, end)
-			if lines == whole {
+			lines := code(at.from, at.to)
+			if lines == whole && part.State == challenge.Noticed {
 				continue
 			}
 			// With detail its statements have some of these lines already.
-			for at := start; at <= end; at++ {
-				if code(at, at) == 1 && slices.ContainsFunc(detail.Parts, func(other challenge.Part) bool {
-					return other.Kind == challenge.PartStatement && other.Path == part.Path && other.Start <= at && at <= other.End
+			for line := at.from; line <= at.to; line++ {
+				if code(line, line) == 1 && slices.ContainsFunc(detail.Parts, func(other challenge.Part) bool {
+					return other.Kind == challenge.PartStatement && other.Path == part.Path && other.Start <= line && line <= other.End
 				}) {
 					lines--
 				}
 			}
 			part.Lines -= lines
-			pieces = append(pieces, challenge.Part{Path: part.Path, Kind: challenge.PartHunk, Start: start, End: end, OldStart: part.OldStart, OldEnd: part.OldStart - 1,
-				Lines: lines, State: challenge.NotTried, Function: one.key, Beyond: part.Beyond})
+			pieces = append(pieces, challenge.Part{Path: part.Path, Kind: challenge.PartFunction, Start: at.from, End: at.to, Lines: lines, State: challenge.NotTried, Function: one.key, Beyond: part.Beyond})
 		}
 	}
 	return pieces, nil
@@ -515,8 +543,9 @@ func (space *workspace) appendSwitches(detail *challenge.Detail, switched switch
 		if err != nil {
 			return err
 		}
+		silent := noiseOf(name, body)
 		for line, original := range numbers {
-			if countNoise(name, body, line-1, 1) != 0 {
+			if silent.count(line-1, 1) != 0 {
 				continue
 			}
 			owner := -1
@@ -650,7 +679,7 @@ func (space *workspace) readTypes(directory, listed string, lines map[string]map
 }
 
 // switchFiles writes the switches into the new text of every file.
-func switchFiles(packages []typedPackage, lines map[string]map[int]int, known map[string]map[string][]string, banned map[string]bool, statements bool, witness string) (switchedFiles, error) {
+func switchFiles(packages []typedPackage, lines map[string]map[int]int, known map[string]earlierFunctions, banned map[string]bool, statements bool, witness string) (switchedFiles, error) {
 	result := switchedFiles{texts: map[string][]byte{}}
 	for _, one := range packages {
 		for _, file := range one.files {
@@ -756,7 +785,7 @@ type switchWriter struct {
 	pkg   typedPackage
 	added map[int]int
 	// known are the functions that the earlier version has as well.
-	known      map[string][]string
+	known      earlierFunctions
 	banned     map[string]bool
 	statements bool
 	result     *switchedFiles
@@ -772,21 +801,19 @@ type switchEdit struct {
 	text                 string
 }
 
-func (w *switchWriter) line(at token.Pos) int { return w.file.set.Position(at).Line }
-
 func (w *switchWriter) insert(at token.Pos, cut, rank, order int, text string) {
 	w.edits = append(w.edits, switchEdit{at: w.file.offset(at), cut: cut, rank: rank, order: order, text: text})
 }
 
 func (w *switchWriter) usable(node ast.Node, kind string) (string, bool) {
 	key := fmt.Sprintf("%s:%s:%d", w.file.path, kind, w.file.offset(node.Pos()))
-	_, added := w.added[w.line(node.Pos())]
+	_, added := w.added[w.file.line(node.Pos())]
 	return key, added && !w.banned[key] && (kind == "function" || len(w.result.switches) < maxSwitches)
 }
 
 func (w *switchWriter) add(node ast.Node, kind challenge.PartKind, key string) int {
 	w.result.switches = append(w.result.switches, goSwitch{key: key, part: challenge.Part{
-		Path: w.file.path, Kind: kind, Start: w.line(node.Pos()), End: w.line(node.End()), Function: w.function, Beyond: kind == challenge.PartStatement,
+		Path: w.file.path, Kind: kind, Start: w.file.line(node.Pos()), End: w.file.line(node.End()), Function: w.function, Beyond: kind == challenge.PartStatement,
 	}})
 	return len(w.result.switches)
 }
@@ -812,7 +839,7 @@ func (w *switchWriter) write() error {
 			continue
 		}
 		w.function = one.key
-		if key, ok := w.usable(node, "function"); ok && len(w.known[one.key]) == 0 && node.Name.Name != "init" && node.Name.Name != "_" && len(node.Body.List) > 0 {
+		if key, ok := w.usable(node, "function"); ok && one.does() && !w.known.has(one) {
 			id := w.add(node, challenge.PartFunction, key)
 			text, named := w.zeroReturn(node.Type, id)
 			if named {

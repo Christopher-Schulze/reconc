@@ -3810,7 +3810,13 @@ that makes every later one fail, and the answer is then `inconclusive`.
   right.
 - **Changes without code.** If only full-line comments, blank lines, or layout
   changed and the tests pass with and without them, the answer is
-  `no_code_change` and asks for nothing. Compiler directives such as `//go:` count
+  `no_code_change` and asks for nothing. The same holds for what no running program reads:
+  Python docstrings, `if TYPE_CHECKING:` blocks and `.pyi` files; the outermost `interface`, `type`,
+  `declare`, `import type` and `export type` of TypeScript and `.d.ts` files; and Go declarations with
+  the name `_`, as in `var _ io.Reader = (*File)(nil)` or the checks that `stringer` writes. A Go value
+  that calls a function has an effect and counts. If a test does notice such a change, for example the
+  help text of a command that comes from a docstring, the answer is `supported`.
+  Compiler directives such as `//go:` count
   as code. A changed line inside a multi-line string that looks like a comment
   is taken for one. White space inside of a line counts as layout only in the source
   files of languages that Reconc knows, never in a data file such as a table.
@@ -3908,15 +3914,17 @@ uses it any more.
 **Added Go code.** Added functions and files often do not build without each other. In Go
 Reconc builds the change once with switches. A switched-off function returns zero values
 at once; with `--detail` every added statement has a switch too. A function that the earlier
-version has under the same name is no added one. A switched-off statement
+version of the file has under the same name is no added one, and neither is one that only moved
+from another file of the package. A file can have several `init` functions, so there the text
+tells an old one. A switched-off statement
 is not executed at all, so a call in it has no effect; its variables keep their zero value. The
 test binaries of the command are kept from one run with every switch on, and then run
 again with one switch off, two at a time if they pass that way. A place that no test enters is unnoticed without a further run.
 No switch reaches a program that a test builds and starts with an environment of its own. A function
 that runs there is `noticed` if a test fails without it elsewhere, and otherwise `not_checkable`.
-Functions that no switch asked about, such as `init`, or all of them where the command runs a test
-program that it built itself, are taken back one by one like any other part, at most six of them.
-Functions with the name `_` never run and are not asked about.
+Where no switch reaches the tests, for example because the command runs a test program that it
+built itself, the added functions get an empty body one by one, and the command runs again for each,
+at most six of them.
 If a run failed, all switches are on once more at the end; if the tests fail then as well, a failing run
 left something behind, what looked noticed is `unstable`, and the answer is `inconclusive`.
 These runs stop a recursion at 64 MB of stack, because without one statement it may never end. If the tests need
@@ -3947,8 +3955,8 @@ runs and some lines cannot be checked, silence on the rest gives
 `inconclusive` with `change_not_separable`. Only a separate run measures
 an individual part. Taking back several changes can cancel their effects.
 If the previous tests fail on the new code and the budget ends before
-they ran on the old code, the answer says that this comparison is open. Blank lines, full-line comments, and changes of layout only are
-left out. If the previous tests no longer build with the new code, their files
+they ran on the old code, the answer says that this comparison is open. Blank lines, full-line comments, what no running
+program reads, and changes of layout only are left out. If the previous tests no longer build with the new code, their files
 are tried one by one; the rest is named and is not a finding, because a changed
 interface causes it as well. A part can also be noticed because the halves of a
 change need each other, so `noticed` is no proof of a good test.

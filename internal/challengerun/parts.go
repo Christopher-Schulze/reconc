@@ -179,7 +179,7 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			} else {
 				part.Lines = countLines(body)
 			}
-			code := part.Lines - countNoise(name, body, 0, part.Lines)
+			code := part.Lines - noiseOf(name, body).count(0, part.Lines)
 			if newFound {
 				part.End = countLines(newBody)
 			}
@@ -195,6 +195,8 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 		oldLines, newLines := splitLines(oldBody), splitLines(newBody)
 		tests := rustTestModules(name, newLines)
 		oldStrings, newStrings := linesInStrings(name, oldBody), linesInStrings(name, newBody)
+		oldNoise, newNoise := noiseOf(name, oldBody), noiseOf(name, newBody)
+		oldUnread, newUnread := unreadLines(name, oldBody), unreadLines(name, newBody)
 		inString := func(lines []bool, start, size int) bool {
 			from := lineIndex(start, size)
 			return size > 0 && slices.Contains(lines[from:from+size], true)
@@ -210,21 +212,24 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			lines.total += size
 			removed := oldLines[lineIndex(one.oldStart, one.oldSize):][:one.oldSize]
 			added := newLines[lineIndex(one.newStart, one.newSize):][:one.newSize]
-			code := size
+			without := func(before, after noise) int {
+				gone := one.oldSize - before.count(lineIndex(one.oldStart, one.oldSize), one.oldSize)
+				if one.newSize == 0 {
+					return gone
+				}
+				if code := size - after.count(lineIndex(one.newStart, one.newSize), one.newSize); code > 0 || gone == 0 {
+					return code
+				}
+				return size
+			}
 			switch {
 			case inString(newStrings, one.newStart, one.newSize), inString(oldStrings, one.oldStart, one.oldSize):
 				// White space and comment signs are content there.
+				return without(oldUnread, newUnread)
 			case sameLayoutFree(name, removed, added):
-				code = 0
-			case one.newSize > 0:
-				code -= countNoise(name, newBody, lineIndex(one.newStart, one.newSize), one.newSize)
-				if code == 0 && countNoise(name, oldBody, lineIndex(one.oldStart, one.oldSize), one.oldSize) < one.oldSize {
-					code = size
-				}
-			default:
-				code -= countNoise(name, oldBody, lineIndex(one.oldStart, one.oldSize), one.oldSize)
+				return 0
 			}
-			return code
+			return without(oldNoise, newNoise)
 		}
 		separated := separateAdditions(outsideOf(tests, separateFunctions(name, found, oldLines, newLines)), oldLines, newLines, newStrings)
 		for _, group := range groupRenamed(name, oldLines, newLines, slices.DeleteFunc(separated, inTests)) {
@@ -536,7 +541,8 @@ func hunkRange(text string) (start, size int, err error) {
 	return start, size, nil
 }
 
-// without returns the new content of a file with one hunk taken back.
+// without returns the new content of a file with one hunk taken back, or with one
+// Go function that does nothing.
 func (versions *versions) without(part challenge.Part) ([]byte, error) {
 	oldBody, _, err := versions.read("old", part.Path)
 	if err != nil {
@@ -545,6 +551,19 @@ func (versions *versions) without(part challenge.Part) ([]byte, error) {
 	newBody, _, err := versions.read("new", part.Path)
 	if err != nil {
 		return nil, err
+	}
+	if part.Kind == challenge.PartFunction {
+		file, err := parseGo(part.Path, newBody)
+		if err != nil {
+			return nil, err
+		}
+		edits := goEdits{file: file}
+		for _, one := range file.functions {
+			if file.lines(one.node.Pos(), one.node.End()).from == part.Start && one.node.Body != nil {
+				edits.empty(one)
+			}
+		}
+		return []byte(edits.apply()), nil
 	}
 	oldLines, newLines := splitLines(oldBody), splitLines(newBody)
 	var text [][]byte

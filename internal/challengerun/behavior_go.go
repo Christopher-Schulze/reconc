@@ -34,6 +34,11 @@ type goFunction struct {
 
 func (one *goFunction) text() string { return one.file.text(one.node.Pos(), one.node.End()) }
 
+// does reports whether the function can run and has something to do.
+func (one *goFunction) does() bool {
+	return one.node.Body != nil && len(one.node.Body.List) > 0 && one.node.Name.Name != "_"
+}
+
 func parseGo(name string, source []byte) (*goFile, error) {
 	return parseGoIn(token.NewFileSet(), name, source)
 }
@@ -105,8 +110,11 @@ func (file *goFile) text(from, to token.Pos) string {
 }
 
 func (file *goFile) lines(from, to token.Pos) lineRange {
-	return lineRange{from: file.set.Position(from).Line, to: file.set.Position(to).Line}
+	return lineRange{from: file.line(from), to: file.line(to)}
 }
+
+// line is a line of the file itself. Generated code can claim other ones with //line.
+func (file *goFile) line(at token.Pos) int { return file.set.PositionFor(at, false).Line }
 
 // fixed functions run by themselves and keep their new content.
 func (function *goFunction) fixed() bool {

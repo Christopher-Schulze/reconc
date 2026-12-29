@@ -32,30 +32,35 @@ var slashExpressions = append([]string{".pl", ".pm", ".rb"}, backtickStrings...)
 // Comments that a compiler or a tool obeys.
 var directives = []string{"//go:", "//export ", "// +build", "//line ", "/*line ", "#!", "#[", "# -*-", "# coding"}
 
-// countNoise counts blank lines and full-line comments in a range of a file.
-func countNoise(name string, body []byte, from, size int) int {
-	if size <= 0 {
-		return 0
-	}
+// noise tells for every line of a file whether no test can notice it: blank lines,
+// full-line comments, and what no running program reads.
+type noise []bool
+
+func noiseOf(name string, body []byte) noise {
 	extension := path.Ext(name)
 	noComments := extension == ".go" && bytes.Contains(body, []byte("import \"C\""))
-	noise, inside := 0, false
+	silent, inside := unreadLines(name, body), false
 	for index, raw := range splitLines(body) {
-		if index >= from+size {
-			break
-		}
 		line := strings.TrimSpace(string(raw))
-		silent := line == ""
+		silent[index] = silent[index] || line == ""
 		if !noComments {
 			comment := false
 			comment, inside = commentLine(extension, line, inside)
-			silent = silent || comment
-		}
-		if silent && index >= from {
-			noise++
+			silent[index] = silent[index] || comment
 		}
 	}
-	return noise
+	return silent
+}
+
+// count counts the silent lines in a range that starts at an index.
+func (silent noise) count(from, size int) int {
+	count := 0
+	for index := from; index < min(from+size, len(silent)); index++ {
+		if silent[index] {
+			count++
+		}
+	}
+	return count
 }
 
 // Languages in which a string between backticks spans lines. Go has a scanner

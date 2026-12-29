@@ -128,7 +128,8 @@ type Change struct {
 	// Mixed is true when a file holds code and tests, so the halves cannot be
 	// separated by file. Only its parts can be taken back then.
 	Mixed bool
-	// NoCodeLines is true when only comments, blank lines and layout changed.
+	// NoCodeLines is true when only comments, blank lines, layout and what no running
+	// program reads changed.
 	NoCodeLines bool
 }
 

@@ -64,7 +64,7 @@ type Workspace interface {
 	// Switches appends the settled parts of added code that cannot be taken
 	// back alone: functions, and with statements also every statement.
 	Switches(ctx context.Context, detail *Detail, statements bool) error
-	// Apart cuts the added functions that Switches did not ask about out of their
+	// Apart takes the added functions that Switches did not ask about out of their
 	// parts.
 	Apart(detail *Detail) ([]Part, error)
 	// OldBehavior prepares the side Behavior. It returns nil if that side would

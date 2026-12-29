@@ -237,7 +237,7 @@ func TestAddedInitFunctions(t *testing.T) {
 		{"tested", "go test ./...", "", "\nfunc Fee() int { return unit }\n" + strings.Replace(unit, "9", "2", 1), direct, challenge.Supported, "", ""},
 		{"the second one", "go test ./...", first, first + price + unit, printed, challenge.PartlyUnnoticed, "", "init"},
 		{"moved", "go test ./...", first + "\nfunc Old() int { return 1 }\n", "\nfunc Old() int { return 1 }\n" + price + first, printed, challenge.Supported, "", ""},
-		{"in a built test program", "go test -c -o t.out . && ./t.out", "", fee + "\nfunc Forgotten() int { return 9 }\n", direct, challenge.Inconclusive, challenge.ChangeNotSeparable, "Forgotten"},
+		{"in a built test program", "go test -c -o t.out . && ./t.out", "", fee + "\nfunc Forgotten() int { return 9 }\n", direct, challenge.PartlyUnnoticed, "", "Forgotten"},
 		{"a function that never runs", "go test ./...", "", price + "\nfunc _() { _ = [1]int{}[Price(0)] }\n", printed, challenge.Supported, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

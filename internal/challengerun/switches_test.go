@@ -206,7 +206,8 @@ func TestSwitchesAgreeWithEditsByHand(t *testing.T) {
 }
 
 // Endless recursion is stopped early. A program that really goes deep is not
-// asked at all, so its own depth never looks like a failing test.
+// asked by a switch, so its own depth never looks like a failing test. There the
+// functions are emptied one by one.
 func TestSwitchesAndDeepRecursion(t *testing.T) {
 	const source = "package v\n\nfunc Depth(n int) int {\n\tvar room [1024]byte\n\tif n == 0 {\n\t\treturn int(room[0])\n\t}\n\treturn 1 + Depth(n-1)\n}\n\nfunc Forgotten() int { return 1 }\n"
 	for name, tc := range map[string]struct {
@@ -224,7 +225,7 @@ func TestSwitchesAndDeepRecursion(t *testing.T) {
 				if part.Kind == challenge.PartStatement && part.Start == 5 {
 					got = part.State
 				}
-				if tc.state == "not asked" && part.Kind != challenge.PartFile && part.Kind != challenge.PartHunk {
+				if want := map[string]challenge.PartState{"Depth": challenge.Noticed, "Forgotten": challenge.PartUnnoticed}[part.Function]; part.Kind == challenge.PartFunction && part.State != want {
 					t.Errorf("%+v", part)
 				}
 			}

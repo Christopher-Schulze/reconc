@@ -240,10 +240,10 @@ func (versions *versions) uncovered(part challenge.Part, shape reshaped) int {
 		if err != nil {
 			return to - from + 1
 		}
-		lines := 0
+		lines, silent := 0, noiseOf(part.Path, body)
 		for line := from; line <= to; line++ {
 			inside := slices.ContainsFunc(slices.Concat(ranges...), func(one lineRange) bool { return line >= one.from && line <= one.to })
-			if !inside && countNoise(part.Path, body, line-1, 1) == 0 {
+			if !inside && silent.count(line-1, 1) == 0 {
 				lines++
 			}
 		}
