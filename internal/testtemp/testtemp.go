@@ -1,4 +1,4 @@
-// Package testtemp gives test processes a short temporary directory on macOS.
+// Package testtemp gives test processes a temporary directory of their own.
 //
 // go test records every file access of a package's tests for its test cache
 // and, when it looks a cached result up again, resolves each recorded path
@@ -7,7 +7,8 @@
 // record hundreds of thousands of accesses under it, so those lookups would
 // take most of a warm test run. A fresh private root directly under
 // /private/tmp keeps every test path three components shorter and free of
-// symlinks, and the accesses below it are taken out of the record at the end.
+// symlinks. On Linux the root lies in the default temporary directory, which is
+// short already. The accesses below it are taken out of the record at the end.
 // Only the test process and the children it starts see the new TMPDIR; the go
 // command's own TMPDIR, which keys the test cache, stays unchanged.
 package testtemp
@@ -28,23 +29,27 @@ import (
 )
 
 // UseShortRoot points TMPDIR of this process and its children at a fresh
-// private directory under /private/tmp on macOS and returns the call that
+// private directory, on macOS under /private/tmp, and returns the call that
 // removes it after the tests have run and notes their processor time. It acts only in a test process that
 // writes a test log, which go test requests from the top-level process of a
 // cacheable run: test binaries that tests start again as helpers or fake
 // servers, often with a rebuilt environment, keep the default and never leave a
-// root behind. Elsewhere the returned call only notes the time.
+// root behind. On Windows the returned call only notes the time.
 func UseShortRoot() (cleanup func() error, err error) {
 	none := func() error { return nil }
 	log := testLogPath(os.Args[1:])
 	if log == "" {
 		return none, nil
 	}
-	if runtime.GOOS != "darwin" {
+	parent := ""
+	switch runtime.GOOS {
+	case "windows":
 		return recordUsage, nil
+	case "darwin":
+		parent = "/private/tmp"
 	}
 	// The number lets scripts/tests/go-test-all.sh find what an aborted run left.
-	root, err := os.MkdirTemp("/private/tmp", fmt.Sprintf("reconc-go-test-%d-", os.Getpid()))
+	root, err := os.MkdirTemp(parent, fmt.Sprintf("reconc-go-test-%d-", os.Getpid()))
 	if err != nil {
 		return nil, fmt.Errorf("create short temporary root: %w", err)
 	}
@@ -56,8 +61,10 @@ func UseShortRoot() (cleanup func() error, err error) {
 	if err := os.Setenv("TMPDIR", root); err != nil {
 		return nil, errors.Join(fmt.Errorf("set TMPDIR: %w", err), os.RemoveAll(root))
 	}
-	if err := useDirectGit(root); err != nil {
-		return nil, errors.Join(fmt.Errorf("find Git: %w", err), os.RemoveAll(root))
+	if runtime.GOOS == "darwin" {
+		if err := useDirectGit(root); err != nil {
+			return nil, errors.Join(fmt.Errorf("find Git: %w", err), os.RemoveAll(root))
+		}
 	}
 	return func() error { return errors.Join(recordUsage(), compactTestLog(log, root), os.RemoveAll(root)) }, nil
 }

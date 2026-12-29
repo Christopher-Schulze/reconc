@@ -7663,10 +7663,10 @@ CI checks:
   Race detection, vet, Staticcheck and Govulncheck at their newest releases, and
   release trust are release-only gates and do not run on every commit; every
   test invocation passes `-vet=off` so `go test` skips its implicit vet
-  subset. On macOS the packages that record the most file accesses run their
-  tests under a short private temporary directory (`internal/testtemp`), so
-  the cached-result lookup, which resolves every recorded path, stays cheap
-  without changing the cache key. CI runs `scripts/tests/go-test-all.sh`, the same
+  subset. The packages that record the most file accesses run their tests under a
+  private temporary directory (`internal/testtemp`) and take the accesses below it
+  out of the record, so the cached-result lookup, which resolves every recorded path,
+  stays cheap without changing the cache key. CI runs `scripts/tests/go-test-all.sh`, the same
   split as `make test`. A push reuses the builds and test results of the last
   successful run on `main`, so it runs only the tests that its change can reach.
   `scripts/tests/ci-test-cache.sh` gives every tracked file a time that its content
