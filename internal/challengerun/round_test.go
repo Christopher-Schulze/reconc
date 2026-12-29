@@ -214,6 +214,53 @@ func TestAddedGoFunctionsWithoutSwitches(t *testing.T) {
 	}
 }
 
+// An init function runs without a call and can stand in one file several times.
+func TestAddedInitFunctions(t *testing.T) {
+	const direct = "package v\n\nimport \"testing\"\n\nfunc TestFee(t *testing.T) {\n\tif Fee() != 2 {\n\t\tt.Fatal()\n\t}\n}\n"
+	const printed = "package v\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestPrice(t *testing.T) {\n\tif fmt.Sprint(Price(1)) != \"price\" {\n\t\tt.Fatal()\n\t}\n}\n"
+	const fee = "\nfunc Fee() int { return 2 }\n"
+	const price = "\nfunc (p Price) String() string { return \"price\" }\n"
+	const first = "\nvar first int\n\nfunc init() { first = 1 }\n"
+	const unit = "\nvar unit int\n\nfunc init() { unit = 9 }\n"
+	for _, tc := range []struct {
+		name, command, old, now, tests string
+		want                           challenge.Result
+		reason                         challenge.Reason
+		unnoticed                      string
+	}{
+		{"beside a function that the test calls", "go test ./...", "", fee + unit, direct, challenge.PartlyUnnoticed, "", "init"},
+		{"next to that function", "go test ./...", "", fee + "\nfunc init() { _ = Fee() }\n", direct, challenge.PartlyUnnoticed, "", "init"},
+		{"beside a type that the test uses", "go test ./...", "", "\ntype Fees struct{ A int }\n" + unit, strings.Replace(direct, "Fee() != 2", "(Fees{A: 2}).A != 2", 1), challenge.Inconclusive, challenge.ChangeNotSeparable, "init"},
+		{"tested", "go test ./...", "", "\nfunc Fee() int { return unit }\n" + strings.Replace(unit, "9", "2", 1), direct, challenge.Supported, "", ""},
+		{"the second one", "go test ./...", first, first + price + unit, printed, challenge.PartlyUnnoticed, "", "init"},
+		{"moved", "go test ./...", first + "\nfunc Old() int { return 1 }\n", "\nfunc Old() int { return 1 }\n" + price + first, printed, challenge.Supported, "", ""},
+		{"in a built test program", "go test -c -o t.out . && ./t.out", "", fee + "\nfunc Forgotten() int { return 9 }\n", direct, challenge.Inconclusive, challenge.ChangeNotSeparable, "Forgotten"},
+		{"a function that never runs", "go test ./...", "", price + "\nfunc _() { _ = [1]int{}[Price(0)] }\n", printed, challenge.Supported, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const head = "package v\n\ntype Price int\n"
+			p := newProject(t, tc.command, files{".gitignore": ".reconc/\nt.out\n", "go.mod": goModule, "v.go": head + tc.old})
+			p.write(files{"v.go": head + tc.now, "v_test.go": tc.tests})
+			p.prove()
+			report := p.challenge(Options{})
+			if report.Result != tc.want || report.Reason != tc.reason {
+				t.Errorf("result %s %s, want %s %s", report.Result, report.Reason, tc.want, tc.reason)
+			}
+			lines, unnoticed := 0, ""
+			for _, part := range report.Detail.Parts {
+				lines += part.Lines
+				if part.State == challenge.PartUnnoticed {
+					unnoticed += part.Function
+				}
+			}
+			if unnoticed != tc.unnoticed || lines != report.Detail.CodeLines {
+				t.Errorf("unnoticed %q, want %q, lines %d of %d: %+v", unnoticed, tc.unnoticed, lines, report.Detail.CodeLines, report.Detail.Parts)
+			}
+		})
+	}
+}
+
 // A test that only calls a function says nothing about it if a program that no
 // switch reaches runs it as well.
 func TestAFunctionInATestAndInAProgram(t *testing.T) {

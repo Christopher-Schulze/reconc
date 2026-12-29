@@ -64,8 +64,8 @@ type Workspace interface {
 	// Switches appends the settled parts of added code that cannot be taken
 	// back alone: functions, and with statements also every statement.
 	Switches(ctx context.Context, detail *Detail, statements bool) error
-	// Apart cuts the added functions out of a noticed part that Switches did not
-	// ask about.
+	// Apart cuts the added functions that Switches did not ask about out of their
+	// parts.
 	Apart(detail *Detail) ([]Part, error)
 	// OldBehavior prepares the side Behavior. It returns nil if that side would
 	// say nothing new. noBuild is true when the old code does not build with the
@@ -213,7 +213,7 @@ func (e *examination) run(change Change, detail bool) error {
 			e.settled = true
 			return nil
 		}
-		return e.settle(parts, noticed, detail)
+		return e.settle(parts, detail)
 	}
 	if whole == Red && len(parts.Parts) > 1 {
 		if err := e.narrowTests(cells.OldNew.Failures); err != nil {
@@ -228,14 +228,14 @@ func (e *examination) run(change Change, detail bool) error {
 	if err != nil {
 		return err
 	}
-	return e.settle(parts, noticed && !split, detail)
+	return e.settle(parts, detail)
 }
 
 // settle asks about added functions and sums up.
-func (e *examination) settle(parts *Detail, limited, detail bool) error {
+func (e *examination) settle(parts *Detail, detail bool) error {
 	err := e.examineSwitches(parts, detail)
 	if err == nil {
-		err = e.examineApart(parts, limited, detail)
+		err = e.examineApart(parts, detail)
 	}
 	e.settled = parts.Settled && !slices.ContainsFunc(parts.Parts, func(part Part) bool { return !part.Beyond && part.State == NotTried })
 	parts.CheckedLines = parts.lines(Noticed, PartUnnoticed, PartNotLoaded)

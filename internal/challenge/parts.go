@@ -241,9 +241,8 @@ func (e *examination) examineSwitches(detail *Detail, all bool) error {
 	return err
 }
 
-// examineApart takes back alone what tests noticed only together: added functions
-// that no switch asked about.
-func (e *examination) examineApart(detail *Detail, limited, all bool) error {
+// examineApart takes back alone the added functions that no switch asked about.
+func (e *examination) examineApart(detail *Detail, all bool) error {
 	if detail.Spoiled || e.ctx.Err() != nil {
 		return nil
 	}
@@ -259,10 +258,11 @@ func (e *examination) examineApart(detail *Detail, limited, all bool) error {
 			deciding.Parts = append(deciding.Parts, piece)
 		}
 	}
-	err = e.examineParts(deciding, limited, all)
+	err = e.examineParts(deciding, true, all)
 	if err == nil && all {
 		err = e.examineParts(shown, false, all)
 	}
+	detail.Parts = slices.DeleteFunc(detail.Parts, func(part Part) bool { return part.State == NotCheckable && part.Lines == 0 })
 	detail.Parts = slices.Concat(detail.Parts, deciding.Parts, shown.Parts)
 	return err
 }

@@ -32,6 +32,8 @@ type goFunction struct {
 	node *ast.FuncDecl
 }
 
+func (one *goFunction) text() string { return one.file.text(one.node.Pos(), one.node.End()) }
+
 func parseGo(name string, source []byte) (*goFile, error) {
 	return parseGoIn(token.NewFileSet(), name, source)
 }

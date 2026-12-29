@@ -3916,6 +3916,7 @@ No switch reaches a program that a test builds and starts with an environment of
 that runs there is `noticed` if a test fails without it elsewhere, and otherwise `not_checkable`.
 Functions that no switch asked about, such as `init`, or all of them where the command runs a test
 program that it built itself, are taken back one by one like any other part, at most six of them.
+Functions with the name `_` never run and are not asked about.
 If a run failed, all switches are on once more at the end; if the tests fail then as well, a failing run
 left something behind, what looked noticed is `unstable`, and the answer is `inconclusive`.
 These runs stop a recursion at 64 MB of stack, because without one statement it may never end. If the tests need
