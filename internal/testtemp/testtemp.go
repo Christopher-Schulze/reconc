@@ -13,6 +13,7 @@
 package testtemp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -65,7 +66,7 @@ func UseShortRoot() (cleanup func() error, err error) {
 // the developer tools on every call and takes three times as long as most of
 // the calls of a test.
 func useDirectGit(root string) error {
-	program := gitexec.Program()
+	program := gitexec.ConfigAwareCommandContext(context.Background()).Args[0]
 	if !filepath.IsAbs(program) {
 		return nil
 	}

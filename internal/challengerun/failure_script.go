@@ -46,6 +46,11 @@ type scriptMark struct {
 	Stack string `json:"stack"`
 }
 
+const recorderText = `
+;function __reconcBind(){try{return Reflect.get(globalThis,"Function")(BODY)()}catch{Reflect.get(globalThis,"console").error(LOST);return()=>{}}}` +
+	`var __reconcMark=__reconcBind();function __reconcEnter(label=""){(__reconcMark=__reconcMark||__reconcBind())(globalThis,label)}
+`
+
 // scriptRecorder is what a changed file gets at its end: the function that the
 // marks call. The recorder is bound while the module loads, before a test can
 // put a mock in place of what it needs. Reflect keeps the text free of types
@@ -55,8 +60,7 @@ func scriptRecorder(body string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "\n;function __reconcBind(){try{return Reflect.get(globalThis,\"Function\")(" + string(quoted) + ")()}catch{Reflect.get(globalThis,\"console\").error(" + strconv.Quote(lostScriptMark) + ");return()=>{}}}" +
-		"var __reconcMark=__reconcBind();function __reconcEnter(label=\"\"){(__reconcMark=__reconcMark||__reconcBind())(globalThis,label)}\n", nil
+	return strings.NewReplacer("BODY", string(quoted), "LOST", strconv.Quote(lostScriptMark)).Replace(recorderText), nil
 }
 
 func (space *workspace) readScriptMarks(marker string) ([]scriptMark, error) {
