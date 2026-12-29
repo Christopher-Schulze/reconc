@@ -187,7 +187,7 @@ func TestAddedGoFunctionsWithoutSwitches(t *testing.T) {
 		unnoticed            string
 	}{
 		{"a built test program", "go test -c -o t.out . && ./t.out", text + "\n// Forgotten is not tested.\nfunc Forgotten() int { return 9 }\n", challenge.PartlyUnnoticed, "Forgotten"},
-		{"an init function", "go test ./...", text + "\nvar unit int\n\nfunc init() { unit = 9 }\n", challenge.PartlyUnnoticed, "init"},
+		{"an init function", "go test ./...", text + "\nvar unit int\n\nfunc init() {\n\tfor range 2 {\n\t\tunit++\n\t}\n\tunit = 9\n}\n", challenge.PartlyUnnoticed, "init"},
 		{"all tested", "go test -c -o t.out . && ./t.out", "\nfunc (p Price) String() string { return word() }\n\nfunc word() string { return \"price\" }\n", challenge.Supported, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -197,18 +197,21 @@ func TestAddedGoFunctionsWithoutSwitches(t *testing.T) {
 			p.prove()
 			report := p.challenge(Options{})
 			p.expect(report, tc.want, "")
-			lines := 0
-			for _, part := range report.Detail.Parts {
-				lines += part.Lines
-				if part.State == challenge.PartUnnoticed && part.Function != tc.unnoticed {
-					t.Errorf("%+v", part)
-				}
-			}
-			if lines != report.Detail.CodeLines {
-				t.Errorf("%d of %d lines have a part: %+v", lines, report.Detail.CodeLines, report.Detail)
-			}
-			if with := p.challenge(Options{Detail: true, Refresh: true}); with.Result != report.Result {
+			with := p.challenge(Options{Detail: true, Refresh: true})
+			if with.Result != report.Result {
 				t.Errorf("with detail %s: %+v", with.Result, with.Detail)
+			}
+			for _, detail := range []*challenge.Detail{report.Detail, with.Detail} {
+				lines := 0
+				for _, part := range detail.Parts {
+					lines += part.Lines
+					if part.Lines < 0 || part.State == challenge.PartUnnoticed && part.Function != tc.unnoticed {
+						t.Errorf("%+v", part)
+					}
+				}
+				if lines != detail.CodeLines {
+					t.Errorf("%d of %d lines have a part: %+v", lines, detail.CodeLines, detail)
+				}
 			}
 		})
 	}

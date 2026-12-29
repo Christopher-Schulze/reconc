@@ -194,6 +194,14 @@ func (space *workspace) Apart(detail *challenge.Detail) ([]challenge.Part, error
 			if lines == whole {
 				continue
 			}
+			// With detail its statements have some of these lines already.
+			for at := start; at <= end; at++ {
+				if code(at, at) == 1 && slices.ContainsFunc(detail.Parts, func(other challenge.Part) bool {
+					return other.Kind == challenge.PartStatement && other.Path == part.Path && other.Start <= at && at <= other.End
+				}) {
+					lines--
+				}
+			}
 			part.Lines -= lines
 			pieces = append(pieces, challenge.Part{Path: part.Path, Kind: challenge.PartHunk, Start: start, End: end, OldStart: part.OldStart, OldEnd: part.OldStart - 1,
 				Lines: lines, State: challenge.NotTried, Function: one.key, Beyond: part.Beyond})
