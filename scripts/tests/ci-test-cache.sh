@@ -10,7 +10,7 @@
 #        scripts/tests/ci-test-cache.sh prune DIRECTORY
 #          removes the entries that no command has used since then.
 #
-# What go does not see decides which tests run in any case, see RECONC_TEST_FRESH in
+# What go does not see decides which tests run in any case, see
 # scripts/tests/go-test-all.sh:
 #   tools   the programs of the machine that tests start
 #   other   the same and every tracked file that is no Go source and no documentation, such as a

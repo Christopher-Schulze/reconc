@@ -63,9 +63,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # The first job that ends saves the cache of a key, so each has its own.
           cache-dependency-path: |
             go.sum
             harness/template/go.sum
+            .github/workflows/codeql.yml
 
       - name: Initialize CodeQL
         if: steps.changes.outputs.analyze == 'true'

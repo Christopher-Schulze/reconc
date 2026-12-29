@@ -14,10 +14,11 @@
 # runs in two processes: -run and -skip with the same pattern select each of
 # its tests exactly once, also when tests are added or renamed.
 #
-# RECONC_TEST_FRESH says which tests run although go has a result for them. With
-# "programs" these are the packages whose tests build or list a program of this
-# repository, because go does not know what such a command reads. With "all" it is
-# every package. Without it go decides alone.
+# go test runs only what has no result yet. It does not know what the programs read
+# that a test starts, so CI gives two digests, see scripts/tests/ci-test-cache.sh:
+# RECONC_TEST_SOURCE for the packages whose tests build or list a program of this
+# repository, and RECONC_TEST_OTHER for the rest. As the name of a test that nobody
+# has they become a part of every result, and another digest needs a new one.
 
 set -euo pipefail
 
@@ -32,18 +33,9 @@ pattern='^Test[A-H]'
 
 # The directories whose tests start go or make on the sources of this repository.
 building=$(git ls-files '*_test.go' | xargs grep -lE '"(go|make)", *"(build|run|list)"' | xargs -n1 dirname | sort -u)
-fresh=()
-case ${RECONC_TEST_FRESH:-} in
-  '') ;;
-  # The short way below has one call for all packages.
-  programs) [ "$parallelism" -ge 4 ] || fresh=(-count=1) ;;
-  all) fresh=(-count=1) ;;
-  *) printf 'go-test-all: RECONC_TEST_FRESH is all, programs or empty\n' >&2; exit 1 ;;
-esac
-# is_fresh tells whether the tests of a package have to run in any case.
-is_fresh() {
-  [ "${RECONC_TEST_FRESH:-}" = programs ] && grep -Fqx -- "${1#reconc.dev/reconc/}" <<<"$building"
-}
+other_tests="^${RECONC_TEST_OTHER:-none}\$"
+source_tests="^${RECONC_TEST_SOURCE:-none}\$"
+builds_program() { grep -Fqx -- "${1#reconc.dev/reconc/}" <<<"$building"; }
 
 roots=/private/tmp/reconc-go-test-
 # A root carries the number of its test process.
@@ -90,7 +82,7 @@ report() {
 
 if [ "$parallelism" -lt 4 ]; then
   status=0
-  "$go" test -p="$parallelism" "$@" ${fresh[@]+"${fresh[@]}"} ./... || status=1
+  "$go" test -p="$parallelism" "$@" ./... || status=1
   report || status=1
   exit "$status"
 fi
@@ -100,7 +92,7 @@ others=()
 programs=()
 while IFS= read -r package; do
   if [ "$package" = "$slow" ]; then continue; fi
-  if is_fresh "$package"; then programs+=("$package"); else others+=("$package"); fi
+  if builds_program "$package"; then programs+=("$package"); else others+=("$package"); fi
 done <<<"$listed"
 [ "$((${#others[@]} + ${#programs[@]} + 1))" -eq "$(printf '%s\n' "$listed" | wc -l)" ] \
   || { printf 'go-test-all: %s is not a package of this module\n' "$slow" >&2; exit 1; }
@@ -115,15 +107,11 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-slow_fresh=(${fresh[@]+"${fresh[@]}"})
-if is_fresh "$slow"; then slow_fresh=(-count=1); fi
-"$go" test -p=1 "$@" ${slow_fresh[@]+"${slow_fresh[@]}"} -run "$pattern" "$slow" >"$logs/1" 2>&1 & jobs+=("$!")
-"$go" test -p=1 "$@" ${slow_fresh[@]+"${slow_fresh[@]}"} -skip "$pattern" "$slow" >"$logs/2" 2>&1 & jobs+=("$!")
+"$go" test -p=1 "$@" -run "$pattern" -skip "$source_tests" "$slow" >"$logs/1" 2>&1 & jobs+=("$!")
+"$go" test -p=1 "$@" -skip "$pattern|$source_tests" "$slow" >"$logs/2" 2>&1 & jobs+=("$!")
 status=0
-"$go" test -p="$((parallelism - 2))" "$@" ${fresh[@]+"${fresh[@]}"} "${others[@]}" || status=1
-if [ "${#programs[@]}" -gt 0 ]; then
-  "$go" test -p="$((parallelism - 2))" "$@" -count=1 "${programs[@]}" || status=1
-fi
+"$go" test -p="$((parallelism - 2))" "$@" -skip "$other_tests" "${others[@]}" || status=1
+"$go" test -p="$((parallelism - 2))" "$@" -skip "$source_tests" "${programs[@]}" || status=1
 for index in 0 1; do
   wait "${jobs[$index]}" || status=1
   cat "$logs/$((index + 1))"

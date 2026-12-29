@@ -7671,10 +7671,11 @@ CI checks:
   successful run on `main`, so it runs only the tests that its change can reach.
   `scripts/tests/ci-test-cache.sh` gives every tracked file a time that its content
   decides, because `go test` compares the size and the time of what a test read.
-  What `go` does not see runs in any case: the packages whose tests build a program of
-  the repository after a change of any Go source, and every package after a change of
-  any other file except documentation, of a tool, or of the runner image. A tag and a
-  manual run never reuse a result. The race suites of a release use
+  `go` does not see what the programs read that a test starts. A digest of the other
+  tracked files, except documentation, and of the tools of the machine is therefore a
+  part of every result, and for the packages whose tests build a program of the
+  repository a digest of all Go sources as well. A tag and a manual run never reuse a
+  result. The race suites of a release use
   `scripts/tests/go-test-shard.sh`, which deals every package to exactly one
   shard, with the slowest packages leading their own shards. Coverage is measured
   locally with `make coverage`

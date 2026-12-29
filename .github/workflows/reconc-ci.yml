@@ -122,27 +122,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
-          key: go-tests-${{ steps.inputs.outputs.other }}-${{ steps.inputs.outputs.source }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: go-tests-${{ steps.inputs.outputs.source }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            go-tests-${{ steps.inputs.outputs.other }}-${{ steps.inputs.outputs.source }}-
-            go-tests-${{ steps.inputs.outputs.other }}-
+            go-tests-${{ steps.inputs.outputs.source }}-
             go-tests-
 
-      - name: Decide which tests run in any case
-        id: fresh
-        env:
-          EVERYTHING: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
-          RESTORED: ${{ steps.results.outputs.cache-matched-key }}
-          OTHER: ${{ steps.inputs.outputs.other }}
-          SOURCE: ${{ steps.inputs.outputs.source }}
-        run: |
-          case "$EVERYTHING:$RESTORED" in
-            "false:go-tests-$OTHER-$SOURCE-"*) fresh= ;;
-            "false:go-tests-$OTHER-"*) fresh=programs ;;
-            *) fresh=all ;;
-          esac
-          printf 'tests=%s\n' "$fresh" | tee -a "$GITHUB_OUTPUT"
-          ./scripts/tests/ci-test-cache.sh age "$HOME/.cache/go-build"
+      - name: Mark the restored builds as old
+        run: ./scripts/tests/ci-test-cache.sh age "$HOME/.cache/go-build"
 
       - name: Download modules
         run: |
@@ -161,25 +147,31 @@ jobs:
 
       - name: Test
         env:
-          RECONC_TEST_FRESH: ${{ steps.fresh.outputs.tests }}
+          RECONC_TEST_OTHER: ${{ steps.inputs.outputs.other }}
+          RECONC_TEST_SOURCE: ${{ steps.inputs.outputs.source }}
+          EVERYTHING: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
         run: |
           tools="$HOME/.cache/reconc-test-tools"
           RECONC_TEST_TYPESCRIPT="$(cat "$tools/typescript.txt")"
           RECONC_TEST_PYTEST="$(cat "$tools/pytest.txt")"
           RECONC_TEST_SCRIPT_RUNNERS="$(cat "$tools/script-runners.txt")"
           export RECONC_TEST_TYPESCRIPT RECONC_TEST_PYTEST RECONC_TEST_SCRIPT_RUNNERS
-          ./scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off
+          if [ "$EVERYTHING" = true ]; then
+            ./scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1
+          else
+            ./scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off
+          fi
           (cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)
 
       - name: Self-hosting golden path
         run: make self-host
 
       - name: Remove unused builds
-        if: github.ref == 'refs/heads/main' && steps.fresh.outputs.tests != ''
+        if: github.ref == 'refs/heads/main' && !contains(steps.results.outputs.cache-matched-key, steps.inputs.outputs.source)
         run: ./scripts/tests/ci-test-cache.sh prune "$HOME/.cache/go-build"
 
       - name: Save builds and test results
-        if: github.ref == 'refs/heads/main' && steps.fresh.outputs.tests != ''
+        if: github.ref == 'refs/heads/main' && !contains(steps.results.outputs.cache-matched-key, steps.inputs.outputs.source)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build

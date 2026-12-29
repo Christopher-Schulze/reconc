@@ -463,7 +463,7 @@ fi
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
 require_text "$release_workflow" './scripts/tests/go-test-shard.sh "$SHARD" 3 -p="$TEST_PARALLELISM" -vet=off -race -count=1'
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
-require_text "$ci_workflow" './scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off'
+require_text "$ci_workflow" './scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1'
 # shellcheck disable=SC2016 # Match the workflow expression literally.
 require_text "$ci_workflow" "EVERYTHING: \${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}"
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.

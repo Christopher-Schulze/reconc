@@ -50,7 +50,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.sum
+          # The first job that ends saves the cache of a key, so each has its own.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/reconc-action.yml
 
       - name: Run all cases
         run: ./scripts/tests/github-action.sh
