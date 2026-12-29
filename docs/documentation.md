@@ -331,8 +331,9 @@ does not fail the run. A process that outlives its tests does. What an aborted r
 `/private/tmp` is removed at the next start.
 Unchanged packages answer from the Go test cache. `internal/testtemp` keeps that
 fast: it takes accesses to the private temporary directory and repeated accesses
-out of the record that `go test` replays, so only files and variables that can
-change a result remain. The `internal/cli` tests start in an empty directory and
+out of the record that `go test` replays, and also directories outside of the module, entries of the
+build cache and the test program itself, whose times change without any change of content. Only files
+and variables that can change a result remain. The `internal/cli` tests start in an empty directory and
 never read the Git state of this checkout. The publication CLI contract test uses a
 bounded temporary Git fixture instead of rescanning the real repository under
 the race detector. `make test-langchain` is the separate hash-pinned external

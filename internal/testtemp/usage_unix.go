@@ -15,11 +15,18 @@ import (
 // inputs of the tests and forget every cached result.
 const usageEnv = "RECONC_TEST_USAGE"
 
+// usageFile is read once and then hidden from the tests, whose programs would look
+// at every path in their environment.
+var usageFile = func() string {
+	path, _ := syscall.Getenv(usageEnv)
+	_ = syscall.Unsetenv(usageEnv)
+	return path
+}()
+
 // recordUsage appends the package and the processor seconds of this process and
 // of every child it waited for.
 func recordUsage() error {
-	path, found := syscall.Getenv(usageEnv)
-	if !found || path == "" {
+	if usageFile == "" {
 		return nil
 	}
 	seconds := 0.0
@@ -35,7 +42,7 @@ func recordUsage() error {
 		return err
 	}
 	line := fmt.Sprintf("%.1f\t%s/%s\n", seconds, filepath.Base(filepath.Dir(directory)), filepath.Base(directory))
-	file, err := syscall.Open(path, syscall.O_APPEND|syscall.O_CREAT|syscall.O_WRONLY, 0o600)
+	file, err := syscall.Open(usageFile, syscall.O_APPEND|syscall.O_CREAT|syscall.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("record processor time: %w", err)
 	}

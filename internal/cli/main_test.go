@@ -78,7 +78,16 @@ func TestMain(testingMain *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(testtemp.MainWithSetup(testingMain, func() (func() error, error) {
-		return stageCLITestBinary(source, name)
+		// The settings of the person who runs the tests decide nothing here.
+		removeHome, err := testtemp.PrivateHome()
+		if err != nil {
+			return removeHome, err
+		}
+		removeStage, err := stageCLITestBinary(source, name)
+		if removeStage == nil {
+			return removeHome, err
+		}
+		return func() error { return errors.Join(removeStage(), removeHome()) }, err
 	}))
 }
 
