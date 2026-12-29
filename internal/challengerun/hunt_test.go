@@ -74,7 +74,9 @@ func TestHuntedGoCases(t *testing.T) {
 			t.Parallel()
 			p := newProject(t, "go test ./...", files{"go.mod": module, "main.go": cost, "main_test.go": rootTest, "e2e/e2e_test.go": e2e})
 			p.write(files{"main.go": changed})
-			expectRows(t, p.compare(t, command), false, "", map[string]wantRow{"TestA": {"", "entered V", testresult.Same}, "TestB": {"", "not_seen", testresult.Same}})
+			// A program that a test starts does not know its test. Only the run of
+			// TestA alone shows it, and TestB could start it after TestA.
+			expectRows(t, p.compare(t, command), false, "", map[string]wantRow{"TestA": {"", "entered V", testresult.Same}, "TestB": {"", "not clear by which test", testresult.Same}})
 		})
 	}
 }

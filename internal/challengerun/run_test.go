@@ -42,6 +42,13 @@ func setPrivateState() (func() error, error) {
 	if err := os.Setenv("VITEST_MAX_WORKERS", "1"); err != nil {
 		return nil, errors.Join(err, os.RemoveAll(state))
 	}
+	// In a Git hook these name the repository of the caller, and the projects of
+	// the tests would write into its index.
+	for _, name := range repositoryVariables {
+		if err := os.Unsetenv(name); err != nil {
+			return nil, errors.Join(err, os.RemoveAll(state))
+		}
+	}
 	return func() error { return retention.RemoveTree(state) }, os.Setenv(agentsession.StateRootEnv, state)
 }
 
@@ -452,14 +459,24 @@ func TestPolicyBelowTheCheckoutRoot(t *testing.T) {
 
 func TestTestThatLeavesTheCopy(t *testing.T) {
 	t.Parallel()
-	project := newProject(t, "sh test.sh", files{"total.sh": "echo 1\n", "test.sh": "sh total.sh\n"})
-	outside := filepath.Join(project.root, "written.txt")
-	project.write(files{"total.sh": "echo 2\n", "extra.sh": "echo x >> '" + outside + "'\n", "test.sh": "sh total.sh\nsh extra.sh\n"})
-	project.proveWithout()
-	report := project.challenge(Options{})
-	project.expect(report, challenge.Inconclusive, challenge.RepositoryChanged)
-	if !slices.Equal(report.Interfering, []string{"written.txt"}) {
-		t.Errorf("interfering = %v", report.Interfering)
+	project := newProject(t, "sh test.sh", files{"total.sh": "echo 1\n", "extra.sh": "true\n", "test.sh": "sh total.sh\nsh extra.sh\n"})
+	for _, tc := range []struct {
+		name   string
+		result challenge.Result
+		reason challenge.Reason
+	}{
+		{"written.txt", challenge.Unnoticed, ""},
+		// The rule covers this one, so the answer is about another content.
+		{"written.json", challenge.Inconclusive, challenge.RepositoryChanged},
+	} {
+		outside := filepath.Join(project.root, tc.name)
+		project.write(files{"total.sh": "echo 2\n", "extra.sh": "echo x >> '" + outside + "'\n", "test.sh": "sh total.sh\nsh extra.sh\n"})
+		project.proveWithout()
+		report := project.challenge(Options{})
+		project.expect(report, tc.result, tc.reason)
+		if !slices.Equal(report.Interfering, []string{tc.name}) {
+			t.Errorf("interfering = %v", report.Interfering)
+		}
 	}
 }
 

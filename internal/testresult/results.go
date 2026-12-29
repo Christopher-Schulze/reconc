@@ -27,7 +27,24 @@ type Case struct {
 	ID         string
 	State      State
 	Diagnostic string
+	Caller     Caller
+	// Log is what the test prints beside its errors, and Around what its process
+	// prints outside of all tests.
+	Log, Around string
 }
+
+// Equal compares what counts as the result.
+func (c Case) Equal(other Case) bool {
+	return c.ID == other.ID && c.State == other.State && c.Diagnostic == other.Diagnostic
+}
+
+// Caller says whose function failed. Most runners leave it empty.
+type Caller string
+
+const (
+	CalledByTest Caller = "test"
+	CalledByHook Caller = "hook"
+)
 
 // Report keeps all cases. A gap prevents a complete comparison.
 type Report struct {
@@ -35,6 +52,9 @@ type Report struct {
 	Gaps  []string
 	// Failing is true for a runner that names only its failing tests.
 	Failing bool
+	// Parents holds what a failing parent prints beside its failing subtest. It
+	// is no case of its own, because nothing says that it failed by itself.
+	Parents map[string]string
 }
 
 func (r *Report) gap(reason string) {
@@ -84,14 +104,30 @@ func Compare(runs [4]Case) Match {
 			return CannotTell
 		}
 	}
-	if runs[0] != runs[1] || runs[2] != runs[3] {
+	if !runs[0].Equal(runs[1]) || !runs[2].Equal(runs[3]) {
 		return CannotTell
 	}
-	if runs[0] != runs[2] {
+	if !runs[0].Equal(runs[2]) {
 		return Different
 	}
 	return Same
 }
+
+// textPlace is a line with an optional column in a file, as Go, Python and the
+// JavaScript runners write it.
+var textPlace = lazyregexp.New(`(\.[A-Za-z]\w*):\d+(?::\d+)?|(, line )\d+`)
+
+// SameWithoutPlaces compares two diagnostics except for their line and column
+// numbers. Empty lines do not count: Vitest leaves one where it cannot show a
+// long line of the source.
+func SameWithoutPlaces(one, other string) bool {
+	plain := func(text string) string {
+		return emptyLines.ReplaceAllString(textPlace.ReplaceAllString(text, "$1$2"), "\n")
+	}
+	return one == other || plain(one) == plain(other)
+}
+
+var emptyLines = lazyregexp.New(`\n\s*\n`)
 
 var bareLocation = lazyregexp.New(`^\S+:\d+$`)
 

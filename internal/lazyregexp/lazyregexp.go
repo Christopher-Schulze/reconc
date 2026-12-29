@@ -59,3 +59,7 @@ func (pattern *Pattern) ReplaceAllStringFunc(source string, replace func(string)
 func (pattern *Pattern) FindAllStringIndex(s string, n int) [][]int {
 	return pattern.get().FindAllStringIndex(s, n)
 }
+
+func (pattern *Pattern) FindAllStringSubmatchIndex(s string, n int) [][]int {
+	return pattern.get().FindAllStringSubmatchIndex(s, n)
+}

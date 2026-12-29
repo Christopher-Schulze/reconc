@@ -68,43 +68,83 @@ var functionHeads = map[string]*lazyregexp.Pattern{
 	".php": lazyregexp.New(`^\s*(?:(?:public|private|protected|static|final|abstract) )*function ()(\w+)`),
 }
 
-// enclosingFunction looks upwards for the head of a function that is indented
-// less than the line, or is the line itself.
-func enclosingFunction(name string, lines [][]byte, index int) string {
+// controlWords look like the name of a function before their brackets.
+var controlWords = []string{"if", "for", "while", "switch", "catch"}
+
+// functionName returns the name of the function that starts at the line.
+func functionName(name string, lines [][]byte, index int) string {
 	extension := path.Ext(name)
-	if language(name) == "script" {
+	script := language(name) == "script"
+	if script {
 		extension = ".js"
 	}
 	head := functionHeads[extension]
-	if head == nil || index < 0 || index >= len(lines) {
+	if head == nil {
 		return ""
 	}
-	indent := func(line []byte) int { return len(line) - len(bytes.TrimLeft(line, " \t")) }
-	limit := indent(lines[index]) + 1
-	for ; index >= 0; index-- {
-		line := bytes.TrimRight(lines[index], "\r\n")
-		if len(bytes.TrimSpace(line)) == 0 || indent(line) >= limit {
-			continue
-		}
-		limit = indent(line)
-		match := head.FindSubmatch(line)
-		if match == nil {
-			if limit == 0 && len(line) > 0 && line[0] != '}' && line[0] != ')' {
-				return ""
+	line := bytes.TrimRight(lines[index], " \t\r\n")
+	if script && bytes.HasSuffix(line, []byte("(")) {
+		// Only the end of the brackets tells a method from a call.
+		for end := index + 1; end < min(len(lines), index+50); end++ {
+			if rest := bytes.TrimSpace(lines[end]); len(rest) > 0 && indentation(lines[end]) <= indentation(line) {
+				if rest[0] == ')' {
+					line = slices.Concat(line, rest)
+				}
+				break
 			}
-			continue
-		}
-		var words []string
-		for _, word := range match[1:] {
-			if len(word) > 0 {
-				words = append(words, string(word))
-			}
-		}
-		if word := words[len(words)-1]; word != "if" && word != "for" && word != "while" && word != "switch" && word != "catch" {
-			return strings.Join(words, ".")
 		}
 	}
-	return ""
+	match := head.FindSubmatch(line)
+	if match == nil {
+		return ""
+	}
+	var words []string
+	for _, word := range match[1:] {
+		if len(word) > 0 {
+			words = append(words, string(word))
+		}
+	}
+	if len(words) == 0 || slices.Contains(controlWords, words[len(words)-1]) {
+		return ""
+	}
+	return strings.Join(words, ".")
+}
+
+func indentation(line []byte) int { return len(line) - len(bytes.TrimLeft(line, " \t")) }
+
+// signatureEnd is a line that ends the head of a function and stands right
+// below its start.
+var signatureEnd = lazyregexp.New(`^\s*(?:[){]|where\b)`)
+
+// functionAbove looks upwards for the head of a function that is indented less
+// than limit. Without one the index is negative.
+func functionAbove(name string, lines [][]byte, index, limit int) (int, string) {
+	for ; index >= 0 && limit > 0; index-- {
+		line := bytes.TrimRight(lines[index], "\r\n")
+		if len(bytes.TrimSpace(line)) == 0 || indentation(line) >= limit {
+			continue
+		}
+		if found := functionName(name, lines, index); found != "" {
+			return index, found
+		}
+		limit = indentation(line)
+		if signatureEnd.MatchString(string(line)) {
+			limit++
+		} else if limit == 0 && line[0] != '}' {
+			break
+		}
+	}
+	return -1, ""
+}
+
+// enclosingFunction names the function around a line, or the one that starts
+// there.
+func enclosingFunction(name string, lines [][]byte, index int) string {
+	if index < 0 || index >= len(lines) {
+		return ""
+	}
+	_, found := functionAbove(name, lines, index, indentation(lines[index])+1)
+	return found
 }
 
 // split divides the change into whole files and hunks.
@@ -154,10 +194,10 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			from := lineIndex(start, size)
 			return size > 0 && slices.Contains(lines[from:from+size], true)
 		}
-		for _, one := range separateAdditions(separateFunctions(name, found, oldLines, newLines), oldLines, newLines) {
-			if slices.ContainsFunc(tests, func(module lineRange) bool { return one.newStart >= module.from && one.newStart <= module.to }) {
-				continue
-			}
+		inTests := func(one hunk) bool {
+			return slices.ContainsFunc(tests, func(module lineRange) bool { return one.newStart >= module.from && one.newStart <= module.to })
+		}
+		codeLines := func(one hunk) int {
 			size := one.newSize
 			if size == 0 {
 				size = one.oldSize
@@ -179,15 +219,26 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			default:
 				code -= countNoise(name, oldBody, lineIndex(one.oldStart, one.oldSize), one.oldSize)
 			}
+			return code
+		}
+		separated := separateAdditions(outsideOf(tests, separateFunctions(name, found, oldLines, newLines)), oldLines, newLines, newStrings)
+		for _, group := range groupRenamed(name, oldLines, newLines, slices.DeleteFunc(separated, inTests)) {
+			code := 0
+			var ranges []challenge.Lines
+			for _, one := range group {
+				code += codeLines(one)
+				start, oldStart := lineIndex(one.newStart, one.newSize)+1, lineIndex(one.oldStart, one.oldSize)+1
+				ranges = append(ranges, challenge.Lines{Start: start, End: start + one.newSize - 1, OldStart: oldStart, OldEnd: oldStart + one.oldSize - 1})
+			}
 			if code == 0 {
 				continue
 			}
 			lines.code += code
-			part := challenge.Part{Path: name, Kind: challenge.PartHunk, Lines: code, State: challenge.NotTried}
-			part.Start = lineIndex(one.newStart, one.newSize) + 1
-			part.End = part.Start + one.newSize - 1
-			part.OldStart = lineIndex(one.oldStart, one.oldSize) + 1
-			part.OldEnd = part.OldStart + one.oldSize - 1
+			part := challenge.Part{Path: name, Kind: challenge.PartHunk, Lines: code, State: challenge.NotTried,
+				Start: ranges[0].Start, End: ranges[0].End, OldStart: ranges[0].OldStart, OldEnd: ranges[0].OldEnd}
+			if more := ranges[1:]; len(more) > 0 {
+				part.With = &more
+			}
 			if part.End >= part.Start {
 				part.Function = enclosingFunction(name, newLines, part.Start-1)
 			} else {
@@ -214,76 +265,6 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 	return lines, nil
 }
 
-// functionHead is a line that starts a function.
-type functionHead struct {
-	index, indent int
-	name          string
-}
-
-func headsIn(name string, lines [][]byte, from, size int) []functionHead {
-	var heads []functionHead
-	for index := from; index < from+size; index++ {
-		// Only the line itself: the search upwards ends at once.
-		if found := enclosingFunction(name, lines[index:index+1], 0); found != "" {
-			heads = append(heads, functionHead{index: index, indent: len(lines[index]) - len(bytes.TrimLeft(lines[index], " \t")), name: found})
-		}
-	}
-	return heads
-}
-
-// separateFunctions cuts one run of changed lines before every function in it.
-// Functions of one line stand side by side, and the tested one would hide the
-// change of its neighbor.
-func separateFunctions(name string, found []hunk, before, lines [][]byte) []hunk {
-	var result []hunk
-	for _, one := range found {
-		oldAt, newAt := lineIndex(one.oldStart, one.oldSize), lineIndex(one.newStart, one.newSize)
-		oldEnd, newEnd := oldAt+one.oldSize, newAt+one.newSize
-		oldHeads, newHeads := headsIn(name, before, oldAt, one.oldSize), headsIn(name, lines, newAt, one.newSize)
-		if len(newHeads) == 0 || len(oldHeads) == 0 || len(oldHeads)+len(newHeads) < 3 {
-			result = append(result, one)
-			continue
-		}
-		// A function inside of another one stays with it.
-		indent := min(oldHeads[0].indent, newHeads[0].indent)
-		inner := func(head functionHead) bool { return head.indent > indent }
-		oldHeads, newHeads = slices.DeleteFunc(oldHeads, inner), slices.DeleteFunc(newHeads, inner)
-		cut := func(oldTo, newTo int) {
-			if newTo == newAt {
-				// Removed lines alone say nothing. They stay with what follows.
-				return
-			}
-			part := hunk{oldStart: oldAt + 1, oldSize: oldTo - oldAt, newStart: newAt + 1, newSize: newTo - newAt}
-			if part.oldSize == 0 {
-				part.oldStart--
-			}
-			result = append(result, part)
-			oldAt, newAt = oldTo, newTo
-		}
-		named := func(heads []functionHead, name string) int {
-			return slices.IndexFunc(heads, func(head functionHead) bool { return head.name == name })
-		}
-		for index, head := range newHeads {
-			known := named(oldHeads, head.name)
-			if known < 0 && len(oldHeads) > 0 && named(newHeads[index:], oldHeads[0].name) < 0 {
-				// The function has another name now.
-				known = 0
-			}
-			switch {
-			case known >= 0:
-				cut(oldHeads[known].index, head.index)
-				oldHeads = oldHeads[known+1:]
-			case len(oldHeads) > 0:
-				cut(oldHeads[0].index, head.index)
-			default:
-				cut(oldEnd, head.index)
-			}
-		}
-		cut(oldEnd, newEnd)
-	}
-	return result
-}
-
 // likeness counts the bytes that two lines share at both ends.
 func likeness(a, b []byte) int {
 	short, count := min(len(a), len(b)), 0
@@ -298,10 +279,12 @@ func likeness(a, b []byte) int {
 
 // separateAdditions splits a changed line from new code right beside it. Git
 // joins them, and the noticed new code would then hide the silent change.
-func separateAdditions(found []hunk, before, lines [][]byte) []hunk {
-	blank := func(index int) bool { return len(bytes.TrimSpace(lines[index])) == 0 }
+func separateAdditions(found []hunk, before, lines [][]byte, inString []bool) []hunk {
+	blank := func(index int) bool {
+		return len(bytes.TrimSpace(lines[index])) == 0 && (index >= len(inString) || !inString[index])
+	}
 	var result []hunk
-	for _, one := range found {
+	for position, one := range found {
 		first, last := one.newStart-1, one.newStart-1+one.newSize
 		if one.oldSize == 0 || one.newSize <= one.oldSize {
 			result = append(result, one)
@@ -317,21 +300,105 @@ func separateAdditions(found []hunk, before, lines [][]byte) []hunk {
 		// The changed line looks like its old one, at the start or at the end.
 		atStart := likeness(before[one.oldStart-1], lines[first]) >= likeness(before[one.oldStart+one.oldSize-2], lines[last-1])
 		if cut >= 0 && atStart {
-			changed := hunk{oldStart: one.oldStart, oldSize: one.oldSize, newStart: one.newStart, newSize: cut - first}
+			// Two functions can end alike, and then Git takes the end of the new one
+			// for that of the old one. The unchanged lines move to where they were.
+			unchanged := len(lines)
+			if position+1 < len(found) {
+				unchanged = lineIndex(found[position+1].newStart, found[position+1].newSize)
+			}
+			shift := min(cut-first-1, unchanged-last)
+			for shift > 0 && !slices.EqualFunc(lines[cut-shift:cut], lines[last:last+shift], bytes.Equal) {
+				shift--
+			}
+			changed := hunk{oldStart: one.oldStart, oldSize: one.oldSize, newStart: one.newStart, newSize: cut - first - shift}
 			// The old lines end where the new code was added.
-			added := hunk{oldStart: one.oldStart + one.oldSize - 1, newStart: cut + 1, newSize: last - cut}
-			result = append(result, changed, added)
+			added := hunk{oldStart: one.oldStart + one.oldSize - 1 + shift, newStart: cut + 1, newSize: last - cut + shift}
+			if standsAlone(lines[cut:last+shift], lines[first]) &&
+				openBrackets(before[one.oldStart-1:one.oldStart-1+one.oldSize]) == openBrackets(lines[first:cut-shift]) {
+				result = append(result, changed, added)
+				continue
+			}
+			result = append(result, one)
 			continue
 		}
 		if cut = last - one.oldSize - 1; cut >= first && blank(cut) {
 			added := hunk{oldStart: one.oldStart - 1, newStart: one.newStart, newSize: cut + 1 - first}
 			changed := hunk{oldStart: one.oldStart, oldSize: one.oldSize, newStart: cut + 2, newSize: one.oldSize}
-			result = append(result, added, changed)
-			continue
+			if standsAlone(lines[first:cut+1], lines[cut+1]) &&
+				openBrackets(before[one.oldStart-1:one.oldStart-1+one.oldSize]) == openBrackets(lines[cut+1:last]) {
+				result = append(result, added, changed)
+				continue
+			}
 		}
 		result = append(result, one)
 	}
 	return result
+}
+
+// openBrackets counts the brackets that lines open and do not close.
+func openBrackets(lines [][]byte) int {
+	open := 0
+	for _, letter := range bytes.Join(lines, nil) {
+		switch letter {
+		case '(', '[', '{':
+			open++
+		case ')', ']', '}':
+			open--
+		}
+	}
+	return open
+}
+
+// outsideOf cuts every run of changed lines at the borders of the test modules.
+// The old lines stay with the first piece.
+func outsideOf(tests []lineRange, found []hunk) []hunk {
+	var result []hunk
+	for _, one := range found {
+		for _, module := range tests {
+			for _, border := range []int{module.from, module.to + 1} {
+				if one.newSize == 0 || border <= one.newStart || border >= one.newStart+one.newSize {
+					continue
+				}
+				first, old := one, one.oldStart
+				if one.oldSize > 0 {
+					old += one.oldSize - 1
+				}
+				first.newSize = border - one.newStart
+				result = append(result, first)
+				one = hunk{oldStart: old, newStart: border, newSize: one.newSize - first.newSize}
+			}
+		}
+		result = append(result, one)
+	}
+	return result
+}
+
+// standsAlone reports whether added lines can go without breaking what stays:
+// they are no deeper than the changed line beside them, and they close every
+// bracket they open.
+func standsAlone(added [][]byte, beside []byte) bool {
+	started, open := false, 0
+	for _, line := range added {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		if !started && indentation(line) > indentation(beside) {
+			return false
+		}
+		started = true
+		for _, letter := range line {
+			switch letter {
+			case '(', '[', '{':
+				open++
+			case ')', ']', '}':
+				open--
+			}
+			if open < 0 {
+				return false
+			}
+		}
+	}
+	return open == 0
 }
 
 // lineIndex turns a start of a hunk header into the index of its first line.
@@ -443,10 +510,16 @@ func (versions *versions) without(part challenge.Part) ([]byte, error) {
 		return nil, err
 	}
 	oldLines, newLines := splitLines(oldBody), splitLines(newBody)
-	if part.OldEnd > len(oldLines) || part.End > len(newLines) || part.Start < 1 || part.OldStart < 1 {
-		return nil, errors.New("a changed file has other lines than its comparison")
+	var text [][]byte
+	end := 0
+	for _, one := range part.Ranges() {
+		if one.OldEnd > len(oldLines) || one.End > len(newLines) || one.Start <= end || one.OldStart < 1 {
+			return nil, errors.New("a changed file has other lines than its comparison")
+		}
+		text = append(append(text, newLines[end:one.Start-1]...), oldLines[one.OldStart-1:one.OldEnd]...)
+		end = one.End
 	}
-	return bytes.Join(slices.Concat(newLines[:part.Start-1], oldLines[part.OldStart-1:part.OldEnd], newLines[part.End:]), nil), nil
+	return bytes.Join(append(text, newLines[end:]...), nil), nil
 }
 
 // splitLines keeps the line ends, so joining gives the same bytes.

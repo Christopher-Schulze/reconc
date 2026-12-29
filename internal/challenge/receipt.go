@@ -22,7 +22,7 @@ const (
 	// MaxReceiptSize bounds one encoded receipt.
 	MaxReceiptSize = 2 << 20
 	// ProcedureRevision separates answers produced by different decision rules.
-	ProcedureRevision = 3
+	ProcedureRevision = 4
 )
 
 // Receipt is one completed challenge bound to the exact content it judged. It

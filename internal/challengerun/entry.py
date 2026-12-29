@@ -1,6 +1,8 @@
-"""Insert an observable stop at the start of changed Python functions."""
+"""Let changed Python functions note which test enters them."""
 import ast
 import json
+import os
+import re
 import sys
 
 
@@ -50,17 +52,63 @@ def definitions(text):
     return found, outside
 
 
-def mark(raw, lines, node, stop):
-    """Put the stop before the first statement of a function."""
-    statement = node.body[0]
-    first = min([statement.lineno, *(part.lineno for part in getattr(statement, "decorator_list", []))])
-    line = lines[first - 1]
-    start = sum(map(len, lines[:first - 1]))
-    indent = line[:len(line) - len(line.lstrip())]
-    if first != node.lineno and len(indent) == statement.col_offset:
-        return raw[:start] + indent + stop + b"\n" + raw[start:]
-    offset = start + statement.col_offset
-    return raw[:offset] + stop + b"; " + raw[offset:]
+BLOCKS = tuple(getattr(ast, name) for name in (
+    "FunctionDef", "AsyncFunctionDef", "ClassDef", "If", "For", "AsyncFor", "While", "With", "AsyncWith", "Try",
+    "TryStar", "Match") if hasattr(ast, name))
+
+
+def insert(raw, lines, before, first, text):
+    """Put a call behind the statement before, or else in front of the first one.
+
+    Lines keep their numbers, except in front of a statement with a block,
+    which has to start its own line.
+    """
+    def position(line, column):
+        return sum(map(len, lines[:line - 1])) + column
+
+    if before is not None:
+        end = position(before.end_lineno, before.end_col_offset)
+        return raw[:end] + b"; " + text + raw[end:]
+    if not isinstance(first, BLOCKS):
+        start = position(first.lineno, first.col_offset)
+        return raw[:start] + text + b"; " + raw[start:]
+    line = min([first.lineno, *(part.lineno for part in getattr(first, "decorator_list", []))])
+    start = position(line, 0)
+    return raw[:start] + lines[line - 1][:first.col_offset] + text + b"\n" + raw[start:]
+
+
+def docstring(node):
+    """A string is the documentation of its owner only as the first statement."""
+    return node.body[0] if ast.get_docstring(node, clean=False) is not None else None
+
+
+def head(tree):
+    """The last statement that has to stay at the start of a file."""
+    last = docstring(tree)
+    for node in tree.body[0 if last is None else 1:]:
+        if not isinstance(node, ast.ImportFrom) or node.module != "__future__":
+            break
+        last = node
+    return last
+
+
+def reused(node):
+    """A cache hands the result of one test to the next, without an entry."""
+    return any(re.search("cache|memo|once|singleton", ast.unparse(part), re.I) for part in node.decorator_list)
+
+
+# A Python that was started without the environment of the run has not loaded
+# the note yet. Nothing here may break the program.
+LOADER = "exec(" + repr(f"""try:
+    _reconc_entry
+except NameError:
+    import builtins
+    try:
+        with open({os.path.join(os.path.dirname(marker), "reconc_entry.py")!r}, encoding="utf-8") as source:
+            exec(source.read(), {{"__name__": "reconc_entry"}})
+    except Exception:
+        builtins._reconc_entry = lambda *_: None
+""") + ", {})"
 
 
 def instrument(files):
@@ -88,21 +136,29 @@ def instrument(files):
                 answer["unmeasured"].append(f"{path}:{line} deleted {key}")
         raw = (pair["new"] or "").encode()
         lines = raw.splitlines(keepends=True)
+        marked = []
         for key, node in sorted(new.items(), key=lambda item: item[1].lineno, reverse=True):
             previous = old.pop(key, None)
             if previous and ast.dump(previous) == ast.dump(node):
                 continue
             if not pair["old"] and ast.dump(node) in moved.get(key, ()):
                 continue
-            label = f"{key} {path}:{node.lineno}"
-            stop = (f"__import__('pathlib').Path({marker!r}).write_bytes({label.encode()!r}); "
-                    "__import__('os')._exit(86)")
-            raw = mark(raw, lines, node, stop.encode())
-            answer["restored"].append([path, key])
+            note = f"_reconc_entry({key + ' ' + path + ':' + str(node.lineno)!r}{', True' if reused(node) else ''})"
+            raw = insert(raw, lines, docstring(node), node.body[0], note.encode())
+            marked.append([path, key])
         for key in old:
             answer["emptied"].append([path, key])
-        if new and raw.decode() != pair["new"]:
-            answer["files"][path] = raw.decode()
+        if not marked:
+            continue
+        tree = ast.parse(pair["new"])
+        raw = insert(raw, lines, head(tree), tree.body[0], LOADER.encode())
+        try:
+            compile(raw, path, "exec", dont_inherit=True)
+        except SyntaxError:
+            # Reconc then lists the whole file as not measured.
+            continue
+        answer["restored"] += marked
+        answer["files"][path] = raw.decode()
     return answer
 
 

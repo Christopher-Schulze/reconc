@@ -2,10 +2,12 @@ package challengerun
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,11 +27,15 @@ var (
 	pythonRedirect string
 )
 
+// pytestOptions add the observer. It takes them back out of the environment, so
+// a pytest that a test starts runs as the project wants it.
+const pytestOptions = "-p reconc_cases -vv --color=no --assert=rewrite"
+
 type observation struct {
 	report testresult.Report
 	// count is the number of changed functions that carry a mark.
 	count      int
-	entries    []string
+	entries    []entryMark
 	marks      []scriptMark
 	unmeasured []string
 }
@@ -37,7 +43,11 @@ type observation struct {
 // runPlan says what one run of the command is for. Without ids it is whole.
 type runPlan struct {
 	old, probe, events bool
-	ids, skip          []string
+	// whole runs every test although only ids are asked about.
+	whole bool
+	// bare leaves out every file that the present code can have made.
+	bare      bool
+	ids, skip []string
 }
 
 func (c *comparison) python() bool { return usesPytest(c.report.Command) }
@@ -58,6 +68,20 @@ func plainGoTest(command string) string {
 		}
 		command = plain
 	}
+}
+
+var failfastSetting = lazyregexp.New(`(^|\s)--?(?:test\.)?failfast(?:=\w+)?(\s|$)`)
+
+// withoutFailfast lifts the flag where the settings of the caller hold it. It
+// hides the failures behind the first one.
+func withoutFailfast(environment []string) []string {
+	result := slices.Clone(environment)
+	for index, entry := range result {
+		if flags, found := strings.CutPrefix(entry, "GOFLAGS="); found {
+			result[index] = "GOFLAGS=" + strings.TrimSpace(failfastSetting.ReplaceAllString(flags, "$1$2"))
+		}
+	}
+	return result
 }
 
 // goSelection is the user's own choice of tests. Ours lies inside of it.
@@ -99,18 +123,18 @@ func selectedGoTests(ids []string) string {
 }
 
 func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, resultErr error) {
-	space, versions, err := c.prepare(ctx, plan.old)
+	space, versions, err := c.prepare(ctx, plan.old, plan.bare)
 	if err != nil {
 		return out, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, retention.RemoveTree(space.home)) }()
-	tmp, err := os.MkdirTemp("", "rc-")
+	tmp, err := temporaryDirectory()
 	if err != nil {
 		return out, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(tmp)) }()
 	marker := filepath.Join(space.home, "entered")
-	if c.checkEdits && !plan.old && len(plan.ids) != 0 {
+	if c.checkEdits && !plan.old && !plan.whole && len(plan.ids) != 0 {
 		if err := c.checkTests(ctx, space, versions); err != nil {
 			return out, err
 		}
@@ -136,7 +160,7 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 	c.report.Runs++
 	out.report = result
 	if plan.probe && c.script {
-		if out.marks, err = readScriptMarks(marker); err != nil {
+		if out.marks, err = space.readScriptMarks(marker); err != nil {
 			out.report.Gaps = append(out.report.Gaps, "cannot read execution marker")
 		}
 	} else if plan.probe {
@@ -145,13 +169,14 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 		}
 	}
 	if out.report.Failing {
+		hooks := space.scriptHooks(out.report)
 		for _, id := range out.report.Failures() {
 			file, _, _ := strings.Cut(id, "::")
 			switch {
 			case space.scriptFile(file) == "":
 				// Neither its own edits nor its calls can be told then.
 				out.report.Gaps = append(out.report.Gaps, id+": the file of this test was not found")
-			case space.inScriptHook(out.report.Cases[id].Diagnostic):
+			case slices.Contains(hooks, id):
 				out.report.Gaps = append(out.report.Gaps, id+": failed in a hook around the tests")
 			}
 		}
@@ -176,36 +201,100 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 		item.Diagnostic = diagnosticRoot(item.Diagnostic, tmp, "<tmp>")
 		out.report.Cases[id] = item
 	}
+	tree := strings.NewReplacer(checkout, "<checkout>", versions.root, "<checkout>", resolved, "<tmp>", tmp, "<tmp>")
+	for id, item := range out.report.Cases {
+		item.Log, item.Around = tree.Replace(item.Log), tree.Replace(item.Around)
+		out.report.Cases[id] = item
+	}
+	for id, text := range out.report.Parents {
+		out.report.Parents[id] = tree.Replace(text)
+	}
 	return out, nil
 }
 
-// readEntries returns the changed functions that these tests entered. In Go
-// every package is a process of its own, and another one may enter by itself.
-func (c *comparison) readEntries(space *workspace, marker string, ids []string) ([]string, error) {
+// temporaryDirectory has a name of the same length in every run. Some messages
+// point to a column or are cut at a width.
+func temporaryDirectory() (string, error) {
+	for {
+		name := filepath.Join(os.TempDir(), "rc-"+strings.ToLower(rand.Text()[:10]))
+		if err := os.Mkdir(name, 0o700); !errors.Is(err, fs.ErrExist) {
+			return name, err
+		}
+	}
+}
+
+// entryMark is one entry into a changed function. test is empty where the
+// function was not entered on the stack of a test.
+type entryMark struct {
+	label, test string
+	// apart holds the tests that run in another process than this one.
+	apart []string
+}
+
+// readEntries reads the marks of a run. In Go every package is a process of its
+// own, and another one may enter by itself.
+func (c *comparison) readEntries(space *workspace, marker string, ids []string) ([]entryMark, error) {
 	files, err := filepath.Glob(marker + "*")
 	if err != nil {
 		return nil, err
 	}
-	var entries []string
+	var entries []entryMark
 	for _, file := range files {
 		data, err := boundedio.ReadRegularFile(file, maxRunOutput)
 		if err != nil {
 			return nil, err
 		}
-		label, rest, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
-		directory, program, _ := strings.Cut(rest, "\n")
+		fields := strings.SplitN(string(data), "\n", 4)
+		if len(fields) != 4 {
+			return nil, errors.New("incomplete execution marker")
+		}
+		mark, directory, program := entryMark{label: fields[0], test: fields[3]}, fields[1], fields[2]
 		// A program that a test starts can run anywhere. go run starts it from
 		// its own directory or, if it was built before, from the build cache.
 		started := strings.Contains(program, "/exe/") || strings.HasSuffix(filepath.Dir(program), "-d")
-		if directory != "" && strings.HasSuffix(program, ".test") && !started && !slices.ContainsFunc(ids, func(id string) bool { return space.mayRunIn(directory, id) }) {
-			continue
+		if directory != "" {
+			mark.test = space.goTest(mark.test)
 		}
-		if !slices.Contains(entries, label) {
-			entries = append(entries, label)
+		if directory != "" && strings.HasSuffix(program, ".test") && !started {
+			for _, id := range ids {
+				if !space.mayRunIn(directory, id) {
+					mark.apart = append(mark.apart, id)
+				}
+			}
+		}
+		entries = append(entries, mark)
+	}
+	return entries, nil
+}
+
+// entriesOf returns the changed functions that a test entered. unclear is one
+// that was entered without a test to name, or by another part of the same test.
+func (o observation) entriesOf(id string) (mine []string, unclear string) {
+	_, test, _ := strings.Cut(id, "::")
+	top, _, below := strings.Cut(test, "/")
+	for _, mark := range o.entries {
+		// The phase stands at the end. A parameter can hold parentheses as well.
+		at := strings.LastIndex(mark.test, " (")
+		python := at >= 0
+		name, phase := mark.test[:max(at, 0)], mark.test[max(at, 0):]
+		own := name == id
+		if !python {
+			own = mark.test == top && !below
+		}
+		switch {
+		case slices.Contains(mark.apart, id):
+		case own:
+			if !slices.Contains(mine, mark.label) {
+				mine = append(mine, mark.label)
+			}
+		case mark.test == "", phase == " (setup)", phase == " (shared)", !python && mark.test == top:
+			// pytest prepares a shared fixture with the first test that uses
+			// it, and a cache keeps the result of the first call.
+			unclear = mark.label
 		}
 	}
-	slices.Sort(entries)
-	return entries, nil
+	slices.Sort(mine)
+	return mine, unclear
 }
 
 // mayRunIn is false only for the directory of another package with tests.
@@ -255,7 +344,10 @@ func diagnosticRoot(text, root, label string) string {
 }
 
 func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testresult.Report, error) {
-	env, ids, command := space.environment, plan.ids, keepAssignments(space.command)
+	env, ids, command := withoutFailfast(space.environment), plan.ids, keepAssignments(space.command)
+	if plan.whole {
+		ids = nil
+	}
 	log := filepath.Join(space.home, "cases.jsonl")
 	python := usesPytest(command)
 	if python {
@@ -278,7 +370,8 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 		env = setVariable(env, "PYTHONPATH", search)
 		env = setVariable(env, "RECONC_CASE_LOG", log)
 		env = setVariable(env, "RECONC_CASE_IDS", string(data))
-		env = extend(env, "PYTEST_ADDOPTS", "-p reconc_cases -vv --color=no")
+		env = setVariable(env, "RECONC_CASE_OPTIONS", pytestOptions)
+		env = extend(env, "PYTEST_ADDOPTS", pytestOptions)
 	} else if command = plainGoTest(command); len(ids) == 0 && !plan.events && !strings.Contains(command, "-json") {
 		env = extend(env, "GOFLAGS", "-v -count=1")
 		if skip := selectedGoTests(plan.skip); skip != "" {
@@ -330,6 +423,9 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 		if report.Gaps = slices.DeleteFunc(report.Gaps, func(gap string) bool { return gap == testresult.NoTests }); len(report.Cases) == 0 {
 			return report, nil
 		}
+	}
+	if plan.probe && lostMark(run.output) {
+		report.Gaps = append(report.Gaps, "an entry could not be recorded")
 	}
 	switch {
 	case run.timedOut:

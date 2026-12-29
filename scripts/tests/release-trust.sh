@@ -124,7 +124,7 @@ verify_manual_dispatch_only() {
   fi
 }
 
-(cd "$root" && go test -vet=off ./scripts/audits/publication \
+(cd "$root" && go test -vet=off -p="${TEST_PARALLELISM:-2}" -parallel="${TEST_PARALLELISM:-2}" ./scripts/audits/publication \
   -run 'TestGitHubCommunitySurfaceIsSubstantive|TestCodeQLWorkflowHasBoundedAdvancedSetup|TestCIWorkflowRunsOnCandidateRefs|TestMacOSWorkflowRouting|TestCIResultRequiresSelectedPlatforms|TestDependabotCoversBoundedDependencySurfaces|TestBuildIdentityRequiresExplicitExistingTagAtCleanHEAD') \
   || fail "GitHub trust-surface contract failed"
 
@@ -155,7 +155,7 @@ require_text "$root/Makefile" './scripts/tests/go-test-all.sh $(TEST_PARALLELISM
 require_text "$root/Makefile" "make coverage           -- measure root and template coverage"
 require_text "$root/scripts/tests/coverage.sh" "root module coverage: %s%%"
 # shellcheck disable=SC2016 # Match the shell expression literally.
-require_text "$root/scripts/tests/coverage.sh" '-p="$test_parallelism"'
+require_text "$root/scripts/tests/coverage.sh" '-p="$test_parallelism" -parallel="$test_parallelism"'
 
 # Build once: the same portable classifier checks controls and the entire tree.
 coverage_auditor="$tmp/publication-audit"

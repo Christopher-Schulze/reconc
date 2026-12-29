@@ -1007,7 +1007,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 		}
 		detail = strings.TrimSpace(cover.note + " " + detail)
 		if rule.Handoff && violation.FailedCommand != "" {
-			violation.HandoffDigest, err = CommandRuleDigest(*rule)
+			violation.HandoffDigest, err = handoffDigest(*rule)
 			if err != nil {
 				return nil, err
 			}

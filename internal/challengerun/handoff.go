@@ -158,8 +158,8 @@ func (c *comparison) checkTests(ctx context.Context, space *workspace, versions 
 			for i := range c.report.Tests {
 				row := &c.report.Tests[i]
 				pkg, test, _ := strings.Cut(row.ID, "::")
-				top, _, _ := strings.Cut(test, "/")
-				if name == top && space.inPackage(pair.path, pkg) {
+				_, method, suite := strings.Cut(name, ".")
+				if parts := strings.Split(test, "/"); (name == parts[0] || suite && slices.Contains(parts[1:], method)) && space.inPackage(pair.path, pkg) {
 					row.edited = true
 				}
 			}

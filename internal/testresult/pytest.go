@@ -16,6 +16,7 @@ func Pytest(data string, exit int) Report {
 	for line := range strings.Lines(data) {
 		var e struct {
 			Phase, ID, Outcome, Diagnostic, Path string
+			Arguments, Output                    string
 			IDs                                  []string
 			Status                               *int
 		}
@@ -59,7 +60,7 @@ func Pytest(data string, exit int) Report {
 			case e.Phase == "call":
 				c.State = State(e.Outcome)
 				if c.State == Failed {
-					c.Diagnostic = e.Diagnostic
+					c.Diagnostic, c.Log, c.Around = e.Diagnostic, e.Arguments, e.Output
 				}
 			case e.Outcome != "passed":
 				c.State = Unknown

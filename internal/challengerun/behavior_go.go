@@ -761,9 +761,11 @@ func changedGoTests(pair versionPair) []string {
 	}
 	var changed []string
 	for _, function := range fresh.functions {
-		rest, isTest := strings.CutPrefix(function.key, "Test")
-		isTest = isTest && function.node.Recv == nil && (rest == "" || strings.ToLower(rest[:1]) != rest[:1] || rest[0] == '_' || rest[0] >= '0' && rest[0] <= '9')
-		if isTest && function.key != "TestMain" && before[function.key] != function.plain(function.node.Type)+function.plain(function.node.Body) {
+		// A suite runs its methods as subtests with their names.
+		name := function.node.Name.Name
+		rest, isTest := strings.CutPrefix(name, "Test")
+		isTest = isTest && (rest == "" || strings.ToLower(rest[:1]) != rest[:1] || rest[0] == '_' || rest[0] >= '0' && rest[0] <= '9')
+		if isTest && name != "TestMain" && before[function.key] != function.plain(function.node.Type)+function.plain(function.node.Body) {
 			changed = append(changed, function.key)
 		}
 	}

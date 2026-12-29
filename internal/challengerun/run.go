@@ -456,7 +456,13 @@ func (subject *subject) examine(ctx context.Context, options Options, question c
 	if report.Interfering, err = after.ChangedSince(subject.work.State()); err != nil {
 		return Report{}, err
 	}
-	if len(report.Interfering) > 0 {
+	// Other files say nothing about the content that was judged. They are named,
+	// because a test may have left the copy.
+	covered, err := subject.relevant(report.Interfering)
+	if err != nil {
+		return Report{}, err
+	}
+	if len(covered) > 0 {
 		statement.Result, statement.Reason, statement.Also = challenge.Inconclusive, challenge.RepositoryChanged, nil
 	}
 	report.Result, report.Also, report.Reason = statement.Result, append([]challenge.Result{}, statement.Also...), statement.Reason
@@ -486,11 +492,23 @@ func (subject *subject) replaces(receipt challenge.Receipt, budget time.Duration
 	if receipt.Reason == challenge.BudgetReached && budget < DefaultBudget {
 		return "not recorded, because the budget was below the default of " + DefaultBudget.String(), nil
 	}
-	earlier, found, err := subject.receipt(receipt, time.Now())
-	if err != nil || !found || earlier.Result == challenge.Inconclusive {
-		return "", err
+	if receipt.Reason == challenge.RepositoryChanged {
+		return "not recorded, because the files changed", nil
 	}
-	return "the earlier result " + string(earlier.Result) + " for this content stays", nil
+	// The same question with less detail has the same answer, and a completion
+	// reads the latest one for whichever question it was.
+	same := receipt
+	same.Detailed = false
+	for _, question := range []challenge.Receipt{same, {}} {
+		earlier, found, err := subject.receipt(question, time.Now())
+		if err != nil {
+			return "", err
+		}
+		if found && earlier.Result != challenge.Inconclusive {
+			return "the earlier result " + string(earlier.Result) + " for this content stays", nil
+		}
+	}
+	return "", nil
 }
 
 func inconclusive(reason challenge.Reason) challenge.Statement {
@@ -559,6 +577,7 @@ func (subject *subject) inCopy(ctx context.Context, budget time.Duration, checks
 	}
 	for index := range space.checks {
 		space.checks[index].command = movedText(checkout, private.checkout, space.checks[index].command)
+		space.checks[index].tests = movedText(checkout, private.checkout, space.checks[index].tests)
 	}
 	if space.code, err = prepareVersions(ctx, directory, filepath.Join(private.home, "code"), subject.base.Commit, subject.code, moved); err != nil {
 		return statement, err

@@ -3,14 +3,20 @@ package challengerun
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/retention"
+	"reconc.dev/reconc/internal/testresult"
 )
 
 var (
@@ -144,6 +150,133 @@ func removeBuildOutput(ctx context.Context, checkout string) error {
 			if err := retention.RemoveTree(filepath.Join(checkout, filepath.FromSlash(name))); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// generatedFiles are ignored files that the present code can have made, relative
+// to the checkout.
+type generatedFiles struct {
+	// certain ones are newer than the first edit. possible ones are only newer
+	// than the earlier revision: a file that was edited twice no longer tells
+	// when its first edit was.
+	certain, possible []string
+}
+
+// findGenerated lists them once. What belongs to the machine is not among them:
+// hidden files, environments and dependencies.
+func (c *comparison) findGenerated(ctx context.Context) (*generatedFiles, error) {
+	if c.generated != nil {
+		return c.generated, nil
+	}
+	var base, first time.Time
+	if text, err := git(ctx, c.checkout, "show", "-s", "--format=%ct", c.report.Base+"^{commit}"); err == nil {
+		if seconds, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64); err == nil {
+			base = time.Unix(seconds, 0)
+		}
+	}
+	for _, file := range c.changes {
+		// A file that only moved keeps a time from before.
+		if info, err := os.Lstat(filepath.Join(c.checkout, filepath.FromSlash(file.path))); err == nil && !info.ModTime().Before(base) && (first.IsZero() || info.ModTime().Before(first)) {
+			first = info.ModTime()
+		}
+	}
+	ignored, err := git(ctx, c.checkout, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	if err != nil {
+		return nil, err
+	}
+	kept := func(name string) bool {
+		return strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".egg-info") || slices.Contains([]string{"node_modules", "venv", "env", "vendor", "__pycache__", "site-packages"}, name)
+	}
+	found := &generatedFiles{}
+	for name := range strings.SplitSeq(ignored, "\x00") {
+		name = strings.TrimSuffix(name, "/")
+		if name == "" || slices.ContainsFunc(strings.Split(name, "/"), kept) {
+			continue
+		}
+		root := filepath.Join(c.checkout, filepath.FromSlash(name))
+		err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				if _, err := os.Stat(filepath.Join(full, "pyvenv.cfg")); err == nil || full != root && kept(entry.Name()) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			below, err := filepath.Rel(c.checkout, full)
+			if err != nil {
+				return err
+			}
+			info, err := entry.Info()
+			switch {
+			case err != nil || info.ModTime().Before(base):
+			case !c.script && !first.IsZero() && !info.ModTime().Before(first):
+				found.certain = append(found.certain, below)
+			default:
+				found.possible = append(found.possible, below)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	c.generated = found
+	return found, nil
+}
+
+// removeGenerated deletes what the present code made from the copy of the
+// earlier revision, with bare also what it can have made.
+func (c *comparison) removeGenerated(ctx context.Context, checkout string, bare bool) error {
+	generated, err := c.findGenerated(ctx)
+	if err != nil {
+		return err
+	}
+	names := generated.certain
+	if bare {
+		names = slices.Concat(names, generated.possible)
+	}
+	for _, name := range names {
+		if err := os.Remove(filepath.Join(checkout, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// judgeGenerated takes back an equal failure that the earlier revision shows only
+// beside files that the present code can have made.
+func (c *comparison) judgeGenerated(ctx context.Context) error {
+	var ids []string
+	for _, row := range c.report.Tests {
+		if row.Match == testresult.Same {
+			ids = append(ids, row.ID)
+		}
+	}
+	generated, err := c.findGenerated(ctx)
+	if err != nil || len(ids) == 0 || len(generated.possible) == 0 || ctx.Err() != nil {
+		return err
+	}
+	bare, err := c.repeat(ctx, runPlan{old: true, bare: true, ids: ids}, nil)
+	if err != nil {
+		return err
+	}
+	for i := range c.report.Tests {
+		row := &c.report.Tests[i]
+		if row.Match != testresult.Same {
+			continue
+		}
+		seen := bare[row.ID].report
+		before := testresult.Case{ID: row.ID, State: row.Before, Diagnostic: row.PreviousMessage}
+		if gapFor(seen.Gaps, row.ID) != "" || !before.Equal(seen.Cases[row.ID]) {
+			row.Match = testresult.CannotTell
+			row.Reason = "needs ignored files that can come from the change, such as " + testresult.Display(filepath.ToSlash(generated.possible[0]))
 		}
 	}
 	return nil

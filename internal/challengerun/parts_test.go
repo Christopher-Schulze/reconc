@@ -299,7 +299,7 @@ func TestAdditionsAreSeparatedFromChanges(t *testing.T) {
 		{hunk{1, 1, 3, 2}, []hunk{{1, 1, 3, 2}}},
 		{hunk{1, 0, 1, 4}, []hunk{{1, 0, 1, 4}}},
 	} {
-		if got := separateAdditions([]hunk{tc.one}, splitLines([]byte("alpha 1\n\n\n\nbeta 1\n")), lines); !slices.Equal(got, tc.want) {
+		if got := separateAdditions([]hunk{tc.one}, splitLines([]byte("alpha 1\n\n\n\nbeta 1\n")), lines, nil); !slices.Equal(got, tc.want) {
 			t.Errorf("%v: %v, want %v", tc.one, got, tc.want)
 		}
 	}

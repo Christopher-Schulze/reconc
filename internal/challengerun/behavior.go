@@ -136,8 +136,10 @@ func (space *workspace) OldBehavior(ctx context.Context, noBuild bool) (*challen
 	if err != nil {
 		return nil, err
 	}
-	if !noBuild && len(pythonFiles) == 0 && (len(scriptFiles) == 0 || space.checksTypes(scriptFiles)) {
-		// A compiler looked for every name before the tests failed.
+	if !noBuild && !space.unseen && len(pythonFiles)+len(scriptFiles) == 0 {
+		// A compiler looked for every name before the tests failed. That of
+		// TypeScript can pass over a test: a plain script, a value of any type, or a
+		// file that asks for no check.
 		return nil, nil
 	}
 	behavior := &challenge.OldBehavior{Restored: []challenge.Function{}, Emptied: []challenge.Function{}}
@@ -213,14 +215,6 @@ func bounded(functions []challenge.Function) []challenge.Function {
 	return append([]challenge.Function{}, functions[:min(len(functions), challenge.MaxNames)]...)
 }
 
-// checksTypes reports whether a passing build check proves that every name of
-// the files exists. Plain JavaScript has no such check.
-func (space *workspace) checksTypes(files []versionPair) bool {
-	typed := slices.ContainsFunc(space.checks, func(check buildCheck) bool { return strings.Contains(check.command, "tsc") })
-	return typed && space.checksPass != nil && *space.checksPass &&
-		!slices.ContainsFunc(files, func(pair versionPair) bool { return !strings.Contains(path.Ext(pair.path), "ts") })
-}
-
 // outside returns the parts of the change that the old behavior does not take
 // back, or nil if there are none.
 func (space *workspace) outside(shape reshaped) *challenge.Detail {
@@ -255,12 +249,15 @@ func (versions *versions) uncovered(part challenge.Part, shape reshaped) int {
 		}
 		return lines
 	}
-	added := count("new", part.Start, part.End, shape.covered[part.Path], shape.inert[part.Path])
-	removed := count("old", part.OldStart, part.OldEnd, shape.oldCovered[part.Path], shape.oldInert[part.Path])
+	total := 0
+	for _, one := range part.Ranges() {
+		added := count("new", one.Start, one.End, shape.covered[part.Path], shape.inert[part.Path])
+		total += max(added, count("old", one.OldStart, one.OldEnd, shape.oldCovered[part.Path], shape.oldInert[part.Path]))
+	}
 	if part.Kind == challenge.PartFile && part.End >= part.Start && language(part.Path) == "" {
 		return part.Lines
 	}
-	return max(added, removed)
+	return total
 }
 
 var goDiagnostic = lazyregexp.New(`(?m)^(?:vet: )?(?:\./)?([^\s:][^:\n]*\.go):(\d+):(?:\d+:)? `)

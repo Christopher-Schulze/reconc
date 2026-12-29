@@ -14,8 +14,8 @@ import (
 // go test links the program of every package again in each run without its
 // result cache, also where nothing changed. That takes more than half of the
 // processor time of a short suite, and the same state runs several times here.
-// The name that go gives to a link is made of all its inputs, so an equal one
-// needs no second link. Every other tool runs as it is.
+// The name that go gives to a link is made of all inputs that go knows, so an equal
+// one needs no second link. Every other tool runs as it is.
 const linkScript = `#!/bin/sh
 case ${1##*/} in link) ;; *) exec "$@" ;; esac
 out= key= last=
@@ -23,7 +23,10 @@ for one in "$@"; do
 	case $one in
 	-V*) exec "$@" ;;
 	-buildid=*) key=${one#-buildid=} key=${key%%/*} ;;
+	-extldflags* | -linkmode*) exec "$@" ;;
 	esac
+	# Another linker reads libraries that go does not know, for example with cgo.
+	if [ "$last" = -importcfg ] && grep -q '^packagefile runtime/cgo=' "$one"; then exec "$@"; fi
 	[ "$last" != -o ] || out=$one
 	last=$one
 done

@@ -41,7 +41,7 @@ func TestBunErrorKinds(t *testing.T) {
 
 func TestMethodNamedLikeATest(t *testing.T) {
 	item := goCrash("", "panic: bad", "m.test/p.(*Client).TestConnection(0x1)\n\t/tree/shop.go:2 +0x1\n")
-	if item.State != Crashed || !strings.HasSuffix(item.Diagnostic, "shop.go:2") {
+	if item.State != Crashed || !strings.HasSuffix(item.Diagnostic, "shop.go:2\n\t/tree/a_test.go:4") {
 		t.Errorf("%+v", item)
 	}
 }

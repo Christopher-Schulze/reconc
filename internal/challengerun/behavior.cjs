@@ -482,7 +482,7 @@ const testTexts = (module) => {
 };
 
 // enter writes a mark at the start of every changed function and lets it go on.
-const enter = (files, marker) => {
+const enter = (files) => {
   const answer = { files: {}, restored: [], emptied: [], unmeasured: [], tests: {} };
   const parse = (name, text) => (text === null || text === undefined ? undefined : new Module(name, text));
   const modules = files.map((one) => ({ path: one.path, old: parse(one.path, one.old), fresh: parse(one.path, one.new) }));
@@ -496,6 +496,7 @@ const enter = (files, marker) => {
       continue;
     }
     const previous = new Map(old ? old.functions.map((one) => [one.key, old.source(one.node)]) : []);
+    const parameters = new Map(old ? old.functions.map((one) => [one.key, parametersText(one.node, old)]) : []);
     const parts = [];
     for (const one of fresh ? fresh.functions : []) {
       const text = fresh.source(one.node);
@@ -503,8 +504,13 @@ const enter = (files, marker) => {
       previous.delete(one.key);
       if (known === text || (!old && moved.has(one.key + "\0" + text)) || !one.node.body) continue;
       const label = `${one.key} ${name}:${fresh.lines(one.node)[0]}`;
-      const mark = `((label)=>{const j=globalThis[Symbol.for("$$jest-matchers-object")],s=j&&j.state||{},t=s.currentTestName||"",g=globalThis.__reconcEntered||(globalThis.__reconcEntered=new Set()),k=label+"\\0"+t+"\\0"+(s.testPath||"");` +
-        `if(g.has(k))return;g.add(k);(process.getBuiltinModule?process.getBuiltinModule("node:fs"):require("node:fs")).appendFileSync(${JSON.stringify(marker)},JSON.stringify({label,file:s.testPath||"",test:t})+"\\n")})(${JSON.stringify(label)})`;
+      // A default value or a pattern can fail before the first statement.
+      const early = one.node.parameters.some((parameter) => parameter.initializer || !ts.isIdentifier(parameter.name));
+      if (early && known !== undefined && parameters.get(one.key) !== parametersText(one.node, fresh)) {
+        answer.unmeasured.push(`${name}:${fresh.lines(one.node)[0]} parameters of ${one.key}`);
+      }
+      // The end of the file holds this function; see scriptRecorder.
+      const mark = `__reconcEnter(${JSON.stringify(label)})`;
       const body = one.node.body;
       if (ts.isBlock(body)) {
         let at = body.getStart(fresh.tree) + 1;
@@ -534,7 +540,7 @@ const main = () => {
   try {
     ts = loadParser(process.env.RECONC_RESOLVE_FROM);
     const files = JSON.parse(fs.readFileSync(question, "utf8"));
-    answer = process.env.RECONC_ENTRY_MARKER ? enter(files, process.env.RECONC_ENTRY_MARKER) : reshape(files);
+    answer = process.env.RECONC_ENTRY_MARKS ? enter(files) : reshape(files);
   } catch (problem) {
     answer = { error: String(problem) };
   }

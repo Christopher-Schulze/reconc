@@ -314,10 +314,13 @@ audit, and cached normal tests in both modules. `make release-check` is the
 separate pre-release gate, run only when a release is made: the release names of
 the hook registry, tidy, vet,
 Staticcheck, Govulncheck, uncached race suites in both modules, the
-release-trust failure-path checks, and self-hosting. All targets run at
+release-trust failure-path checks, and self-hosting. All local targets run at
 most two test processes with two tests each by default. More of them take more
 processor time in total and leave less of a development machine free;
-`TEST_PARALLELISM` accepts a different positive integer. Programs that a test
+`TEST_PARALLELISM` accepts a different positive integer. `make fuzz` and
+`make bench` need no such setting: they run one package at a time, and
+`FUZZ_PARALLEL` limits the fuzz workers. The GitHub workflows set numbers of
+their own, because nobody else works on those runners. Programs that a test
 starts get one processor, because the `go` command wastes time with several of
 them in small modules. The tests of `internal/cli` change the environment of their process and
 run one after another, so with four or more processes `test-fast` and `test`
@@ -3632,39 +3635,89 @@ settings that ask a runner for its full report are added.
   tests still did not run, several test commands follow each other there, or a
   setting stops the tests at the first failure, the answer names that gap.
 - **Go diagnostics** require error marks or an attributable panic. A failure
-  reported before a panic belongs to it, as does the first frame in the
-  project. A data race always prints the same line, so it stays undecided.
-- **pytest diagnostics** hold every exception of a chain and all assertion
-  lines, at full length whatever the project settings say.
+  reported before a panic belongs to it, as do the first frame in the
+  project and the line of the test that led there. If the message is equal but the test, a
+  test above it, or its process prints something else in every run of the present
+  content, the test stays undecided. Output that differs from run to run, such as times, is
+  not compared. A test that ends in different ways within one run, for example with
+  `-count=2`, is a gap. A data race always prints the same line, so it stays undecided.
+- **pytest diagnostics** hold all assertion lines and every exception that
+  belongs to a failure: its type, text and notes, its cause, its context unless
+  the program suppresses it, and the members of an exception group. A cause that
+  was never raised counts as well. Values are printed at full length whatever the
+  settings of the project say, also those of `unittest`. If a value shortens
+  itself, as a large array does with `...`, the test stays undecided. If the arguments of
+  the functions on the way to the failure or the captured output differ from before in every
+  run of the present content, it stays undecided as well.
 - **JavaScript runners.** Vitest, Jest, `bun test` and `node --test` are
   recognized by their text output, also behind a package script. A test is named
   by its file and the chain of its `describe` names. The list counts only if it
   is as long as the number in the last lines of the runner; two tests with one
   name, a file that does not load or cannot be found, an error in a `before` or `after` hook
-  and an error outside of a test are gaps. The excerpt of the source beside a failure is not
+  and an error outside of a test are gaps. The function of a hook can also have a
+  name, stand in another file or be passed on by a setup file. If nothing tells
+  whether a hook or a test called it, two equal failures of one file count as a
+  hook. The excerpt of the source beside a failure is not
   compared, the message, the difference and the places in the project are. If
-  the reporter shortened the values, the test stays undecided. These runners
+  any value in that text is still shortened, such as `[Object]`,
+  `... 3 more items` or three listed calls of six, the test stays undecided,
+  because two different values can share this text. A short first line is fine if
+  the whole difference follows it. So are the values that Node repeats below a
+  complete message. Jest, Vitest and Bun do not print further properties of a
+  thrown error, so a change in these stays unseen. These runners
   name only failing tests, so an earlier run shows "did not fail before". They
   cannot be narrowed to single tests from outside, so each run is a whole one.
   Ignored build results such as `dist/` come from the present code, so the
   earlier run starts without them; a test that needs them is a gap.
 - **Interchangeable** are only the private checkout, the private temporary
   directory, the program counter in the signal line of the Go runtime, and an
-  address that pytest prints as the identity of an object. Differences in
+  address in a pytest failure that is the identity of an object in reach of
+  that failure. Differences in
   values, whitespace, locations and generated subpaths remain visible. A
   diagnostic that varies between two runs of the same content leaves only
   that test undecided.
 - **Installed projects.** An editable Python install points at the original
   checkout. The private run leads it into the copy, also for Python processes
   that a test starts. A module that still comes from the original is a gap.
+- **Generated files.** For Go and pytest the earlier run starts without ignored files that are newer than
+  the first edit, because the present code can have made them. The time of a file only tells its last
+  edit. So if ignored files are newer than the earlier revision, an equal failure must also
+  appear without them, with every runner, or the test stays undecided. Hidden files, environments and
+  dependencies stay. What tests keep outside of the checkout and of their temporary directory, for
+  example in a user cache, is shared by all runs.
 
-A separate run inserts stops at the start of changed functions. An entry
-leaves a marker. When one test stops a group, individual runs distinguish
-the tests, and an entry by another Go package is not counted for them.
-In TypeScript and JavaScript the mark lets the function go on. The project's own
-`typescript` package finds the functions. Vitest and Jest say which test runs;
-with other runners, and for tests that run at the same time, an entry by any test
-leaves the observation unknown.
+A separate run of all tests marks the start of changed functions. The mark notes
+which test enters and lets the function go on: in Go the function that
+the testing package runs, in pytest the test that runs at that moment. Every
+Python process of the run asks the observer for it, also a worker that several
+tests share and a program without the environment of the run. A Python mark stands
+behind the docstring and uses functions bound at the start of Python, so mocks do
+not hide an entry. If an entry has no such test, as in a goroutine or another
+process of Go, belongs to another subtest
+of the same test, or comes from the preparation of a shared fixture or from a
+changed function with a cache decorator, or if a failing test may use what an earlier test got
+from a changed function, the failing
+test runs alone once more. An entry there counts. None there leaves the
+observation unknown, because among all tests somebody did enter.
+In TypeScript and JavaScript the project's own
+`typescript` package finds the functions. In Vitest and Jest the mark reads which
+test runs right now. An entry that can serve several tests names none and leaves
+the observation unknown for every failing test of the file that does not enter by
+itself. That is an entry in a hook around several tests, while a module loads or
+in a fixture of the file, and work that such a hook left running. The stack of
+the entry tells it from the work of a test. If files share their modules
+(`--no-isolate`), it concerns the tests of all files. With other runners, for
+tests that run at the same time and beyond 2000 entries into one function in one
+file, an entry by any test leaves the observation unknown. A mark uses the file
+functions as they were before the first test, so a mock of `fs` neither hides an
+entry nor receives one. If a mark cannot be written, the observation is unknown.
+These runners cannot be narrowed to one test from outside. A value that one test got from a
+changed function and that a module keeps for a later one is therefore no entry of the later test.
+
+The marked run must show the same failure as the run without marks, apart from
+line and column numbers. Another text means that the test noticed the marks,
+and the observation is unknown. A text that already varies without marks cannot
+show this.
 Functions that only moved to another file are unchanged. No observed entry
 describes only the measured functions. Changed constants, types, signatures,
 decorators and other statements outside of function bodies are listed as not
@@ -3752,7 +3805,8 @@ that makes every later one fail, and the answer is then `inconclusive`.
   changed and the tests pass with and without them, the answer is
   `no_code_change` and asks for nothing. Compiler directives such as `//go:` count
   as code. A changed line inside a multi-line string that looks like a comment
-  is taken for one.
+  is taken for one. White space inside of a line counts as layout only in the source
+  files of languages that Reconc knows, never in a data file such as a table.
 - **What it is compared with.** `--base`, else the commit the session started
   on if it is an ancestor of HEAD, else HEAD if the rule covers uncommitted
   changes, else the merge base with the upstream branch, else the parent commit.
@@ -3761,7 +3815,8 @@ that makes every later one fail, and the answer is then `inconclusive`.
   `*_test.go`, `test_*.py`, `*.spec.ts`, `tests/`, `testdata/`, and
   `__snapshots__/`. `spec/`, `specs/`, and `fixtures/` count too, except for Go
   files and below a directory for production code such as `src/`. Test runner settings
-  keep their new content. A Rust file with a
+  such as `jest.config.js` keep their new content; a `*.config.*` file below `src/`, `lib/`,
+  `internal/`, `pkg/` or `cmd/` is code. A Rust file with a
   `#[cfg(test)]` module holds both halves, so only its parts outside of that
   module are taken back.
 - **Build inputs.** When dependency manifests, lockfiles or build files change,
@@ -3777,9 +3832,12 @@ that makes every later one fail, and the answer is then `inconclusive`.
   `vendor/modules.txt` follows `go.mod`.
   The test command itself retains its usual network access.
 - **Build failures.** A combination that does not compile says nothing about the
-  tests. Go is checked with `go vet`, Rust with `cargo check --tests`,
+  tests. Go is checked with `go vet`, Rust with `cargo check --tests` and the packages and
+  features of the command,
   TypeScript with the project's own `tsc --noEmit`, and pytest with its
-  collection step. The check counts only if it passes on the new state.
+  collection step. The check counts only if it passes on the new state. If it does not
+  look at a changed test, because of a build tag, a feature or the files that `tsconfig.json` names, its
+  success proves nothing: missing names are then looked for as in Python.
   `--build` replaces it. Without one the answer says that a failure may be a
   build failure.
 
@@ -3802,9 +3860,10 @@ and what the change removed is back for the old bodies and the old tests.
 - **Single tests.** With `go test` and pytest the answer says of each changed test
   whether it shows the new behavior or guards the old one. A guarding test is useful
   and asks for nothing.
-- **When it runs.** For Go and type-checked TypeScript when the old code does not
-  build with the new tests. For Python and JavaScript also when it fails, because
-  nothing looks for a missing name before a test uses it.
+- **When it runs.** For Go when the old code does not
+  build with the new tests. For Python, JavaScript and TypeScript also when it fails, because
+  nothing looks for a missing name before a test uses it, or not in every test: `tsc` passes over
+  values of type `any`, plain scripts and files that ask for no check.
 - **Languages.** Go is read by Reconc itself. Python is read by the interpreter of the
   test command. TypeScript and JavaScript are read by the `typescript` package that the
   project installed, from version 5 on, with `node`. An old Go body that does not fit
@@ -3815,8 +3874,13 @@ and what the change removed is back for the old bodies and the old tests.
 **Per line.** Tests that notice a change as a whole can still miss a part of it, for
 example a changed limit beside a new, tested function. So every noticed change is also
 checked in parts, whether or not somebody asks. Starting from the new code with the new
-tests, each run of changed lines and each added or removed file is taken back alone. Functions
-that changed on neighboring lines are taken back one by one:
+tests, each run of changed lines and each added or removed file is taken back alone. Functions,
+types and values at the outermost level that changed on neighboring lines are taken back one by
+one, each with the comments and decorators above it. The statements of one function stay
+together, and so does a renamed function or value with the neighbors that use it; another change
+between them is still a part of its own. Several functions added side by side, where nothing
+else changed, are one part in Python and JavaScript, so a tested one can hide an untested
+one. The order is
 changes of existing lines first, then additions to a file, then whole files, each group
 by size. If the change is a single part, the run of the whole old code has answered it.
 If the old code does not build with the new tests and its old behavior gives no answer,
@@ -3840,6 +3904,9 @@ version has under the same name is no added one. A switched-off statement
 is not executed at all, so a call in it has no effect; its variables keep their zero value. The
 test binaries of the command are kept from one run with every switch on, and then run
 again with one switch off, several at a time if they pass that way. A place that no test enters is unnoticed without a further run.
+A program that a test builds and starts with an environment of its own reports no entries.
+If a run failed, all switches are on once more at the end; if the tests fail then as well, a failing run
+left something behind, what looked noticed is `unstable`, and the answer is `inconclusive`.
 These runs stop a recursion at 64 MB of stack, because without one statement it may never end. If the tests need
 more than that with every switch on, no switch is asked.
 A statement that cannot stand behind a switch stays with its function. Statements
@@ -3857,8 +3924,8 @@ have no switch.
 
 From these parts the change is `supported` if every checked part is noticed, `partly_unnoticed` if
 only some are, and `unnoticed` if none is. Unstable parts and parts that ran into
-the time limit count neither way. If the budget ends before the parts were asked, the
-answer is `inconclusive`. Go tests run without the test cache, which cannot
+the time limit count neither way. If the budget ends before everything that decides was asked, a
+`supported` becomes `inconclusive`. Go tests run without the test cache, which cannot
 know every program that a test starts. The answer always says how many of the
 changed code lines were checked, and names the function and the place of up to three
 unnoticed parts at the gate. If only parts could answer, a `supported` with less than half of the
@@ -3874,12 +3941,15 @@ are tried one by one; the rest is named and is not a finding, because a changed
 interface causes it as well. A part can also be noticed because the halves of a
 change need each other, so `noticed` is no proof of a good test.
 
-**Cost.** The tests that fail on the old code are asked first about each part, alone and in Go
-only with their packages. They must pass that way on the complete change. All tests run for a part only
-if these pass without it. A run that only has to show whether some test fails ends at the first failing
-one in Go and pytest. For a short Go suite the test run itself answers whether the code builds.
+**Cost.** The tests that fail on the old code are asked first about each part. In Go their whole packages run,
+each of which is a process of its own. In pytest they run alone, and all tests have to confirm a
+failure, as in Go with `-p 1`, where a package may need what an earlier one left. They must pass that way on the complete change. If they pass without the part, all tests
+decide. If the command ends with `go test` or pytest, a run that only has to show whether some test fails ends at the first failing
+one. Reconc puts these options into the command and never into the environment, which a test
+runner started by a test would inherit. For a short Go suite the test run itself answers whether the code builds.
 The same Go test program is linked once per challenge or comparison: a small wrapper given as
-`-toolexec` keeps it in the private copy under the name that Go makes of all its inputs. A wrapper of
+`-toolexec` keeps it in the private copy under the name that Go makes of all inputs it knows. Programs
+with cgo or another linker are always linked again. A wrapper of
 your own stays in use instead.
 
 **Isolation.** All runs happen in a private copy of the checkout below the Reconc
@@ -3896,9 +3966,9 @@ Each repository has one copy path, guarded by a lock and removed on every exit.
 A timeout, an interrupt, and the death of Reconc end the whole process group.
 
 The command runs project code again with the rights of a normal test run. Tests
-with effects on shared services have these effects again. If the repository
-changes during the runs, by such a test or by someone else, the answer is
-`inconclusive` and names the paths. A test that loads its code through an
+with effects on shared services have these effects again. If a file that the rule
+covers changes during the runs, by such a test or by someone else, the answer is
+`inconclusive`, names the paths and is not stored. Other changed files are only named. A test that loads its code through an
 absolute path into the original, for example from an editable Python install,
 is reported as `not_loaded`.
 
@@ -3910,9 +3980,10 @@ answers the short question. Refresh preserves that depth. Zero
 in the list of failure codes means any nonzero exit. The automatic pytest
 collection check treats only exit 2 as a build failure. An explicit `--build`
 is a separate comparison and cannot satisfy a completion requirement.
-Receipts of other procedure revisions remain readable but do not count.
+Receipts of other procedure revisions remain readable but do not count, and neither does
+a handoff that an earlier way of checking accepted.
 An `inconclusive` answer never replaces a conclusive one for
-the same content, and it is not stored if a budget below the default ended it.
+the same content, also if it comes from another depth or build check, and it is not stored if a budget below the default ended it.
 Waiting for another challenge of the repository costs no budget. `reconc done` shows a receipt for the present content in
 one line. No hook starts a challenge.
 

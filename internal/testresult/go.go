@@ -14,6 +14,10 @@ type goCase struct {
 	state                          State
 	active, parent, marked, broken bool
 	message                        strings.Builder
+	// log is what the test prints beside its errors.
+	log strings.Builder
+	// earlier holds the results of this test from the same run, with -count.
+	earlier []Case
 }
 type goPackage struct {
 	tests         map[string]*goCase
@@ -21,13 +25,15 @@ type goPackage struct {
 	ended, failed bool
 	// unbuilt is true if the package or one that it needs did not compile.
 	unbuilt bool
+	// around is what the process prints outside of its tests.
+	around strings.Builder
 }
 
 var vetFinding = lazyregexp.New(`^\s*"posn": "[^"]+:\d+:\d+",?\s*$`)
 
 // Go consumes go test -json. A package failure cannot stand in for a test.
 func Go(output string, truncated bool) Report {
-	r := Report{Cases: make(map[string]Case)}
+	r := Report{Cases: make(map[string]Case), Parents: make(map[string]string)}
 	packages := map[string]*goPackage{}
 	unbuilt := false
 	for line := range strings.Lines(output) {
@@ -55,6 +61,10 @@ func Go(output string, truncated bool) Report {
 		}
 		if e.Test == "" {
 			switch e.Action {
+			case "output":
+				if e.OutputType == "" {
+					pkg.around.WriteString(e.Output)
+				}
 			case "pass", "fail", "skip":
 				pkg.ended = true
 				pkg.failed = e.Action == "fail"
@@ -77,6 +87,12 @@ func Go(output string, truncated bool) Report {
 		}
 		switch e.Action {
 		case "run", "cont":
+			if e.Action == "run" && test.state != Unknown {
+				test.earlier = append(test.earlier, Case{State: test.state, Diagnostic: test.message.String()})
+				test.state, test.marked = Unknown, false
+				test.message.Reset()
+				test.log.Reset()
+			}
 			test.active = true
 		case "pause":
 			test.active = false
@@ -102,6 +118,9 @@ func Go(output string, truncated bool) Report {
 				test.message.WriteString(e.Output)
 			default:
 				test.marked = false
+				if e.OutputType == "" {
+					test.log.WriteString(e.Output)
+				}
 			}
 		}
 	}
@@ -125,8 +144,14 @@ func Go(output string, truncated bool) Report {
 		failed := false
 		for _, id := range slices.Sorted(maps.Keys(pkg.tests)) {
 			test := pkg.tests[id]
+			if slices.ContainsFunc(test.earlier, func(one Case) bool { return one.State != test.state || one.Diagnostic != test.message.String() }) {
+				r.gap(name + "::" + id + ": ended in different ways in one run")
+			}
 			if test.parent && test.message.Len() == 0 && test.state != Crashed && test.state != TimedOut &&
 				test.state != Passed && (test.state != Failed || pkg.failedBelow(id)) {
+				if test.log.Len() > 0 {
+					r.Parents[name+"::"+id] = test.log.String()
+				}
 				continue
 			}
 			if strings.Contains(test.message.String(), "race detected during execution of test") {
@@ -134,7 +159,13 @@ func Go(output string, truncated bool) Report {
 				test.broken = true
 			}
 			key := name + "::" + id
-			c := Case{ID: key, State: test.state}
+			c := Case{ID: key, State: test.state, Log: test.log.String()}
+			if trace := pkg.trace.String(); !crashed(trace) {
+				// The trace of a crash has addresses of this one process.
+				c.Around = pkg.around.String()
+			} else if header, _, _ := strings.Cut(trace, "\n"); header != "" {
+				c.Log, _, _ = strings.Cut(c.Log, header)
+			}
 			if !test.broken && !truncated {
 				c.Diagnostic = test.message.String()
 			}
@@ -211,7 +242,12 @@ func (pkg *goPackage) crash(name string, r *Report) {
 	}
 	test.state = Crashed
 	// A failure reported before the crash belongs to the same diagnostic.
-	test.message.WriteString(withoutProgramCounter(panicText) + "\n" + location(stack, frame[0], owner))
+	place := location(stack, frame[0], owner)
+	test.message.WriteString(withoutProgramCounter(panicText) + "\n" + place)
+	// The same helper can panic for another line of the test.
+	if _, file, found := strings.Cut(stack[frame[0]:], "\n"); found && withoutOffset(file) != place {
+		test.message.WriteString("\n" + withoutOffset(file))
+	}
 }
 
 // location is the first frame outside of the standard library and of

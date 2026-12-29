@@ -193,7 +193,9 @@ func decide(change Change, statement Statement) Statement {
 			whole = Red
 		}
 	}
-	if statement.Detail != nil && !unnoticed && !partly {
+	// Parts that only a reader wanted to see decide nothing.
+	asked := change.Mixed || whole != Timeout && whole != Unstable && whole != NoTests
+	if statement.Detail != nil && asked && !unnoticed && !partly {
 		result, checked := statement.Detail.result(whole)
 		if whole != Red && !statement.OldBehavior.decides() && statement.Detail.CheckedLines < statement.Detail.CodeLines &&
 			(result == Unnoticed || result == NotLoaded) {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
 
@@ -185,7 +186,17 @@ func TestHandoffBinding(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Before the way of checking had a revision, the digest was that of the rule.
+	evaluator, _, err := runtime.NewEvaluator().CurrentCompiledPolicyEvaluator(lab.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrevised, err := runtime.CommandRuleDigest(evaluator.CommandSuccessRules()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, change := range map[string]func(*agentsession.Handoff){
+		"earlier checks":  func(h *agentsession.Handoff) { h.RuleDigest = unrevised },
 		"too old":         func(h *agentsession.Handoff) { h.Completed = h.Completed.Add(-25 * time.Hour) },
 		"future":          func(h *agentsession.Handoff) { h.Completed = h.Completed.Add(time.Hour) },
 		"other content":   func(h *agentsession.Handoff) { h.Content = strings.Repeat("0", len(h.Content)) },

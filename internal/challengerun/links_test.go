@@ -12,6 +12,8 @@ import (
 
 // The same inputs link once, other inputs never get the earlier program.
 func TestLinkCache(t *testing.T) {
+	// A tool wrapper of the caller would turn the cache off.
+	t.Setenv("GOFLAGS", "")
 	root := t.TempDir()
 	home := filepath.Join(root, "a home")
 	if err := os.Mkdir(home, 0o700); err != nil {

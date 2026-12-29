@@ -21,6 +21,14 @@ var (
 	indented = []string{".coffee", ".elm", ".fs", ".fsi", ".fsx", ".haml", ".hs", ".nim", ".pug", ".py", ".sass", ".slim", ".styl", ".yaml", ".yml"}
 )
 
+// White space between words has no meaning in these files and in those with
+// comments. Elsewhere it can be data, such as the tab of a table.
+var freeLayout = slices.Concat(slashComments, hashComments, dashComments, semicolonComments, indented,
+	[]string{".css", ".json", ".less", ".scss"})
+
+// A slash can start a regular expression in these languages.
+var slashExpressions = append([]string{".pl", ".pm", ".rb"}, backtickStrings...)
+
 // Comments that a compiler or a tool obeys.
 var directives = []string{"//go:", "//export ", "// +build", "//line ", "/*line ", "#!", "#[", "# -*-", "# coding"}
 
@@ -98,8 +106,9 @@ func linesInStrings(name string, body []byte) []bool {
 		}
 	case extension == ".py":
 		pythonStrings(string(body), mark)
-	case slices.Contains([]string{".sh", ".bash", ".zsh", ".rb", ".pl", ".php"}, extension):
-		end := ""
+	default:
+		end, quote := "", byte(0)
+		documents := slices.Contains([]string{".sh", ".bash", ".zsh", ".rb", ".pl", ".php"}, extension)
 		for index, raw := range lines {
 			if end != "" {
 				inside[index] = true
@@ -108,12 +117,43 @@ func linesInStrings(name string, body []byte) []bool {
 				}
 				continue
 			}
-			if match := hereDocument.FindSubmatch(raw); match != nil {
+			inside[index] = quote != 0
+			if match := hereDocument.FindSubmatch(raw); documents && quote == 0 && match != nil {
 				end = string(match[1])
+				continue
 			}
+			quote = quoteAfter(extension, raw, quote)
 		}
 	}
 	return inside
+}
+
+// Languages in which a single quote starts a string of any length.
+var singleQuotes = []string{".bash", ".ex", ".exs", ".lua", ".php", ".pl", ".pm", ".rb", ".sh", ".sql", ".zsh"}
+
+// quoteAfter returns the quote that is still open at the end of a line, or zero.
+func quoteAfter(extension string, line []byte, quote byte) byte {
+	for at := 0; at < len(line); at++ {
+		rest := string(line[at:min(at+4, len(line))])
+		switch letter := line[at]; {
+		case letter == '\\':
+			at++
+		case quote != 0:
+			if letter == quote {
+				quote = 0
+			}
+		case letter == '"', letter == '\'' && slices.Contains(singleQuotes, extension):
+			quote = letter
+		case strings.HasPrefix(rest, "'\"'"):
+			at += 2
+		case slices.Contains(slashComments, extension) && strings.HasPrefix(rest, "//"),
+			slices.Contains(dashComments, extension) && strings.HasPrefix(rest, "--"),
+			slices.Contains(semicolonComments, extension) && letter == ';',
+			slices.Contains(hashComments, extension) && letter == '#' && (at == 0 || line[at-1] == ' ' || line[at-1] == '\t'):
+			return 0
+		}
+	}
+	return quote
 }
 
 // pythonStrings finds the triple-quoted strings.
@@ -181,6 +221,13 @@ func commentLine(extension, line string, inside bool) (comment, continues bool) 
 // sameLayoutFree reports whether two groups of lines differ only in white
 // space that has no meaning. Lines with quotes keep their inner white space.
 func sameLayoutFree(name string, removed, added [][]byte) bool {
+	if !slices.Contains(freeLayout, path.Ext(name)) {
+		return false
+	}
+	kept := "\"'`"
+	if slices.Contains(slashExpressions, path.Ext(name)) {
+		kept += "/"
+	}
 	keepIndentation := slices.Contains(indented, path.Ext(name))
 	plain := func(lines [][]byte) []string {
 		var result []string
@@ -194,7 +241,7 @@ func sameLayoutFree(name string, removed, added [][]byte) bool {
 			if keepIndentation {
 				before = line[:len(line)-len(text)]
 			}
-			if !strings.ContainsAny(text, "\"'`") {
+			if !strings.ContainsAny(text, kept) {
 				text = strings.Join(strings.Fields(text), " ")
 			}
 			result = append(result, before+text)

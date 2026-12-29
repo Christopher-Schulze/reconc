@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"reconc.dev/reconc/internal/boundedexec"
+	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/challenge"
 	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/processgroup"
@@ -49,9 +51,17 @@ type workspace struct {
 	// labels are the changed tests that a runner can name, by file.
 	labels map[string][]string
 	links  linkCache
-	narrow narrowRun
+	narrow string
+	// unseen is true if a passing check says nothing about some changed test.
+	unseen bool
+	// goTests holds the tests by directory.
+	goTests map[string]goTests
 	// found keeps where the files are that a runner named.
 	found map[string]string
+	// calls keeps the tests and hooks of each file that was read.
+	calls map[string]scriptCalls
+	// shared is the text of the hooks outside of test files, nil until read.
+	shared *string
 }
 
 func (space *workspace) place(arrangement challenge.Arrangement) error {
@@ -99,14 +109,22 @@ func (space *workspace) test(ctx context.Context, arrangement challenge.Arrangem
 	// go test cannot know every file and program that a test uses.
 	environment, limit := extend(space.environment, "GOFLAGS", "-count=1"), maxRunOutput
 	if labels {
-		environment, limit = labelEnvironment(environment), maxLabelOutput
-	} else if arrangement.First {
-		environment = extend(extend(environment, "GOFLAGS", "-failfast"), "PYTEST_ADDOPTS", "-x")
+		limit = maxLabelOutput
 	}
 	command := space.command
 	if arrangement.Narrow {
-		command = space.narrow.command
-		environment = extend(environment, space.narrow.variable, space.narrow.value)
+		command = space.narrow
+	}
+	if labels {
+		if named, direct := shellcommand.WithTestOptions(command, []string{"-v"}, []string{"-rpfE"}); direct {
+			command = named
+		} else {
+			environment = labelEnvironment(environment)
+		}
+	} else if arrangement.First {
+		if first, direct := shellcommand.WithTestOptions(command, []string{"-failfast"}, []string{"-x"}); direct {
+			command = first
+		}
 	}
 	space.links.trim()
 	result, err := space.executeWith(ctx, command, space.links.use(environment, command), limit)
@@ -153,6 +171,11 @@ func (space *workspace) Builds(ctx context.Context, arrangement challenge.Arrang
 			return false, false, err
 		}
 		space.checksPass = &passes
+		if passes {
+			if space.unseen, err = space.unseenTests(ctx); err != nil {
+				return false, false, err
+			}
+		}
 	}
 	if !*space.checksPass {
 		return false, false, nil
@@ -161,7 +184,7 @@ func (space *workspace) Builds(ctx context.Context, arrangement challenge.Arrang
 		return false, false, err
 	}
 	built, err = space.check(ctx)
-	return built, true, err
+	return built, !built || !space.unseen, err
 }
 
 // shortSuite is a test run that takes hardly longer than a build check.
@@ -178,48 +201,45 @@ func (space *workspace) TestsTellBuild(arrangement challenge.Arrangement) bool {
 	return space.first > 0 && space.first < shortSuite && len(space.checks) == 1 && space.derivedCheck()
 }
 
-// narrowRun limits a run to known tests. In Go it also names their packages, or
-// every other one would be built and linked for nothing.
-type narrowRun struct{ command, variable, value string }
-
 // maxNarrowTests bounds the names in one selection.
 const maxNarrowTests = 30
 
 var plainTestName = lazyregexp.New(`^\w+$`)
 
-// Narrow limits go test and pytest by name. A selection of the user stays alone,
-// because the last one would win.
-func (space *workspace) Narrow(failures []string) bool {
-	python := usesPytest(space.command)
-	if !python && !space.derivedCheck() || python && strings.Contains(space.command, " -k") {
-		return false
-	}
+// Narrow limits go test to the packages of these tests. Every package is a
+// process of its own, so nothing is missing for the tests in it, and no other one
+// is built and linked for nothing. pytest is limited by name, which leaves out the
+// tests before. A selection of the user stays alone.
+func (space *workspace) Narrow(failures []string) (limited, whole bool) {
 	var names, packages []string
 	for _, failure := range failures {
 		parts := strings.Split(failure, "::")
-		name := parts[len(parts)-1]
-		if python {
-			name, _, _ = strings.Cut(name, "[")
-		} else {
-			name, _, _ = strings.Cut(name, "/")
+		if len(parts) < 2 {
+			return false, false
 		}
-		if len(parts) < 2 || !plainTestName.MatchString(name) {
-			return false
-		}
+		name, _, _ := strings.Cut(parts[len(parts)-1], "[")
 		if len(names) < maxNarrowTests && !slices.Contains(names, name) {
 			names = append(names, name)
-			if !slices.Contains(packages, parts[0]) {
-				packages = append(packages, parts[0])
-			}
+		}
+		if !slices.Contains(packages, parts[0]) {
+			packages = append(packages, parts[0])
 		}
 	}
-	if python {
-		space.narrow = narrowRun{space.command, "PYTEST_ADDOPTS", "-k '" + strings.Join(names, " or ") + "'"}
-		return true
+	if usesPytest(space.command) {
+		if strings.Contains(space.command, " -k") || slices.ContainsFunc(names, func(name string) bool { return !plainTestName.MatchString(name) }) {
+			return false, false
+		}
+		space.narrow, limited = shellcommand.WithTestOptions(space.command, nil, []string{"-k", strings.Join(names, " or ")})
+		return limited, false
 	}
 	command, limited := shellcommand.GoTestOf(space.command, packages)
-	space.narrow = narrowRun{command, "GOFLAGS", "-run=^(" + strings.Join(names, "|") + ")$"}
-	return limited
+	if !limited || !space.derivedCheck() {
+		return false, false
+	}
+	space.narrow = command
+	// Whoever tests one package after the other may have packages that need what
+	// an earlier one left.
+	return true, !onePackageAtATime.MatchString(recipe(space.directory, space.command, 3))
 }
 
 func (space *workspace) derivedCheck() bool {
@@ -335,5 +355,43 @@ func copyEnvironment(environment []string, original, target, directory string) [
 		}
 		moved = append(moved, name+"="+strings.Join(parts, string(os.PathListSeparator)))
 	}
+	if flags := savedGoFlags(environment); flags != "" {
+		moved = append(moved, "GOFLAGS="+flags)
+	}
 	return append(moved, "PWD="+directory)
+}
+
+// savedGoFlags are the flags from go env -w. Go reads them only while GOFLAGS is
+// not set, and every run here sets it.
+func savedGoFlags(environment []string) string {
+	file := ""
+	for _, entry := range environment {
+		if strings.HasPrefix(entry, "GOFLAGS=") && entry != "GOFLAGS=" {
+			return ""
+		}
+		if name, found := strings.CutPrefix(entry, "GOENV="); found {
+			file = name
+		}
+	}
+	if file == "off" {
+		return ""
+	}
+	if file == "" {
+		directory, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		file = filepath.Join(directory, "go", "env")
+	}
+	body, err := boundedio.ReadRegularFile(file, maxSourceFile)
+	if err != nil {
+		return ""
+	}
+	flags := ""
+	for line := range strings.Lines(string(body)) {
+		if value, found := strings.CutPrefix(strings.TrimSpace(line), "GOFLAGS="); found {
+			flags = value
+		}
+	}
+	return flags
 }

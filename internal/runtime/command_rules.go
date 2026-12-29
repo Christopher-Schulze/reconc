@@ -65,6 +65,20 @@ func (e *CompiledPolicyEvaluator) RuleTestPaths(rule policy.Rule, paths []string
 	return matchingPathsWithMatchers(e.plan.pathMatchers, paths, rule.TestPaths)
 }
 
+// handoffRevision separates handoffs that were checked by different rules. An
+// earlier one does not count, because it may have accepted what is refused now.
+const handoffRevision = "handoff 2\n"
+
+// handoffDigest binds a handoff to the rule and to the way it is checked.
+func handoffDigest(rule policy.Rule) (string, error) {
+	digest, err := CommandRuleDigest(rule)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(handoffRevision + digest))
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // CommandRuleDigest identifies everything the rule asks for.
 func CommandRuleDigest(rule policy.Rule) (string, error) {
 	body, err := json.Marshal(rule)

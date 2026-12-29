@@ -66,6 +66,9 @@ type Part struct {
 	State    PartState `json:"state"`
 	// Function encloses the first line, where its head is easy to see.
 	Function string `json:"function,omitempty"`
+	// With lists more lines of the same part. What stands between was changed as
+	// well and is a part of its own.
+	With *[]Lines `json:"with,omitempty"`
 	// Beyond marks a part behind the limit. It is shown but decides nothing.
 	Beyond bool `json:"beyond,omitempty"`
 	// Switch numbers the part in the switched build of this run.
@@ -74,8 +77,38 @@ type Part struct {
 	Dropped bool `json:"-"`
 }
 
+// Lines are lines of the new and the old file, counted as in Part.
+type Lines struct {
+	Start    int `json:"start"`
+	End      int `json:"end"`
+	OldStart int `json:"old_start"`
+	OldEnd   int `json:"old_end"`
+}
+
+// Ranges lists all lines of the part from top to bottom.
+func (part Part) Ranges() []Lines {
+	ranges := []Lines{{Start: part.Start, End: part.End, OldStart: part.OldStart, OldEnd: part.OldEnd}}
+	if part.With != nil {
+		ranges = append(ranges, *part.With...)
+	}
+	return ranges
+}
+
 // Location names the part for a reader.
 func (part Part) Location() string {
+	text := part.first()
+	for _, more := range part.Ranges()[1:] {
+		switch {
+		case more.End <= more.Start:
+			text += fmt.Sprintf(", %d", max(1, min(more.Start, more.End+1)))
+		default:
+			text += fmt.Sprintf(", %d-%d", more.Start, more.End)
+		}
+	}
+	return text
+}
+
+func (part Part) first() string {
 	switch {
 	case part.End < part.Start && part.Kind == PartFile:
 		return part.Path + " (removed)"
@@ -108,6 +141,11 @@ type Detail struct {
 	CodeLines int `json:"code_lines"`
 	// CheckedLines counts the lines of parts that are noticed or not.
 	CheckedLines int `json:"checked_lines"`
+	// Spoiled is true if the tests fail on the complete change once a switched
+	// run has failed.
+	Spoiled bool `json:"-"`
+	// Settled is true once every added function that decides was asked.
+	Settled bool `json:"-"`
 }
 
 func (detail *Detail) lines(states ...PartState) int {
@@ -178,14 +216,24 @@ func (e *examination) examineParts(detail *Detail, limited, all bool) error {
 // examineSwitches asks about added functions, and on demand about every added
 // statement, in one build for all of them.
 func (e *examination) examineSwitches(detail *Detail, all bool) error {
-	if e.ctx.Err() != nil || !slices.ContainsFunc(detail.Parts, func(part Part) bool { return part.State == NotCheckable }) {
+	if !slices.ContainsFunc(detail.Parts, func(part Part) bool { return part.State == NotCheckable }) {
+		detail.Settled = true
 		return nil
 	}
-	return e.workspace.Switches(e.ctx, detail, all)
+	if e.ctx.Err() != nil {
+		return nil
+	}
+	err := e.workspace.Switches(e.ctx, detail, all)
+	detail.Settled = detail.Settled || e.ctx.Err() == nil
+	if detail.Spoiled {
+		// The same as for any other failing run: nothing after it counts.
+		e.statement.Cells.NewNew.Outcome = Unstable
+	}
+	return err
 }
 
-// narrowState asks only the tests that notice the whole change. An empty state
-// means that they pass without this part, so all tests have to answer.
+// narrowState first asks the tests that notice the whole change. An empty state
+// means that all tests have to answer.
 func (e *examination) narrowState(part *Part) (PartState, error) {
 	without := Arrangement{Without: part, First: true, Narrow: true}
 	built, known, err := e.workspace.Builds(e.ctx, without)
@@ -201,21 +249,32 @@ func (e *examination) narrowState(part *Part) (PartState, error) {
 	}
 	before := e.red
 	cell := Cell{Outcome: NotRun}
-	if err := e.repeated(&cell, without); err != nil {
+	if err := e.once(&cell, without); err != nil {
 		return "", err
 	}
-	switch cell.Outcome {
-	case NoBuild:
+	if cell.Outcome == NoBuild {
 		return NotCheckable, nil
-	case Unstable:
-		return PartUnstable, nil
-	case Red:
-		if cell.Runs > 1 {
-			return Noticed, nil
-		}
-		return NotTried, nil
 	}
-	e.red = before
+	if cell.Outcome != Red {
+		e.red = before
+		return "", nil
+	}
+	// The second run confirms the first. Tests that lost what ran before them
+	// can fail for that reason alone, so there all tests have to confirm it.
+	confirming := without
+	confirming.Narrow = e.narrowWhole
+	second, err := e.test(&cell, confirming)
+	switch {
+	case err != nil:
+		return "", err
+	case second == Red:
+		return Noticed, nil
+	case second == Timeout || e.ctx.Err() != nil:
+		return NotTried, nil
+	case e.narrowWhole:
+		return PartUnstable, nil
+	}
+	// All tests decide.
 	return "", nil
 }
 

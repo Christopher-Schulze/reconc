@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:f02a49133c792c5f47ea6de9463bd0417f384cff8c65649143be92a083a71a9d",
+  "$id": "urn:reconc:schema:challenge-receipt:v1:sha256:65bff15404f188bafbdcd52660881d710a272561a4e3af0a8b4b276c1d068036",
   "title": "Reconc challenge receipt v1",
   "type": "object",
   "additionalProperties": false,
@@ -141,7 +141,19 @@
         "lines": { "type": "integer", "minimum": 0 },
         "state": { "enum": ["noticed", "unnoticed", "not_loaded", "not_checkable", "unstable", "not_tried"] },
         "function": { "type": "string", "minLength": 1 },
+        "with": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/lines" } },
         "beyond": { "type": "boolean" }
+      }
+    },
+    "lines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "old_start", "old_end"],
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "old_start": { "type": "integer", "minimum": 0 },
+        "old_end": { "type": "integer", "minimum": 0 }
       }
     }
   }

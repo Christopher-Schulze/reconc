@@ -70,7 +70,7 @@ func TestPanicComparison(t *testing.T) {
 		return Case{ID: "p::TestShop", State: item.state, Diagnostic: item.message.String()}
 	}
 	old := run("price 1", "3")
-	if old.State != Crashed || old.Diagnostic != "panic: bad\nprice 1\n\tshop.go:3" {
+	if old.State != Crashed || old.Diagnostic != "panic: bad\nprice 1\n\tshop.go:3\n\tshop_test.go:2" {
 		t.Fatal(old)
 	}
 	for _, current := range []Case{run("price 2", "3"), run("price 1", "4")} {

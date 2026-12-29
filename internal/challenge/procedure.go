@@ -2,6 +2,7 @@ package challenge
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -39,7 +40,7 @@ type Arrangement struct {
 	// First ends a run at its first failing test, because nobody asks for the
 	// others.
 	First bool
-	// Narrow runs only the tests given to Workspace.Narrow.
+	// Narrow is the shorter run that Workspace.Narrow prepared.
 	Narrow bool
 }
 
@@ -54,9 +55,10 @@ type Workspace interface {
 	// TestsTellBuild is true if a run of the tests is short and says by itself
 	// whether the arrangement compiled.
 	TestsTellBuild(arrangement Arrangement) bool
-	// Narrow prepares runs of these tests alone. It reports false if the command
-	// cannot be limited to them.
-	Narrow(failures []string) bool
+	// Narrow prepares shorter runs that hold these tests. limited is false if the
+	// command cannot be shortened. whole is true if the tests keep everything
+	// that ran before them in their process.
+	Narrow(failures []string) (limited, whole bool)
 	// Detail splits the code change into parts, the largest first.
 	Detail(ctx context.Context) (*Detail, error)
 	// Switches appends the settled parts of added code that cannot be taken
@@ -92,9 +94,13 @@ func Examine(ctx context.Context, change Change, workspace Workspace, detail boo
 	}
 	statement.Reason = BudgetReached
 	answer := decide(change, statement)
-	if answer.Result == Supported && examination.confirming {
-		// The change as a whole is noticed, its parts were not asked yet.
-		answer.Result, answer.Reason = Inconclusive, BudgetReached
+	if answer.Result == Supported && !examination.settled {
+		// What was not asked yet can be silent.
+		answer.Result = Inconclusive
+	}
+	if answer.Result == Inconclusive && answer.Reason != ReasonUnstable {
+		// Whatever the last run looks like, the budget ended it.
+		answer.Reason = BudgetReached
 	}
 	return answer, nil
 }
@@ -105,10 +111,11 @@ type examination struct {
 	statement *Statement
 	// red is true while no green run followed the last red one.
 	red bool
-	// narrow is true if the tests that notice the change as a whole can run alone.
-	narrow bool
-	// confirming is true once the parts of a noticed change are asked.
-	confirming bool
+	// narrow is true if the tests that notice the change as a whole can answer in
+	// a shorter run, and narrowWhole if that run needs no confirmation.
+	narrow, narrowWhole bool
+	// settled is true once nothing that decides is open.
+	settled bool
 	// noBuild is that of the last run.
 	noBuild bool
 	// labels are those of the last run.
@@ -180,7 +187,11 @@ func (e *examination) run(change Change, detail bool) error {
 		noticed = behavior.NewTests.Outcome == Red
 	}
 	noticed = noticed && !change.NoCodeLines
-	if !detail && !split && !noticed || e.ctx.Err() != nil {
+	if e.ctx.Err() != nil {
+		return nil
+	}
+	if !detail && !split && !noticed {
+		e.settled = true
 		return nil
 	}
 	parts, err := e.workspace.Detail(e.ctx)
@@ -188,15 +199,16 @@ func (e *examination) run(change Change, detail bool) error {
 		return err
 	}
 	if len(parts.Parts) == 0 && !split && !detail {
+		e.settled = true
 		return nil
 	}
 	e.statement.Detail = parts
 	if len(parts.Parts) == 1 && parts.Parts[0].Lines == parts.CodeLines && whole == Red && noticed && !split && cells.MixedBuild == nil {
 		// The only part is the whole change, and that run is done.
 		parts.Parts[0].State, parts.CheckedLines = Noticed, parts.CodeLines
+		e.settled = true
 		return nil
 	}
-	e.confirming = noticed && !split
 	if whole == Red && len(parts.Parts) > 1 {
 		if err := e.narrowTests(cells.OldNew.Failures); err != nil {
 			return err
@@ -210,16 +222,22 @@ func (e *examination) run(change Change, detail bool) error {
 	if err == nil {
 		err = e.examineSwitches(parts, detail)
 	}
+	e.settled = parts.Settled && !slices.ContainsFunc(parts.Parts, func(part Part) bool { return !part.Beyond && part.State == NotTried })
 	parts.CheckedLines = parts.lines(Noticed, PartUnnoticed, PartNotLoaded)
 	return err
 }
 
 // narrowTests lets the parts ask first the tests that notice the whole change.
-// They count only if they pass alone on the complete new state.
+// They count only if they pass that way on the complete new state.
 func (e *examination) narrowTests(failures []string) error {
-	if len(failures) == 0 || e.ctx.Err() != nil || !e.workspace.Narrow(failures) {
+	if len(failures) == 0 || e.ctx.Err() != nil {
 		return nil
 	}
+	limited, whole := e.workspace.Narrow(failures)
+	if !limited {
+		return nil
+	}
+	e.narrowWhole = whole
 	run, err := e.workspace.Test(e.ctx, Arrangement{Narrow: true})
 	e.narrow = err == nil && run.Outcome == Green
 	return err

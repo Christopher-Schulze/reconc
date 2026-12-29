@@ -69,8 +69,10 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 		if lines[part.Path] == nil {
 			lines[part.Path] = map[int]int{}
 		}
-		for line := part.Start; line <= part.End; line++ {
-			lines[part.Path][line] = index
+		for _, one := range part.Ranges() {
+			for line := one.Start; line <= one.End; line++ {
+				lines[part.Path][line] = index
+			}
 		}
 	}
 	if len(lines) == 0 {
@@ -113,8 +115,8 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 			return nil
 		}
 	}
-	runs, err := space.captureTests(ctx)
-	if err != nil || len(runs) == 0 {
+	runs, captured, err := space.captureTests(ctx)
+	if err != nil || !captured {
 		return err
 	}
 	entered := map[int]bool{}
@@ -152,41 +154,41 @@ RECONC_SWITCH_LOG="$copy.entered" exec "$copy" "$@"
 `
 
 // captureTests runs the command once with every switch on. The binaries then
-// answer for one switch after the other without a further build.
-func (space *workspace) captureTests(ctx context.Context) ([]testRun, error) {
+// answer for one switch after the other without a further build. captured is
+// true if any was seen; the runs are those that enter the added code.
+func (space *workspace) captureTests(ctx context.Context) (runs []testRun, captured bool, err error) {
 	home, err := os.MkdirTemp(space.home, "switches-")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	script := filepath.Join(home, "capture.sh")
 	if err := os.WriteFile(script, []byte(captureScript), 0o700); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := space.place(challenge.Arrangement{Code: challenge.Behavior}); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	environment := setVariable(slices.Clone(space.environment), "RECONC_SWITCH_HOME", home)
 	environment = extend(environment, "GOFLAGS", "-count=1 '-exec=\""+script+"\"'")
 	result, err := space.executeWith(ctx, space.command, space.links.use(environment, space.command), maxRunOutput)
 	if err != nil || result.exitCode != 0 || result.timedOut {
 		// With every switch on the code has to behave as before.
-		return nil, err
+		return nil, false, err
 	}
 	found, err := filepath.Glob(filepath.Join(home, "run.*.arguments"))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var runs []testRun
 	for _, name := range found {
 		body, err := boundedio.ReadRegularFile(name, maxRunOutput)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		binary := strings.TrimSuffix(name, ".arguments")
 		fields := strings.Split(strings.TrimSuffix(string(body), "\x00"), "\x00")
 		run := testRun{directory: fields[0], arguments: append([]string{binary}, fields[1:]...)}
 		if run.entered, err = enteredSwitches(binary + ".entered"); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if len(run.entered) == 0 {
 			// Nothing of the added code runs here.
@@ -199,7 +201,7 @@ func (space *workspace) captureTests(ctx context.Context) ([]testRun, error) {
 		run.arguments = append(run.arguments, "-test.failfast")
 		runs = append(runs, run)
 	}
-	return runs, nil
+	return runs, len(found) > 0, nil
 }
 
 // outcome runs one binary with one switch off.
@@ -249,6 +251,9 @@ const maxSwitchWorkers = 4
 // trySwitches settles the entered parts. Several binaries run side by side only
 // if they pass that way with every switch on.
 func (space *workspace) trySwitches(ctx context.Context, detail *challenge.Detail, runs []testRun, statements bool) error {
+	if len(runs) == 0 {
+		return nil
+	}
 	workers := min(maxSwitchWorkers, max(1, runtime.NumCPU()/2))
 	if onePackageAtATime.MatchString(recipe(space.directory, space.command, 3)) {
 		workers = 1
@@ -287,29 +292,59 @@ func (space *workspace) trySwitches(ctx context.Context, detail *challenge.Detai
 		// Without the go command these tests do not pass, so they say nothing.
 		return err
 	}
-	var jobs []func() error
-	functions := 0
+	// settle asks for some parts. A failing run can leave something behind that
+	// makes every later one fail, so all switches are on once more after it.
+	settle := func(parts []*challenge.Part) (bool, error) {
+		var failed atomic.Bool
+		var jobs []func() error
+		for _, part := range parts {
+			jobs = append(jobs, func() error {
+				state, err := space.switchState(ctx, runs, part.Switch, part.Kind == challenge.PartStatement)
+				if state != "" {
+					part.State = state
+				}
+				if state != challenge.PartUnnoticed {
+					failed.Store(true)
+				}
+				return err
+			})
+		}
+		if err := inParallel(workers, jobs); err != nil || !failed.Load() || ctx.Err() != nil {
+			return true, err
+		}
+		passed, err := probe(1)
+		if err != nil || passed || ctx.Err() != nil {
+			return true, err
+		}
+		for _, part := range parts {
+			if part.State == challenge.Noticed {
+				part.State = challenge.PartUnstable
+			}
+		}
+		return false, nil
+	}
+	var deciding, shown []*challenge.Part
 	for index := range detail.Parts {
 		part := &detail.Parts[index]
 		if part.Switch == 0 || part.State != challenge.NotTried {
 			continue
 		}
-		if part.Kind == challenge.PartFunction && !part.Beyond {
-			functions++
-			part.Beyond = part.Beyond || functions > challenge.MaxDecidingFunctions
-		}
-		if part.Beyond && !statements {
+		if part.Kind == challenge.PartFunction && !part.Beyond && len(deciding) < challenge.MaxDecidingFunctions {
+			deciding = append(deciding, part)
 			continue
 		}
-		jobs = append(jobs, func() error {
-			state, err := space.switchState(ctx, runs, part.Switch, part.Kind == challenge.PartStatement)
-			if state != "" {
-				part.State = state
-			}
-			return err
-		})
+		part.Beyond = part.Beyond || part.Kind == challenge.PartFunction
+		if !part.Beyond || statements {
+			shown = append(shown, part)
+		}
 	}
-	return inParallel(workers, jobs)
+	clean, err := settle(deciding)
+	if detail.Spoiled = !clean; err != nil || !clean {
+		return err
+	}
+	detail.Settled = ctx.Err() == nil
+	_, err = settle(shown)
+	return err
 }
 
 // inParallel starts the jobs in order and returns the first error.

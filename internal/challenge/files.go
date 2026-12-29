@@ -2,6 +2,7 @@ package challenge
 
 import (
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -50,12 +51,19 @@ var buildNames = []string{
 	"build.zig", "Makefile", "*.mk", "CMakeLists.txt", "meson.build", "Dockerfile*", "tsconfig*.json", "jsconfig.json",
 }
 
-var supportNames = []string{"tox.ini", "pytest.ini", "*.config.*", ".*"}
+var supportNames = []string{"tox.ini", "pytest.ini", ".*"}
 
 // BuildInput distinguishes dependency and build inputs from runner settings.
 func BuildInput(name string) bool {
 	return matchesAny(buildNames, path.Base(name)) || VendorManifest(name)
 }
+
+// programSettings are names of runner settings that a program also uses for its
+// own. Among its sources they are code.
+var (
+	programSettings   = []string{"*.config.*"}
+	sourceDirectories = map[string]bool{"src": true, "lib": true, "internal": true, "pkg": true, "cmd": true}
+)
 
 // VendorManifest is the list that go build checks against go.mod.
 func VendorManifest(name string) bool {
@@ -81,6 +89,11 @@ func GroupOf(name string, contents ...[]byte) Group {
 		return Tests
 	case matchesAny(documentationNames, base):
 		return Documentation
+	case matchesAny(programSettings, base):
+		if slices.ContainsFunc(directories, func(directory string) bool { return sourceDirectories[directory] }) {
+			return Code
+		}
+		return Support
 	case BuildInput(name), matchesAny(supportNames, base), strings.HasPrefix(directories[0], ".") && directories[0] != ".":
 		return Support
 	}

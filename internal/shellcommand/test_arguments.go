@@ -1,10 +1,13 @@
 package shellcommand
 
 import (
+	"path"
 	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 // testRunner lists the arguments of one test runner that change its output,
@@ -212,14 +215,148 @@ func GoBuildCheck(command string) (string, bool) {
 }
 
 // GoTestOf limits a `go test` command to packages. It reports false where
-// GoBuildCheck does, and for a command that selects tests itself.
+// GoBuildCheck does.
 func GoTestOf(command string, packages []string) (string, bool) {
 	return goCommand(command, []string{"go", "test"}, packages, true)
+}
+
+var pythonProgram = lazyregexp.New(`^python[\d.]*$`)
+
+// WithTestOptions gives options to the go test or pytest that ends the command.
+// Tests can start a runner of their own, and it would inherit an environment.
+// It reports false if the command does not end with such a call.
+func WithTestOptions(command string, goTest, pytest []string) (string, bool) {
+	state := newParserState()
+	file, err := state.parse(command, "test-options")
+	if err != nil {
+		return "", false
+	}
+	var last *syntax.CallExpr
+	syntax.Walk(file, func(node syntax.Node) bool {
+		if call, ok := node.(*syntax.CallExpr); ok && int(call.End().Offset()) == len(command) {
+			last = call
+			return false
+		}
+		return true
+	})
+	if last == nil {
+		return "", false
+	}
+	var words []string
+	for _, word := range last.Args {
+		text, static := staticWordParts(word.Parts)
+		if !static {
+			break
+		}
+		words = append(words, text)
+	}
+	if len(words) > 0 {
+		// The program may be named by its path or its version.
+		words[0] = path.Base(words[0])
+		if pythonProgram.MatchString(words[0]) {
+			words[0] = "python"
+		}
+	}
+	for _, runner := range testRunners {
+		size := len(runner.words)
+		if len(words) < size || !slices.Equal(words[:size], runner.words) {
+			continue
+		}
+		options := goTest
+		if runner.words[len(runner.words)-1] == "pytest" {
+			options = pytest
+		} else if runner.words[0] != "go" {
+			return "", false
+		}
+		if runner.words[0] == "go" && len(words) > size && strings.HasPrefix("-"+strings.TrimLeft(words[size], "-"), "-C") {
+			// This flag has to be the first one.
+			if size++; words[size-1] == "-C" || words[size-1] == "--C" {
+				size++
+			}
+			if size > len(last.Args) {
+				return "", false
+			}
+		}
+		at := int(last.Args[size-1].End().Offset())
+		text := command[:at]
+		for _, option := range options {
+			quoted, err := syntax.Quote(option, syntax.LangPOSIX)
+			if err != nil {
+				return "", false
+			}
+			text += " " + quoted
+		}
+		return text + command[at:], true
+	}
+	return "", false
+}
+
+var changedDirectory = lazyregexp.New(`\bcd[ \t]+[^\s;&|]+`)
+
+// otherTests finds a command that may run tests, but no directory of that name.
+var otherTests = lazyregexp.New(`(?i)(?:^|[\s;&|(])(?:[\w./-]*tests?|[\w./-]+[ \t]+(?:run[ \t]+)?tests?|\S*py\.?test\S*)(?:$|[\s;&|)])`)
+
+// cargoFlags choose what cargo builds. cargo check knows the same ones.
+var (
+	cargoFlags  = []string{"--workspace", "--all", "--all-features", "--no-default-features", "--release", "-r", "--offline", "--locked", "--frozen"}
+	cargoValues = []string{"-p", "--package", "--exclude", "-F", "--features", "--manifest-path", "--target", "--target-dir", "--profile", "--cargo-profile", "--config", "-Z"}
+)
+
+// CargoBuildCheck turns a `cargo test` command into the command that only checks
+// that the same crates and their tests compile.
+func CargoBuildCheck(command string) (string, bool) {
+	before, arguments := finalStaticCall(command)
+	if len(arguments) < 2 || arguments[0] != "cargo" {
+		return "", false
+	}
+	rest := arguments[2:]
+	switch {
+	case arguments[1] == "test" || arguments[1] == "t":
+	case arguments[1] == "nextest" && len(rest) > 0 && (rest[0] == "run" || rest[0] == "r"):
+		rest = rest[1:]
+	default:
+		return "", false
+	}
+	if otherTests.MatchString(changedDirectory.ReplaceAllString(before, "")) {
+		return "", false
+	}
+	check := []string{"cargo", "check", "--quiet", "--tests"}
+	for index := 0; index < len(rest) && rest[index] != "--"; index++ {
+		name, value, joined := strings.Cut(rest[index], "=")
+		switch {
+		case slices.Contains(cargoFlags, rest[index]):
+			check = append(check, rest[index])
+		case slices.Contains(cargoValues, name):
+			if !joined {
+				if index++; index == len(rest) {
+					return "", false
+				}
+				value = rest[index]
+			}
+			if name == "--cargo-profile" {
+				name = "--profile"
+			}
+			check = append(check, name, value)
+		}
+	}
+	for index, argument := range check {
+		quoted, err := syntax.Quote(argument, syntax.LangPOSIX)
+		if err != nil {
+			return "", false
+		}
+		check[index] = quoted
+	}
+	return before + strings.Join(check, " "), true
 }
 
 func goCommand(command string, check, packages []string, tests bool) (string, bool) {
 	before, arguments := finalStaticCall(command)
 	if len(arguments) < 2 || arguments[0] != "go" || arguments[1] != "test" {
+		return "", false
+	}
+	if otherTests.MatchString(changedDirectory.ReplaceAllString(before, "")) {
+		// Failing tests there are no failed build, and their packages do not
+		// belong to this call.
 		return "", false
 	}
 	rest, neutral := testRunners[0].split(arguments[2:])
@@ -240,15 +377,13 @@ func goCommand(command string, check, packages []string, tests bool) (string, bo
 			continue
 		}
 		name, _, joined := strings.Cut("-"+strings.TrimLeft(argument, "-"), "=")
-		kept := name == "-tags" || name == "-mod" || name == "-modfile"
+		kept := name == "-tags" || name == "-mod" || name == "-modfile" || tests && (name == "-run" || name == "-skip")
 		switch {
 		case name == "-short":
 			if tests {
 				check = append(check, argument)
 			}
 			continue
-		case tests && (name == "-run" || name == "-skip"):
-			return "", false
 		case !kept && name != "-run" && name != "-skip":
 			return "", false
 		case !joined && index+1 == len(rest):

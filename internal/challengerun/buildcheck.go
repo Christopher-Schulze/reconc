@@ -1,6 +1,8 @@
 package challengerun
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,6 +19,52 @@ type buildCheck struct {
 	// failure is the only exit code that means "does not build". Zero means
 	// every exit code except success.
 	failure int
+	// tests lists the files that the command looks at, one in a line. It is
+	// empty where the command looks at the files of the tests for certain.
+	tests string
+}
+
+// goTestFiles prints the test files that match the build tags of the machine.
+const goTestFiles = `go list -f '{{$d := .Dir}}{{range .TestGoFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{range .XTestGoFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}' ./...`
+
+// unseenTests reports whether a check that passes says nothing about a test of
+// the change, because its files are not among those the check looks at.
+func (space *workspace) unseenTests(ctx context.Context) (bool, error) {
+	seen := map[string][]string{}
+	for _, check := range space.checks {
+		if strings.HasSuffix(check.command, "cargo check --quiet --workspace --tests") {
+			// The command can ask for features that this check does not know.
+			for _, name := range space.tests.paths {
+				if body, _, err := space.tests.read("new", name); err == nil && path.Ext(name) == ".rs" && bytes.Contains(body, []byte("feature")) {
+					return true, nil
+				}
+			}
+		}
+		if check.tests == "" {
+			continue
+		}
+		result, err := space.executeWith(ctx, check.tests, space.environment, maxLabelOutput)
+		if err != nil {
+			return false, err
+		}
+		kind := "script"
+		if check.tests != strings.TrimSuffix(check.tests, goTestFiles) {
+			kind = "go"
+		}
+		seen[kind] = append(seen[kind], strings.Split(filepath.ToSlash(result.output), "\n")...)
+	}
+	for _, name := range space.tests.paths {
+		if path.Ext(name) == ".go" && (!strings.HasSuffix(name, "_test.go") || strings.Contains("/"+name, "/testdata/")) {
+			continue
+		}
+		files, asked := seen[language(name)]
+		if asked && !space.tests.missing("new", name) && !slices.ContainsFunc(files, func(file string) bool {
+			return strings.HasSuffix(strings.TrimSpace(file), "/"+name)
+		}) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (check buildCheck) fails(exitCode int) bool {
@@ -33,11 +81,15 @@ func buildChecks(root, command, explicit string, code []string) []buildCheck {
 		return []buildCheck{{command: explicit}}
 	}
 	var checks []buildCheck
-	add := func(directory, text string) {
+	add := func(directory, text, tests string) {
 		if directory != "." {
-			text = "cd " + quoteArgument(directory) + " && " + text
+			before := "cd " + quoteArgument(directory) + " && "
+			text = before + text
+			if tests != "" {
+				tests = before + tests
+			}
 		}
-		if check := (buildCheck{command: text}); !slices.Contains(checks, check) {
+		if check := (buildCheck{command: text, tests: tests}); !slices.Contains(checks, check) {
 			checks = append(checks, check)
 		}
 	}
@@ -51,11 +103,17 @@ func buildChecks(root, command, explicit string, code []string) []buildCheck {
 					}
 					continue
 				}
-				add(directory, "go vet "+shellcommand.GoTypeCheck+" ./...")
+				add(directory, "go vet "+shellcommand.GoTypeCheck+" ./...", goTestFiles)
 			}
 		case ".rs":
 			if directory, found := nearest(root, file, "Cargo.toml"); found {
-				add(directory, "cargo check --quiet --tests")
+				if check, derived := shellcommand.CargoBuildCheck(command); derived {
+					if one := (buildCheck{command: check}); !slices.Contains(checks, one) {
+						checks = append(checks, one)
+					}
+					continue
+				}
+				add(directory, "cargo check --quiet --workspace --tests", "")
 			}
 		case ".ts", ".tsx", ".mts", ".cts":
 			directory, configured := nearest(root, file, "tsconfig.json")
@@ -63,7 +121,8 @@ func buildChecks(root, command, explicit string, code []string) []buildCheck {
 			if configured && installed {
 				relative, err := filepath.Rel(filepath.FromSlash(directory), filepath.FromSlash(modules))
 				if err == nil {
-					add(directory, quoteArgument("./"+path.Join(filepath.ToSlash(relative), "node_modules/.bin/tsc"))+" --noEmit")
+					compiler := quoteArgument("./" + path.Join(filepath.ToSlash(relative), "node_modules/.bin/tsc"))
+					add(directory, compiler+" --noEmit", compiler+" --listFilesOnly")
 				}
 			}
 		case ".py":

@@ -3,7 +3,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 go_cmd="${GO:-go}"
-test_parallelism="${TEST_PARALLELISM:-4}"
+test_parallelism="${TEST_PARALLELISM:-2}"
+# On a busy machine one package needs more than the ten minutes go test allows.
+test_timeout="${TEST_TIMEOUT:-30m}"
 root_profile="$root/coverage.out"
 template_root="$root/harness/template"
 template_profile="$template_root/coverage.out"
@@ -57,11 +59,11 @@ coverage_percent() {
 
 (
   cd "$root"
-  "$go_cmd" test -p="$test_parallelism" -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$root_profile" ./...
+  "$go_cmd" test -p="$test_parallelism" -parallel="$test_parallelism" -timeout "$test_timeout" -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$root_profile" ./...
 )
 (
   cd "$template_root"
-  "$go_cmd" test -p="$test_parallelism" -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$template_profile" ./...
+  "$go_cmd" test -p="$test_parallelism" -parallel="$test_parallelism" -timeout "$test_timeout" -count=1 -covermode=atomic -coverpkg=./... -coverprofile="$template_profile" ./...
 )
 
 root_actual="$(coverage_percent "$root_profile")"

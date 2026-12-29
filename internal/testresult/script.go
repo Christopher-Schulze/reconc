@@ -34,8 +34,10 @@ var (
 	sourceLine   = lazyregexp.New(`^\s*(?:> *)?\d* *\|`)
 	markedLine   = lazyregexp.New(`^\s*> *\d+ *\|`)
 	goSummary    = lazyregexp.New(`^(?:ok  |FAIL)\t\S`)
-	shortValue   = lazyregexp.New(`\[ ?Array\(\d+\) ?\]|\{ ?Object \(|…`)
 )
+
+// bunHook stands in place of a test when a hook around several tests fails.
+const bunHook = "(unnamed)"
 
 // IsScript recognizes the output of Vitest, Jest, bun test and node --test.
 func IsScript(output string) bool { return len(scriptRunners(plainLines(output))) > 0 }
@@ -111,7 +113,25 @@ func scriptCase(file, name string, block []string) Case {
 	name = strings.ReplaceAll(name, " › ", " > ")
 	// Jest writes ./ before a file of the root, also behind the name of a project.
 	file = strings.TrimPrefix(strings.Replace(file, " ./", " ", 1), "./")
-	return Case{ID: file + "::" + name, State: Failed, Diagnostic: scriptDiagnostic(block)}
+	return Case{ID: file + "::" + name, State: Failed, Diagnostic: scriptDiagnostic(block), Caller: scriptCaller(name, block)}
+}
+
+// scriptCaller reads the internal lines of a stack, which are no part of the
+// diagnostic. Only node prints them.
+func scriptCaller(name string, block []string) Caller {
+	if name == bunHook || strings.HasSuffix(name, " > "+bunHook) {
+		return CalledByHook
+	}
+	caller := Caller("")
+	for _, line := range block {
+		if strings.Contains(line, " TestHook.run") {
+			return CalledByHook
+		}
+		if strings.Contains(line, " Test.run (node:internal/") {
+			caller = CalledByTest
+		}
+	}
+	return caller
 }
 
 // scriptDiagnostic keeps the message, the difference and the project's places.
@@ -143,9 +163,7 @@ func scriptDiagnostic(block []string) string {
 		kept = append(kept, line)
 	}
 	text := strings.Trim(strings.Join(kept, "\n"), "\n")
-	message, _, _ := strings.Cut(text, "\n")
-	if shortValue.MatchString(message) && !strings.Contains(text, "- Expected") && !strings.Contains(text, "Expected:") {
-		// The reporter shortened the only description of the values.
+	if shortened(text) {
 		return ""
 	}
 	return text
@@ -188,7 +206,11 @@ func vitestBlocks(r *Report, lines []string) ([]Case, int) {
 			}
 		}
 		start := i
-		for i < len(lines) && !strings.HasPrefix(lines[i], "⎯⎯⎯") && !vitestHead.MatchString(lines[i]) {
+		for i < len(lines) && !vitestHead.MatchString(lines[i]) {
+			// The properties of an error stand behind a line of their own.
+			if strings.HasPrefix(lines[i], "⎯⎯⎯") && (i+1 == len(lines) || !strings.HasPrefix(lines[i+1], "Serialized Error:")) {
+				break
+			}
 			i++
 		}
 		block := lines[start:min(i, len(lines))]

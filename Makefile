@@ -106,7 +106,7 @@ test-fast: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory reference-docs-check
 	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM) $(PKG))
-	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) ./...)
+	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) ./...)
 
 # The commit gate keeps every functional test and the publication audit and
 # lets Go reuse cached results of unchanged packages. Race detection, vet,
@@ -116,7 +116,7 @@ test: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory publication-audit
 	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM) $(PKG))
-	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) ./...)
+	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) ./...)
 
 GOVULNCHECK_VERSION := latest
 
@@ -133,13 +133,13 @@ release-check: check-test-parallelism
 	$(GO) run ./scripts/audits/unreachable-code
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) $(PKG)
 	(cd harness/template && $(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...)
-	$(GO) test -vet=off -p=$(TEST_PARALLELISM) -race -count=1 -timeout $(TEST_TIMEOUT) $(PKG)
-	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) -race -count=1 ./...)
-	./scripts/tests/release-trust.sh
+	$(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) -race -count=1 -timeout $(TEST_TIMEOUT) $(PKG)
+	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) -race -count=1 ./...)
+	TEST_PARALLELISM="$(TEST_PARALLELISM)" ./scripts/tests/release-trust.sh
 	$(MAKE) --no-print-directory self-host
 
-test-release-trust:
-	./scripts/tests/release-trust.sh
+test-release-trust: check-test-parallelism
+	TEST_PARALLELISM="$(TEST_PARALLELISM)" ./scripts/tests/release-trust.sh
 
 test-langchain:
 	PYTHON="$(PYTHON)" ./scripts/tests/langchain-integration.sh
@@ -181,14 +181,16 @@ lint:
 	(cd harness/template && $(GO) run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...)
 
 coverage: check-test-parallelism
-	GO="$(GO)" TEST_PARALLELISM="$(TEST_PARALLELISM)" ./scripts/tests/coverage.sh
+	GO="$(GO)" TEST_PARALLELISM="$(TEST_PARALLELISM)" TEST_TIMEOUT="$(TEST_TIMEOUT)" ./scripts/tests/coverage.sh
 
 cover: check-test-parallelism
-	GO="$(GO)" TEST_PARALLELISM="$(TEST_PARALLELISM)" ./scripts/tests/coverage.sh --html
+	GO="$(GO)" TEST_PARALLELISM="$(TEST_PARALLELISM)" TEST_TIMEOUT="$(TEST_TIMEOUT)" ./scripts/tests/coverage.sh --html
 
 fuzz:
 	GO="$(GO)" ./scripts/tests/run-fuzz.sh
 
+# With -bench the go command runs one package after another, and the limit of
+# parallel tests does not reach benchmarks.
 bench:
 	$(GO) test -run '^$$' -bench . -benchmem -benchtime=1000x $(PKG)
 

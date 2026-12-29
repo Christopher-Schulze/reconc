@@ -29,7 +29,7 @@ type scripted struct {
 
 func (s *scripted) OldBehavior(context.Context, bool) (*OldBehavior, error) { return s.behavior, nil }
 
-func (s *scripted) Narrow([]string) bool { return s.narrows }
+func (s *scripted) Narrow([]string) (bool, bool) { return s.narrows, s.narrows }
 
 func (s *scripted) TestsTellBuild(Arrangement) bool { return s.testsTell }
 
@@ -145,6 +145,8 @@ func TestExamine(t *testing.T) {
 			result: Inconclusive, reason: ChangeNotSeparable, calls: []string{"new/new"}},
 		{name: "budget during the old tests", change: edited, runs: map[string][]Outcome{"new/new": green, "old/new": red}, stopAt: "new/old",
 			result: Inconclusive, reason: BudgetReached},
+		{name: "budget during the first run", change: plain, stopAt: "new/new", result: Inconclusive, reason: BudgetReached},
+		{name: "budget during the second run", change: plain, runs: map[string][]Outcome{"new/new": green}, stopAt: "old/new", result: Inconclusive, reason: BudgetReached},
 		{name: "budget after a finding", change: edited, runs: map[string][]Outcome{"new/new": green, "old/new": green}, stopAt: "canary", result: Unnoticed},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -180,6 +182,7 @@ func TestGroupOf(t *testing.T) {
 		"price/price.go": Code, "price/price_test.go": Tests, "price/testdata/a.json": Tests, "src/test/java/ATest.java": Tests,
 		"app/test_total.py": Tests, "app/contest.py": Code, "app/total.py": Code, "conftest.py": Tests, "web/cart.test.tsx": Tests,
 		"web/__snapshots__/a.snap": Tests, "web/cart.tsx": Code, "package.json": Support, "web/vite.config.ts": Support, "go.sum": Support,
+		"src/app/app.config.ts": Code, "src/tsconfig.json": Support, "app/jest.config.js": Support,
 		"README.md": Documentation, "docs/guide.md": Documentation, ".github/workflows/ci.yml": Support, ".reconc.yml": Support,
 		"spec/parse.go": Code, "internal/fixtures/load.go": Code, "src/spec/parse.ts": Code, "spec/cart_spec.rb": Tests,
 		"spec/support/helper.rb": Tests, "fixtures/order.json": Tests, "test/spec/order.ts": Tests, "src/spec/parse.test.ts": Tests,
@@ -210,11 +213,13 @@ func TestExamineParts(t *testing.T) {
 		noBuild map[string]bool
 		parts   []string
 		stopAt  string
-		result  Result
-		also    []Result
-		reason  Reason
-		states  []PartState
-		checked int
+		// behavior prepares the old behavior.
+		behavior bool
+		result   Result
+		also     []Result
+		reason   Reason
+		states   []PartState
+		checked  int
 	}{
 		{name: "old code does not build, parts noticed", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red, "without 1": red, "without 2": red},
 			noBuild: map[string]bool{"old/new": true}, parts: []string{"a", "a"}, result: Supported, states: []PartState{Noticed, Noticed}, checked: 20},
@@ -233,10 +238,14 @@ func TestExamineParts(t *testing.T) {
 			parts: []string{"a", "b"}, result: PartlyUnnoticed, states: []PartState{PartUnnoticed, Noticed}, checked: 20},
 		{name: "wanted detail of an unnoticed change", change: plain, detail: true, runs: map[string][]Outcome{"new/new": green, "old/new": green, "canary": red, "without 1": green, "unreadable a": red},
 			parts: []string{"a"}, result: Unnoticed, states: []PartState{PartUnnoticed}, checked: 10},
+		{name: "wanted detail of a change that hangs as a whole", change: plain, detail: true, runs: map[string][]Outcome{"new/new": green, "old/new": {Timeout}, "without 1": red, "without 2": red},
+			parts: []string{"a", "b"}, result: Inconclusive, reason: ReasonTimeout, states: []PartState{Noticed, Noticed}, checked: 20},
 		{name: "unstable and hanging parts", change: mixed, runs: map[string][]Outcome{"new/new": green, "without 1": {Red, Green}, "without 2": {Timeout}, "without 3": red},
 			parts: []string{"a", "a", "a"}, result: Supported, states: []PartState{PartUnstable, NotTried, Noticed}, checked: 10},
 		{name: "budget between parts", change: mixed, runs: map[string][]Outcome{"new/new": green, "without 1": red}, stopAt: "without 2",
-			parts: []string{"a", "a", "a"}, result: Supported, states: []PartState{Noticed, NotTried, NotTried}, checked: 10},
+			parts: []string{"a", "a", "a"}, result: Inconclusive, reason: BudgetReached, states: []PartState{Noticed, NotTried, NotTried}, checked: 10},
+		{name: "budget during the old behavior", change: plain, runs: map[string][]Outcome{"new/new": green, "old/new": red, "behavior/old": green}, stopAt: "behavior/new", behavior: true,
+			result: Inconclusive, reason: BudgetReached},
 		{name: "budget before the first part", change: mixed, runs: map[string][]Outcome{"new/new": green}, stopAt: "without 1",
 			parts: []string{"a"}, result: Inconclusive, reason: BudgetReached, states: []PartState{NotTried}},
 		{name: "one previous test file still builds and fails", change: two, runs: map[string][]Outcome{"new/new": green, "old/new": red, "new/old": red, "old a_test": red, "old b_test": red, "old/old": green},
@@ -248,6 +257,9 @@ func TestExamineParts(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			workspace := &scripted{runs: test.runs, noBuild: test.noBuild, parts: test.parts, cancel: cancel, stopAt: test.stopAt}
+			if test.behavior {
+				workspace.behavior = &OldBehavior{}
+			}
 			got, err := Examine(ctx, test.change, workspace, test.detail)
 			if err != nil {
 				t.Fatal(err)
@@ -332,16 +344,20 @@ func TestKnownTestsAnswerFirst(t *testing.T) {
 		noBuild bool
 		state   PartState
 		calls   []string
+		partly  bool
+		all     Outcome
 	}{
-		{"noticed", []Outcome{Red}, false, Noticed, []string{"known without 1", "known without 1"}},
-		{"not by them", []Outcome{Green}, false, PartUnnoticed, []string{"known without 1", "without 1", "unreadable a.go"}},
-		{"none of them there", []Outcome{NoTests}, false, PartUnnoticed, []string{"known without 1", "without 1", "unreadable a.go"}},
-		{"unstable", []Outcome{Red, Green}, false, PartUnstable, []string{"known without 1", "known without 1"}},
-		{"does not build", nil, true, NotCheckable, nil},
+		{"confirmed by all tests", []Outcome{Red}, false, Noticed, []string{"known without 1", "without 1"}, true, Red},
+		{"only without the tests before", []Outcome{Red}, false, PartUnnoticed, []string{"known without 1", "without 1", "without 1", "unreadable a.go"}, true, Green},
+		{"noticed", []Outcome{Red}, false, Noticed, []string{"known without 1", "known without 1"}, false, Green},
+		{"not by them", []Outcome{Green}, false, PartUnnoticed, []string{"known without 1", "without 1", "unreadable a.go"}, false, Green},
+		{"none of them there", []Outcome{NoTests}, false, PartUnnoticed, []string{"known without 1", "without 1", "unreadable a.go"}, false, Green},
+		{"unstable", []Outcome{Red, Green}, false, PartUnstable, []string{"known without 1", "known without 1"}, false, Green},
+		{"does not build", nil, true, NotCheckable, nil, false, Green},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			workspace := &scripted{runs: map[string][]Outcome{"known without 1": test.known, "without 1": {Green}, "unreadable a.go": {Red}}, noBuild: map[string]bool{"known without 1": test.noBuild}}
-			e := &examination{ctx: t.Context(), workspace: workspace, statement: &Statement{}, narrow: true}
+			workspace := &scripted{runs: map[string][]Outcome{"known without 1": test.known, "without 1": {test.all}, "unreadable a.go": {Red}}, noBuild: map[string]bool{"known without 1": test.noBuild}}
+			e := &examination{ctx: t.Context(), workspace: workspace, statement: &Statement{}, narrow: true, narrowWhole: !test.partly}
 			state, err := e.partState(&Part{Path: "a.go", Kind: PartHunk, Start: 1, End: 1}, map[string]bool{})
 			if err != nil || state != test.state || !slices.Equal(workspace.calls, test.calls) {
 				t.Errorf("%s %v, calls %v, want %s %v", state, err, workspace.calls, test.state, test.calls)

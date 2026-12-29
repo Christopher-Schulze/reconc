@@ -95,3 +95,20 @@ func TestScriptDiagnosticKeepsTheAssertion(t *testing.T) {
 		t.Error("another runner is taken for a JavaScript one")
 	}
 }
+
+func TestScriptCallers(t *testing.T) {
+	const node = "✖ t (1ms)\nℹ fail 1\n\n✖ failing tests:\n\ntest at a.test.mjs:1:1\n✖ t (1ms)\n  Error: x\n      at TestContext.setup (file:///p/a.test.mjs:3:25)\n      at %s.run (node:internal/test_runner/test:1446:25)\n      at Test.run (node:internal/test_runner/test:1406:27)\n"
+	const bun = "bun test v1.5.0 (1)\n\na.test.js:\nerror: x\n      at setup (/p/a.test.js:1:1)\n(fail) %s [1ms]\n\n 1 fail\n"
+	for _, tc := range []struct {
+		text, value, id string
+		want            Caller
+	}{
+		{node, "TestHook", "a.test.mjs::t", CalledByHook}, {node, "async TestHook", "a.test.mjs::t", CalledByHook}, {node, "Test", "a.test.mjs::t", CalledByTest},
+		{bun, "(unnamed)", "a.test.js::(unnamed)", CalledByHook}, {bun, "shop > (unnamed)", "a.test.js::shop > (unnamed)", CalledByHook}, {bun, "t", "a.test.js::t", ""},
+	} {
+		item, found := Script(strings.Replace(tc.text, "%s", tc.value, 1), false).Cases[tc.id]
+		if !found || item.Caller != tc.want || strings.Contains(item.Diagnostic, "node:internal") {
+			t.Errorf("%s: %+v", tc.value, item)
+		}
+	}
+}

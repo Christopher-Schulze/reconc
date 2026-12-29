@@ -67,6 +67,10 @@ func TestGoBuildCheck(t *testing.T) {
 		"go test ./... -args x":                        "",
 		"make test":                                    "",
 		"go build ./...":                               "",
+		"go test ./a && go test ./b":                   "",
+		"make test; go test ./b":                       "",
+		"pytest && go test ./b":                        "",
+		"cd test && go vet ./... && go test ./b":       "cd test && go vet ./... && go vet -nilfunc ./b",
 	} {
 		got, derived := GoBuildCheck(command)
 		if got != want || derived != (want != "") {
@@ -80,7 +84,7 @@ func TestGoTestOf(t *testing.T) {
 		"go test ./...": "go test m/a m/b",
 		"cd sub && go test -short -tags x ./a ./b": "cd sub && go test -short -tags x m/a m/b",
 		"go test -tags='a b' ./...":                "go test '-tags=a b' m/a m/b",
-		"go test -run TestA ./...":                 "",
+		"go test -run TestA ./...":                 "go test -run TestA m/a m/b",
 		"go test -race -count 1 -timeout=9m ./...": "go test -race '-count=1' '-timeout=9m' m/a m/b",
 		"go test -coverprofile=c.out -v ./...":     "go test -v m/a m/b",
 		"make test":                                "",
@@ -88,6 +92,47 @@ func TestGoTestOf(t *testing.T) {
 		got, limited := GoTestOf(command, []string{"m/a", "m/b"})
 		if got != want || limited != (want != "") {
 			t.Errorf("GoTestOf(%q) = %q, %t; want %q", command, got, limited, want)
+		}
+	}
+}
+
+func TestWithTestOptions(t *testing.T) {
+	for command, want := range map[string]string{
+		"go test ./...":                    "go test -failfast ./...",
+		"cd a && CGO_ENABLED=0 go test":    "cd a && CGO_ENABLED=0 go test -failfast",
+		"go test ./a; go test ./b -args x": "go test ./a; go test -failfast ./b -args x",
+		"go test $PACKAGES":                "go test -failfast $PACKAGES",
+		"go test -C sub ./...":             "go test -C sub -failfast ./...",
+		"go test -C=sub ./...":             "go test -C=sub -failfast ./...",
+		"pytest tests -q":                  "pytest -k 'a or b' tests -q",
+		"A=1 .venv/bin/python -m pytest":   "A=1 .venv/bin/python -m pytest -k 'a or b'",
+		"/opt/bin/python3.12 -m pytest -q": "/opt/bin/python3.12 -m pytest -k 'a or b' -q",
+		"uv run pytest":                    "uv run pytest -k 'a or b'",
+		"go test ./... > log":              "",
+		"pytest | tee log":                 "",
+		"make test":                        "",
+		"npm test":                         "",
+	} {
+		got, direct := WithTestOptions(command, []string{"-failfast"}, []string{"-k", "a or b"})
+		if got != want || direct != (want != "") {
+			t.Errorf("WithTestOptions(%q) = %q, %t; want %q", command, got, direct, want)
+		}
+	}
+}
+
+func TestCargoBuildCheck(t *testing.T) {
+	for command, want := range map[string]string{
+		"cargo test": "cargo check --quiet --tests",
+		"cd a && cargo test --workspace --features 'a b' -- --nocapture": "cd a && cargo check --quiet --tests --workspace --features 'a b'",
+		"cargo nextest run -p one --cargo-profile ci":                    "cargo check --quiet --tests -p one --profile ci",
+		"cargo test --test one name":                                     "cargo check --quiet --tests",
+		"cargo build":                                                    "",
+		"cargo test -p a && cargo test -p b":                             "",
+		"make test":                                                      "",
+	} {
+		got, derived := CargoBuildCheck(command)
+		if got != want || derived != (want != "") {
+			t.Errorf("CargoBuildCheck(%q) = %q, %t; want %q", command, got, derived, want)
 		}
 	}
 }

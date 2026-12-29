@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,7 +27,9 @@ type FailureOptions struct {
 }
 
 type FailureRow struct {
-	edited          bool
+	edited bool
+	// varies is true if the present text differs between runs without marks.
+	varies          bool
 	ID              string           `json:"id"`
 	Before          testresult.State `json:"before"`
 	Current         testresult.State `json:"current"`
@@ -79,6 +82,8 @@ type comparison struct {
 	checkout, below string
 	changes         []changedFile
 	report          *FailureReport
+	// generated is nil until somebody asked for it.
+	generated *generatedFiles
 }
 
 func failureTarget(ctx context.Context, o FailureOptions) (root string, report FailureReport, err error) {
@@ -314,13 +319,26 @@ func (c *comparison) discover(ctx context.Context, old bool) (report testresult.
 		if len(rest.report.Gaps) > 0 || slices.ContainsFunc(skip, func(id string) bool { return rest.report.Cases[id].State == testresult.Crashed }) {
 			break
 		}
-		for id, item := range rest.report.Cases {
-			if known, ok := report.Cases[id]; !ok || known.State != testresult.Crashed {
-				report.Cases[id] = item
-			}
+		fillAfterCrash(&report, rest.report)
+		if len(report.Gaps) > 0 {
+			return report, "", nil
 		}
 	}
 	return report, "tests after the crash of " + testresult.Display(skip[0]) + " did not run", nil
+}
+
+// fillAfterCrash adds the tests that a crash kept from their result. A test with
+// a result keeps it, and another one without the crashing test is a gap.
+func fillAfterCrash(report *testresult.Report, rest testresult.Report) {
+	for _, id := range slices.Sorted(maps.Keys(rest.Cases)) {
+		known, ok := report.Cases[id]
+		switch {
+		case !ok || known.State == testresult.Unknown || known.State == testresult.NotRun:
+			report.Cases[id] = rest.Cases[id]
+		case known.State == testresult.Failed && rest.Cases[id].State != testresult.Failed:
+			report.Gaps = append(report.Gaps, id+": failed only beside the crashing test")
+		}
+	}
 }
 
 // groups keeps crashing tests apart, because one of them ends all others.
@@ -356,7 +374,7 @@ func (c *comparison) repeat(ctx context.Context, plan runPlan, known map[string]
 		if err != nil {
 			return nil, err
 		}
-		if len(group) > 1 && !c.script && ctx.Err() == nil && (len(seen.report.Gaps) > 0 || len(seen.entries) > 0) {
+		if len(group) > 1 && !c.script && ctx.Err() == nil && len(seen.report.Gaps) > 0 {
 			for _, id := range group {
 				pending = append(pending, []string{id})
 			}
@@ -474,39 +492,194 @@ func (c *comparison) compare(ctx context.Context) error {
 	if err := c.judgeWhole(ctx, full, before); err != nil {
 		return err
 	}
-	marked, err := c.repeat(ctx, runPlan{ids: ids, probe: true}, full.Cases)
+	if err := c.judgeGenerated(ctx); err != nil {
+		return err
+	}
+	marked, err := c.observeEntries(ctx, ids, full)
 	if err != nil {
 		return err
 	}
+	return c.judgeLogs(ctx, full, before, marked)
+}
+
+// observeEntries marks the changed functions and asks who enters them while all
+// tests run, because a test can take another way alone. A test for which that
+// stays open runs alone as well. An entry there counts, but none there does not
+// take back what was seen among all tests.
+func (c *comparison) observeEntries(ctx context.Context, ids []string, full testresult.Report) (observation, error) {
+	marked, err := c.runMarked(ctx, ids)
+	if err != nil {
+		return marked, err
+	}
+	r := c.report
+	r.Unmeasured = append(r.Unmeasured, marked.unmeasured...)
+	kept, err := c.keptResults(ctx, ids, marked)
+	if err != nil {
+		return marked, err
+	}
 	for i := range r.Tests {
 		row := &r.Tests[i]
-		probe := marked[row.ID]
-		if i == 0 {
-			r.Unmeasured = append(r.Unmeasured, probe.unmeasured...)
+		if marked.count == 0 {
+			row.Observation = "no changed function measured"
+			continue
 		}
-		gap := gapFor(probe.report.Gaps, row.ID)
-		entries, others := probe.entries, ""
+		entries, unclear := marked.entriesOf(row.ID)
 		if c.script {
-			entries, others = probe.scriptEntries(row.ID)
+			entries, unclear = marked.scriptEntries(row.ID)
+		}
+		reason := gapFor(marked.report.Gaps, row.ID)
+		plain, known := full.Cases[row.ID]
+		if !known {
+			plain.Diagnostic = row.Message
+		}
+		// A mark moves the code behind it, so the places can differ. Another text
+		// means that the marks changed what the program does, unless it varies
+		// by itself.
+		seen := marked.report.Cases[row.ID]
+		if reason == "" && (seen.State != row.Current || !row.varies && !testresult.SameWithoutPlaces(seen.Diagnostic, plain.Diagnostic)) {
+			reason = "marked run did not reproduce the failure"
+		}
+		if len(entries) == 0 && unclear == "" && reason == "" && kept[row.ID] != "" {
+			unclear = kept[row.ID]
+		}
+		if len(entries) == 0 && !c.script && (unclear != "" || reason != "") && ctx.Err() == nil {
+			alone, err := c.run(ctx, runPlan{probe: true, ids: []string{row.ID}})
+			if err != nil {
+				return marked, err
+			}
+			for _, mark := range alone.entries {
+				if !slices.Contains(mark.apart, row.ID) && !slices.Contains(entries, mark.label) {
+					entries = append(entries, mark.label)
+				}
+			}
+			slices.Sort(entries)
+			if unclear == kept[row.ID] && len(entries) == 0 && gapFor(alone.report.Gaps, row.ID) == "" {
+				// Nobody else ran before it, and it needed none of them.
+				unclear = ""
+			}
 		}
 		switch {
 		case len(entries) > 0:
 			row.Entry = "entered"
 			row.Observation = strings.Join(entries, ", ")
-		case others != "":
-			row.Observation = others + " was entered, the runner does not say by which test"
-		case probe.count == 0:
-			row.Observation = "no changed function measured"
-		case gap != "":
-			row.Observation = gap
-		case probe.report.Cases[row.ID].State != row.Current:
-			row.Observation = "marked run did not reproduce the failure"
+		case unclear != "" && c.script:
+			row.Observation = unclear + " was entered, the runner does not say by which test"
+		case unclear != "":
+			row.Observation = unclear + " was entered, but it is not clear by which test"
+		case reason != "":
+			row.Observation = reason
 		default:
 			row.Entry = "not_seen"
-			row.Observation = fmt.Sprintf("no entry seen in %d changed functions", probe.count)
+			row.Observation = fmt.Sprintf("no entry seen in %d changed functions", marked.count)
+		}
+	}
+	return marked, nil
+}
+
+// keptResults finds the tests that can use what an earlier test got from a changed
+// function, for example out of a cache. The failing tests run once without all
+// others. If none of them enters a changed function then, none needs one.
+func (c *comparison) keptResults(ctx context.Context, ids []string, marked observation) (map[string]string, error) {
+	kept := map[string]string{}
+	if c.script {
+		return kept, nil
+	}
+	among := func(seen observation, id string) string {
+		for _, mark := range seen.entries {
+			if !slices.Contains(mark.apart, id) {
+				return mark.label
+			}
+		}
+		return ""
+	}
+	var asked []string
+	for _, id := range ids {
+		if entries, unclear := marked.entriesOf(id); len(entries) == 0 && unclear == "" && gapFor(marked.report.Gaps, id) == "" && among(marked, id) != "" {
+			asked = append(asked, id)
+		}
+	}
+	if len(asked) == 0 || ctx.Err() != nil {
+		return kept, nil
+	}
+	few, err := c.run(ctx, runPlan{probe: true, ids: asked})
+	if err != nil {
+		return kept, err
+	}
+	for _, id := range asked {
+		if among(few, id) != "" || gapFor(few.report.Gaps, id) != "" {
+			kept[id] = among(marked, id)
+		}
+	}
+	return kept, nil
+}
+
+// judgeLogs looks at what stands beside an equal failure: other lines of the
+// test, of the tests above it, and of its process. They count only if two runs
+// of the present content agree, because many logs hold times and addresses.
+func (c *comparison) judgeLogs(ctx context.Context, now testresult.Report, before *wholeRun, marked observation) error {
+	if before == nil || c.script {
+		return nil
+	}
+	again := marked.report
+	texts := func(report testresult.Report, id string) []string {
+		item := report.Cases[id]
+		all := []string{item.Log, item.Around}
+		for at := strings.LastIndexByte(id, '/'); at > 0 && !c.python(); at = strings.LastIndexByte(id[:at], '/') {
+			all = append(all, report.Parents[id[:at]])
+		}
+		return all
+	}
+	for i := range c.report.Tests {
+		row := &c.report.Tests[i]
+		old, present := texts(before.report, row.ID), texts(now, row.ID)
+		if row.Match != testresult.Same || slices.Equal(old, present) {
+			continue
+		}
+		if len(again.Cases) == 0 {
+			second, err := c.run(ctx, runPlan{whole: true, events: true})
+			if err != nil {
+				return err
+			}
+			again = second.report
+		}
+		for at, second := range texts(again, row.ID) {
+			if second == present[at] && second != old[at] {
+				row.Match, row.Reason = testresult.CannotTell, "the same failure, but other output beside it"
+				row.PreviousMessage, row.Message = row.PreviousMessage+"\n"+old[at], row.Message+"\n"+present[at]
+				break
+			}
 		}
 	}
 	return nil
+}
+
+// runMarked runs all tests with marks, and once more without each crashing one,
+// as discover does.
+func (c *comparison) runMarked(ctx context.Context, ids []string) (observation, error) {
+	plan := runPlan{probe: true, whole: true, events: true, ids: ids}
+	all, err := c.run(ctx, plan)
+	if err != nil || all.count == 0 || c.script || c.python() {
+		return all, err
+	}
+	for range maxCrashRounds {
+		before := len(plan.skip)
+		for id, item := range all.report.Cases {
+			if item.State == testresult.Crashed && !slices.Contains(plan.skip, id) {
+				plan.skip = append(plan.skip, id)
+			}
+		}
+		if len(plan.skip) == before {
+			break
+		}
+		slices.Sort(plan.skip)
+		rest, err := c.run(ctx, plan)
+		if err != nil {
+			return all, err
+		}
+		fillAfterCrash(&all.report, rest.report)
+		all.entries = append(all.entries, rest.entries...)
+	}
+	return all, nil
 }
 
 // judge compares two earlier and two present runs of one test.
@@ -536,6 +709,7 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 	row.Before = cases[0].State
 	row.PreviousMessage, row.Message = cases[0].Diagnostic, cases[2].Diagnostic
 	row.Match = testresult.Compare(cases)
+	row.varies = cases[2].Diagnostic != cases[3].Diagnostic
 	switch {
 	case gap != "":
 		row.Before, row.Match = testresult.Unknown, testresult.CannotTell
@@ -582,7 +756,7 @@ func (c *comparison) wholeBefore(ctx context.Context) (*wholeRun, error) {
 func (c *comparison) agree(alone map[string]observation, whole testresult.Report, ids []string) bool {
 	return len(whole.Gaps) == 0 && !slices.ContainsFunc(ids, func(id string) bool {
 		seen := alone[id].report
-		return len(seen.Gaps) > 0 || seen.Cases[id] != whole.Cases[id] || c.script && !slices.Equal(seen.Failures(), whole.Failures())
+		return len(seen.Gaps) > 0 || !seen.Cases[id].Equal(whole.Cases[id]) || c.script && !slices.Equal(seen.Failures(), whole.Failures())
 	})
 }
 
@@ -599,7 +773,7 @@ func observed(report testresult.Report, ids []string) map[string]observation {
 func (c *comparison) mayBeOld(runs [4]map[string]observation, ids []string) bool {
 	return slices.ContainsFunc(ids, func(id string) bool {
 		before := runs[0][id].report.Cases[id]
-		return before.Diagnostic != "" && before == runs[2][id].report.Cases[id]
+		return before.Diagnostic != "" && before.Equal(runs[2][id].report.Cases[id])
 	})
 }
 
@@ -615,7 +789,7 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 		if c.script {
 			// Every run of these commands is a whole one.
 			if present.Diagnostic != row.Message {
-				row.Match, row.Reason = testresult.CannotTell, "diagnostic varies across runs"
+				row.Match, row.Reason, row.varies = testresult.CannotTell, "diagnostic varies across runs", true
 			}
 			continue
 		}
@@ -642,7 +816,7 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 			row.Before, row.Reason = earlier.State, string(earlier.State)+" before"+together
 		case present.Diagnostic == "" || earlier.Diagnostic == "":
 			row.Reason = "missing complete diagnostic" + together
-		case present != earlier:
+		case !present.Equal(earlier):
 			row.Before, row.Reason = earlier.State, "another failure"+together
 			row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
 		default:
@@ -656,7 +830,7 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 // Every run starts from a new copy, which keeps the writes of a test out of the
 // later runs. The path stays the same, because compilers know their earlier
 // results by it.
-func (c *comparison) prepare(ctx context.Context, old bool) (*workspace, *versions, error) {
+func (c *comparison) prepare(ctx context.Context, old, bare bool) (*workspace, *versions, error) {
 	home := filepath.Join(c.private.home, "run")
 	if err := errors.Join(retention.RemoveTree(home), os.Mkdir(home, 0o700)); err != nil {
 		return nil, nil, err
@@ -675,6 +849,11 @@ func (c *comparison) prepare(ctx context.Context, old bool) (*workspace, *versio
 	}
 	if old && c.script {
 		if err := removeBuildOutput(ctx, p.checkout); err != nil {
+			return nil, nil, err
+		}
+	}
+	if old {
+		if err := c.removeGenerated(ctx, p.checkout, bare); err != nil {
 			return nil, nil, err
 		}
 	}

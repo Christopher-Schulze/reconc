@@ -52,5 +52,10 @@ def original_file():
                 sys.path.insert(0, path)
 
 
+try:
+    # Before any code of the project can replace what it uses.
+    import reconc_entry  # noqa: F401
+except ImportError:
+    pass
 original_file()
 redirect()

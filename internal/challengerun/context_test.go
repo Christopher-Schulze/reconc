@@ -3,10 +3,12 @@
 package challengerun
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"reconc.dev/reconc/internal/testresult"
@@ -17,7 +19,23 @@ func TestFailuresKeepTheEnvironment(t *testing.T) {
 	for _, name := range []string{"CLAUDECODE", "AI_AGENT", "AGENT", "GITHUB_ACTIONS", "FORCE_COLOR", "GIT_AUTHOR_NAME"} {
 		t.Setenv(name, "1")
 	}
-	const goTests = `package v
+	t.Run("without NO_COLOR", func(t *testing.T) {
+		// Setenv brings the value of the caller back afterwards.
+		t.Setenv("NO_COLOR", "")
+		if err := os.Unsetenv("NO_COLOR"); err != nil {
+			t.Fatal(err)
+		}
+		expectSameEnvironment(t, "", false)
+	})
+	t.Run("with NO_COLOR", func(t *testing.T) {
+		t.Setenv("NO_COLOR", "of the caller")
+		expectSameEnvironment(t, "of the caller", true)
+	})
+}
+
+func expectSameEnvironment(t *testing.T, noColor string, set bool) {
+	t.Helper()
+	goTests := fmt.Sprintf(`package v
 
 import (
 	"os"
@@ -30,23 +48,28 @@ func TestValue(t *testing.T) {
 			t.Fatal("another environment")
 		}
 	}
-	if _, set := os.LookupEnv("NO_COLOR"); set && os.Getenv("NO_COLOR") == "1" {
+	if value, set := os.LookupEnv("NO_COLOR"); value != %q || set != %t {
 		t.Fatal("another environment")
 	}
 	if Value != 1 {
-		t.Fatalf("got %d", Value)
+		t.Fatal("got", Value)
 	}
 }
-`
+`, noColor, set)
 	want := map[string]wantRow{"TestValue": {"passed before", "", testresult.CannotTell}}
 	p := newProject(t, "go test ./...", files{"go.mod": goModule, "v.go": "package v\n\nconst Value = 1\n", "v_test.go": goTests})
 	p.write(files{"v.go": "package v\n\nconst Value = 2\n"})
 	expectRows(t, p.compare(t, "go test ./..."), false, "", want)
 
-	const script = `
+	expected := "undefined"
+	if set {
+		expected = strconv.Quote(noColor)
+	}
+	script := `
 test("value", () => {
   for (const name of ["CLAUDECODE", "AI_AGENT", "AGENT", "GITHUB_ACTIONS", "FORCE_COLOR", "GIT_AUTHOR_NAME"])
     if (process.env[name] !== "1") throw new Error("another environment");
+  if (process.env.NO_COLOR !== ` + expected + `) throw new Error("another environment");
   if (value !== 1) throw new Error("got " + value);
 });
 test("old", () => { throw new Error("old"); });
