@@ -130,7 +130,9 @@ func TestReviewedDiagnosticRoots(t *testing.T) {
 
 func TestReviewedPathCase(t *testing.T) {
 	p := newProject(t, "go test ./...", files{"go.mod": "module m.test\n\ngo 1.27\n", "a_test.go": "package shop\nimport \"testing\"\nfunc TestOld(t *testing.T) { t.Error(\"old\") }\n"})
-	other := filepath.Join(filepath.Dir(p.root), strings.ToUpper(filepath.Base(p.root)))
+	// The last directory is a number, so the one above it changes its case.
+	above := filepath.Dir(p.root)
+	other := filepath.Join(filepath.Dir(above), strings.ToUpper(filepath.Base(above)), filepath.Base(p.root))
 	if info, err := os.Stat(other); err != nil || !info.IsDir() || other == p.root {
 		t.Skip("the file system tells letter case apart")
 	}

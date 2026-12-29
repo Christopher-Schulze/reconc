@@ -120,7 +120,7 @@ func TestFailuresOfTheWholeRun(t *testing.T) {
 	}{
 		{"another value", red, value("2"), false, wantRow{others, "not_seen", testresult.CannotTell}},
 		{"passed before", chained, value("2"), false, wantRow{"passed before when all tests ran together", "not_seen", testresult.CannotTell}},
-		{"the same value", red, "package v\n\nfunc Value() int { return 1 }\n\nfunc Other() int { return 2 }\n", true, wantRow{"", "not_seen", testresult.Same}},
+		{"the same value", red, "package v\n\nfunc Value() int { return 1 }\n\nfunc Other() int { return 2 }\n", true, wantRow{"fails with another message when it runs alone", "not_seen", testresult.Same}},
 	} {
 		t.Run("go "+tc.name, func(t *testing.T) {
 			t.Parallel()

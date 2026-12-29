@@ -73,6 +73,9 @@ type Part struct {
 	Beyond bool `json:"beyond,omitempty"`
 	// Switch numbers the part in the switched build of this run.
 	Switch int `json:"-"`
+	// Several marks added Go code with more than one function. Tests that miss it
+	// as a whole say nothing about each of them.
+	Several bool `json:"-"`
 	// Dropped is a removed file of a dropped dependency.
 	Dropped bool `json:"-"`
 }
@@ -126,6 +129,11 @@ func (part Part) Place() string {
 		return part.Location()
 	}
 	return part.Location() + " in " + part.Function
+}
+
+// NeedsSwitches reports whether taking the part back says too little.
+func (part Part) NeedsSwitches() bool {
+	return part.State == NotCheckable || part.State == Noticed && part.Several
 }
 
 // Limited reports whether parts that could still count were left out.
@@ -216,7 +224,7 @@ func (e *examination) examineParts(detail *Detail, limited, all bool) error {
 // examineSwitches asks about added functions, and on demand about every added
 // statement, in one build for all of them.
 func (e *examination) examineSwitches(detail *Detail, all bool) error {
-	if !slices.ContainsFunc(detail.Parts, func(part Part) bool { return part.State == NotCheckable }) {
+	if !slices.ContainsFunc(detail.Parts, Part.NeedsSwitches) {
 		detail.Settled = true
 		return nil
 	}

@@ -325,6 +325,10 @@ starts get one processor, because the `go` command wastes time with several of
 them in small modules. The tests of `internal/cli` change the environment of their process and
 run one after another, so with four or more processes `test-fast` and `test`
 run that package in two processes that together select each test once.
+At the end both targets print the processor time of all tests and the ten most expensive packages.
+A package that needs half as much again as `scripts/tests/processor-seconds.txt` expects is named, which
+does not fail the run. A process that outlives its tests does. What an aborted run left below
+`/private/tmp` is removed at the next start.
 Unchanged packages answer from the Go test cache. `internal/testtemp` keeps that
 fast: it takes accesses to the private temporary directory and repeated accesses
 out of the record that `go test` replays, so only files and variables that can
@@ -3878,9 +3882,10 @@ tests, each run of changed lines and each added or removed file is taken back al
 types and values at the outermost level that changed on neighboring lines are taken back one by
 one, each with the comments and decorators above it. The statements of one function stay
 together, and so does a renamed function or value with the neighbors that use it; another change
-between them is still a part of its own. Several functions added side by side, where nothing
-else changed, are one part in Python and JavaScript, so a tested one can hide an untested
-one. The order is
+between them is still a part of its own. Functions and types that are added side by side, also
+in a new Python, JavaScript or TypeScript file, are parts of their own as well. A new type keeps
+its methods. In Go an addition with more than one function is always asked function by function,
+as described below. The order is
 changes of existing lines first, then additions to a file, then whole files, each group
 by size. If the change is a single part, the run of the whole old code has answered it.
 If the old code does not build with the new tests and its old behavior gives no answer,
@@ -3903,8 +3908,9 @@ at once; with `--detail` every added statement has a switch too. A function that
 version has under the same name is no added one. A switched-off statement
 is not executed at all, so a call in it has no effect; its variables keep their zero value. The
 test binaries of the command are kept from one run with every switch on, and then run
-again with one switch off, several at a time if they pass that way. A place that no test enters is unnoticed without a further run.
-A program that a test builds and starts with an environment of its own reports no entries.
+again with one switch off, two at a time if they pass that way. A place that no test enters is unnoticed without a further run.
+A function that only runs in a program which a test builds and starts with an environment of its own
+is `not_checkable`, because no switch reaches that program.
 If a run failed, all switches are on once more at the end; if the tests fail then as well, a failing run
 left something behind, what looked noticed is `unstable`, and the answer is `inconclusive`.
 These runs stop a recursion at 64 MB of stack, because without one statement it may never end. If the tests need

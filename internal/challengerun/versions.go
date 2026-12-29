@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -136,6 +137,13 @@ func prepareVersions(ctx context.Context, root, store, base string, files []chan
 		}
 	}
 	return prepared, nil
+}
+
+// copy is a second one for a clone of the same directory.
+func (versions *versions) copy() *versions {
+	second := *versions
+	second.present = maps.Clone(versions.present)
+	return &second
 }
 
 func (versions *versions) stored(version, path string) string {

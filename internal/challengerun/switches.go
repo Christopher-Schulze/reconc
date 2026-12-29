@@ -34,7 +34,7 @@ import (
 //
 // Number and log stand in a file beside the test binary, because a test can
 // start its own binary with an empty environment. Programs that a test builds
-// inherit them.
+// inherit them. Where neither arrives, a fixed file still tells what ran.
 const (
 	switchVariable = "RECONC_SWITCH"
 	switchLog      = "RECONC_SWITCH_LOG"
@@ -52,6 +52,10 @@ type goSwitch struct {
 	key string
 }
 
+// switchWitness is where programs note their entries that get neither the
+// environment nor the file beside a test binary.
+func (space *workspace) switchWitness() string { return filepath.Join(space.home, "switch-witness") }
+
 type switchedFiles struct {
 	switches []goSwitch
 	texts    map[string][]byte
@@ -63,7 +67,7 @@ type switchedFiles struct {
 func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, statements bool) error {
 	lines := map[string]map[int]int{}
 	for index, part := range detail.Parts {
-		if part.State != challenge.NotCheckable || path.Ext(part.Path) != ".go" || part.End < part.Start {
+		if !part.NeedsSwitches() || path.Ext(part.Path) != ".go" || part.End < part.Start {
 			continue
 		}
 		if lines[part.Path] == nil {
@@ -99,7 +103,7 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 	banned := map[string]bool{}
 	var switched switchedFiles
 	for round := 0; ; round++ {
-		if switched, err = switchFiles(packages, lines, known, banned, statements); err != nil || len(switched.switches) == 0 {
+		if switched, err = switchFiles(packages, lines, known, banned, statements, space.switchWitness()); err != nil || len(switched.switches) == 0 {
 			// A file that does not parse was named by the build check already.
 			return nil
 		}
@@ -125,7 +129,11 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 			entered[id] = true
 		}
 	}
-	if err := space.appendSwitches(detail, switched, lines, entered); err != nil {
+	elsewhere, err := enteredSwitches(space.switchWitness())
+	if err != nil {
+		return err
+	}
+	if err := space.appendSwitches(detail, switched, lines, entered, elsewhere); err != nil {
 		return err
 	}
 	return space.trySwitches(ctx, detail, runs, statements)
@@ -243,10 +251,20 @@ func (space *workspace) outcome(ctx context.Context, run testRun, id int) (chall
 	return challenge.Green, result.duration, nil
 }
 
-var onePackageAtATime = lazyregexp.New(`\s-p[= ]1\b`)
+var onePackageAtATime = lazyregexp.New(`(?:^|[\s='"])--?p[= ]1(?:$|[^\d.])`)
 
-// maxSwitchWorkers bounds the binaries that run at the same time.
-const maxSwitchWorkers = 4
+// runsOnePackageAtATime reads the flag where go reads it: in the command, in the
+// scripts behind it and in the settings of the caller.
+func (space *workspace) runsOnePackageAtATime() bool {
+	return onePackageAtATime.MatchString(recipe(space.directory, space.command, 3)) || slices.ContainsFunc(space.environment, func(entry string) bool {
+		flags, found := strings.CutPrefix(entry, "GOFLAGS=")
+		return found && onePackageAtATime.MatchString(flags)
+	})
+}
+
+// maxSwitchWorkers bounds the binaries that run at the same time. More of them
+// need as much processor time and one control run each.
+const maxSwitchWorkers = 2
 
 // trySwitches settles the entered parts. Several binaries run side by side only
 // if they pass that way with every switch on.
@@ -255,7 +273,7 @@ func (space *workspace) trySwitches(ctx context.Context, detail *challenge.Detai
 		return nil
 	}
 	workers := min(maxSwitchWorkers, max(1, runtime.NumCPU()/2))
-	if onePackageAtATime.MatchString(recipe(space.directory, space.command, 3)) {
+	if space.runsOnePackageAtATime() {
 		workers = 1
 	}
 	probe := func(times int) (bool, error) {
@@ -420,7 +438,7 @@ func enteredSwitches(log string) (map[int]bool, error) {
 
 // appendSwitches gives every line to the smallest part around it, so no line
 // counts twice.
-func (space *workspace) appendSwitches(detail *challenge.Detail, switched switchedFiles, lines map[string]map[int]int, entered map[int]bool) error {
+func (space *workspace) appendSwitches(detail *challenge.Detail, switched switchedFiles, lines map[string]map[int]int, entered, elsewhere map[int]bool) error {
 	for name, numbers := range lines {
 		body, _, err := space.code.read("new", name)
 		if err != nil {
@@ -456,6 +474,10 @@ func (space *workspace) appendSwitches(detail *challenge.Detail, switched switch
 		one.part.State = challenge.NotTried
 		if !entered[index+1] {
 			one.part.State = challenge.PartUnnoticed
+			if elsewhere[index+1] {
+				// A program without our settings ran it. No switch reaches that one.
+				one.part.State = challenge.NotCheckable
+			}
 		}
 		appended = append(appended, one.part)
 	}
@@ -561,7 +583,7 @@ func (space *workspace) readTypes(directory, listed string, lines map[string]map
 }
 
 // switchFiles writes the switches into the new text of every file.
-func switchFiles(packages []typedPackage, lines map[string]map[int]int, known map[string]map[string]bool, banned map[string]bool, statements bool) (switchedFiles, error) {
+func switchFiles(packages []typedPackage, lines map[string]map[int]int, known map[string]map[string]bool, banned map[string]bool, statements bool, witness string) (switchedFiles, error) {
 	result := switchedFiles{texts: map[string][]byte{}}
 	for _, one := range packages {
 		for _, file := range one.files {
@@ -575,7 +597,7 @@ func switchFiles(packages []typedPackage, lines map[string]map[int]int, known ma
 		if result.texts[first] == nil {
 			result.texts[first] = slices.Clone(one.files[0].source)
 		}
-		result.texts[first] = withSwitchHelper(one.files[0], result.texts[first])
+		result.texts[first] = withSwitchHelper(one.files[0], result.texts[first], witness)
 	}
 	return result, nil
 }
@@ -597,6 +619,9 @@ var reconcSwitch, reconcSwitchLog = func() (int, string) {
 			} else {
 				*target += string(c)
 			}
+		}
+		if number == "" && log == "" {
+			log = WITNESS
 		}
 	}
 	n := 0
@@ -625,10 +650,10 @@ func reconcOn(id int) bool {
 }
 `
 
-func withSwitchHelper(file *goFile, text []byte) []byte {
+func withSwitchHelper(file *goFile, text []byte, witness string) []byte {
 	at := file.offset(file.tree.Name.End())
 	body := string(text)
-	return []byte(body[:at] + "; import reconcSwitchOS \"os\"; import reconcSwitchSync \"sync\"; import reconcSwitchDebug \"runtime/debug\"" + body[at:] + switchHelper)
+	return []byte(body[:at] + "; import reconcSwitchOS \"os\"; import reconcSwitchSync \"sync\"; import reconcSwitchDebug \"runtime/debug\"" + body[at:] + strings.Replace(switchHelper, "WITNESS", strconv.Quote(witness), 1))
 }
 
 // dropSwitches builds the switched code and bans the places the compiler names.

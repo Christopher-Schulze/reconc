@@ -127,6 +127,9 @@ func (space *workspace) test(ctx context.Context, arrangement challenge.Arrangem
 		}
 	}
 	space.links.trim()
+	if err := forgetLastFailed(space.directory, command); err != nil {
+		return challenge.Run{}, err
+	}
 	result, err := space.executeWith(ctx, command, space.links.use(environment, command), limit)
 	run := challenge.Run{Duration: result.duration}
 	if err == nil && labels && !result.truncated {
@@ -153,6 +156,15 @@ func (space *workspace) test(ctx context.Context, arrangement challenge.Arrangem
 		}
 	}
 	return run, nil
+}
+
+// forgetLastFailed removes the list that --lf and --ff of pytest read. A run must
+// not choose its tests by the outcome of another one.
+func forgetLastFailed(directory, command string) error {
+	if !usesPytest(command) {
+		return nil
+	}
+	return os.RemoveAll(filepath.Join(directory, ".pytest_cache", "v", "cache", "lastfailed"))
 }
 
 func (space *workspace) Builds(ctx context.Context, arrangement challenge.Arrangement) (built, known bool, err error) {
@@ -239,7 +251,7 @@ func (space *workspace) Narrow(failures []string) (limited, whole bool) {
 	space.narrow = command
 	// Whoever tests one package after the other may have packages that need what
 	// an earlier one left.
-	return true, !onePackageAtATime.MatchString(recipe(space.directory, space.command, 3))
+	return true, !space.runsOnePackageAtATime()
 }
 
 func (space *workspace) derivedCheck() bool {

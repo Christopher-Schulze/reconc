@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,6 +61,17 @@ type project struct {
 	command string
 }
 
+// emptyRepository is the Git directory that every project starts with. Making it
+// once saves four processes for each of several hundred projects.
+var emptyRepository = sync.OnceValue(func() string {
+	root := filepath.Join(os.Getenv(agentsession.StateRootEnv), "empty-repository")
+	command := exec.Command("sh", "-c", "git init -q -b main \"$0\" && cd \"$0\" && rm -rf .git/hooks && git config user.name t && git config user.email t@example.com && git config commit.gpgsign false && git config gc.auto 0", root)
+	if output, err := command.CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("%v: %s", err, output))
+	}
+	return filepath.Join(root, ".git")
+})
+
 // files maps paths to contents. A path without content is deleted.
 type files map[string]string
 
@@ -66,14 +79,19 @@ const deleted = "\x00deleted"
 
 func newProject(t *testing.T, command string, base files) *project {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	project := &project{t: t, root: root, command: command}
 	project.write(files{
 		".gitignore":  ".reconc/\n",
 		".reconc.yml": "rules:\n  - id: tests\n    kind: require_command_success\n    mode: block\n    message: run the tests\n    when_paths: [\"**/*.{go,mod,py,ts,js,json,sh,rs,snap}\", \"**/testdata/**\"]\n    commands: ['" + command + "']\n",
 	})
 	project.write(base)
-	project.sh("git init -q -b main && git config user.name t && git config user.email t@example.com && git config commit.gpgsign false")
+	if err := os.CopyFS(filepath.Join(root, ".git"), os.DirFS(emptyRepository())); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := compiler.CompileRepoPolicy(root, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -116,14 +134,14 @@ func (p *project) commit(message string) {
 	p.sh("git add -A && git commit -q --allow-empty -m '" + message + "'")
 }
 
-// prove runs the test command and records its result, as `reconc exec` does.
+// prove records that the test command passed, as `reconc exec` does. It does not
+// run it: a challenge starts with that run and ends there if it fails.
 func (p *project) prove() {
 	p.t.Helper()
 	binding, err := agentsession.CaptureCommandExecution(p.root)
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	p.sh(p.command)
 	if err := agentsession.RecordCommandOutcome(binding, p.command, "success", 0); err != nil {
 		p.t.Fatal(err)
 	}
@@ -222,7 +240,7 @@ func TestMatrix(t *testing.T) {
 			files{"lib.rs": "fn a() {}\n#[cfg(test)]\nmod tests {}\n"}, challenge.NotLoaded, "", ""},
 		{"rust file with its own tests, noticed", "sh test.sh", files{"lib.rs": "fn a() {}\n#[cfg(test)]\nmod tests {}\n", "test.sh": "grep -q 'fn a' lib.rs\n"},
 			files{"lib.rs": "fn a() { b() }\nfn b() {}\n#[cfg(test)]\nmod tests { }\n", "test.sh": "grep -q '{ b() }' lib.rs && grep -q 'fn b' lib.rs\n"}, challenge.Supported, "", ""},
-		{"flaky test", shellCommand, files{"total.sh": "echo 1\n", "test.sh": "count=$(cat .git/runs 2>/dev/null || echo 0)\necho $((count + 1)) > .git/runs\ntest \"$(sh total.sh)\" = 2 || test $((count % 2)) = 1\n"},
+		{"flaky test", shellCommand, files{"total.sh": "echo 1\n", "test.sh": "count=$(cat .git/runs 2>/dev/null || echo 0)\necho $((count + 1)) > .git/runs\ntest \"$(sh total.sh)\" = 2 || test $((count % 2)) = 0\n"},
 			files{"total.sh": "echo 2\n"}, challenge.Inconclusive, "", challenge.ReasonUnstable},
 	} {
 		t.Run(test.name, func(t *testing.T) {

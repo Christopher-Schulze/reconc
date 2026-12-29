@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -152,3 +153,33 @@ func (r coverageFailingReader) Read([]byte) (int, error) { return 0, r.err }
 type coverageFailingWriter struct{ err error }
 
 func (w coverageFailingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+// Local notes that Git ignores are no text of the project.
+func TestCoverageAuditSkipsIgnoredFiles(t *testing.T) {
+	root := t.TempDir()
+	subject := "Cover" + "age"
+	demand := subject + " must be at least 90%.\n"
+	for name, body := range map[string]string{".gitignore": "/notes/\n", "notes/plan.md": demand, "README.md": "text\n"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runCoverageAudit(t.Context(), root, nil, io.Discard); err == nil {
+		t.Fatal("a demand outside of a checkout passes")
+	}
+	if output, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	if err := runCoverageAudit(t.Context(), root, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(demand), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCoverageAudit(t.Context(), root, nil, io.Discard); err == nil {
+		t.Fatal("a demand in the project passes")
+	}
+}

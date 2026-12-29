@@ -28,18 +28,22 @@ import (
 
 // UseShortRoot points TMPDIR of this process and its children at a fresh
 // private directory under /private/tmp on macOS and returns the call that
-// removes it after the tests have run. It acts only in a test process that
+// removes it after the tests have run and notes their processor time. It acts only in a test process that
 // writes a test log, which go test requests from the top-level process of a
 // cacheable run: test binaries that tests start again as helpers or fake
 // servers, often with a rebuilt environment, keep the default and never leave a
-// root behind. Elsewhere the returned call does nothing.
+// root behind. Elsewhere the returned call only notes the time.
 func UseShortRoot() (cleanup func() error, err error) {
 	none := func() error { return nil }
 	log := testLogPath(os.Args[1:])
-	if runtime.GOOS != "darwin" || log == "" {
+	if log == "" {
 		return none, nil
 	}
-	root, err := os.MkdirTemp("/private/tmp", "reconc-go-test-")
+	if runtime.GOOS != "darwin" {
+		return recordUsage, nil
+	}
+	// The number lets scripts/tests/go-test-all.sh find what an aborted run left.
+	root, err := os.MkdirTemp("/private/tmp", fmt.Sprintf("reconc-go-test-%d-", os.Getpid()))
 	if err != nil {
 		return nil, fmt.Errorf("create short temporary root: %w", err)
 	}
@@ -54,7 +58,7 @@ func UseShortRoot() (cleanup func() error, err error) {
 	if err := useDirectGit(root); err != nil {
 		return nil, errors.Join(fmt.Errorf("find Git: %w", err), os.RemoveAll(root))
 	}
-	return func() error { return errors.Join(compactTestLog(log, root), os.RemoveAll(root)) }, nil
+	return func() error { return errors.Join(recordUsage(), compactTestLog(log, root), os.RemoveAll(root)) }, nil
 }
 
 // useDirectGit puts the real Git before the stand-in of macOS, which looks for

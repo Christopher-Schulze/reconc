@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 const (
@@ -142,8 +143,23 @@ func coverageProjectText(relative string, entry fs.DirEntry) bool {
 	}
 }
 
+// ignoredPaths lists what Git ignores below root. Local notes are no text of the
+// project. Without an answer of Git everything counts.
+func ignoredPaths(ctx context.Context, root string) map[string]bool {
+	listed, err := gitOutput(ctx, root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	if err != nil {
+		return nil
+	}
+	ignored := map[string]bool{}
+	for name := range strings.SplitSeq(string(listed), "\x00") {
+		ignored[strings.TrimSuffix(name, "/")] = true
+	}
+	return ignored
+}
+
 func scanCoverageTree(ctx context.Context, root string) (int, error) {
 	count := 0
+	ignored := ignoredPaths(ctx, root)
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -157,6 +173,12 @@ func scanCoverageTree(ctx context.Context, root string) (int, error) {
 		relative, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
+		}
+		if ignored[filepath.ToSlash(relative)] {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if entry.IsDir() {
 			switch relative {

@@ -5,6 +5,7 @@ package challengerun
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,6 +31,39 @@ func comparePytest(t *testing.T, cases []pytestCase) {
 			p.write(tc.edit)
 			expectRows(t, p.compare(t, command), tc.clear, "", tc.want)
 		})
+	}
+}
+
+// compareTogether puts cases of one failing test each into one project, because every
+// comparison starts pytest five times. Each case keeps modules of its own.
+func compareTogether(t *testing.T, cases []pytestCase) {
+	t.Helper()
+	command := pytestCommand(t)
+	base, edit := files{".gitignore": "__pycache__\n.reconc/\n"}, files{}
+	place := func(name string, index int) string {
+		if name == "other.py" {
+			return name
+		}
+		return strings.TrimSuffix(name, ".py") + fmt.Sprintf("_%d.py", index)
+	}
+	for index, tc := range cases {
+		for name, body := range tc.base {
+			base[place(name, index)] = strings.ReplaceAll(body, "import data\n", fmt.Sprintf("import data_%d as data\n", index))
+		}
+		for name, body := range tc.edit {
+			edit[place(name, index)] = body
+		}
+	}
+	p := newProject(t, command, base)
+	p.write(edit)
+	report := p.compare(t, command)
+	if len(report.Tests) != len(cases) || len(report.Gaps) != 0 {
+		t.Fatalf("%+v", report)
+	}
+	for index, tc := range cases {
+		one := report
+		one.Tests = slices.DeleteFunc(slices.Clone(report.Tests), func(row FailureRow) bool { return !strings.HasPrefix(row.ID, fmt.Sprintf("test_data_%d.py", index)) })
+		t.Run(tc.name, func(t *testing.T) { expectRows(t, one, tc.clear, "", tc.want) })
 	}
 }
 
@@ -134,20 +168,22 @@ func TestPytestDiagnosticsAreComplete(t *testing.T) {
 		return tc
 	}
 	const array = "class Array(list):\n    def __repr__(self): return 'array([%s, ..., %s])' % (self[0], self[-1])\n\nROWS = Array([0, N, 9])\n"
-	comparePytest(t, []pytestCase{
+	compareTogether(t, []pytestCase{
 		one("another cause that was never raised", price, currency, cause, different), one("the same cause", price, price+"\n", cause, equal),
 		one("another context", price, currency, context, different), one("another member of a group", price, currency, group, different),
 		one("the same group", price, price+"\n", group, equal), one("a group by itself", price, currency, alone, different), one("the same group by itself", price, price+"\n", alone, equal),
 		one("another note", price, currency, notes, different), one("a context that the program hides", price, currency, hidden, equal), one("a circle of causes", price, price+"\n", circle, equal),
+		one("short values of unittest", long("1"), long("2"), "import unittest\n\nclass T(unittest.TestCase):\n    def test_data(self):\n        self.assertEqual(tuple(data.ROWS), [])\n", different).named("T::test_data"),
+		one("a value that shortens itself", strings.Replace(array, "N", "1", 1), strings.Replace(array, "N", "2", 1), "def test_data():\n    assert not data.ROWS\n", unclear),
+		one("dots in a sentence", "N = 1\n", "N = 1\n\n", "def test_data():\n    raise ValueError('loading ... failed, see f(...)')\n", equal),
+		one("a failure beside a subtest", strings.Replace(array, "N", "1", 1), strings.Replace(array, "N", "2", 1), "def test_data(subtests):\n    with subtests.test():\n        assert False, 'old'\n    assert not data.ROWS\n", unclear),
+	})
+	comparePytest(t, []pytestCase{
 		{"addresses of objects", files{"data.py": object, "other.py": other, "test_data.py": "import data\n" + addresses}, files{"other.py": changed}, true, map[string]wantRow{
 			"test_data[equal]": equal, "test_data[nested]": equal, "test_data[error]": equal, "test_data[group]": equal, "test_data[mock]": equal, "test_data[global]": equal, "test_data[module]": equal}},
 		settings(one("short values in the settings", long("1"), long("2"), "def test_data():\n    assert not data.ROWS\n", different), "verbosity_assertions = 0"),
 		settings(one("the same short values", long("1"), long("1")+"\n", "def test_data():\n    assert {'a': data.ROWS} == {'a': data.ROWS[1:]}\n", equal), "verbosity_assertions = 0"),
 		settings(one("plain assertions in the settings", "N = 1\n", "N = 2\n", "def test_data():\n    assert data.N == 3\n", different), "addopts = --assert=plain"),
-		one("short values of unittest", long("1"), long("2"), "import unittest\n\nclass T(unittest.TestCase):\n    def test_data(self):\n        self.assertEqual(tuple(data.ROWS), [])\n", different).named("T::test_data"),
-		one("a value that shortens itself", strings.Replace(array, "N", "1", 1), strings.Replace(array, "N", "2", 1), "def test_data():\n    assert not data.ROWS\n", unclear),
-		one("dots in a sentence", "N = 1\n", "N = 1\n\n", "def test_data():\n    raise ValueError('loading ... failed, see f(...)')\n", equal),
-		one("a failure beside a subtest", strings.Replace(array, "N", "1", 1), strings.Replace(array, "N", "2", 1), "def test_data(subtests):\n    with subtests.test():\n        assert False, 'old'\n    assert not data.ROWS\n", unclear),
 	})
 }
 

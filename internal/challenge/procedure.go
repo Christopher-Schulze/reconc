@@ -206,8 +206,11 @@ func (e *examination) run(change Change, detail bool) error {
 	if len(parts.Parts) == 1 && parts.Parts[0].Lines == parts.CodeLines && whole == Red && noticed && !split && cells.MixedBuild == nil {
 		// The only part is the whole change, and that run is done.
 		parts.Parts[0].State, parts.CheckedLines = Noticed, parts.CodeLines
-		e.settled = true
-		return nil
+		if !parts.Parts[0].NeedsSwitches() {
+			e.settled = true
+			return nil
+		}
+		return e.settle(parts, detail)
 	}
 	if whole == Red && len(parts.Parts) > 1 {
 		if err := e.narrowTests(cells.OldNew.Failures); err != nil {
@@ -219,9 +222,15 @@ func (e *examination) run(change Change, detail bool) error {
 		}
 	}
 	err = e.examineParts(parts, noticed && !split, detail)
-	if err == nil {
-		err = e.examineSwitches(parts, detail)
+	if err != nil {
+		return err
 	}
+	return e.settle(parts, detail)
+}
+
+// settle asks about added functions and sums up.
+func (e *examination) settle(parts *Detail, detail bool) error {
+	err := e.examineSwitches(parts, detail)
 	e.settled = parts.Settled && !slices.ContainsFunc(parts.Parts, func(part Part) bool { return !part.Beyond && part.State == NotTried })
 	parts.CheckedLines = parts.lines(Noticed, PartUnnoticed, PartNotLoaded)
 	return err

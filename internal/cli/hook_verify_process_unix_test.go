@@ -192,10 +192,18 @@ func TestLiveHookCaptureInForeignSessionUsesAncestry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, err := syscall.Getpgid(0)
-	if err != nil {
+	// The group of the tests themselves has no living leader if a script started
+	// them in the background and ended.
+	host := exec.CommandContext(t.Context(), "/bin/sleep", "60")
+	host.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := host.Start(); err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		_ = host.Process.Kill()
+		_ = host.Wait()
+	}()
+	group := host.Process.Pid
 	path := filepath.Join(t.TempDir(), "result.json")
 	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestLiveHookForeignSessionGroupHelper$", cliTestChildFlag())
 	command.Env = append(os.Environ(), "RECONC_HOOK_VERIFY_FOREIGN_SESSION_FILE="+path, "RECONC_HOOK_VERIFY_HOST_GROUP="+strconv.Itoa(group), "TMPDIR="+t.TempDir())

@@ -193,6 +193,20 @@ func (o outline) units(from, size int) []unit {
 	return found
 }
 
+// startsWith names the function at the start of some lines.
+func (o outline) startsWith(from, end int) string {
+	if end <= from {
+		return ""
+	}
+	for from < end && len(bytes.TrimSpace(o.lines[from])) == 0 {
+		from++
+	}
+	if units := o.units(from, end-from); len(units) > 0 && units[0].index == from {
+		return functionName(o.name, o.lines, units[0].head)
+	}
+	return ""
+}
+
 // besideStatement reports whether a unit follows a plain statement of the
 // function around both. The statements of one function stay together.
 func (o outline) besideStatement(one unit) bool {
@@ -256,7 +270,8 @@ func separateFunctions(name string, found []hunk, before, lines [][]byte) []hunk
 	old, now := newOutline(name, before), newOutline(name, lines)
 	var result []hunk
 	for _, one := range found {
-		if one.oldSize == 0 || one.newSize == 0 || one.oldSize+one.newSize < 3 {
+		// Added Go functions are switched off one by one.
+		if one.newSize == 0 || one.oldSize == 0 && path.Ext(name) == ".go" || one.oldSize > 0 && one.oldSize+one.newSize < 3 {
 			result = append(result, one)
 			continue
 		}
@@ -267,7 +282,7 @@ func separateFunctions(name string, found []hunk, before, lines [][]byte) []hunk
 
 func separateUnits(old, now outline, one hunk) []hunk {
 	var result []hunk
-	oldAt, newAt := one.oldStart-1, one.newStart-1
+	oldAt, newAt := lineIndex(one.oldStart, one.oldSize), one.newStart-1
 	oldEnd, newEnd := oldAt+one.oldSize, newAt+one.newSize
 	oldUnits, newUnits := old.units(oldAt, one.oldSize), now.units(newAt, one.newSize)
 	cut := func(oldTo, newTo int) {

@@ -69,6 +69,9 @@ def pytest_configure(config):
     values_in_full()
     # A run that stops at the first failure hides the others.
     config.option.maxfail = 0
+    # Workers of pytest-xdist would report every test twice and in any order.
+    if hasattr(config.option, "numprocesses"):
+        config.option.numprocesses, config.option.dist, config.option.tx = None, "no", []
     if config.option.tbstyle in ("native", "line", "no"):
         config.option.tbstyle = "auto"
 

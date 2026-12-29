@@ -10,6 +10,7 @@ on:
       - internal/challengerun/**
       - internal/testresult/**
       - internal/cli/ci_*.go
+      - internal/cli/failures_cmd.go
       - scripts/tests/github-action.sh
       - .github/workflows/reconc-action.yml
   pull_request:
@@ -20,6 +21,7 @@ on:
       - internal/challengerun/**
       - internal/testresult/**
       - internal/cli/ci_*.go
+      - internal/cli/failures_cmd.go
       - scripts/tests/github-action.sh
       - .github/workflows/reconc-action.yml
   workflow_dispatch:

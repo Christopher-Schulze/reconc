@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,6 +85,10 @@ type comparison struct {
 	report          *FailureReport
 	// generated is nil until somebody asked for it.
 	generated *generatedFiles
+	// starts holds the states that a run can start from.
+	starts map[startingState]keptState
+	// space is the workspace of every run before its first command.
+	space *workspace
 }
 
 func failureTarget(ctx context.Context, o FailureOptions) (root string, report FailureReport, err error) {
@@ -782,10 +787,13 @@ func (c *comparison) mayBeOld(runs [4]map[string]observation, ids []string) bool
 func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, before *wholeRun) error {
 	for i := range c.report.Tests {
 		row := &c.report.Tests[i]
+		present := now.Cases[row.ID]
 		if row.Match != testresult.Same {
+			if row.PreviousMessage == "" && present.Diagnostic != "" {
+				row.Message = present.Diagnostic
+			}
 			continue
 		}
-		present := now.Cases[row.ID]
 		if c.script {
 			// Every run of these commands is a whole one.
 			if present.Diagnostic != row.Message {
@@ -820,6 +828,12 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 			row.Before, row.Reason = earlier.State, "another failure"+together
 			row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
 		default:
+			// A test can fail for another reason when it runs alone. What the
+			// command of the user shows is what counts and what is shown.
+			if row.PreviousMessage != earlier.Diagnostic || row.Message != present.Diagnostic {
+				row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
+				row.Reason = "fails with another message when it runs alone"
+			}
 			continue
 		}
 		row.Match = testresult.CannotTell
@@ -832,7 +846,14 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 // results by it.
 func (c *comparison) prepare(ctx context.Context, old, bare bool) (*workspace, *versions, error) {
 	home := filepath.Join(c.private.home, "run")
-	if err := errors.Join(retention.RemoveTree(home), os.Mkdir(home, 0o700)); err != nil {
+	if err := retention.RemoveTree(home); err != nil {
+		return nil, nil, err
+	}
+	kind := startingState{old: old, bare: bare, script: c.script}
+	if start, ok := c.starts[kind]; ok && cloneDirectory(start.home, home) == nil {
+		return c.workspaceAt(home), start.versions.copy(), nil
+	}
+	if err := os.Mkdir(home, 0o700); err != nil {
 		return nil, nil, err
 	}
 	p := privateCopy{home: home, checkout: filepath.Join(home, "tree")}
@@ -862,7 +883,39 @@ func (c *comparison) prepare(ctx context.Context, old, bare bool) (*workspace, *
 			return nil, nil, err
 		}
 	}
-	directory := filepath.Join(p.checkout, c.below)
-	env := copyEnvironment(os.Environ(), c.checkout, p.checkout, directory)
-	return &workspace{directory: directory, home: home, command: movedText(c.checkout, p.checkout, c.report.Command), environment: env, links: c.links}, versions, nil
+	c.keepStart(kind, home, versions)
+	return c.workspaceAt(home), versions, nil
+}
+
+// startingState names one state in which runs start.
+type startingState struct{ old, bare, script bool }
+
+type keptState struct {
+	home     string
+	versions *versions
+}
+
+// keepStart keeps an untouched clone, so later runs in the same state neither
+// copy the project nor ask Git again. Without cheap clones they do both.
+func (c *comparison) keepStart(kind startingState, home string, versions *versions) {
+	kept := filepath.Join(c.private.home, "start-"+strconv.Itoa(len(c.starts)))
+	if cloneDirectory(home, kept) != nil {
+		return
+	}
+	if c.starts == nil {
+		c.starts = map[startingState]keptState{}
+	}
+	c.starts[kind] = keptState{home: kept, versions: versions.copy()}
+}
+
+// workspaceAt is the same for every run, because they all have the same path.
+func (c *comparison) workspaceAt(home string) *workspace {
+	if c.space == nil {
+		tree := filepath.Join(home, "tree")
+		directory := filepath.Join(tree, c.below)
+		c.space = &workspace{directory: directory, home: home, command: movedText(c.checkout, tree, c.report.Command), environment: copyEnvironment(os.Environ(), c.checkout, tree, directory), links: c.links}
+	}
+	space := *c.space
+	space.environment = slices.Clone(space.environment)
+	return &space
 }

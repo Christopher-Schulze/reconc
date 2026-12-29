@@ -103,6 +103,9 @@ func renderFailures(w io.Writer, r challengerun.FailureReport, markdown bool) {
 		reason := row.Reason
 		if row.Match == testresult.Same {
 			reason = "failed before too, same message"
+			if row.Reason != "" {
+				reason += "; " + row.Reason
+			}
 		}
 		if reason == "" {
 			reason = "cannot tell"

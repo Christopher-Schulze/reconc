@@ -62,6 +62,13 @@ test oracle. Production schema validation uses
 - Fail closed on malformed policy, stale lockfiles, schema drift, invalid
   globs, and unsupported rule kinds.
 - Do not add runtime network calls.
+- Every test, build, script and measurement has to do its work with as little processor time as
+  possible. Measure processor seconds (user + sys), not waiting time, and never add workers,
+  processes or simultaneous jobs to finish sooner. Before a run of more than about two minutes, name
+  what it answers, whether an existing result or a smaller run answers it too, and how long it may
+  take. If a run takes clearly longer than expected, stop it and find the cause first. While work is
+  going on, run only the tests it touches; run `make test` once on the finished state. It lists the
+  processor time per package and names outliers, which are explained or fixed before the commit.
 - Put behavior in internal packages; keep `cmd/reconc/main.go` thin.
 - Update tests and user-facing docs with behavior changes.
 - `docs/documentation.md` and the supporting docs describe the product as it

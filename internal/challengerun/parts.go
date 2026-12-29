@@ -164,6 +164,10 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			return lines, err
 		}
 		found, modified := hunks[name]
+		if pieces := newFunctions(name, newBody); !oldFound && newFound && len(pieces) > 1 {
+			// A tested function must not hide an untested one of the same new file.
+			oldFound, modified, found = true, true, pieces
+		}
 		if !oldFound || !newFound || !modified {
 			body := newBody
 			if !newFound {
@@ -180,6 +184,7 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 				part.End = countLines(newBody)
 			}
 			part.OldStart, part.OldEnd = 1, countLines(oldBody)
+			part.Several = !oldFound && severalFunctions(name, newBody, 1, part.End)
 			lines.total += part.Lines
 			if part.Lines = code; code > 0 {
 				lines.code += code
@@ -244,6 +249,10 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 			} else {
 				part.Function = enclosingFunction(name, oldLines, part.OldStart-1)
 			}
+			if first := newOutline(name, newLines).startsWith(part.Start-1, part.End); first != "" {
+				part.Function = first
+			}
+			part.Several = part.OldEnd < part.OldStart && severalFunctions(name, newBody, part.Start, part.End)
 			lines.parts = append(lines.parts, part)
 		}
 	}
@@ -263,6 +272,34 @@ func (versions *versions) split(ctx context.Context) (changeLines, error) {
 		lines.parts = lines.parts[:challenge.MaxParts]
 	}
 	return lines, nil
+}
+
+// severalFunctions reports whether more than one Go function starts in the lines.
+func severalFunctions(name string, body []byte, from, to int) bool {
+	if path.Ext(name) != ".go" || !isText(body) {
+		return false
+	}
+	lines, count := splitLines(body), 0
+	for index := from - 1; index < min(to, len(lines)); index++ {
+		if functionName(name, lines, index) != "" {
+			count++
+		}
+	}
+	return count > 1
+}
+
+// newFunctions cuts a new file into its functions and types where they can be
+// taken back alone. Go has switches for that, and in other compiled languages the
+// rest rarely builds without a part.
+func newFunctions(name string, body []byte) []hunk {
+	if kind := language(name); kind != "python" && kind != "script" || !isText(body) {
+		return nil
+	}
+	lines := splitLines(body)
+	if len(lines) == 0 {
+		return nil
+	}
+	return separateFunctions(name, []hunk{{newStart: 1, newSize: len(lines)}}, nil, lines)
 }
 
 // likeness counts the bytes that two lines share at both ends.

@@ -3,8 +3,11 @@
 package challengerun
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,7 +125,7 @@ func TestResultsThatAnEarlierTestKept(t *testing.T) {
 func TestValuesBesideAFailure(t *testing.T) {
 	const frame = "class Frame:\n    def __init__(self, *v): self.v = v\n    def __repr__(self): return "
 	const price = "json.load(open('data.json'))['price']"
-	for name, tc := range map[string]struct {
+	cases := map[string]struct {
 		helper, test string
 		want         testresult.Match
 	}{
@@ -137,18 +140,30 @@ func TestValuesBesideAFailure(t *testing.T) {
 		"reprlib":            {"", "import reprlib\n    raise ValueError(reprlib.repr('x' * 40 + str(" + price + ") + 'y' * 40))\n", testresult.CannotTell},
 		"dots in a sentence": {"", "raise ValueError('wait ... done')\n", testresult.Same},
 		"two equal objects":  {"class Shop: pass\n", "one = helper.Shop()\n    assert [one, one if " + price + " == 95 else helper.Shop()] == []\n", testresult.Different},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			command := pytestCommand(t)
-			p := newProject(t, command, files{".gitignore": "__pycache__\n.reconc/\n", "helper.py": tc.helper, "data.json": "{\"price\": 95}\n", "v.py": "",
-				"test_v.py": "import helper, json\n\n\ndef test_price():\n    " + tc.test})
-			p.write(files{"data.json": "{\"price\": 85}\n", "v.py": "A = 1\n"})
-			if row := only(t, p.compare(t, command), "test_price"); row.Match != tc.want && !(tc.want == testresult.Different && row.Match == testresult.CannotTell) {
-				t.Errorf("%+v", row)
-			}
-		})
 	}
+	t.Run("pytest", func(t *testing.T) {
+		t.Parallel()
+		// All cases share one project, because each comparison starts pytest five times.
+		command := pytestCommand(t)
+		base := files{".gitignore": "__pycache__\n.reconc/\n", "data.json": "{\"price\": 95}\n", "v.py": ""}
+		names := slices.Sorted(maps.Keys(cases))
+		for index, name := range names {
+			base[fmt.Sprintf("helper_%d.py", index)] = cases[name].helper
+			base[fmt.Sprintf("test_%d.py", index)] = fmt.Sprintf("import helper_%d as helper, json\n\n\ndef test_price():\n    %s", index, cases[name].test)
+		}
+		p := newProject(t, command, base)
+		p.write(files{"data.json": "{\"price\": 85}\n", "v.py": "A = 1\n"})
+		report := p.compare(t, command)
+		if len(report.Tests) != len(names) || len(report.Gaps) != 0 {
+			t.Fatalf("%+v", report)
+		}
+		for index, name := range names {
+			row := only(t, FailureReport{Tests: slices.DeleteFunc(slices.Clone(report.Tests), func(row FailureRow) bool { return !strings.HasPrefix(row.ID, fmt.Sprintf("test_%d.py", index)) })}, "test_price")
+			if want := cases[name].want; row.Match != want && !(want == testresult.Different && row.Match == testresult.CannotTell) {
+				t.Errorf("%s: %+v", name, row)
+			}
+		}
+	})
 	t.Run("go log before a panic", func(t *testing.T) {
 		t.Parallel()
 		p := newProject(t, "go test ./...", files{"go.mod": goModule, "v.go": "package v\n", "data.txt": "95\n",

@@ -354,6 +354,11 @@ func detachGitDirectory(ctx context.Context, original, copied string) error {
 		return errors.New("the Git directory belongs to another one")
 	}
 	config := filepath.Join(copied, "config")
+	body, err := boundedio.ReadRegularFile(config, maxSourceFile)
+	if err == nil && !bytes.Contains(bytes.ToLower(body), []byte("worktree")) {
+		// Nearly always. That saves a start of Git for every copy.
+		return absoluteAlternates(filepath.Join(original, "objects"), filepath.Join(copied, "objects", "info", "alternates"))
+	}
 	if _, err := git(ctx, copied, "config", "--file", config, "--get", "core.worktree"); err == nil {
 		if _, err := git(ctx, copied, "config", "--file", config, "--unset-all", "core.worktree"); err != nil {
 			return err
