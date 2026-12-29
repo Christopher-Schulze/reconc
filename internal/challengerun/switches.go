@@ -91,14 +91,7 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 	}
 	known := map[string]map[string]bool{}
 	for name := range lines {
-		known[name] = map[string]bool{}
-		if body, found, err := space.code.read("old", name); err == nil && found {
-			if file, err := parseGo(name, body); err == nil {
-				for _, one := range file.functions {
-					known[name][one.key] = true
-				}
-			}
-		}
+		known[name] = space.earlierFunctions(name)
 	}
 	banned := map[string]bool{}
 	var switched switchedFiles
@@ -133,10 +126,72 @@ func (space *workspace) Switches(ctx context.Context, detail *challenge.Detail, 
 	if err != nil {
 		return err
 	}
-	if err := space.appendSwitches(detail, switched, lines, entered, elsewhere); err != nil {
+	if err := space.appendSwitches(detail, switched, lines, entered); err != nil {
 		return err
 	}
-	return space.trySwitches(ctx, detail, runs, statements)
+	err = space.trySwitches(ctx, detail, runs, statements)
+	for index := range detail.Parts {
+		if part := &detail.Parts[index]; part.Switch > 0 && part.State == challenge.PartUnnoticed && elsewhere[part.Switch] {
+			// A program without our settings ran it as well. No switch reaches that
+			// one, so nobody knows whether its test would fail.
+			part.State = challenge.NotCheckable
+		}
+	}
+	return err
+}
+
+// earlierFunctions names the Go functions that the earlier version of a file has.
+func (space *workspace) earlierFunctions(name string) map[string]bool {
+	known := map[string]bool{}
+	if body, found, err := space.code.read("old", name); err == nil && found {
+		if file, err := parseGo(name, body); err == nil {
+			for _, one := range file.functions {
+				known[one.key] = true
+			}
+		}
+	}
+	return known
+}
+
+// Apart cuts the added functions out of a noticed part that no switch asked about:
+// init functions, and all of them if the command runs its tests in a way that no
+// switch reaches.
+func (space *workspace) Apart(detail *challenge.Detail) ([]challenge.Part, error) {
+	var pieces []challenge.Part
+	for index := range detail.Parts {
+		part := &detail.Parts[index]
+		if !part.Several || part.State != challenge.Noticed {
+			continue
+		}
+		body, _, err := space.code.read("new", part.Path)
+		if err != nil {
+			return nil, err
+		}
+		file, err := parseGo(part.Path, body)
+		if err != nil {
+			continue
+		}
+		known := space.earlierFunctions(part.Path)
+		for _, one := range file.functions {
+			line := func(at token.Pos) int { return file.set.Position(at).Line }
+			head, start, end := line(one.node.Pos()), line(one.node.Pos()), line(one.node.End())
+			if one.node.Doc != nil {
+				start = line(one.node.Doc.Pos())
+			}
+			asked := slices.ContainsFunc(detail.Parts, func(other challenge.Part) bool {
+				return other.Kind == challenge.PartFunction && other.Path == part.Path && other.Start == head
+			})
+			if asked || known[one.key] || head < part.Start || end > part.End || one.node.Body == nil || len(one.node.Body.List) == 0 || len(detail.Parts)+len(pieces) >= challenge.MaxParts {
+				continue
+			}
+			start = max(start, part.Start)
+			lines := end - start + 1 - countNoise(part.Path, body, start-1, end-start+1)
+			part.Lines -= lines
+			pieces = append(pieces, challenge.Part{Path: part.Path, Kind: challenge.PartHunk, Start: start, End: end, OldStart: part.OldStart, OldEnd: part.OldStart - 1,
+				Lines: lines, State: challenge.NotTried, Function: one.key, Beyond: part.Beyond})
+		}
+	}
+	return pieces, nil
 }
 
 // testRun is one test binary of the command with its directory and arguments.
@@ -438,7 +493,7 @@ func enteredSwitches(log string) (map[int]bool, error) {
 
 // appendSwitches gives every line to the smallest part around it, so no line
 // counts twice.
-func (space *workspace) appendSwitches(detail *challenge.Detail, switched switchedFiles, lines map[string]map[int]int, entered, elsewhere map[int]bool) error {
+func (space *workspace) appendSwitches(detail *challenge.Detail, switched switchedFiles, lines map[string]map[int]int, entered map[int]bool) error {
 	for name, numbers := range lines {
 		body, _, err := space.code.read("new", name)
 		if err != nil {
@@ -474,10 +529,6 @@ func (space *workspace) appendSwitches(detail *challenge.Detail, switched switch
 		one.part.State = challenge.NotTried
 		if !entered[index+1] {
 			one.part.State = challenge.PartUnnoticed
-			if elsewhere[index+1] {
-				// A program without our settings ran it. No switch reaches that one.
-				one.part.State = challenge.NotCheckable
-			}
 		}
 		appended = append(appended, one.part)
 	}

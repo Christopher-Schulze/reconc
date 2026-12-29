@@ -3,6 +3,7 @@
 package challengerun
 
 import (
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -114,11 +115,117 @@ func TestAProgramWithItsOwnEnvironment(t *testing.T) {
 	}
 }
 
-// --lf chooses the tests by the outcome of the run before.
-func TestLastFailedOfPytest(t *testing.T) {
-	command := strings.Replace(pytestCommand(t), " -p no:cacheprovider", "", 1)
-	p := newProject(t, command, files{".gitignore": ".reconc/\n.pytest_cache/\n__pycache__/\n", "pytest.ini": "[pytest]\naddopts = --lf\n", "fees.py": "def fee():\n    return 1\n\ndef cap():\n    return 100\n"})
-	p.write(files{"fees.py": "def fee():\n    return 2\n\ndef cap():\n    return 200\n", "test_fees.py": "import fees\n\ndef test_fee():\n    assert fees.fee() == 2\n\ndef test_cap():\n    assert fees.cap() == 200\n"})
+// --lf and --sw choose the tests by the outcome of the run before. The command
+// ends with something else, so Reconc cannot shorten it and clear that list so.
+func TestPytestForgetsEarlierOutcomes(t *testing.T) {
+	plain := strings.Replace(pytestCommand(t), " -p no:cacheprovider", "", 1)
+	for _, tc := range []struct{ name, settings, command, below string }{
+		{"last failed", "addopts = --lf\n", plain, ""},
+		{"another cache", "addopts = --lf\ncache_dir = .kept/pytest\n", plain, ""},
+		{"settings below", "addopts = --lf\n", plain + " sub", "sub/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fees := func(fee, limit string) string {
+				return "def cap():\n    return " + limit + "\n\ndef fee():\n    return " + fee + "\n"
+			}
+			p := newProject(t, "sh test.sh", files{"test.sh": tc.command + "\n", ".gitignore": ".reconc/\n.pytest_cache/\n.kept/\n__pycache__/\n", tc.below + "pytest.ini": "[pytest]\n" + tc.settings, tc.below + "fees.py": fees("1", "100")})
+			p.write(files{tc.below + "fees.py": fees("2", "200"), tc.below + "test_fees.py": "import fees\n\ndef test_cap():\n    assert fees.cap() == 200\n\ndef test_fee():\n    assert fees.fee() == 2\n"})
+			p.prove()
+			p.expect(p.challenge(Options{}), challenge.Supported, "")
+		})
+	}
+}
+
+// Workers of pytest-xdist would report each test twice.
+func TestPytestWithWorkers(t *testing.T) {
+	command := pytestCommand(t)
+	if err := exec.Command(strings.Fields(command)[0], "-c", "import xdist").Run(); err != nil {
+		t.Skip("no pytest-xdist: scripts/tests/fetch-pytest.sh installs it")
+	}
+	command += " -n 2"
+	p := newProject(t, command, files{".gitignore": "__pycache__\n.reconc/\n", "v.py": "def value():\n    return 1\n", "test_v.py": "def test_old():\n    assert 1 == 2\n\ndef test_other():\n    pass\n"})
+	p.write(files{"v.py": "def value():\n    return 2\n"})
+	report := p.compare(t, command)
+	if row := only(t, report, "test_old"); row.Match != testresult.Same || !report.Clear() {
+		t.Errorf("%+v", report)
+	}
+}
+
+// A different failure is shown as the user's own command shows it, too.
+func TestTheDifferentFailureOfAllTestsIsShown(t *testing.T) {
+	for _, tc := range []struct {
+		name, together    string
+		want              testresult.Match
+		before, now, hint string
+	}{
+		{"another value", "t.Fatal(\"wrong price\", Value())", testresult.Different, "wrong price 1", "wrong price 2", "different failure"},
+		{"the same together", "t.Fatal(\"wrong price\")", testresult.CannotTell, "wrong price", "wrong price", "alone"},
+		{"passed together", "if Value() == 2 {\n\t\tt.Fatal(\"wrong price\")\n\t}", testresult.CannotTell, "", "wrong price", "passed before when all tests ran together"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tests := "package v\n\nimport \"testing\"\n\nvar ready bool\n\nfunc TestASetup(t *testing.T) { ready = true }\n\nfunc TestPrice(t *testing.T) {\n\tif !ready {\n\t\tt.Fatal(\"missing setup\", Value())\n\t}\n\t" + tc.together + "\n}\n"
+			p := newProject(t, "go test ./...", files{"go.mod": goModule, "v.go": "package v\n\nfunc Value() int { return 1 }\n", "v_test.go": tests})
+			p.write(files{"v.go": "package v\n\nfunc Value() int { return 2 }\n"})
+			row := only(t, p.compare(t, "go test ./..."), "TestPrice")
+			if row.Match != tc.want || !strings.Contains(row.PreviousMessage, tc.before) || (tc.before == "") != (row.PreviousMessage == "") || !strings.Contains(row.Message, tc.now) || !strings.Contains(row.Reason, tc.hint) {
+				t.Errorf("%+v", row)
+			}
+		})
+	}
+}
+
+// Where no switch can ask about an added function, it is taken back alone.
+func TestAddedGoFunctionsWithoutSwitches(t *testing.T) {
+	const tests = "package v\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestPrice(t *testing.T) {\n\tif fmt.Sprint(Price(1)) != \"price\" {\n\t\tt.Fatal()\n\t}\n}\n"
+	const price = "package v\n\ntype Price int\n"
+	const text = "\nfunc (p Price) String() string { return \"price\" }\n"
+	for _, tc := range []struct {
+		name, command, added string
+		want                 challenge.Result
+		unnoticed            string
+	}{
+		{"a built test program", "go test -c -o t.out . && ./t.out", text + "\n// Forgotten is not tested.\nfunc Forgotten() int { return 9 }\n", challenge.PartlyUnnoticed, "Forgotten"},
+		{"an init function", "go test ./...", text + "\nvar unit int\n\nfunc init() { unit = 9 }\n", challenge.PartlyUnnoticed, "init"},
+		{"all tested", "go test -c -o t.out . && ./t.out", "\nfunc (p Price) String() string { return word() }\n\nfunc word() string { return \"price\" }\n", challenge.Supported, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newProject(t, tc.command, files{".gitignore": ".reconc/\nt.out\n", "go.mod": goModule, "v.go": price})
+			p.write(files{"v.go": price + tc.added, "v_test.go": tests})
+			p.prove()
+			report := p.challenge(Options{})
+			p.expect(report, tc.want, "")
+			lines := 0
+			for _, part := range report.Detail.Parts {
+				lines += part.Lines
+				if part.State == challenge.PartUnnoticed && part.Function != tc.unnoticed {
+					t.Errorf("%+v", part)
+				}
+			}
+			if lines != report.Detail.CodeLines {
+				t.Errorf("%d of %d lines have a part: %+v", lines, report.Detail.CodeLines, report.Detail)
+			}
+			if with := p.challenge(Options{Detail: true, Refresh: true}); with.Result != report.Result {
+				t.Errorf("with detail %s: %+v", with.Result, with.Detail)
+			}
+		})
+	}
+}
+
+// A test that only calls a function says nothing about it if a program that no
+// switch reaches runs it as well.
+func TestAFunctionInATestAndInAProgram(t *testing.T) {
+	const tests = "package v_test\n\nimport (\n\t\"os/exec\"\n\t\"path/filepath\"\n\t\"testing\"\n\t\"v\"\n)\n\nfunc TestProgram(t *testing.T) {\n\t_ = v.Greeting()\n\tprogram := filepath.Join(t.TempDir(), \"hello\")\n\tif output, err := exec.Command(\"go\", \"build\", \"-o\", program, \"./cmd\").CombinedOutput(); err != nil {\n\t\tt.Fatalf(\"%s\", output)\n\t}\n\tcommand := exec.Command(program)\n\tcommand.Env = []string{\"A=b\"}\n\tif output, _ := command.Output(); string(output) != \"hello\" || v.Limit() != 2 {\n\t\tt.Fatal(string(output))\n\t}\n}\n"
+	p := newProject(t, "go test ./...", files{"go.mod": goModule, "v.go": "package v\n\nfunc Limit() int { return 1 }\n", "cmd/main.go": "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Print(\"old\") }\n"})
+	p.write(files{"v.go": "package v\n\nfunc Limit() int { return 2 }\n\nfunc Greeting() string { return \"hello\" }\n", "cmd/main.go": "package main\n\nimport (\n\t\"fmt\"\n\t\"v\"\n)\n\nfunc main() { fmt.Print(v.Greeting()) }\n", "v_test.go": tests})
 	p.prove()
-	p.expect(p.challenge(Options{}), challenge.Supported, "")
+	report := p.challenge(Options{})
+	p.expect(report, challenge.Supported, "")
+	if !slices.ContainsFunc(report.Detail.Parts, func(part challenge.Part) bool {
+		return part.Function == "Greeting" && part.State == challenge.NotCheckable
+	}) {
+		t.Errorf("%+v", report.Detail)
+	}
 }

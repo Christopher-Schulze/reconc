@@ -44,7 +44,8 @@ const (
 	PartUnnoticed PartState = "unnoticed"
 	// PartNotLoaded: unnoticed, and the test command never loads the file.
 	PartNotLoaded PartState = "not_loaded"
-	// NotCheckable: the code does not build without the part.
+	// NotCheckable: the code does not build without the part, or a program runs it
+	// that no switch reaches.
 	NotCheckable PartState = "not_checkable"
 	PartUnstable PartState = "unstable"
 	// NotTried: the budget ended first or the run did not end in time.
@@ -237,6 +238,32 @@ func (e *examination) examineSwitches(detail *Detail, all bool) error {
 		// The same as for any other failing run: nothing after it counts.
 		e.statement.Cells.NewNew.Outcome = Unstable
 	}
+	return err
+}
+
+// examineApart takes back alone what tests noticed only together: added functions
+// that no switch asked about.
+func (e *examination) examineApart(detail *Detail, limited, all bool) error {
+	if detail.Spoiled || e.ctx.Err() != nil {
+		return nil
+	}
+	pieces, err := e.workspace.Apart(detail)
+	if err != nil {
+		return err
+	}
+	deciding, shown := &Detail{}, &Detail{}
+	for _, piece := range pieces {
+		if piece.Beyond {
+			shown.Parts = append(shown.Parts, piece)
+		} else {
+			deciding.Parts = append(deciding.Parts, piece)
+		}
+	}
+	err = e.examineParts(deciding, limited, all)
+	if err == nil && all {
+		err = e.examineParts(shown, false, all)
+	}
+	detail.Parts = slices.Concat(detail.Parts, deciding.Parts, shown.Parts)
 	return err
 }
 

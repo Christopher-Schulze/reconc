@@ -3624,7 +3624,9 @@ revisions or an isolated worker.
 
 The initial run identifies failures. On each revision the failing tests run
 alone and among all tests, because a test can depend on what an earlier one
-left behind. Where the two do not agree, the tests run alone once more. A test that passed before among all tests is never an old failure. Go uses import paths and subtest names, pytest uses
+left behind. Where the two do not agree, the tests run alone once more. A test that passed before among all tests is never an old failure. The report
+shows the failure of all tests together, as the command of the user does, also if the test
+fails in another way alone. If only its failure alone changed, the match is `cannot_tell`. Go uses import paths and subtest names, pytest uses
 node IDs including classes and parameters. The observer distinguishes
 passed, failed, skipped, crashed, timed out, not run and unknown results.
 Setup and teardown errors do not establish an assertion failure.
@@ -3885,7 +3887,7 @@ one, each with the comments and decorators above it. The statements of one funct
 together, and so does a renamed function or value with the neighbors that use it; another change
 between them is still a part of its own. Functions and types that are added side by side, also
 in a new Python, JavaScript or TypeScript file, are parts of their own as well. A new type keeps
-its methods. In Go an addition with more than one function is always asked function by function,
+its methods. In Go an addition with more than one function is asked function by function,
 as described below. The order is
 changes of existing lines first, then additions to a file, then whole files, each group
 by size. If the change is a single part, the run of the whole old code has answered it.
@@ -3910,8 +3912,10 @@ version has under the same name is no added one. A switched-off statement
 is not executed at all, so a call in it has no effect; its variables keep their zero value. The
 test binaries of the command are kept from one run with every switch on, and then run
 again with one switch off, two at a time if they pass that way. A place that no test enters is unnoticed without a further run.
-A function that only runs in a program which a test builds and starts with an environment of its own
-is `not_checkable`, because no switch reaches that program.
+No switch reaches a program that a test builds and starts with an environment of its own. A function
+that runs there is `noticed` if a test fails without it elsewhere, and otherwise `not_checkable`.
+Functions that no switch asked about, such as `init`, or all of them where the command runs a test
+program that it built itself, are taken back one by one like any other part, at most six of them.
 If a run failed, all switches are on once more at the end; if the tests fail then as well, a failing run
 left something behind, what looked noticed is `unstable`, and the answer is `inconclusive`.
 These runs stop a recursion at 64 MB of stack, because without one statement it may never end. If the tests need
@@ -3925,7 +3929,7 @@ have no switch.
 | `noticed` | without the part the tests fail, twice |
 | `unnoticed` | without the part the tests pass |
 | `not_loaded` | as `unnoticed`, and the command never loads the file |
-| `not_checkable` | the code does not build without the part, and no switch covers it |
+| `not_checkable` | the code does not build without the part and no switch covers it, or a program runs it that no switch reaches |
 | `unstable` | a repeated run gave another outcome |
 | `not_tried` | the budget ended first, a run did not end in time, or the part lies behind the limit |
 
@@ -3951,7 +3955,8 @@ change need each other, so `noticed` is no proof of a good test.
 **Cost.** The tests that fail on the old code are asked first about each part. In Go their whole packages run,
 each of which is a process of its own. In pytest they run alone, and all tests have to confirm a
 failure, as in Go with `-p 1`, where a package may need what an earlier one left. They must pass that way on the complete change. If they pass without the part, all tests
-decide. If the command ends with `go test` or pytest, a run that only has to show whether some test fails ends at the first failing
+decide. The list of failed tests that pytest keeps for `--lf` and `--ff` is removed before each run, wherever its cache lies.
+If the command ends with `go test` or pytest, a run that only has to show whether some test fails ends at the first failing
 one. Reconc puts these options into the command and never into the environment, which a test
 runner started by a test would inherit. For a short Go suite the test run itself answers whether the code builds.
 The same Go test program is linked once per challenge or comparison: a small wrapper given as

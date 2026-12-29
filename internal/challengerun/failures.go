@@ -782,13 +782,13 @@ func (c *comparison) mayBeOld(runs [4]map[string]observation, ids []string) bool
 	})
 }
 
-// judgeWhole takes back an equal failure that only a test on its own shows. Among
-// all tests it can depend on what an earlier one left behind.
+// judgeWhole asks all tests together about every failure that a test shows on its
+// own, because it can depend on what an earlier one left behind.
 func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, before *wholeRun) error {
 	for i := range c.report.Tests {
 		row := &c.report.Tests[i]
 		present := now.Cases[row.ID]
-		if row.Match != testresult.Same {
+		if row.Match != testresult.Same && (c.script || row.PreviousMessage == "" || row.Match != testresult.Different || present.Diagnostic == row.Message) {
 			if row.PreviousMessage == "" && present.Diagnostic != "" {
 				row.Message = present.Diagnostic
 			}
@@ -820,12 +820,22 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 			c.gap(gap)
 		case !ran:
 			row.Before, row.Reason = testresult.NotRun, "did not run before"+together
+			row.PreviousMessage, row.Message = "", present.Diagnostic
 		case earlier.State != testresult.Failed && earlier.State != testresult.Crashed:
 			row.Before, row.Reason = earlier.State, string(earlier.State)+" before"+together
+			row.PreviousMessage, row.Message = "", present.Diagnostic
 		case present.Diagnostic == "" || earlier.Diagnostic == "":
 			row.Reason = "missing complete diagnostic" + together
 		case !present.Equal(earlier):
+			row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
+			if row.Match == testresult.Different {
+				// Alone and together it fails for another reason than before.
+				row.Before = earlier.State
+				continue
+			}
 			row.Before, row.Reason = earlier.State, "another failure"+together
+		case row.Match == testresult.Different:
+			row.Before, row.Reason = earlier.State, "the same failure"+together+", another one when it runs alone"
 			row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
 		default:
 			// A test can fail for another reason when it runs alone. What the

@@ -3,6 +3,7 @@ package challengerun
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,6 +53,9 @@ type workspace struct {
 	labels map[string][]string
 	links  linkCache
 	narrow string
+	// pytestCaches are the places where pytest keeps the outcome of a run.
+	pytestCaches  []string
+	cacheSearches int
 	// unseen is true if a passing check says nothing about some changed test.
 	unseen bool
 	// goTests holds the tests by directory.
@@ -127,7 +131,7 @@ func (space *workspace) test(ctx context.Context, arrangement challenge.Arrangem
 		}
 	}
 	space.links.trim()
-	if err := forgetLastFailed(space.directory, command); err != nil {
+	if err := space.forgetLastFailed(); err != nil {
 		return challenge.Run{}, err
 	}
 	result, err := space.executeWith(ctx, command, space.links.use(environment, command), limit)
@@ -158,13 +162,51 @@ func (space *workspace) test(ctx context.Context, arrangement challenge.Arrangem
 	return run, nil
 }
 
+// maxCacheSearches bounds the walks through a copy whose pytest keeps no cache.
+const maxCacheSearches = 3
+
 // forgetLastFailed removes the list that --lf and --ff of pytest read. A run must
-// not choose its tests by the outcome of another one.
-func forgetLastFailed(directory, command string) error {
-	if !usesPytest(command) {
+// not choose its tests by the outcome of another one. The settings of the project
+// can ask for it, whatever starts pytest, and they place the cache as well.
+func (space *workspace) forgetLastFailed() error {
+	python := func(name string) bool { return language(name) == "python" }
+	if !usesPytest(space.command) && (space.code == nil || !slices.ContainsFunc(space.code.paths, python) && !slices.ContainsFunc(space.tests.paths, python)) {
 		return nil
 	}
-	return os.RemoveAll(filepath.Join(directory, ".pytest_cache", "v", "cache", "lastfailed"))
+	if len(space.pytestCaches) == 0 && space.cacheSearches < maxCacheSearches {
+		space.cacheSearches++
+		if err := filepath.WalkDir(space.root(), func(path string, entry fs.DirEntry, err error) error {
+			switch {
+			case err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission):
+				return err
+			case err != nil || !entry.IsDir():
+				return nil
+			case entry.Name() == ".git" || entry.Name() == "node_modules" || entry.Name() == "site-packages":
+				return fs.SkipDir
+			case entry.Name() == "cache" && filepath.Base(filepath.Dir(path)) == "v":
+				space.pytestCaches = append(space.pytestCaches, path)
+				return fs.SkipDir
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	for _, cache := range space.pytestCaches {
+		if err := os.Remove(filepath.Join(cache, "lastfailed")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// root is the copy of the whole checkout, where pytest can keep its cache above
+// the tests.
+func (space *workspace) root() string {
+	if tree := filepath.Join(space.home, "tree"); inside(tree, space.directory) {
+		return tree
+	}
+	return space.directory
 }
 
 func (space *workspace) Builds(ctx context.Context, arrangement challenge.Arrangement) (built, known bool, err error) {

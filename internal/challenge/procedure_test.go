@@ -84,6 +84,8 @@ func (s *scripted) Switches(_ context.Context, detail *Detail, statements bool) 
 	return nil
 }
 
+func (s *scripted) Apart(*Detail) ([]Part, error) { return nil, nil }
+
 // Detail gives one part of ten lines per entry of parts.
 func (s *scripted) Detail(context.Context) (*Detail, error) {
 	detail := &Detail{CodeLines: 10 * len(s.parts)}

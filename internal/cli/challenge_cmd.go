@@ -302,7 +302,7 @@ func renderChallengeParts(stdout io.Writer, detail *challenge.Detail, room int) 
 		state challenge.PartState
 		text  string
 	}{
-		{challenge.NotCheckable, "the code does not build without them"},
+		{challenge.NotCheckable, "they cannot be taken back alone"},
 		{challenge.PartUnstable, "a repeated run gave another outcome"},
 		{challenge.NotTried, "not tried in the time budget"},
 	} {

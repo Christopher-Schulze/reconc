@@ -351,7 +351,7 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 	log := filepath.Join(space.home, "cases.jsonl")
 	python := usesPytest(command)
 	if python {
-		if err := forgetLastFailed(space.directory, command); err != nil {
+		if err := space.forgetLastFailed(); err != nil {
 			return testresult.Report{}, err
 		}
 		data, err := json.Marshal(ids)
