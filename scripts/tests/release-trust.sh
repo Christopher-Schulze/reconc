@@ -86,7 +86,7 @@ verify_action_pins() {
       return 1
     fi
     case "$action" in
-      actions/checkout|actions/setup-go|actions/setup-node|actions/setup-python|actions/attest-build-provenance|github/codeql-action/init|github/codeql-action/analyze) ;;
+      actions/cache|actions/cache/restore|actions/cache/save|actions/checkout|actions/setup-go|actions/setup-node|actions/setup-python|actions/attest-build-provenance|github/codeql-action/init|github/codeql-action/analyze) ;;
       *)
         printf '%s\n' "$workflow uses an action outside the allowlist: $action" >&2
         return 1
@@ -463,7 +463,9 @@ fi
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
 require_text "$release_workflow" './scripts/tests/go-test-shard.sh "$SHARD" 3 -p="$TEST_PARALLELISM" -vet=off -race -count=1'
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
-require_text "$ci_workflow" './scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1'
+require_text "$ci_workflow" './scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off'
+# shellcheck disable=SC2016 # Match the workflow expression literally.
+require_text "$ci_workflow" "EVERYTHING: \${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}"
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
 require_text "$ci_workflow" '(cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)'
 root_go_version=$(sed -n 's/^go //p' "$root/go.mod")

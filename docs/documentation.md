@@ -7667,7 +7667,14 @@ CI checks:
   tests under a short private temporary directory (`internal/testtemp`), so
   the cached-result lookup, which resolves every recorded path, stays cheap
   without changing the cache key. CI runs `scripts/tests/go-test-all.sh`, the same
-  split as `make test`. The race suites of a release use
+  split as `make test`. A push reuses the builds and test results of the last
+  successful run on `main`, so it runs only the tests that its change can reach.
+  `scripts/tests/ci-test-cache.sh` gives every tracked file a time that its content
+  decides, because `go test` compares the size and the time of what a test read.
+  What `go` does not see runs in any case: the packages whose tests build a program of
+  the repository after a change of any Go source, and every package after a change of
+  any other file except documentation, of a tool, or of the runner image. A tag and a
+  manual run never reuse a result. The race suites of a release use
   `scripts/tests/go-test-shard.sh`, which deals every package to exactly one
   shard, with the slowest packages leading their own shards. Coverage is measured
   locally with `make coverage`
