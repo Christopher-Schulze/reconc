@@ -161,6 +161,18 @@ func List() ([]Metadata, error) {
 	return listed, nil
 }
 
+func knownPresets() []string {
+	listed, err := available()
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(listed))
+	for index, preset := range listed {
+		names[index] = preset.Name
+	}
+	return names
+}
+
 // available names every preset in order without reading its content.
 func available() ([]Metadata, error) {
 	bundled, err := scanBundled()
@@ -453,7 +465,7 @@ func Load(name string) (string, error) {
 		return string(data), nil
 	}
 
-	return "", &rerrors.PresetNotFoundError{Name: cleaned}
+	return "", &rerrors.PresetNotFoundError{Name: cleaned, Known: knownPresets()}
 }
 
 // Path returns the canonical location of the named preset (either an
@@ -484,7 +496,7 @@ func Path(name string) (string, Source, error) {
 		return bundledPath, SourceBundled, nil
 	}
 
-	return "", "", &rerrors.PresetNotFoundError{Name: cleaned}
+	return "", "", &rerrors.PresetNotFoundError{Name: cleaned, Known: knownPresets()}
 }
 
 // scanBundled walks the embedded packs directory.

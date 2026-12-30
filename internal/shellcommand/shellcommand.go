@@ -142,7 +142,11 @@ var parseShellCommand = func(state *parserState, command, name string) (*syntax.
 		// Most analyses find their text in recentParses.
 		state.parser = syntax.NewParser(syntax.Variant(syntax.LangBash))
 	}
-	return state.parser.Parse(strings.NewReader(command), name)
+	file, err := state.parser.Parse(strings.NewReader(command), name)
+	if err == nil {
+		err = hiddenText(file, command)
+	}
+	return file, err
 }
 
 // parse shares one parse of a command across the analyses a hook request runs
@@ -542,12 +546,22 @@ func invocationsWithReason(state *parserState, command string, maxDepth int) ([]
 	return invocationsAt(state, command, maxDepth, 0, pathVariables{})
 }
 
+// trimBlanks drops the blanks at the end of a command. One behind a backslash
+// belongs to the last word.
+func trimBlanks(command string) string {
+	text := strings.TrimRight(command, " \t\r\n")
+	if escapes := len(text) - len(strings.TrimRight(text, `\`)); escapes%2 == 1 {
+		text = command[:min(len(text)+1, len(command))]
+	}
+	return text
+}
+
 // StripTrailingRedirects removes only syntactic redirections that form the
 // final suffix of a valid Bash command. Quoted and escaped redirect-looking
 // arguments are ordinary words in the AST and remain untouched. The boolean
 // is false when parsing or bounded analysis cannot prove the transformation.
 func StripTrailingRedirects(command string) (string, bool) {
-	command = strings.TrimSpace(command)
+	command = trimBlanks(strings.TrimLeft(command, " \t\r\n"))
 	if command == "" || len(command) > maxCommandBytes {
 		return command, false
 	}
@@ -580,11 +594,7 @@ func StripTrailingRedirects(command string) (string, bool) {
 		if candidateStart < 0 {
 			break
 		}
-		text := strings.TrimRight(command[:candidateStart], " \t\r\n")
-		if escapes := len(text) - len(strings.TrimRight(text, `\`)); escapes%2 == 1 {
-			text = command[:min(len(text)+1, candidateStart)] // The blank belongs to the word.
-		}
-		end = len(text)
+		end = len(trimBlanks(command[:candidateStart]))
 		stripped = true
 	}
 	if !stripped {
@@ -781,6 +791,9 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int, oute
 		if !ok || nestingDepth > maxDepth || len(call.Args) == 0 {
 			return true
 		}
+		if startsSyntax(call.Args[0]) {
+			note(IncompleteDynamicCommand)
+		}
 		for _, scope := range known.at(call, call.Args, &state.turns) {
 			inspect(commandWords(call.Args, scope), nestingDepth, environmentChanged || len(call.Assigns) > 0, bodies[call])
 		}
@@ -837,6 +850,17 @@ func commandWords(words []*syntax.Word, scope wordScope) []commandWord {
 	return result
 }
 
+// startsSyntax reports a first word that is no command in some shells: `!` behind a
+// redirect, and `repeat 3 rm` and `{rm x}` in zsh. Quotes make it a command.
+func startsSyntax(word *syntax.Word) bool {
+	expanded, _ := braceWords(word)
+	if len(expanded) == 0 || len(expanded[0].Parts) == 0 {
+		return false
+	}
+	literal, isLiteral := expanded[0].Parts[0].(*syntax.Lit)
+	return isLiteral && (len(expanded[0].Parts) == 1 && (literal.Value == "!" || literal.Value == "repeat") || strings.HasPrefix(literal.Value, "{"))
+}
+
 // braceWords performs brace expansion, which happens before every other one:
 // `{rm,-rf,x}` is the command rm. An expansion that could become large is left
 // alone and reported as unbounded.
@@ -858,7 +882,20 @@ func braceWords(word *syntax.Word) ([]*syntax.Word, bool) {
 	if strings.Count(text, "{") > 3 || strings.Count(text, ",") > 32 || strings.Contains(text, "..") {
 		return []*syntax.Word{word}, false
 	}
-	return expand.Braces(split), true
+	var words []*syntax.Word
+	for expanded, err := range expand.BracesSeq(nil, split) {
+		if err != nil {
+			return []*syntax.Word{word}, false
+		}
+		// `{,rm}` is rm, because an empty word without quotes vanishes.
+		if slices.ContainsFunc(expanded.Parts, func(part syntax.WordPart) bool {
+			literal, isLiteral := part.(*syntax.Lit)
+			return !isLiteral || literal.Value != ""
+		}) {
+			words = append(words, expanded)
+		}
+	}
+	return words, true
 }
 
 // hasPattern reports unquoted `*`, `?`, or a complete `[...]`.
@@ -1036,6 +1073,9 @@ func nestedCommandString(words []commandWord) (string, bool) {
 // quote or backslash bytes that survive in commandWord.value remain available
 // to the nested parse. Any expansion we cannot resolve stays fail-closed.
 func evalCommandArgument(words []commandWord) (string, bool) {
+	if len(words) > 0 && !words[0].dynamic && words[0].value == "--" {
+		words = words[1:]
+	}
 	texts := make([]string, len(words))
 	for index, word := range words {
 		text, known := word.shellText()
@@ -1173,6 +1213,11 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 		if words[index].dynamic || words[index].glob {
 			return nil, wrapped, false
 		}
+		if program, expanded := strings.CutPrefix(words[index].value, "="); expanded && program != "" {
+			// zsh puts the path of the program in place of =program.
+			words = slices.Clone(words)
+			words[index].value = program
+		}
 		last = index
 		name := baseName(words[index].value)
 		skip, isDispatcher := dispatchers[name]
@@ -1233,8 +1278,12 @@ type wrapperOptions struct {
 
 var wrappers = func() map[string]wrapperOptions {
 	options := map[string]wrapperOptions{
-		"builtin":    {},
-		"nohup":      {},
+		"builtin": {},
+		"nohup":   {},
+		// zsh has these three.
+		"noglob":     {},
+		"nocorrect":  {},
+		"-":          {},
 		"exec":       {flags: "cl", values: "a", longValues: "argv0"},
 		"env":        {flags: "i0v", values: "uC", longFlags: "ignore-environment null debug", longValues: "unset chdir", assignments: true},
 		"doas":       {flags: "nsL", values: "uCa"},

@@ -195,14 +195,16 @@ func pythonTypeImports(name string, body []byte, mark func(from, to int)) {
 }
 
 var (
-	scriptType      = lazyregexp.New(`^(?:export\s+)?(?:default\s+)?(?:declare\s+(?:global|module|namespace|const|let|var|function|class|abstract|enum|type|interface)\b|type\s+[\w$]+\s*[<=]|interface\s+[\w$]+)|^(?:import|export)\s+type\b\s*(?:[{*]|[\w$]+\s+from\b)`)
+	scriptType      = lazyregexp.New(`^(?:export\s+)?(?:default\s+)?(?:declare\s+(?:global|module|namespace|const|let|var|function|class|abstract|enum|type|interface)\b|type\s+[\w$[:^ascii:]]+\s*[<=]|interface\s+[\w$[:^ascii:]]+)|^(?:import|export)\s+type\b\s*(?:[{*]|[\w$[:^ascii:]]+\s+from\b)`)
 	scriptInterface = lazyregexp.New(`^(?:export\s+)?(?:default\s+)?(?:declare\s+)?interface\s`)
-	// Between these a type goes on in the next line.
-	typeGoesOn   = lazyregexp.New(`(?:[=|&,?:<(\[{.]|=>|(?:^|[^.\w$])(?:extends|keyof|typeof|infer|readonly|is|from|asserts))$`)
+	// Behind these a type goes on in the next line. Words such as is and readonly can
+	// also be names, so they end a type.
+	typeGoesOn   = lazyregexp.New(`(?:[=|&,?:<(\[{.]|=>|(?:^|[^.\w$[:^ascii:]])(?:extends|keyof|typeof))$`)
+	importGoesOn = lazyregexp.New(`^(?:(?:import|export)\b[^=:]*\s|[^=]*\}\s*)from$`)
 	typeContinue = lazyregexp.New(`^(?:[=|&,?:.)\]}>]|extends\b|from\s*["'])`)
 	// The names in the braces of an import or export, one behind the other.
 	scriptList  = lazyregexp.New(`^(?:import|export)\s*\{`)
-	inlineTypes = lazyregexp.New(`^\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?\s*(?:,|$)`)
+	inlineTypes = lazyregexp.New(`^\s*type\s+[\w$[:^ascii:]]+(?:\s+as\s+[\w$[:^ascii:]]+)?\s*(?:,|$)`)
 )
 
 // scriptTypes finds the outermost declarations of TypeScript that leave nothing in
@@ -253,7 +255,7 @@ func listTypes(lines [][]byte, first int, mark func(from, to int)) int {
 		if last > first && onlyTypes(text) {
 			mark(last, last)
 		}
-		if last++; last == len(lines) {
+		if last++; last == len(lines) || scriptList.MatchString(string(lines[last])) {
 			return first
 		}
 		list += text
@@ -294,10 +296,17 @@ func withoutListTypes(name string, lines [][]byte) [][]byte {
 // no clear end. braced is true if it ends with its closing bracket.
 func typeEnd(lines [][]byte, first int, braced bool) int {
 	// complete is the last line if the next code does not go on with the type.
-	depth, complete := 0, -1
-	comment, quote := false, byte(0)
+	complete := -1
+	// Inside of brackets < can compare or shift, so angles counts outside of them.
+	brackets, angles := 0, 0
+	// templates holds for every ${ how many brackets are open around it.
+	var templates []int
+	// note is true in a comment that starts behind code.
+	comment, note, quote := false, false, byte(0)
 	for index := first; index < len(lines); index++ {
+		note = note && comment
 		line, kept := strings.TrimRight(string(lines[index]), "\r\n"), strings.Builder{}
+		joined := false
 		for at := 0; at < len(line); at++ {
 			rest := line[at:]
 			switch letter := line[at]; {
@@ -309,13 +318,21 @@ func typeEnd(lines [][]byte, first int, braced bool) int {
 			case quote != 0:
 				if letter == '\\' {
 					at++
+					joined = at == len(line)
 				} else if letter == quote {
+					// Its last line holds code, even if it started in another one.
 					quote = 0
+					kept.WriteString("''")
+				} else if quote == '`' && strings.HasPrefix(rest, "${") {
+					templates = append(templates, brackets)
+					brackets++
+					quote = 0
+					at++
 				}
 			case strings.HasPrefix(rest, "//"):
 				at = len(line)
 			case strings.HasPrefix(rest, "/*"):
-				comment = true
+				comment, note = true, note || strings.TrimSpace(kept.String()) != ""
 				at++
 			case complete >= 0 && letter != ' ' && letter != '\t':
 				if !typeContinue.MatchString(rest) {
@@ -332,15 +349,28 @@ func typeEnd(lines [][]byte, first int, braced bool) int {
 			default:
 				kept.WriteByte(letter)
 				switch letter {
-				case '(', '[', '{', '<':
-					depth++
-				case ')', ']', '}', '>':
-					depth--
+				case '(', '[', '{':
+					brackets++
+				case ')', ']', '}':
+					brackets--
+				case '<':
+					if brackets == 0 {
+						angles++
+					}
+				case '>':
+					if brackets == 0 {
+						angles--
+					}
 				}
-				if depth < 0 {
+				if brackets < 0 || angles < 0 {
 					return -1
 				}
-				if depth == 0 && (letter == ';' || braced && letter == '}') {
+				if last := len(templates) - 1; last >= 0 && letter == '}' && templates[last] == brackets {
+					templates = templates[:last]
+					quote = '`'
+					continue
+				}
+				if brackets == 0 && angles == 0 && (letter == ';' || braced && letter == '}') {
 					if tail := strings.TrimSpace(strings.TrimLeft(line[at+1:], "; \t")); tail != "" && !strings.HasPrefix(tail, "//") {
 						return -1
 					}
@@ -348,11 +378,13 @@ func typeEnd(lines [][]byte, first int, braced bool) int {
 				}
 			}
 		}
-		if quote != '`' {
+		if quote != '`' && !joined {
 			quote = 0
 		}
 		code := strings.TrimSpace(kept.String())
-		if !comment && quote == 0 && depth == 0 && !braced && code != "" && !typeGoesOn.MatchString(code) {
+		if quote == 0 && brackets == 0 && angles == 0 && !braced && code != "" && !typeGoesOn.MatchString(code) && !importGoesOn.MatchString(code) {
+			complete = index
+		} else if note && complete >= 0 {
 			complete = index
 		}
 	}

@@ -118,8 +118,9 @@ func TestFailuresOfTheWholeRun(t *testing.T) {
 		clear              bool
 		want               wantRow
 	}{
-		{"another value", red, value("2"), false, wantRow{others, "not_seen", testresult.CannotTell}},
-		{"passed before", chained, value("2"), false, wantRow{"passed before when all tests ran together", "not_seen", testresult.CannotTell}},
+		// The test before it leaves a value of the changed function behind.
+		{"another value", red, value("2"), false, wantRow{others, "unknown Value", testresult.CannotTell}},
+		{"passed before", chained, value("2"), false, wantRow{"passed before when all tests ran together", "unknown Value", testresult.CannotTell}},
 		{"the same value", red, "package v\n\nfunc Value() int { return 1 }\n\nfunc Other() int { return 2 }\n", true, wantRow{"fails with another message when it runs alone", "not_seen", testresult.Same}},
 	} {
 		t.Run("go "+tc.name, func(t *testing.T) {
@@ -134,7 +135,7 @@ func TestFailuresOfTheWholeRun(t *testing.T) {
 		command := pytestCommand(t)
 		p := newProject(t, command, files{"v.py": "def value():\n    return 1\n", "test_v.py": "import v\n\nprice = 5\n\ndef test_setup():\n    global price\n    price = v.value()\n\ndef test_price():\n    assert price == 1\n"})
 		p.write(files{"v.py": "def value():\n    return 2\n"})
-		expectRows(t, p.compare(t, command), false, "", map[string]wantRow{"test_price": {"passed before when all tests ran together", "not_seen", testresult.CannotTell}})
+		expectRows(t, p.compare(t, command), false, "", map[string]wantRow{"test_price": {"passed before when all tests ran together", "unknown value", testresult.CannotTell}})
 	})
 	t.Run("behind a crash", func(t *testing.T) {
 		t.Parallel()

@@ -829,12 +829,13 @@ func RenderMarkdown(writer io.Writer, bundle *Bundle) error {
 		fmt.Fprintf(&output, "| `%s` | %s | %s |\n", markdown(check.ID), check.Status, markdown(check.Detail))
 	}
 	fmt.Fprintln(&output, "\n## Evidence")
-	renderValues(&output, "Required commands", bundle.Evidence.RequiredCommands)
-	renderValues(&output, "Required paths", bundle.Evidence.RequiredPaths)
-	renderValues(&output, "Required claims", bundle.Evidence.RequiredClaims)
+	// The bundle lists what open violations still ask for.
+	renderValues(&output, "Commands still missing", bundle.Evidence.RequiredCommands)
+	renderValues(&output, "Paths still missing", bundle.Evidence.RequiredPaths)
+	renderValues(&output, "Claims still missing", bundle.Evidence.RequiredClaims)
 	renderValues(&output, "Satisfied checks", bundle.Evidence.SatisfiedChecks)
 	if len(bundle.Evidence.CommandProofs) == 0 {
-		fmt.Fprintln(&output, "\nNo current command proof receipts.")
+		fmt.Fprintln(&output, "\nNo command proof receipts for the staged content; `reconc exec --staged` writes them.")
 	} else {
 		fmt.Fprintln(&output, "\n| Command | Outcome | Candidate bound | Fresh | HEAD | Index tree | Receipt |\n|---|---|---:|---:|---|---|---|")
 		for _, proof := range bundle.Evidence.CommandProofs {

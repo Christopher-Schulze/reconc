@@ -56,7 +56,7 @@ func TestPassBundleIsDeterministicPortableAndVerifiable(t *testing.T) {
 	if err := proofbundle.RenderMarkdown(&markdown, first); err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"# Reconc Proof Bundle", "Decision: **PASS**", first.Digest, first.Candidate.Fingerprint, "No current command proof receipts"} {
+	for _, expected := range []string{"# Reconc Proof Bundle", "Decision: **PASS**", first.Digest, first.Candidate.Fingerprint, "No command proof receipts for the staged content", "Commands still missing: none."} {
 		if !strings.Contains(markdown.String(), expected) {
 			t.Errorf("Markdown omitted %q", expected)
 		}

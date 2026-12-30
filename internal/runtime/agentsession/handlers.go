@@ -1164,7 +1164,7 @@ func firstLinesForViolations(violations []runtime.Violation, title string) strin
 		b.WriteString("\n- [")
 		b.WriteString(v.RuleID)
 		b.WriteString("] ")
-		b.WriteString(v.RecommendedAction)
+		b.WriteString(v.Advice())
 	}
 	if n > 3 {
 		b.WriteString(fmt.Sprintf("\n- %d more violation(s) remain.", n-3))

@@ -2,6 +2,8 @@ package action
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,19 +49,42 @@ type globToken struct {
 	rawStart int
 	literal  rune
 	class    globClass
+	joined   globJoined
 }
 
+// globJoined is what a star becomes together with the alternative behind it, such as
+// a globstar in **{/,a}. That counts only when a match comes back to the star after
+// it reached the group. next is the token behind the globstar.
+type globJoined struct {
+	kind  globTokenKind
+	group int
+	next  int
+}
+
+// globProgram is one choice of alternatives. zero tells for every token whether the
+// pattern from there on matches nothing at all.
 type globProgram struct {
 	pattern string
 	tokens  []globToken
 	zero    []bool
+	groups  []globGroup
 }
 
+// globGroup is the token where a brace group began. Until a match has come that
+// far, doublestar has not chosen an alternative: the rest of a name that ends there
+// is compared with the whole group, and before it nothing but the name counts.
+type globGroup struct {
+	token int
+	zero  bool
+}
+
+// globExpansion is a pattern whose first groups are replaced by alternatives.
+// groups holds for the start of each whether the pattern from there on matched
+// nothing before.
 type globExpansion struct {
 	pattern       string
-	zeroOverrides map[int]bool
+	groups        map[int]bool
 	starOverrides map[int]globStarShape
-	segmentResets map[int]bool
 	key           string
 }
 
@@ -69,7 +94,7 @@ type globStarShape struct {
 }
 
 func compileGlob(pattern string) (*CompiledGlob, error) {
-	if !utf8.ValidString(pattern) || len(pattern) > MaxPatternBytes || !doublestar.ValidatePattern(pattern) {
+	if !utf8.ValidString(pattern) || len(pattern) > MaxPatternBytes || !ValidGlob(pattern) {
 		return nil, fmt.Errorf("glob requires a valid pattern of at most %d UTF-8 bytes", MaxPatternBytes)
 	}
 	expanded, err := expandGlobAlternatives(pattern)
@@ -98,6 +123,50 @@ func compileGlob(pattern string) (*CompiledGlob, error) {
 	}, nil
 }
 
+// ValidGlob reports whether a pattern has doublestar syntax and closes no brace
+// that it did not open. doublestar reads such a brace as a letter. In a policy it
+// is a slip that would leave a rule without effect, so it has to be escaped.
+func ValidGlob(pattern string) bool {
+	if !doublestar.ValidatePattern(pattern) {
+		return false
+	}
+	depth := 0
+	for index := 0; index < len(pattern); index++ {
+		switch pattern[index] {
+		case '\\':
+			index++
+		case '[':
+			index = GlobClassEnd(pattern, index)
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth < 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// GlobClassEnd returns the bracket that closes the character class at start. A
+// bracket right at the beginning of a class belongs to it. A class without an end
+// reaches to the end of the pattern.
+func GlobClassEnd(pattern string, start int) int {
+	index := start + 1
+	if index < len(pattern) && (pattern[index] == '!' || pattern[index] == '^') {
+		index++
+	}
+	if index < len(pattern) && pattern[index] == ']' {
+		index++
+	}
+	for ; index < len(pattern) && pattern[index] != ']'; index++ {
+		if pattern[index] == '\\' {
+			index++
+		}
+	}
+	return min(index, len(pattern))
+}
+
 // CompileGlob builds an immutable glob program from validated doublestar
 // syntax. The returned matcher is safe for concurrent read-only Match calls.
 // Callers should compile policy-owned patterns once and retain the program
@@ -122,7 +191,7 @@ func expandGlobAlternatives(pattern string) ([]globExpansion, error) {
 		return nil, fmt.Errorf("compiled glob exceeds the %d-program brace-expansion limit", maxGlobPrograms)
 	}
 	initial := globExpansion{
-		pattern: pattern, zeroOverrides: map[int]bool{}, starOverrides: map[int]globStarShape{}, segmentResets: map[int]bool{},
+		pattern: pattern, groups: map[int]bool{}, starOverrides: map[int]globStarShape{},
 	}
 	refreshGlobExpansionKey(&initial)
 	queue := make([]globExpansion, 1, min(maxGlobExpansionStates, programs*2))
@@ -199,62 +268,30 @@ func countGlobExpansionPrograms(pattern string, limit int) (int, bool) {
 	}
 }
 
-func captureGlobPrefixState(candidate *globExpansion, through int) {
-	for _, position := range globTokenBoundaries(candidate, through) {
-		if _, present := candidate.zeroOverrides[position]; present {
-			continue
-		}
-		candidate.zeroOverrides[position] = doublestar.MatchUnvalidated(candidate.pattern[position:], "")
+func captureGlobPrefixState(candidate *globExpansion, open int) {
+	fixGlobStars(candidate, open)
+	if _, present := candidate.groups[open]; !present {
+		candidate.groups[open] = doublestar.MatchUnvalidated(candidate.pattern[open:], "")
 	}
 	refreshGlobExpansionKey(candidate)
 }
 
 func replaceGlobAlternative(candidate globExpansion, open int, close int, alternative string) globExpansion {
-	delta := len(alternative) - (close - open + 1)
 	out := globExpansion{
 		pattern:       candidate.pattern[:open] + alternative + candidate.pattern[close+1:],
-		zeroOverrides: make(map[int]bool, len(candidate.zeroOverrides)),
-		starOverrides: make(map[int]globStarShape, len(candidate.starOverrides)),
-		segmentResets: make(map[int]bool, len(candidate.segmentResets)+1),
+		groups:        maps.Clone(candidate.groups),
+		starOverrides: maps.Clone(candidate.starOverrides),
 	}
-	for position, zero := range candidate.zeroOverrides {
-		switch {
-		case position <= open:
-			out.zeroOverrides[position] = zero
-		case position > close:
-			out.zeroOverrides[position+delta] = zero
-		}
-	}
-	for position, shape := range candidate.starOverrides {
-		switch {
-		case position < open:
-			out.starOverrides[position] = shape
-		case position > close:
-			out.starOverrides[position+delta] = shape
-		}
-	}
-	for position := range candidate.segmentResets {
-		switch {
-		case position <= open:
-			out.segmentResets[position] = true
-		case position > close:
-			out.segmentResets[position+delta] = true
-		}
-	}
-	out.segmentResets[open] = true
 	refreshGlobExpansionKey(&out)
 	return out
 }
 
-func globTokenBoundaries(candidate *globExpansion, through int) []int {
+// fixGlobStars keeps what the stars before a group mean. An alternative that
+// follows them cannot turn them into a globstar.
+func fixGlobStars(candidate *globExpansion, through int) {
 	pattern := candidate.pattern
-	boundaries := make([]int, 0, through+1)
 	startOfSegment := true
 	for index := 0; index < through; {
-		if candidate.segmentResets[index] {
-			startOfSegment = true
-		}
-		boundaries = append(boundaries, index)
 		switch pattern[index] {
 		case '*':
 			if shape, present := candidate.starOverrides[index]; present {
@@ -262,16 +299,7 @@ func globTokenBoundaries(candidate *globExpansion, through int) []int {
 				startOfSegment = shape.kind == globDirectories
 				continue
 			}
-			shape := globStarShape{kind: globStar, width: 1}
-			if index+1 < len(pattern) && pattern[index+1] == '*' {
-				shape.width = 2
-				if startOfSegment && index+2 == len(pattern) {
-					shape.kind = globRemainder
-				} else if startOfSegment && index+2 < len(pattern) && pattern[index+2] == '/' {
-					shape.kind = globDirectories
-					shape.width = 3
-				}
-			}
+			shape := globStarAt(pattern, index, startOfSegment)
 			candidate.starOverrides[index] = shape
 			index += shape.width
 			startOfSegment = shape.kind == globDirectories
@@ -289,7 +317,19 @@ func globTokenBoundaries(candidate *globExpansion, through int) []int {
 			startOfSegment = character == '/'
 		}
 	}
-	return append(boundaries, through)
+}
+
+func globStarAt(pattern string, index int, startOfSegment bool) globStarShape {
+	rest := pattern[index:]
+	switch {
+	case !strings.HasPrefix(rest, "**"):
+		return globStarShape{kind: globStar, width: 1}
+	case startOfSegment && len(rest) == 2:
+		return globStarShape{kind: globRemainder, width: 2}
+	case startOfSegment && rest[2] == '/':
+		return globStarShape{kind: globDirectories, width: 3}
+	}
+	return globStarShape{kind: globStar, width: 2}
 }
 
 func refreshGlobExpansionKey(candidate *globExpansion) {
@@ -297,29 +337,19 @@ func refreshGlobExpansionKey(candidate *globExpansion) {
 }
 
 func buildGlobExpansionKey(candidate globExpansion) string {
-	positions := make([]int, 0, len(candidate.zeroOverrides))
-	for position := range candidate.zeroOverrides {
-		positions = append(positions, position)
-	}
-	sort.Ints(positions)
 	var key strings.Builder
 	key.WriteString(candidate.pattern)
 	key.WriteByte(0)
-	for _, position := range positions {
+	for _, position := range slices.Sorted(maps.Keys(candidate.groups)) {
 		key.WriteString(strconv.Itoa(position))
-		if candidate.zeroOverrides[position] {
+		if candidate.groups[position] {
 			key.WriteString(":1;")
 		} else {
 			key.WriteString(":0;")
 		}
 	}
-	starPositions := make([]int, 0, len(candidate.starOverrides))
-	for position := range candidate.starOverrides {
-		starPositions = append(starPositions, position)
-	}
-	sort.Ints(starPositions)
 	key.WriteByte(0)
-	for _, position := range starPositions {
+	for _, position := range slices.Sorted(maps.Keys(candidate.starOverrides)) {
 		shape := candidate.starOverrides[position]
 		key.WriteString(strconv.Itoa(position))
 		key.WriteByte(':')
@@ -328,79 +358,27 @@ func buildGlobExpansionKey(candidate globExpansion) string {
 		key.WriteString(strconv.Itoa(shape.width))
 		key.WriteByte(';')
 	}
-	resetPositions := make([]int, 0, len(candidate.segmentResets))
-	for position := range candidate.segmentResets {
-		resetPositions = append(resetPositions, position)
-	}
-	sort.Ints(resetPositions)
-	key.WriteByte(0)
-	for _, position := range resetPositions {
-		key.WriteString(strconv.Itoa(position))
-		key.WriteByte(';')
-	}
 	return key.String()
 }
 
 func firstGlobAlternative(pattern string) (int, int, bool) {
-	inClass := false
-	escaped := false
+	open, depth := 0, 0
 	for index := 0; index < len(pattern); index++ {
-		character := pattern[index]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if character == '\\' {
-			escaped = true
-			continue
-		}
-		if inClass {
-			if character == ']' {
-				inClass = false
+		switch pattern[index] {
+		case '\\':
+			index++
+		case '[':
+			index = GlobClassEnd(pattern, index)
+		case '{':
+			if depth == 0 {
+				open = index
 			}
-			continue
-		}
-		if character == '[' {
-			inClass = true
-			continue
-		}
-		if character != '{' {
-			continue
-		}
-		depth := 1
-		innerClass := false
-		innerEscaped := false
-		for close := index + 1; close < len(pattern); close++ {
-			next := pattern[close]
-			if innerEscaped {
-				innerEscaped = false
-				continue
-			}
-			if next == '\\' {
-				innerEscaped = true
-				continue
-			}
-			if innerClass {
-				if next == ']' {
-					innerClass = false
-				}
-				continue
-			}
-			if next == '[' {
-				innerClass = true
-				continue
-			}
-			switch next {
-			case '{':
-				depth++
-			case '}':
-				depth--
-				if depth == 0 {
-					return index, close, true
-				}
+			depth++
+		case '}':
+			if depth--; depth == 0 {
+				return open, index, true
 			}
 		}
-		return 0, 0, false
 	}
 	return 0, 0, false
 }
@@ -409,29 +387,12 @@ func splitGlobAlternatives(body string) []string {
 	parts := make([]string, 0, 2)
 	start := 0
 	depth := 0
-	inClass := false
-	escaped := false
 	for index := 0; index < len(body); index++ {
-		character := body[index]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if character == '\\' {
-			escaped = true
-			continue
-		}
-		if inClass {
-			if character == ']' {
-				inClass = false
-			}
-			continue
-		}
-		if character == '[' {
-			inClass = true
-			continue
-		}
-		switch character {
+		switch body[index] {
+		case '\\':
+			index++
+		case '[':
+			index = GlobClassEnd(body, index)
 		case '{':
 			depth++
 		case '}':
@@ -449,40 +410,19 @@ func splitGlobAlternatives(body string) []string {
 func compileGlobProgram(expansion globExpansion) (globProgram, int, error) {
 	pattern := expansion.pattern
 	tokens := make([]globToken, 0, len(pattern))
-	logicalBytes := len(pattern) + len(expansion.zeroOverrides)*2
+	logicalBytes := len(pattern) + len(expansion.groups)*16
 	startOfSegment := true
 	for index := 0; index < len(pattern); {
-		if expansion.segmentResets[index] {
-			startOfSegment = true
-		}
 		rawStart := index
 		switch pattern[index] {
 		case '*':
-			if shape, present := expansion.starOverrides[index]; present {
-				tokens = append(tokens, globToken{kind: shape.kind, rawStart: rawStart})
-				index += shape.width
-				startOfSegment = shape.kind == globDirectories
-				continue
+			shape, present := expansion.starOverrides[index]
+			if !present {
+				shape = globStarAt(pattern, index, startOfSegment)
 			}
-			if index+1 < len(pattern) && pattern[index+1] == '*' {
-				if startOfSegment && index+2 == len(pattern) {
-					tokens = append(tokens, globToken{kind: globRemainder, rawStart: rawStart})
-					index += 2
-					startOfSegment = false
-					continue
-				}
-				if startOfSegment && index+2 < len(pattern) && pattern[index+2] == '/' {
-					tokens = append(tokens, globToken{kind: globDirectories, rawStart: rawStart})
-					index += 3
-					startOfSegment = true
-					continue
-				}
-				index += 2
-			} else {
-				index++
-			}
-			tokens = append(tokens, globToken{kind: globStar, rawStart: rawStart})
-			startOfSegment = false
+			tokens = append(tokens, globToken{kind: shape.kind, rawStart: rawStart})
+			index += shape.width
+			startOfSegment = shape.kind == globDirectories
 		case '?':
 			tokens = append(tokens, globToken{kind: globQuestion, rawStart: rawStart})
 			index++
@@ -509,21 +449,45 @@ func compileGlobProgram(expansion globExpansion) (globProgram, int, error) {
 		}
 	}
 	logicalBytes += len(tokens) * 32
+	starts := make([]int, 0, len(tokens)+1)
 	zero := make([]bool, len(tokens)+1)
-	for index := range tokens {
-		if override, present := expansion.zeroOverrides[tokens[index].rawStart]; present {
-			zero[index] = override
-		} else {
-			zero[index] = doublestar.MatchUnvalidated(pattern[tokens[index].rawStart:], "")
-		}
+	for index, token := range tokens {
+		starts = append(starts, token.rawStart)
+		zero[index] = doublestar.MatchUnvalidated(pattern[token.rawStart:], "")
 	}
-	if override, present := expansion.zeroOverrides[len(pattern)]; present {
-		zero[len(tokens)] = override
-	} else {
-		zero[len(tokens)] = true
-	}
+	starts = append(starts, len(pattern))
+	zero[len(tokens)] = true
 	logicalBytes += len(zero)
-	return globProgram{pattern: pattern, tokens: tokens, zero: zero}, logicalBytes, nil
+	groups := make([]globGroup, 0, len(expansion.groups))
+	for _, position := range slices.Sorted(maps.Keys(expansion.groups)) {
+		token, found := slices.BinarySearch(starts, position)
+		if !found {
+			return globProgram{}, 0, fmt.Errorf("glob brace group starts inside of a token")
+		}
+		groups = append(groups, globGroup{token: token, zero: expansion.groups[position]})
+	}
+	for position := range expansion.starOverrides {
+		shape := globStarAt(pattern, position, position == 0 || pattern[position-1] == '/')
+		if shape.kind == globStar {
+			continue
+		}
+		token, _ := slices.BinarySearch(starts, position)
+		next, found := slices.BinarySearch(starts, position+shape.width)
+		if !found {
+			return globProgram{}, 0, fmt.Errorf("globstar ends inside of a token")
+		}
+		if tokens[token].kind == shape.kind {
+			continue
+		}
+		joined := globJoined{kind: shape.kind, next: next}
+		for _, group := range groups {
+			if starts[group.token] <= position+2 {
+				joined.group = group.token
+			}
+		}
+		tokens[token].joined = joined
+	}
+	return globProgram{pattern: pattern, tokens: tokens, zero: zero, groups: groups}, logicalBytes, nil
 }
 
 func compileGlobClass(pattern string, start int) (globClass, int, error) {
@@ -535,6 +499,10 @@ func compileGlobClass(pattern string, start int) (globClass, int, error) {
 	}
 	ranges := make([]globRange, 0, 4)
 	literals := make([]rune, 0, 4)
+	if index < len(pattern) && pattern[index] == ']' {
+		literals = append(literals, ']')
+		index++
+	}
 	last := utf8.MaxRune
 	for index < len(pattern) && pattern[index] != ']' {
 		character, width := utf8.DecodeRuneInString(pattern[index:])
@@ -667,19 +635,26 @@ func (p globProgram) match(value string, work *globMatchWork) (bool, bool) {
 	directoryNameBacktrack := -1
 	starPatternBacktrack := -1
 	starNameBacktrack := -1
+	// reached is the last token that was compared with a part of the name.
+	reached := -1
 
 match:
 	for nameIndex < len(value) {
 		if !work.take() {
 			return false, false
 		}
+		reached = max(reached, patternIndex)
 		if patternIndex < len(p.tokens) {
-			token := p.tokens[patternIndex]
-			switch token.kind {
+			token := &p.tokens[patternIndex]
+			kind, next := token.kind, patternIndex+1
+			if token.joined.next > 0 && reached >= token.joined.group {
+				kind, next = token.joined.kind, token.joined.next
+			}
+			switch kind {
 			case globRemainder:
 				return true, true
 			case globDirectories:
-				patternIndex++
+				patternIndex = next
 				directoryPatternBacktrack = patternIndex
 				directoryNameBacktrack = nameIndex
 				starPatternBacktrack = -1
@@ -744,11 +719,18 @@ match:
 	if !work.take() {
 		return false, false
 	}
-	return p.zeroLength(patternIndex), true
+	return p.zeroLength(patternIndex, reached), true
 }
 
-func (p globProgram) zeroLength(tokenIndex int) bool {
-	return tokenIndex >= 0 && tokenIndex < len(p.zero) && p.zero[tokenIndex]
+// zeroLength reports whether the pattern from a token on matches nothing, for a
+// match that came as far as reached.
+func (p globProgram) zeroLength(tokenIndex, reached int) bool {
+	for _, group := range p.groups {
+		if group.token > reached {
+			return tokenIndex == group.token && group.zero
+		}
+	}
+	return p.zero[tokenIndex]
 }
 
 func (c globClass) match(character rune) bool {
@@ -782,7 +764,8 @@ func (g *CompiledGlob) clone() *CompiledGlob {
 		out.programs[index] = globProgram{
 			pattern: g.programs[index].pattern,
 			tokens:  make([]globToken, len(g.programs[index].tokens)),
-			zero:    append([]bool(nil), g.programs[index].zero...),
+			zero:    slices.Clone(g.programs[index].zero),
+			groups:  slices.Clone(g.programs[index].groups),
 		}
 		copy(out.programs[index].tokens, g.programs[index].tokens)
 		for tokenIndex := range out.programs[index].tokens {
@@ -795,5 +778,5 @@ func (g *CompiledGlob) clone() *CompiledGlob {
 }
 
 func globBranchCost(candidate globExpansion) int {
-	return len(candidate.pattern) + compiledGlobBranchOverhead + len(candidate.zeroOverrides)*16 + len(candidate.starOverrides)*16 + len(candidate.segmentResets)*8
+	return len(candidate.pattern) + compiledGlobBranchOverhead + len(candidate.groups)*16 + len(candidate.starOverrides)*16
 }

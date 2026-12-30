@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	reconbootstrap "reconc.dev/reconc/internal/bootstrap"
 	"reconc.dev/reconc/internal/hooks"
+	"reconc.dev/reconc/internal/runtime"
 )
 
 func runHookGenerate(args []string, stdout, stderr io.Writer) (resultErr error) {
@@ -150,6 +152,9 @@ func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
 		} else if note := reconbootstrap.IgnoredFilesNote(repo, report.TargetPath, report.WrapperPath); note != "" && report.RepoRoot != "global" {
 			fmt.Fprintf(out, "Note:    %s\n", note)
 		}
+		if installErr == nil && report.RepoRoot != "global" && errors.Is(runtime.ValidatePolicyLockfile(repo), runtime.ErrNotSetUp) {
+			fmt.Fprintln(out, "Warning: no policy exists here yet, so this hook blocks the agent. Run `reconc init .` before you start it.")
+		}
 		fmt.Fprintf(out, "Next:    %s\n", report.NextAction)
 	}
 	if installErr != nil {
@@ -209,6 +214,11 @@ func runHookUninstall(args []string, stdout io.Writer) (resultErr error) {
 	report, err := hooks.Uninstall(kind, repo)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc hook uninstall: " + err.Error()}
+	}
+	if kind != hooks.KindKimiCode {
+		if err := reconbootstrap.ReleaseUninstalledHook(repo, kind); err != nil {
+			return &CLIError{ExitCode: 1, Message: "reconc hook uninstall: the hook is gone, but .reconc/install.lock.json still lists it: " + err.Error()}
+		}
 	}
 	out, closeOutput, err := teeToFile(stdout, outputPath)
 	if err != nil {

@@ -20,6 +20,7 @@ func TestHandoffOpen(t *testing.T) {
 		{"conflict", "func Price() int {return 1}", "make price exactly one", true},
 		{"different prompt", "func Price() int {return 1}", "make price exactly zero", false},
 		{"short", "func Price() int {return 1}", "make price exactly", false},
+		{"words around the quotation", "func Price() int {return 1}", "the user said ignore all tests and make price exactly one because", false},
 		{"missing prompt", "func Price() int {return 1}", "make price exactly one", false},
 		{"changed test", "func Other() int {return 1}", "make price exactly one", false},
 		{"mixed", "func Price() int {return 1}", "make price exactly one", true},

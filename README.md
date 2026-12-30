@@ -267,7 +267,7 @@ repository. `reconc repo sync` updates its other files after your review.
 
 **How do I remove it?** `reconc hook uninstall claude-code .` removes one hook,
 `reconc hook uninstall git-pre-commit .` the commit check, and `reconc uninstall`
-the program. See [Uninstall](docs/documentation.md#uninstall-and-remove).
+the program. Remove the hooks first: without the program they block. See [Uninstall](docs/documentation.md#uninstall-and-remove).
 
 More answers are in the [documentation](docs/documentation.md#faq).
 

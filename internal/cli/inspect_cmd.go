@@ -249,6 +249,11 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		issues = append(issues, agents.broken...)
 	}
 
+	pausedUntil := ""
+	if pause, err := agentsession.ReadHookPauseStatus(discovery.RepoRoot, time.Now()); discovery.Discovered && err == nil && pause.Active {
+		pausedUntil = pause.ExpiresAt
+	}
+
 	out, closeOutput, err := teeToFile(stdout, outputPath)
 	if err != nil {
 		return &CLIError{ExitCode: 1, Message: "reconc status: open output file: " + err.Error()}
@@ -271,6 +276,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		}
 		if len(openPoints) > 0 {
 			payload["open"] = openPoints
+		}
+		if pausedUntil != "" {
+			payload["hooks_paused_until"] = pausedUntil
 		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
@@ -302,6 +310,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		parts = append(parts, agents.parts()...)
 	}
 	fmt.Fprintf(out, "[%s] %s\n", icon, strings.Join(parts, ", "))
+	if pausedUntil != "" {
+		fmt.Fprintf(out, "paused: the hooks block nothing until %s; `reconc hook resume` ends it\n", pausedUntil)
+	}
 	for _, point := range openPoints {
 		fmt.Fprintln(out, "open:", point)
 	}

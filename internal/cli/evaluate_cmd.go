@@ -625,6 +625,7 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 			payload["rule_id"] = v.RuleID
 			payload["why"] = v.Explanation
 			payload["recommended_action"] = v.RecommendedAction
+			payload["message"] = v.Message
 		}
 		enc := json.NewEncoder(stdout)
 		_ = enc.Encode(payload)
@@ -634,7 +635,7 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 			fmt.Fprintln(stdout, style.decision("yes"))
 		} else {
 			v := report.Violations[0]
-			fmt.Fprintf(stdout, "%s: %s %s\n", style.decision("no"), style.ruleID(v.RuleID), v.RecommendedAction)
+			fmt.Fprintf(stdout, "%s: %s %s\n", style.decision("no"), style.ruleID(v.RuleID), v.Advice())
 			if showWhy {
 				fmt.Fprintf(stdout, "why: %s\n", v.Explanation)
 			}
@@ -725,6 +726,6 @@ func renderCheckText(r *runtime.CheckReport, w io.Writer) {
 	for i, v := range r.Violations {
 		fmt.Fprintf(w, "  %d. [%s | %s] %s\n", i+1, v.Mode, v.Kind, style.ruleID(v.RuleID))
 		fmt.Fprintf(w, "     %s\n", v.Explanation)
-		fmt.Fprintf(w, "     -> %s\n", v.RecommendedAction)
+		fmt.Fprintf(w, "     -> %s\n", v.Advice())
 	}
 }

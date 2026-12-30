@@ -138,6 +138,9 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 		}
 		return &CLIError{ExitCode: 1, Message: message}
 	}
+	if startErr := (*exec.Error)(nil); errors.As(runErr, &startErr) {
+		return &CLIError{ExitCode: exitCode, Message: fmt.Sprintf("reconc exec: cannot start %s: %v; install it or correct the name", startErr.Name, startErr.Err)}
+	}
 	if runErr != nil {
 		return &CLIError{ExitCode: exitCode, Message: fmt.Sprintf("reconc exec: command failed with exit code %d; the failure is recorded, fix the cause and run it again", exitCode)}
 	}

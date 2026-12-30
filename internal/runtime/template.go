@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"reconc.dev/reconc/internal/action"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/templates"
@@ -339,7 +340,7 @@ func compileTemplatePattern(pattern string) (*regexp.Regexp, []string, error) {
 	seen := map[string]struct{}{}
 	var buf strings.Builder
 	buf.WriteString("(?s)^")
-	if err := appendTemplateGlobRegex(&buf, pattern, &names, seen); err != nil {
+	if err := appendTemplateGlobRegex(&buf, pattern, true, &names, seen); err != nil {
 		return nil, nil, fmt.Errorf("compile template pattern %q: %w", pattern, err)
 	}
 	buf.WriteString("$")
@@ -350,7 +351,9 @@ func compileTemplatePattern(pattern string) (*regexp.Regexp, []string, error) {
 	return re, names, nil
 }
 
-func appendTemplateGlobRegex(buf *strings.Builder, pattern string, names *[]string, seen map[string]struct{}) error {
+// startsSegment is true if the pattern stands at the start of a path segment. Only
+// there two stars are a globstar.
+func appendTemplateGlobRegex(buf *strings.Builder, pattern string, startsSegment bool, names *[]string, seen map[string]struct{}) error {
 	variables, err := templates.Variables(pattern)
 	if err != nil {
 		return err
@@ -390,10 +393,10 @@ func appendTemplateGlobRegex(buf *strings.Builder, pattern string, names *[]stri
 			}
 		case '*':
 			switch {
-			case strings.HasPrefix(pattern[i:], "**/") && i == 0:
+			case strings.HasPrefix(pattern[i:], "**/") && i == 0 && startsSegment:
 				buf.WriteString("(?:[^/]+/)*")
 				i += 3
-			case strings.HasPrefix(pattern[i:], "**") && i+2 == len(pattern) && i == 0:
+			case pattern == "**" && startsSegment:
 				buf.WriteString(".*")
 				i += 2
 			case strings.HasPrefix(pattern[i:], "**"):
@@ -423,7 +426,7 @@ func appendTemplateGlobRegex(buf *strings.Builder, pattern string, names *[]stri
 				if index > 0 {
 					buf.WriteByte('|')
 				}
-				if err := appendTemplateGlobRegex(buf, alternative, names, seen); err != nil {
+				if err := appendTemplateGlobRegex(buf, alternative, i == 0 && startsSegment || i > 0 && pattern[i-1] == '/', names, seen); err != nil {
 					return err
 				}
 			}
@@ -445,60 +448,55 @@ func appendTemplateGlobRegex(buf *strings.Builder, pattern string, names *[]stri
 	return nil
 }
 
+// templateCharacterClass writes a class with the code of every character, because
+// some of them mean something else in a regular expression, such as [:digit:].
 func templateCharacterClass(pattern string, start int) (string, int, error) {
-	end := start + 1
-	escaped := false
-	for ; end < len(pattern); end++ {
-		if escaped {
-			escaped = false
-			continue
-		}
-		if pattern[end] == '\\' {
-			escaped = true
-			continue
-		}
-		if pattern[end] == ']' {
-			break
-		}
-	}
-	if end >= len(pattern) || end == start+1 {
+	end := action.GlobClassEnd(pattern, start)
+	if end == len(pattern) {
 		return "", 0, fmt.Errorf("invalid character class")
 	}
 	content := pattern[start+1 : end]
-	if content[0] == '!' {
-		content = "^" + content[1:]
+	var class strings.Builder
+	class.WriteByte('[')
+	if content[0] == '!' || content[0] == '^' {
+		class.WriteByte('^')
+		content = content[1:]
 	}
-	return "[" + content + "]", end + 1, nil
+	next := func() rune {
+		if len(content) > 1 && content[0] == '\\' {
+			content = content[1:]
+		}
+		character, size := utf8.DecodeRuneInString(content)
+		content = content[size:]
+		return character
+	}
+	for first := true; content != ""; first = false {
+		// A bracket at the start begins no range.
+		bracket := first && content[0] == ']'
+		low := next()
+		fmt.Fprintf(&class, `\x{%x}`, low)
+		if bracket || len(content) < 2 || content[0] != '-' {
+			continue
+		}
+		content = content[1:]
+		if high := next(); low <= high {
+			fmt.Fprintf(&class, `-\x{%x}`, high)
+		}
+	}
+	class.WriteByte(']')
+	return class.String(), end + 1, nil
 }
 
 func templateAlternatives(pattern string, start int) ([]string, int, error) {
 	depth := 0
-	classDepth := 0
-	escaped := false
 	partStart := start + 1
 	parts := []string{}
 	for i := start + 1; i < len(pattern); i++ {
-		ch := pattern[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' {
-			escaped = true
-			continue
-		}
-		if ch == '[' {
-			classDepth++
-			continue
-		}
-		if ch == ']' && classDepth > 0 {
-			classDepth--
-			continue
-		}
-		if classDepth > 0 {
-			continue
-		}
-		switch ch {
+		switch pattern[i] {
+		case '\\':
+			i++
+		case '[':
+			i = action.GlobClassEnd(pattern, i)
 		case '{':
 			depth++
 		case '}':

@@ -86,6 +86,17 @@ def running(text):
         reconc_entry.running(text)
 
 
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_make_collect_report(collector):
+    # Code at the top of a file runs while pytest loads it, for all of its tests.
+    loads = isinstance(collector, pytest.Module)
+    if loads:
+        running(f"{collector.nodeid} (collect)")
+    yield
+    if loads:
+        running("")
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_logstart(nodeid):
     running(f"{nodeid} (setup)")

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -48,7 +49,11 @@ func runHandoff(args []string, out io.Writer) error {
 	defer cancel()
 	detail, err := challengerun.Handoff(ctx, repositoryRoot(root), rule, test, quote)
 	if err != nil {
-		return &CLIError{ExitCode: 2, Message: "reconc handoff: " + err.Error() + ". Fix the failure and rerun the tests, or report a conflicting test with --contradicts TEST --task WORDS."}
+		advice := ". Fix the failure and rerun the tests, or report a conflicting test with --contradicts TEST --task WORDS."
+		if errors.Is(err, challengerun.ErrNoHandoff) {
+			advice = ". Fix the failure and rerun the tests."
+		}
+		return &CLIError{ExitCode: 2, Message: "reconc handoff: " + err.Error() + advice}
 	}
 	fmt.Fprintln(out, "Reconc: open, not done.", detail)
 	return nil

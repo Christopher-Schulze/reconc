@@ -190,6 +190,20 @@ const list = {
 `,
 		"strings.ts": "const a = /[`/]/.test(b)\n~type A = 1\n// one ` only\n~type B = 1\n/* ` */ const c = 4 / 2 // `\n~type C = 1\nconst d = '`' + \"it's `\"\n~type D = 1\n" +
 			"const e = `${f(`\ntype E = 1\n`, { g: '}' })}\ntype F = 1\n\\`\ntype G = 1\n`\n~type H = 1\nconst h = [1].map((one) => /`/.exec(one))\n~type I = 1\nconst i = b ? 1 / 2 : `\ntype J = 1 / 2`\n~type K = 1\n",
+		"templates.ts": "~type A = `a\n~  ${string}\n~`\nexport const a = 1\n~type B = `a\n~`\n~  | 'b'\nconst b = 1\n~type C = `a\n~`;\nconst c = 1\n" +
+			"~type D = { a: `a\n~` }\nrun()\n~type E =\n~  `a\n~  b`\nrun()\n",
+		"expressions.ts": "if (a) /`/.test(b)\n~type A = 1\nwhile (a(b)) /`/.exec(c)\n~type B = 1\nfor await (const a of b) /`/.exec(a)\n~type C = 1\n" +
+			"const a = (1) / 2 + `/`.length\n~type D = 1\na.if(b) / `/`.length\n~type E = 1\nfunction f() {}\n/`/.test(b)\n~type F = 1\n~type G = B\n  /`/.test(b)\n~type H = 1\n" +
+			"const b = 4\n  / `/`.length\n~type I = 1\na++ / `/`.length\n~type J = 1\na! / `/`.length\n~type K = 1\nconst c = a + /`/.source\n~type L = 1\n" +
+			"const d = a !== /`/ || !/`/.test(a)\n~type M = 1\nrun()\n!/`/.test(a)\n~type N = 1\nconst e = { if: (a) / `/`.length }\n~type O = 1\nexport default /`/\n~type P = 1\nfunction g() {}!/`/.test(a)\n~type Q = 1\nconst f = \"a \\\n `\"\n~type R = 1\nconst g = `\ntype S = 1\n`\nwith (a) /`/.test(b)\n~type T = 1\n",
+		"tags.tsx": "const a = <p>\n  <Icon\n    name=\"x\"\n  /> {`${b}/${c}`}\n</p>\n~type A = 1\nconst b = <p>\n  <A\n    c={1}\n  /><b d={`a/${b}`}></b>\n</p>\n~type B = 1\nconst c = b\n  /c + `x/y`.length\n~type C = 1\n",
+		"notes.ts": "~export type A = 1 /* a\n~  long note */\nexport const a = 1\n~import { type A } from './a' /* one\n~two */\nrun()\n~type B = 1 /* note\n */ run()\n" +
+			"~type C = 'a' /* one\n~  two */ | 'b' /* three\n~  four */\n~  | 'c'\nrun()\n~type D = /* one\n~  two */ 'a'\nrun()\n",
+		"brackets.ts": "~declare const enum Flags { A = 1 << 0 }\nexport function f(a: number, b: number) { return a > b || b > 1 }\n~declare enum More {\n~  A = 1 << 0, B = 1 << 1,\n~  C = 8 >> 1\n~}\nrun()\n" +
+			"~type P = `${Uppercase<`<`>}`\nexport const over = 4 > 3\n~type Q = `${{ a: `}` }['a']}(`\nrun()\n~type R = Map<{ a: Array<1> }, <T>(a: T) => T>\nrun()\n~type S = Array<<T>(a: T) => T>\nrun()\n~type T = 'a\\\n~  (b'\nrun()\n",
+		"words.ts": "~declare const source: typeof from\nrun()\n~export declare const other: typeof from\nrun()\n~export type From = typeof from\nexport const a = 1\n~type A = is\nrun()\n~type R = typeof readonly\nrun()\n~type S = typeof asserts\nrun()\n~type I = infer\nrun()\n" +
+			"~import type A from\n~  './a'\nrun()\n~type K<T> = keyof\n~  T\nrun()\n",
+		"letters.ts": "~export interface ɵA {\n~  a: 1\n~}\n~type ɵB = ɵis\nrun()\n~type C = éfrom\nrun()\n~import { type ɵA as é } from './a'\n",
 		"one.ts":     "interface A { a: 1 } const b = 1\ntype B = 1; run()\n",
 		"open.ts":    "type A = {\n  a: 1\n",
 		"plain.js":   "interface = 1\ntype A = 1\n",
@@ -243,6 +257,8 @@ func TestUnreadChangesAskForNothing(t *testing.T) {
 		{"types in a file of their own", false, files{"fee.ts": script}, files{"types.ts": types, "fee.ts": "import type { Price } from './types'\n\nexport function fee(): number {\n  const one: Price = { cents: 2 }\n  return one.cents\n}\n", "fee.test.ts": scriptTest("2")}, challenge.Supported},
 		{"an untested value below a type without a semicolon", false, files{"fee.ts": script}, files{"fee.ts": two.Replace(script) + "\nexport type Make = typeof Array.from\n\nexport const cap = 3\n", "fee.test.ts": scriptTest("2")}, challenge.PartlyUnnoticed},
 		{"a type in an import", false, files{"fee.ts": "import { one } from './one'\n\n" + script + "\nexport { one }\n", "one.ts": "export const one = 1\nexport type One = 1\n"}, files{"fee.ts": "import { one, type One } from './one'\n\n" + two.Replace(script) + "\nexport { one }\n\nexport type Two = One\n", "fee.test.ts": scriptTest("2")}, challenge.Supported},
+		{"an untested value below a type that ends with a template", false, files{"fee.ts": script + "\nexport type Text = `fee\n  ${string}\n`\n"}, files{"fee.ts": two.Replace(script) + "\nexport type Text = `fee\n  ${string}\n`\nexport const cap = 3\n", "fee.test.ts": scriptTest("2")}, challenge.PartlyUnnoticed},
+		{"an untested value below a type with a long note", false, files{"fee.ts": script + "\nexport type Text = 1 /* a\n  long note */\n"}, files{"fee.ts": two.Replace(script) + "\nexport type Text = 1 /* a\n  long note */\nexport const cap = 3\n", "fee.test.ts": scriptTest("2")}, challenge.PartlyUnnoticed},
 		{"an untested value below types", false, files{"fee.ts": script}, files{"fee.ts": types + two.Replace(script) + "\nexport const cap = 3\n", "fee.test.ts": scriptTest("2")}, challenge.PartlyUnnoticed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -2013,10 +2013,13 @@ command first so bare `reconc` cannot continue resolving an older build.
 Prefer receipt- and registry-owned removal:
 
 ```bash
-reconc uninstall
-reconc bootstrap remove --plan <plan-path-from-init> --json
 reconc hook uninstall codex . --json
+reconc bootstrap remove --plan .reconc/bootstrap-plan-<digest>.json --json
+reconc uninstall
 ```
+
+Remove the hooks of every repository before the program: a hook without its
+program blocks edits and commits.
 
 Global uninstall verifies ownership and checksum identity before mutation.
 Direct and source installations remove only their receipt-owned binary and
@@ -3532,7 +3535,9 @@ package managers and test runners that Reconc knows. A program it does not know,
 
 The command kinds accept an additive `command_match: prefix` opt-in that also
 matches a recorded command extending an expected command at a token boundary
-(`pip install` matches `pip install requests`, never `pip installer`); for
+(`pip install` matches `pip install requests`, never `pip installer`). A
+`forbid_command` needs it for commands with arguments: without it
+`git push --force` does not cover `git push --force origin main`. For
 `require_command_success` that includes runs with extra arguments such as a
 `-run` filter. Success extensions accept static arguments and supported trailing
 redirects; added shell operators, pipelines, background jobs, and dynamic arguments
@@ -3686,6 +3691,10 @@ settings that ask a runner for its full report are added.
 - **Installed projects.** An editable Python install points at the original
   checkout. The private run leads it into the copy, also for Python processes
   that a test starts. A module that still comes from the original is a gap.
+- **Other packages.** The earlier run has only the installed packages. If the change names other ones
+  in `package.json`, `pyproject.toml`, a requirements file or a lock file, a failure of the earlier
+  run can come from them, and the test stays undecided. Go is not concerned, because it takes the
+  packages of each revision from its own `go.mod`.
 - **Generated files.** For Go and pytest the earlier run starts without ignored files that are newer than
   the first edit, because the present code can have made them. The time of a file only tells its last
   edit. So if ignored files are newer than the earlier revision, an equal failure must also
@@ -3702,10 +3711,13 @@ behind the docstring and uses functions bound at the start of Python, so mocks d
 not hide an entry. If an entry has no such test, as in a goroutine or another
 process of Go, belongs to another subtest
 of the same test, or comes from the preparation of a shared fixture or from a
-changed function with a cache decorator, or if a failing test may use what an earlier test got
-from a changed function, the failing
+changed function with a cache decorator, the failing
 test runs alone once more. An entry there counts. None there leaves the
-observation unknown, because among all tests somebody did enter.
+observation unknown, because among all tests somebody did enter. If only other tests entered a
+changed function, the failing one could still use what they left behind. It then runs without them:
+if it enters nothing and fails in the same way, it needed none of them, and no entry was seen. If it
+ends in another way, the observation is unknown. The same holds for the code at the top of another
+file that pytest loads.
 In TypeScript and JavaScript the project's own
 `typescript` package finds the functions. In Vitest and Jest the mark reads which
 test runs right now. An entry that can serve several tests names none and leaves
@@ -3759,14 +3771,15 @@ or unstable comparison prevents this handoff. A matching failure can still
 be the repair the user wanted.
 
 For a conflict use `reconc handoff . --contradicts 'example.test/shop::TestPrice'
---task 'make price exactly one'`. Give the complete test identity. Reconc
-requires four consecutive words in one user prompt. It stores hashes of
-the newest 8,192 word sequences, never the prompt. Without a recorded match the quotation
-is unverified. Only a person can judge whether the test contradicts the task.
+--task 'make price exactly one'`. Give the complete test identity. All quoted
+words, at least four, have to stand together in one user prompt. Reconc stores hashes of
+the newest 8,192 sequences of four words, never the prompt. Without a recorded match the quotation
+is unverified and the handoff is refused. Only a person can judge whether the test contradicts the task.
 A special case added to satisfy an incorrect test can still pass.
 
 An accepted handoff lasts at most 24 hours within the session and binds the
-rule, command, names and both content identities. The receipt contains no
+rule, command, names and both content identities. An edit or a commit ends it, so run
+`reconc handoff` again after a commit. The receipt contains no
 test output. Stop can release the session when no other rule blocks it.
 `done` and `next` return 3 for `open`, with completion `ok: false`.
 `status` and `proof` retain the open points. A Stop message names as many
@@ -3815,8 +3828,11 @@ that makes every later one fail, and the answer is then `inconclusive`.
   `declare`, `import type` and `export type` of TypeScript, the types in the braces of an import or
   export, as in `import { type Fee }`, and `.d.ts` files; and Go declarations with the name `_`, as in
   `var _ io.Reader = (*File)(nil)` or the checks that `stringer` writes. A Go value that calls a
-  function has an effect and counts. If a test does notice such a change, for example the help text of
-  a command that comes from a docstring, the answer is `supported`. Compiler directives such as
+  function has an effect and counts. An import or export with nothing but types in its braces still
+  loads the other file if Node removes the types itself or `verbatimModuleSyntax` is on. Reconc does
+  not look for the effects of that file. With `import type { Fee }` nothing is loaded. If a test does
+  notice a change of these lines, for example the help text of a command that comes from a docstring,
+  the answer is `supported`. Compiler directives such as
   `//go:` count as code. A changed line inside a multi-line string that looks like a comment
   is taken for one. White space inside of a line counts as layout only in the source
   files of languages that Reconc knows, never in a data file such as a table.
@@ -4445,6 +4461,13 @@ A shell called with a script file runs that file; the words behind it are its
 arguments and may be dynamic. A here-document or here-string for a shell is
 analyzed as its program. Text that a pipe sends to a shell (`... | sh`) and the
 content of script files are not visible before the command runs.
+
+Where shells can run what the parser takes for text, the analysis is incomplete: a
+here-document without its marker, one with an earlier line that reads like the marker,
+one behind a bracket that stays open over the end of its line, a `#` right behind an
+array, and a carriage return inside of a line. The same holds for the first words `!`
+behind a redirect, `repeat`, and `{` without a space. More than 200 here-documents in
+one command are not analyzed.
 
 An executable word may use a variable that the same command assigned or exported
 before with a literal value: `S=tools; $S/check` is analyzed as `tools/check`. A
@@ -5487,6 +5510,9 @@ declarations intentionally do not claim a discovered MCP contract digest. A
 runtime budget lookup for an undeclared exact tool identity fails closed as
 `tool_unclassified`; a declared tool with no matching budget remains a valid
 unbudgeted action.
+
+A glob predicate uses the doublestar syntax of path patterns. A closing brace without an opening one
+is an error there too and has to be escaped as `\}`.
 
 Each action-predicate doublestar match has one shared deterministic work budget
 across all brace-expanded programs: four units times the sum of the input byte

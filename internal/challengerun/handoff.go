@@ -14,6 +14,9 @@ import (
 	"reconc.dev/reconc/internal/testresult"
 )
 
+// ErrNoHandoff means that the rule of a failure offers no handoff at all.
+var ErrNoHandoff = errors.New("which does not allow a handoff")
+
 // Handoff checks one outstanding rule. No agent-supplied command or
 // alternative revision can become the source of the decision.
 func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string, error) {
@@ -46,13 +49,13 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 	if selected.RuleID == "" {
 		for _, v := range report.Violations {
 			if v.IsBlocking() && v.FailedCommand != "" && (rule == "" || v.RuleID == rule) {
-				return "", fmt.Errorf("the failed command belongs to rule %s, which does not allow a handoff (handoff: true in .reconc.yml, a decision of the user)", v.RuleID)
+				return "", fmt.Errorf("the failed command belongs to rule %s, %w (handoff: true in .reconc.yml, a decision of the user)", v.RuleID, ErrNoHandoff)
 			}
 		}
 		return "", errors.New("no rule with handoff: true has a completed failure on the current content")
 	}
 	if contradicts != "" && !state.ContainsQuote(quote) {
-		return "", fmt.Errorf("%s: quotation unverified, use at least four consecutive words from one user prompt", testresult.Display(contradicts))
+		return "", fmt.Errorf("%s: quotation unverified, quote only words that stand together in one user prompt, at least four", testresult.Display(contradicts))
 	}
 	work, err := agentsession.CaptureWorkContent(root)
 	if err != nil {
@@ -81,7 +84,12 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 	if len(r.Tests) == 0 || r.BaseDigest == "" {
 		return "", errors.New("no reproducible failure with a verified session baseline")
 	}
-	h := agentsession.Handoff{RuleDigest: selected.HandoffDigest, Command: selected.FailedCommand, Content: digest, Start: r.BaseDigest, Gaps: slices.Concat(r.Unmeasured, r.changedTests)}
+	h := agentsession.Handoff{RuleDigest: selected.HandoffDigest, Command: selected.FailedCommand, Content: digest, Start: r.BaseDigest, Gaps: slices.Clone(r.Unmeasured)}
+	for _, path := range r.changedTests {
+		if !slices.Contains(h.Gaps, path) {
+			h.Gaps = append(h.Gaps, path)
+		}
+	}
 	var points []string
 	found := false
 	for _, row := range r.Tests {

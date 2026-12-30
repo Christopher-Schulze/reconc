@@ -66,13 +66,12 @@ func rememberPrompt(known, added []string) []string {
 	return kept[max(0, len(kept)-maxPromptDigests):]
 }
 
+// ContainsQuote reports whether a user prompt holds all of these words together.
 func (s SessionState) ContainsQuote(text string) bool {
-	for _, digest := range quoteDigests(text) {
-		if slices.ContainsFunc(s.PromptDigests, func(known string) bool { return strings.HasPrefix(known, digest) }) {
-			return true
-		}
-	}
-	return false
+	digests := quoteDigests(text)
+	return len(digests) > 0 && !slices.ContainsFunc(digests, func(digest string) bool {
+		return !slices.ContainsFunc(s.PromptDigests, func(known string) bool { return strings.HasPrefix(known, digest) })
+	})
 }
 
 // A handoff is session-local. Only names and observations survive the run.

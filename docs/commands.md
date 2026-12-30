@@ -1,7 +1,7 @@
 # reconc -- Command Reference
 
 Reference for the complete command surface. `reconc --help` lists the everyday
-commands `init`, `status`, `next`, `done`, `exec`, and `doctor`;
+commands `demo`, `init`, `status`, `next`, `done`, `exec`, `scan`, and `doctor`;
 `reconc help --all` lists every command. See `reconc help <subcommand>` or
 `reconc <subcommand> --help` for the exact flag details emitted by the
 installed binary. Nested help works the same way, for example
@@ -170,6 +170,7 @@ Everything below is the full automation and diagnostic surface.
 - `0` pass / warn / informational success
 - `1` runtime or input error
 - `2` blocking policy violation or fully rendered incomplete verification
+- `3` a failing test is handed over and stays open (`done` and `next`)
 
 ## Environment
 
@@ -836,7 +837,8 @@ without proof is an issue too, and so is an installed hook that cannot run in
 this checkout. Useful as a session-start ping. Text names the connected agents,
 how long ago the last event came, and hooks of another Reconc version, which
 still work. A lockfile that another version wrote is no issue while the policy is
-unchanged. JSON exposes
+unchanged. An active `hook pause` has a line of its own, and `hooks_paused_until` in
+JSON. JSON exposes
 `mcp_gateway_scope: "explicit_routes_only"`,
 `mcp_external_configuration: "not_inspected"`, and
 `mcp_bypass_routes: "unenforced"`; these are boundary facts, not inspection of
@@ -849,7 +851,7 @@ saved report integrity, current staged command proofs, and typed TASK completion
 into a versioned, digested report. An unresolved `check` or `ci` block for the same
 candidate remains blocking until a later non-blocking decision of either
 command clears it. Text mode prints every failed check and exactly one next
-action; JSON emits the full completion report. Exit 0 = done, 2 = blocked,
+action; JSON emits the full completion report. Exit 0 = done, 2 = blocked, 3 = open,
 1 = runtime/input error. Open warnings follow `done` as one line each and keep
 exit 0; `--strict` makes them block. `--require-clean-git` adds a clean-tree
 check.
@@ -858,7 +860,7 @@ evaluation, the gate judges the present one from the beginning, at most three
 times; then it names what kept changing and exits 1. `check` and `ci` do the
 same. Go callers get a typed retry-exhaustion with the final drift cause.
 
-### `reconc proof [repo] [--format json|markdown] [--output PATH]`
+### `reconc proof [repo] [--format json|markdown|in-toto] [--output PATH]`
 Exports the current completion state as a deterministic, portable proof bundle.
 The versioned contract binds build provenance, policy digest, candidate
 fingerprint, HEAD/index/worktree identity, typed TASK state, completion checks,
@@ -947,7 +949,7 @@ Evidence values beginning with `-` use an explicit separator escape, for
 example `reconc check . --command -- -version`; the separator is consumed as
 part of that value. Non-evidence value flags reject leading-dash values.
 
-### `reconc ci [repo] (--staged | --base REF [--head REF]) [--read PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--auto-claim] [--json] [--format text|json|sarif|junit] [--output PATH]`
+### `reconc ci [repo] (--staged | --base REF [--head REF]) [--read PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--auto-claim] [--json] [--format text|json|sarif|junit|in-toto] [--output PATH]`
 Git-aware check. Derives write paths from the working-tree index or a
 `base...head` merge-base range instead of explicit `--write` flags. The underlying Git
 diff uses `--relative --no-renames --name-only -z`, so a rename contributes both its
@@ -1201,12 +1203,20 @@ question until the base, the covered content, the rule, or the command changes;
 
 ### `reconc failures [repo] [--base REF] [--rule ID | --command CMD] [--budget DURATION] [--json | --format text|json|markdown]`
 
-Compare failing Go or pytest tests with an earlier revision in private copies.
+Compare failing tests of Go, pytest, Vitest, Jest, Bun, or `node --test` with an earlier
+revision in private copies.
 Use `--base HEAD --command 'go test ./...'` for local edits without a policy.
 The tests run with their normal permissions. The default budget is five minutes.
 Exit 0 means no failure or matching failures with no entry observed, 2 means
 a different or incomplete answer, and 1 means an input or runtime error.
 See [Compare failing tests](documentation.md#compare-failing-tests).
+
+### `reconc handoff [repo] [--rule ID] [--contradicts TEST --task WORDS]`
+
+Hand the failing tests of a rule with `handoff: true` over to a person after the
+checks of `reconc failures`. Exit 0 means that they are open: `done` and `next` then
+return 3, never 0. Exit 2 means that the handoff is refused, with the reason. See
+[Leave failed tests open](documentation.md#leave-failed-tests-open).
 
 ### `reconc exec [repo] [--staged] [--shell] -- COMMAND [ARG ...]`
 Execute a command from the repository root and record its real exit status in
@@ -1236,7 +1246,7 @@ Ultra-terse yes/no for one proposed repository write, by the rules the hook asks
 before a write, including one that needs a signed approval. A rule that follows
 the write, such as required tests, does not say no; `reconc check --write PATH`
 shows those. Prints `yes` or
-`no: <rule> <action>`. JSON carries `"what_if": true`. Exit 0 = yes, 2 = no,
+`no: <rule> <message> <action>`. JSON carries `"what_if": true`. Exit 0 = yes, 2 = no,
 1 = error.
 
 ### `reconc diff <lockfile-a> <lockfile-b> [--json]`
@@ -1373,7 +1383,8 @@ to trust hooks ask again for the changed ones. A hook that cannot be renewed is
 named, the others are renewed all the same, and the command exits 1.
 
 ### `reconc hook install <git-pre-commit|claude-code|codex|github-copilot|cursor|opencode|devin-cli|antigravity|kilo|grok|omp|dsh|pi|zcode|kimi-code> [repo] [--force] [--json] [--output PATH]`
-Write the hook into the repo. Git pre-commit uses Git's active hooks path
+Write the hook into the repo. Without a policy the hook blocks the agent, and the
+command says so: run `reconc init .` first. Git pre-commit uses Git's active hooks path
 (`core.hooksPath`, otherwise `.git/hooks`), updates a Reconc-owned hook
 idempotently, preserves inactive legacy hooks, requires `--force` for a foreign
 active hook, and always refuses shared external targets. Claude Code and Codex
@@ -1465,7 +1476,8 @@ or inline-table expression byte-for-byte. The shared repo-local wrapper is
 deliberately preserved because
 another platform may still depend on it. `kimi-code` accepts no repo argument
 and removes only the exact current Reconc marker block from the global TOML;
-modified managed content is never deleted.
+modified managed content is never deleted. A hook that `reconc init` set up also
+leaves `.reconc/install.lock.json`, so `reconc repo sync` does not bring it back.
 
 ### `reconc hook status [repo] [--json]`
 Validate registered artifacts and activation requirements. States are

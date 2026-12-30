@@ -50,7 +50,7 @@ const (
 // and use doublestar's unchecked matcher safely.
 func CompilePathMatcher(pattern string) (CompiledPathMatcher, error) {
 	normalized := pathidentity.CanonicalSpelling(strings.TrimSpace(pattern))
-	if !doublestar.ValidatePattern(normalized) {
+	if !action.ValidGlob(normalized) {
 		return CompiledPathMatcher{}, doublestar.ErrBadPattern
 	}
 	matcher := CompiledPathMatcher{pattern: normalized}
@@ -243,7 +243,7 @@ func MatchPath(pattern, path string) (bool, error) {
 	// doublestar.Match validates lazily and can return a plain miss before it
 	// reaches a malformed suffix. Validate the complete policy pattern first so
 	// dynamic and compiled paths reject exactly the same grammar.
-	if !doublestar.ValidatePattern(p) {
+	if !action.ValidGlob(p) {
 		return false, doublestar.ErrBadPattern
 	}
 	return doublestar.MatchUnvalidated(p, path), nil
@@ -281,7 +281,7 @@ func MatchAnyPath(patterns, paths []string) (matchedPath, matchedPattern string,
 		for _, pattern := range patterns {
 			normalized := pathidentity.CanonicalSpelling(strings.TrimSpace(pattern))
 			// The first path that misses every pattern has validated them all.
-			if index == 0 && !doublestar.ValidatePattern(normalized) {
+			if index == 0 && !action.ValidGlob(normalized) {
 				return "", "", false, doublestar.ErrBadPattern
 			}
 			if doublestar.MatchUnvalidated(normalized, candidate) {

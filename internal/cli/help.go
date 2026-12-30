@@ -244,6 +244,9 @@ func withNextStep(argv []string, err error) error {
 		message += "; fix it, then run `reconc refresh`"
 	case command.Name == "exec":
 		return err
+	case slices.Contains([]string{"hook", "policy", "proof"}, command.Name) && !strings.Contains(message, "lockfile"):
+		// The message already names the cause, and doctor cannot add to it.
+		return err
 	case command.Name != "doctor" && strings.Contains(command.Synopsis, "[repo]") && containsAny(message, "lockfile", "policy", "session", "state"):
 		message += "; run `reconc doctor --deep` to find the cause"
 	default:

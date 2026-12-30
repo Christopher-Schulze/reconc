@@ -15,10 +15,13 @@ func TestCompiledGlobMatchesDoublestarContract(t *testing.T) {
 		"[-]", "[x-]", "[-x]", "[a-b-d]", "[a-ζ]*", "**", "a/**", "a/**/",
 		"**/c", "a/**/b", "a/**/d", `a/\\**`, "ab{c,d,*}", "a{,bc}",
 		"a/{b/c,c/b}", "a/a*{b,c}", "{a/{b,c},abc}", "{a,b}{c,d}",
+		"[]a]", "[]]", "[^]]", "[!]a]*", "[]-a]", "{[}],a}", "{[]},],a}b", "a/[]{]{b,/c}", "a{**/b,bcd}", "a/{**/b,abc}",
+		"{,a}**", "a{,/}**", "{a/,b}**", "**{,/}b", "{**,a}/b", "*{*,a}", "**/*{*,a}/c", "a/{,**/}c",
+		"**/a/**{,b}", "**/a/*{*,b}", "**/a/**{/,x}c", "**/a/**{{/,x},}c", "**/**//**{}", "*{a/,**}/",
 	}
 	names := []string{
 		"", "/", "//", "a", "a/", "a//", "abc", "abcd", "abcde", "a/b", "a/b/",
-		"a/b/c", "a/b/c/d", "b/c", "c", "axbxcxdxe", "abxbbxdbxebxczzx", "]", "-", "α",
+		"a/b/c", "a/b/c/d", "b/c", "c", "axbxcxdxe", "abxbbxdbxebxczzx", "]", "-", "α", "}", "}b", ",b", "a/{b", "a/]/c", "a/x/a/y/z", "a/x/a/y/z/c", "a/x/a/c", "//-/c",
 	}
 	for _, pattern := range patterns {
 		pattern := pattern
@@ -41,7 +44,7 @@ func TestCompiledGlobMatchesDoublestarContract(t *testing.T) {
 
 func TestCompiledGlobGeneratedParity(t *testing.T) {
 	t.Parallel()
-	tokens := []string{"a", "b", "/", "*", "?", "**", "[ab]", "[^a]", "{a,b}", "{,a}", `\\*`}
+	tokens := []string{"a", "b", "/", "*", "?", "**", "[ab]", "[^a]", "[]a]", "{a,b}", "{,a}", "{/,*}", "{a/,**}", `\\*`}
 	names := []string{"", "a", "b", "/", "a/", "/a", "aa", "ab", "a/b", "a//b", "x", "*"}
 	patterns := []string{""}
 	for depth := 0; depth < 3; depth++ {
@@ -64,6 +67,39 @@ func TestCompiledGlobGeneratedParity(t *testing.T) {
 			got, complete := compiled.Match(name)
 			if want := doublestar.MatchUnvalidated(pattern, name); !complete || got != want {
 				t.Fatalf("pattern %q name %q = %t complete %t, want %t", pattern, name, got, complete, want)
+			}
+		}
+	}
+}
+
+// doublestar reads a brace that closes nothing as a letter. In a policy it is a
+// slip that would leave the rule without effect.
+func TestCompileGlobRejectsMalformedPatterns(t *testing.T) {
+	t.Parallel()
+	for _, pattern := range []string{"a}", "}", "{a,b}}", "[a]}", "src/*.{js,ts}}", "{a,b", "[]", "[^]", "[a", "{b,[]}", `a\`} {
+		if _, err := CompileGlob(pattern); err == nil {
+			t.Errorf("pattern %q was accepted", pattern)
+		}
+	}
+	for _, pattern := range []string{`a\}`, "[}]", "[]}]", "{[}],a}", "{a,{b,c}}"} {
+		if _, err := CompileGlob(pattern); err != nil {
+			t.Errorf("pattern %q was rejected: %v", pattern, err)
+		}
+	}
+}
+
+func TestCompiledGlobCopyMatchesAlike(t *testing.T) {
+	t.Parallel()
+	for _, pattern := range []string{"/**/{,a}", "**/a/**{,b}", "a/{b,[c-d]}"} {
+		compiled, err := compileGlob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copied := compiled.clone()
+		for _, name := range []string{"", "/", "a", "/a", "a/b", "a/c", "a/x/a/y/z"} {
+			want := doublestar.MatchUnvalidated(pattern, name)
+			if got, _ := copied.Match(name); got != want {
+				t.Errorf("copy of %q name %q = %t, want %t", pattern, name, got, want)
 			}
 		}
 	}

@@ -17,7 +17,10 @@
 //	the CLI layer.
 package errors
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // PolicySourceError is raised for malformed policy source files
 // (CLAUDE.md, AGENTS.md, .reconc.yml, policies/*.yml).
@@ -83,10 +86,16 @@ func (e *PresetError) Unwrap() error { return e.Cause }
 // "preset does not exist".
 type PresetNotFoundError struct {
 	Name string
+	// Known are the presets that exist.
+	Known []string
 }
 
 func (e *PresetNotFoundError) Error() string {
-	return fmt.Sprintf("preset not found: %q", e.Name)
+	message := fmt.Sprintf("preset not found: %q", e.Name)
+	if len(e.Known) > 0 {
+		message += "; available: " + strings.Join(e.Known, ", ")
+	}
+	return message
 }
 
 // RepoBoundaryError is raised when a runtime evidence path resolves

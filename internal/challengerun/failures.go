@@ -137,6 +137,9 @@ func failureTarget(ctx context.Context, o FailureOptions) (root string, report F
 	}
 	report.Base = resolveCommit(ctx, root, o.Base)
 	if report.Base == "" {
+		if _, err := git(ctx, root, "rev-parse", "--git-dir"); err != nil {
+			return "", report, errors.New("this directory is in no Git repository, so there is no earlier state to compare with")
+		}
 		return "", report, fmt.Errorf("cannot resolve baseline %q", o.Base)
 	}
 	return root, report, nil
@@ -500,6 +503,7 @@ func (c *comparison) compare(ctx context.Context) error {
 	if err := c.judgeGenerated(ctx); err != nil {
 		return err
 	}
+	c.judgeDependencies(ctx)
 	marked, err := c.observeEntries(ctx, ids, full)
 	if err != nil {
 		return err
@@ -510,7 +514,8 @@ func (c *comparison) compare(ctx context.Context) error {
 // observeEntries marks the changed functions and asks who enters them while all
 // tests run, because a test can take another way alone. A test for which that
 // stays open runs alone as well. An entry there counts, but none there does not
-// take back what was seen among all tests.
+// take back what was seen among all tests. A test that nobody else helped and that
+// still fails in the same way needed no other test.
 func (c *comparison) observeEntries(ctx context.Context, ids []string, full testresult.Report) (observation, error) {
 	marked, err := c.runMarked(ctx, ids)
 	if err != nil {
@@ -518,7 +523,17 @@ func (c *comparison) observeEntries(ctx context.Context, ids []string, full test
 	}
 	r := c.report
 	r.Unmeasured = append(r.Unmeasured, marked.unmeasured...)
-	kept, err := c.keptResults(ctx, ids, marked)
+	// Another text means that something else led to the failure, unless it varies
+	// by itself. A mark moves the code behind it, so the places can differ.
+	sameFailure := func(row *FailureRow, seen testresult.Report) bool {
+		plain, known := full.Cases[row.ID]
+		if !known {
+			plain.Diagnostic = row.Message
+		}
+		item := seen.Cases[row.ID]
+		return item.State == row.Current && (row.varies || testresult.SameWithoutPlaces(item.Diagnostic, plain.Diagnostic))
+	}
+	kept, err := c.keptResults(ctx, ids, marked, sameFailure)
 	if err != nil {
 		return marked, err
 	}
@@ -533,15 +548,7 @@ func (c *comparison) observeEntries(ctx context.Context, ids []string, full test
 			entries, unclear = marked.scriptEntries(row.ID)
 		}
 		reason := gapFor(marked.report.Gaps, row.ID)
-		plain, known := full.Cases[row.ID]
-		if !known {
-			plain.Diagnostic = row.Message
-		}
-		// A mark moves the code behind it, so the places can differ. Another text
-		// means that the marks changed what the program does, unless it varies
-		// by itself.
-		seen := marked.report.Cases[row.ID]
-		if reason == "" && (seen.State != row.Current || !row.varies && !testresult.SameWithoutPlaces(seen.Diagnostic, plain.Diagnostic)) {
+		if reason == "" && !sameFailure(row, marked.report) {
 			reason = "marked run did not reproduce the failure"
 		}
 		if len(entries) == 0 && unclear == "" && reason == "" && kept[row.ID] != "" {
@@ -552,13 +559,17 @@ func (c *comparison) observeEntries(ctx context.Context, ids []string, full test
 			if err != nil {
 				return marked, err
 			}
+			others := false
 			for _, mark := range alone.entries {
-				if !slices.Contains(mark.apart, row.ID) && !slices.Contains(entries, mark.label) {
+				if mark.collects() && !mark.collected(row.ID) {
+					// pytest loads the files of the other tests all the same.
+					others = true
+				} else if !slices.Contains(mark.apart, row.ID) && !slices.Contains(entries, mark.label) {
 					entries = append(entries, mark.label)
 				}
 			}
 			slices.Sort(entries)
-			if unclear == kept[row.ID] && len(entries) == 0 && gapFor(alone.report.Gaps, row.ID) == "" {
+			if unclear == kept[row.ID] && len(entries) == 0 && !others && gapFor(alone.report.Gaps, row.ID) == "" && sameFailure(row, alone.report) {
 				// Nobody else ran before it, and it needed none of them.
 				unclear = ""
 			}
@@ -583,8 +594,9 @@ func (c *comparison) observeEntries(ctx context.Context, ids []string, full test
 
 // keptResults finds the tests that can use what an earlier test got from a changed
 // function, for example out of a cache. The failing tests run once without all
-// others. If none of them enters a changed function then, none needs one.
-func (c *comparison) keptResults(ctx context.Context, ids []string, marked observation) (map[string]string, error) {
+// others. If none of them enters a changed function then and each still fails in
+// the same way, none needs one.
+func (c *comparison) keptResults(ctx context.Context, ids []string, marked observation, sameFailure func(*FailureRow, testresult.Report) bool) (map[string]string, error) {
 	kept := map[string]string{}
 	if c.script {
 		return kept, nil
@@ -610,9 +622,10 @@ func (c *comparison) keptResults(ctx context.Context, ids []string, marked obser
 	if err != nil {
 		return kept, err
 	}
-	for _, id := range asked {
-		if among(few, id) != "" || gapFor(few.report.Gaps, id) != "" {
-			kept[id] = among(marked, id)
+	for i := range c.report.Tests {
+		row := &c.report.Tests[i]
+		if slices.Contains(asked, row.ID) && (among(few, row.ID) != "" || gapFor(few.report.Gaps, row.ID) != "" || !sameFailure(row, few.report)) {
+			kept[row.ID] = among(marked, row.ID)
 		}
 	}
 	return kept, nil

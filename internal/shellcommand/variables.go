@@ -487,7 +487,8 @@ func pureAssignment(statement *syntax.Stmt) []*syntax.Assign {
 			return command.Assigns
 		}
 	case *syntax.DeclClause:
-		if command.Variant.Value == "export" && !slices.ContainsFunc(command.Args, func(assign *syntax.Assign) bool { return assign.Name == nil }) {
+		// What stands in front of export stays set in some shells.
+		if command.Variant.Value == "export" && len(command.Assigns) == 0 && !slices.ContainsFunc(command.Args, func(assign *syntax.Assign) bool { return assign.Name == nil }) {
 			return command.Args
 		}
 	}
@@ -608,6 +609,10 @@ func (tracker *variableTracker) statement(statement *syntax.Stmt) {
 			tracker.lost = true
 		case *syntax.DeclClause:
 			exported := node.Variant.Value == "export"
+			for _, assign := range node.Assigns {
+				forget(assign.Name.Value)
+				tracker.lost = tracker.lost || assign.Name.Value == "IFS"
+			}
 			for _, assign := range node.Args {
 				if !exported || assign.Name == nil || assign.Name.Value == "IFS" {
 					tracker.lost = true
@@ -636,8 +641,9 @@ func (tracker *variableTracker) statement(statement *syntax.Stmt) {
 			}
 		case *syntax.Redirect:
 			if node.N != nil {
-				// `{name}>file` stores a descriptor.
-				forget(strings.Trim(node.N.Value, "{}"))
+				// `{name}>file` and `{name[0]}>file` store a descriptor.
+				name, _, _ := strings.Cut(strings.Trim(node.N.Value, "{}"), "[")
+				forget(name)
 			}
 		case *syntax.CallExpr:
 			for _, assign := range node.Assigns {

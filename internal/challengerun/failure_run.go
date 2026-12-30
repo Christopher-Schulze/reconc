@@ -231,6 +231,16 @@ type entryMark struct {
 	apart []string
 }
 
+// collecting is the phase in which pytest loads a file.
+const collecting = " (collect)"
+
+func (mark entryMark) collects() bool { return strings.HasSuffix(mark.test, collecting) }
+
+// collected reports whether the entry came while pytest loaded the file of a test.
+func (mark entryMark) collected(id string) bool {
+	return strings.HasPrefix(id, strings.TrimSuffix(mark.test, collecting)+"::")
+}
+
 // readEntries reads the marks of a run. In Go every package is a process of its
 // own, and another one may enter by itself.
 func (c *comparison) readEntries(space *workspace, marker string, ids []string) ([]entryMark, error) {
@@ -287,7 +297,8 @@ func (o observation) entriesOf(id string) (mine []string, unclear string) {
 			if !slices.Contains(mine, mark.label) {
 				mine = append(mine, mark.label)
 			}
-		case mark.test == "", phase == " (setup)", phase == " (shared)", !python && mark.test == top:
+		case phase == collecting && !mark.collected(id):
+		case mark.test == "", phase == collecting, phase == " (setup)", phase == " (shared)", !python && mark.test == top:
 			// pytest prepares a shared fixture with the first test that uses
 			// it, and a cache keeps the result of the first call.
 			unclear = mark.label
@@ -411,7 +422,13 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 	if python {
 		data, err := boundedio.ReadRegularFile(log, maxLabelOutput)
 		if err != nil {
-			return testresult.Report{Gaps: []string{"missing or incomplete pytest log"}}, nil
+			gap := "missing or incomplete pytest log"
+			// The output says why, for example that pytest is not installed.
+			lines := strings.Split(strings.TrimSpace(run.output), "\n")
+			if last := strings.TrimSpace(lines[len(lines)-1]); last != "" && len(last) <= 200 {
+				gap += ": " + last
+			}
+			return testresult.Report{Gaps: []string{gap}}, nil
 		}
 		report = testresult.Pytest(string(data), run.exitCode)
 	} else if testresult.IsScript(run.output) {

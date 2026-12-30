@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"reconc.dev/reconc/internal/boundedio"
 )
@@ -123,7 +125,7 @@ func readGoTests(directory string) goTests {
 				continue
 			}
 			heads[function.Name] = true
-			if function.Recv == nil && function.Type.Params.NumFields() == 1 {
+			if function.Recv == nil && function.Type.Params.NumFields() == 1 && testName(function.Name.Name) {
 				found.real[function.Name.Name] = true
 			}
 		}
@@ -135,6 +137,19 @@ func readGoTests(directory string) goTests {
 		})
 	}
 	return found
+}
+
+// testName reports whether go test runs a function of this name by itself. Another
+// one that the testing package runs is the function of a subtest, and it does not
+// say of which test.
+func testName(name string) bool {
+	for _, prefix := range []string{"Test", "Fuzz"} {
+		if rest, found := strings.CutPrefix(name, prefix); found {
+			first, _ := utf8.DecodeRuneInString(rest)
+			return rest == "" || !unicode.IsLower(first)
+		}
+	}
+	return false
 }
 
 // goTest names the test of a mark, or nothing where that is not sure.
@@ -179,12 +194,12 @@ func (o *observation) instrument(ctx context.Context, space *workspace, v *versi
 		if err != nil {
 			return err
 		}
-		moved := deletedFunctions(files)
+		moved, arrived := deletedFunctions(files), addedFunctions(files)
 		for _, pair := range files {
 			if strings.HasSuffix(pair.path, "_test.go") {
 				continue
 			}
-			if err := o.markGo(pair, moved, marker, replacements); err != nil {
+			if err := o.markGo(pair, moved, arrived, marker, replacements); err != nil {
 				o.unmeasured = append(o.unmeasured, pair.path+": cannot parse")
 			}
 		}
@@ -207,12 +222,22 @@ func (o *observation) instrument(ctx context.Context, space *workspace, v *versi
 // deletedFunctions holds the functions of files that are gone. A moved file
 // keeps its functions, and moving alone changes nothing that a test can enter.
 func deletedFunctions(files []versionPair) map[string]string {
+	return functionsOf(files, func(pair versionPair) ([]byte, bool) { return pair.old, pair.hasOld && !pair.hasNew })
+}
+
+// addedFunctions holds the functions of new files.
+func addedFunctions(files []versionPair) map[string]string {
+	return functionsOf(files, func(pair versionPair) ([]byte, bool) { return pair.new, pair.hasNew && !pair.hasOld })
+}
+
+func functionsOf(files []versionPair, pick func(versionPair) ([]byte, bool)) map[string]string {
 	found := make(map[string]string)
 	for _, pair := range files {
-		if pair.hasNew || !pair.hasOld {
+		body, wanted := pick(pair)
+		if !wanted {
 			continue
 		}
-		file, err := parseGo(pair.path, pair.old)
+		file, err := parseGo(pair.path, body)
 		if err != nil {
 			continue
 		}
@@ -223,7 +248,7 @@ func deletedFunctions(files []versionPair) map[string]string {
 	return found
 }
 
-func (o *observation) markGo(pair versionPair, moved map[string]string, marker string, replacements map[string][]byte) error {
+func (o *observation) markGo(pair versionPair, moved, arrived map[string]string, marker string, replacements map[string][]byte) error {
 	old := map[string]string{}
 	declarations := map[string]string{}
 	record := func(file *goFile, previous bool) {
@@ -262,7 +287,12 @@ func (o *observation) markGo(pair versionPair, moved map[string]string, marker s
 		record(before, true)
 		seen := map[string]int{}
 		for _, fn := range before.functions {
-			old[numbered(fn.key, seen)] = before.text(fn.node.Pos(), fn.node.End())
+			text := before.text(fn.node.Pos(), fn.node.End())
+			if !pair.hasNew && arrived[before.tree.Name.Name+"."+fn.key] == text {
+				// It only moved to another file.
+				continue
+			}
+			old[numbered(fn.key, seen)] = text
 		}
 	}
 	if pair.hasNew {

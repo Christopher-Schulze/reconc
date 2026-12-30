@@ -138,6 +138,19 @@ func buildViolation(
 	})
 }
 
+// Advice says what to do about a violation. A rule that forbids something is
+// often written with a hint of its own, which comes first.
+func (violation Violation) Advice() string {
+	hint := strings.TrimSpace(violation.Message)
+	if hint == "" || violation.Kind != policy.KindDenyWrite && violation.Kind != policy.KindForbidCommand {
+		return violation.RecommendedAction
+	}
+	if !strings.ContainsAny(hint[len(hint)-1:], ".!?:") {
+		hint += "."
+	}
+	return hint + " " + violation.RecommendedAction
+}
+
 func coalesce(s []string) []string {
 	if s == nil {
 		return []string{}

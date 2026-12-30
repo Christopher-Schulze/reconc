@@ -346,6 +346,9 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 	if route.Event == hooks.EventConfigChange && result.ExitCode == 0 && result.Err == nil {
 		result = decideConfigChange(repo, payload, result)
 	}
+	if result.ExitCode != 0 && strings.Contains(result.Stderr, runtime.ErrNotSetUp.Error()) {
+		result.Stderr += "; this hook stops you until then, so ask the user to run it in a terminal"
+	}
 	timing.recordPolicyDecision(result)
 	timing.mark("handler")
 	if result.Err != nil {

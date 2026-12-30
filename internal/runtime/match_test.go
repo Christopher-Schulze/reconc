@@ -64,7 +64,7 @@ func TestCompiledPathMatcherPreservesLateMatchAfterActionWorkLimit(t *testing.T)
 }
 
 func TestCompilePathMatcherRejectsInvalidPattern(t *testing.T) {
-	for _, pattern := range []string{"[", "[!00", `trailing\`} {
+	for _, pattern := range []string{"[", "[!00", `trailing\`, "[]", "src/a}", "{a,b}}"} {
 		if _, err := CompilePathMatcher(pattern); err == nil {
 			t.Errorf("CompilePathMatcher(%q) accepted malformed pattern", pattern)
 		}
