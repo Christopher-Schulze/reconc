@@ -43,6 +43,38 @@ func TestDecodeMappingContract(t *testing.T) {
 	}
 }
 
+// The line of an error is the one to correct, not the start of the list around it.
+func TestDecodeMappingNamesTheBrokenLine(t *testing.T) {
+	const good = "default_mode: warn\nrules:\n  - id: a\n    paths: [\"x\",\n      \"y\"]\n    message: one\n  - id: b\n    message: two\n"
+	for name, test := range map[string]struct {
+		body string
+		line int
+	}{
+		"item one space less":        {good + " - id: c\n    kind: x\n  - id: d\n", 9},
+		"item one space more":        {good + "   - id: c\n    kind: x\n", 9},
+		"key one space less":         {good + "   paths: [z]\n  - id: d\n", 9},
+		"key one space more":         {good + "     paths: [z]\n", 9},
+		"root key with a space":      {good + " extends: [default]\n", 9},
+		"second list one space less": {"rules:\n  - paths:\n      - x\n     - y\n", 4},
+		"tab":                        {good + "\t- id: c\n", 9},
+		"open bracket":               {good + "  - id: c\n    paths: [z\n    kind: x\n", 10},
+		"open brace":                 {good + "  - {id: c\n  - id: d\n", 9},
+		"open bracket in line one":   {"rules: [a\n", 1},
+		"open bracket behind lists":  {"a: [x,\n  y]\nb: [z\n", 3},
+		"open bracket over lines":    {"a: [x,\n  y]\nb: [z,\n  [q],\n  r\nc: d\n", 3},
+		"tab in line one":            {"\trules: []\n", 1},
+		"sign in line one":           {"rules: @a\n", 1},
+		"no colon":                   {good + "  - id: c\n    kind x\n    message: y\n", 10},
+		"unknown alias":              {good + "  - *x\n", 9},
+		"windows line ends":          {strings.ReplaceAll(good+" - id: c\n", "\n", "\r\n"), 9},
+	} {
+		_, _, err := DecodeMapping([]byte(test.body), "policy.yml")
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("line %d:", test.line)) {
+			t.Errorf("%s: %v, want line %d", name, err, test.line)
+		}
+	}
+}
+
 func TestDecodeMappingRejectsMergeSemanticsBeforeDecoding(t *testing.T) {
 	tests := []struct {
 		name string

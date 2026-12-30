@@ -4465,7 +4465,8 @@ content of script files are not visible before the command runs.
 Where shells can run what the parser takes for text, the analysis is incomplete: a
 here-document without its marker, one with an earlier line that reads like the marker,
 one behind a bracket that stays open over the end of its line, a `#` right behind an
-array, and a carriage return inside of a line. The same holds for the first words `!`
+array, text right behind a closed descriptor (`2>&-rm`), a command between backticks in
+the index of an array, and a carriage return inside of a line. The same holds for the first words `!`
 behind a redirect, `repeat`, and `{` without a space. More than 200 here-documents in
 one command are not analyzed.
 

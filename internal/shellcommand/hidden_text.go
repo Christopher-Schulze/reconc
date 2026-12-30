@@ -19,7 +19,8 @@ var (
 
 // hiddenText refuses a parsed command in which the parser takes text for data that
 // a shell can run: a here-document without a clear start and end, a # right behind
-// an array, and a carriage return inside of a line.
+// an array, text right behind a closed descriptor, a quoted command in an index, and a
+// carriage return inside of a line.
 func hiddenText(file *syntax.File, command string) error {
 	if strayReturn.MatchString(command) {
 		return errHiddenText
@@ -47,7 +48,19 @@ func hiddenText(file *syntax.File, command string) error {
 			if strings.HasPrefix(behind, "#") {
 				hidden = errHiddenText
 			}
+		case *syntax.Assign:
+			if quotesCommand(node.Index, command) {
+				hidden = errHiddenText
+			}
+		case *syntax.ParamExp:
+			if quotesCommand(node.Index, command) {
+				hidden = errHiddenText
+			}
 		case *syntax.Redirect:
+			if (node.Op == syntax.DplIn || node.Op == syntax.DplOut) && sourceOf(node.Word, command) != "-" && strings.HasPrefix(sourceOf(node.Word, command), "-") {
+				// A shell closes the descriptor and reads on behind the sign.
+				hidden = errHiddenText
+			}
 			if node.Op != syntax.Hdoc && node.Op != syntax.DashHdoc {
 				break
 			}
@@ -65,6 +78,20 @@ func hiddenText(file *syntax.File, command string) error {
 		return true
 	})
 	return hidden
+}
+
+// quotesCommand reports a command between backticks in the index of an array. Shells
+// do not agree on the quotes inside of it.
+func quotesCommand(index syntax.ArithmExpr, command string) bool {
+	return index != nil && strings.Contains(sourceOf(index, command), "`")
+}
+
+func sourceOf(node syntax.Node, command string) string {
+	start, end := int(node.Pos().Offset()), int(node.End().Offset())
+	if start > end || end > len(command) {
+		return ""
+	}
+	return command[start:end]
 }
 
 const maxDocuments = 200
