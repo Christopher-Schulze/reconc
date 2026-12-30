@@ -20,8 +20,8 @@ import (
 // because it takes the packages of every revision from its own go.mod.
 var (
 	scriptLocks        = []string{"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"}
-	pythonLocks        = []string{"Pipfile", "Pipfile.lock", "poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "setup.py", "setup.cfg", "environment.yml"}
-	pythonRequirements = lazyregexp.New(`^(?:.*[-_.])?(?:requirements|constraints)(?:[-_.].*)?\.(?:txt|in)$`)
+	pythonLocks        = []string{"Pipfile", "Pipfile.lock", "poetry.lock", "uv.lock", "pdm.lock", "pylock.toml", "setup.py"}
+	pythonRequirements = lazyregexp.New(`(?:^|/)(?:(?:[^/]*[-_.])?(?:requirements|constraints)(?:[-_.][^/]*)?|(?:requirements|constraints)/[^/]+)\.(?:txt|in)$|(?:^|/)environment[^/]*\.ya?ml$`)
 	packageFields      = []string{"dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies", "overrides", "resolutions", "pnpm", "catalog", "catalogs", "workspaces"}
 )
 
@@ -43,7 +43,7 @@ func (c *comparison) judgeDependencies(ctx context.Context) {
 		row := &c.report.Tests[i]
 		if row.Match == testresult.Same || row.Match == testresult.Different {
 			row.Before, row.Match = testresult.Unknown, testresult.CannotTell
-			row.Reason = changed + " asks for other packages, and the earlier run had only the installed ones"
+			row.Reason = changed + " may ask for other packages now, and the earlier run had only the installed ones"
 		}
 	}
 }
@@ -57,8 +57,10 @@ func (c *comparison) changesDependencies(ctx context.Context, file changedFile) 
 		return slices.Contains(scriptLocks, name)
 	case c.python() && name == "pyproject.toml":
 		return !reflect.DeepEqual(c.dependencyFields(ctx, file, projectDependencies))
+	case c.python() && name == "setup.cfg":
+		return !reflect.DeepEqual(c.dependencyFields(ctx, file, setupDependencies))
 	case c.python():
-		return slices.Contains(pythonLocks, name) || pythonRequirements.MatchString(name)
+		return slices.Contains(pythonLocks, name) || pythonRequirements.MatchString(file.path)
 	}
 	return false
 }
@@ -89,6 +91,23 @@ func packageDependencies(body []byte) any {
 		}
 	}
 	return found
+}
+
+// setupDependencies keeps the sections of setup.cfg that name packages. The others
+// are settings of all kinds of tools.
+func setupDependencies(body []byte) any {
+	var kept []string
+	section := ""
+	for line := range strings.Lines(string(body)) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			section = strings.Trim(line, "[]")
+		}
+		if section == "options" || section == "options.extras_require" {
+			kept = append(kept, line)
+		}
+	}
+	return kept
 }
 
 // projectDependencies keeps every part of pyproject.toml whose name speaks of

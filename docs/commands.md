@@ -39,7 +39,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc bootstrap inspect` | `reconc bootstrap inspect [repo] [--json]` | inspect repository bootstrap inputs without mutation | text, json |
 | `reconc bootstrap plan` | `reconc bootstrap plan [repo] --profile PROFILE [selection flags]` | build a deterministic bootstrap manifest | text, json, file |
 | `reconc bootstrap apply` | `reconc bootstrap apply --plan PATH \| [repo] --profile PROFILE [selection flags]` | apply an exact plan or explicit selection transaction | text, json |
-| `reconc bootstrap remove` | `reconc bootstrap remove --plan PATH [--json]` | reverse one receipt-owned bootstrap transaction | text, json |
+| `reconc bootstrap remove` | `reconc bootstrap remove [repo] [--plan PATH] [--json]` | take the setup of Reconc out of a repository | text, json |
 | `reconc bootstrap verify` | `reconc bootstrap verify --plan PATH [--json]` | verify an applied bootstrap manifest read-only | text, json |
 | `reconc repo` | `reconc repo sync <plan\|apply\|resolve\|verify\|recover>` | plan, apply, resolve, verify, or recover receipt-owned repository upgrades | text, json, file |
 | `reconc repo sync` | `reconc repo sync <plan\|apply\|resolve\|verify\|recover>` | operate the receipt-owned repository upgrade transaction | text, json, file |
@@ -145,7 +145,7 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 ## Daily path
 
 Install a portable build explicitly with `PATH/TO/reconc install-cli`, or invoke
-`PATH/TO/reconc init .` and let init perform the same installation when no
+`PATH/TO/reconc init` and let init perform the same installation when no
 `reconc` is callable yet. An installed build stays, and init names it. Init
 fails before repository writes unless bare `reconc` is callable. Then use the
 same four-command daily loop taught by the README and agent skill:
@@ -386,6 +386,15 @@ resources, and owns process-tree shutdown. Stdout is MCP protocol only. Only
 tools configured to launch through this gateway are enforced; native framework
 tools and direct downstream configurations remain unenforced.
 
+A block names its cause and the next step: a policy that no longer matches the repository,
+a tool the policy does not declare, arguments outside the input schema, an exhausted budget
+and when it has room again. A gateway pinned to a lock digest accepts no other one; after a
+reviewed change it is started again with the new digest. If the server program does not
+start, the gateway says how it failed and repeats nothing of what the program wrote.
+
+A client ends the session by closing its side. The gateway then ends at once with exit
+code 0, also while a call runs, whose result it no longer delivers.
+
 In-flight calls stop when either their MCP request context or the gateway
 shutdown context is cancelled. Shutdown gives pending approvals a bounded
 terminalization attempt in stable call order before draining calls, continues
@@ -474,17 +483,17 @@ generation.
 Atomically installs the exact running executable as the stable `reconc` user
 CLI. The default is `$RECONC_INSTALL_DIR`, then `~/.local/bin` on POSIX or
 `%LOCALAPPDATA%\Programs\Reconc\bin` on Windows. The command verifies checksum,
-executable mode, and the binary actually resolved by bare `reconc`; it exits
-non-zero with an exact PATH remediation when another binary shadows the
-install or the directory is not visible to the current shell. Once PATH
-identity passes, it atomically publishes
-`$RECONC_HOME/install/receipt.json` under the same cross-process lock. Direct
-installers record verified release ownership; an explicit source build records
-source ownership. No receipt is published for an off-PATH binary, and a
-receipt-owned binary is never replaced while bare `reconc` resolves elsewhere:
-that reinstall exits non-zero with the PATH remediation and leaves the binary
-and its receipt unchanged, so the receipt never describes bytes that are gone.
-The portable skill goes to `~/.agents/skills/reconc`. If the Claude Code
+executable mode, and the binary actually resolved by bare `reconc`, and atomically publishes
+`$RECONC_HOME/install/receipt.json` under the same cross-process lock. If no shell finds
+`reconc` yet, the installation is complete all the same, and the last line is the one for the
+shell profile. If another binary comes first on PATH, the command exits
+non-zero with an exact PATH remediation and publishes no receipt, and a
+receipt-owned binary is never replaced then: the binary
+and its receipt stay unchanged, so the receipt never describes bytes that are gone. Direct
+installers record verified release ownership. Without a named owner the same bytes keep
+theirs, a released binary belongs to its release, and any other build is recorded as source.
+The portable skill goes to `~/.agents/skills/reconc`. A directory of that name with other
+files stays unchanged, and `skill_kept` in the JSON says so. If the Claude Code
 configuration directory exists, a link `skills/reconc` in it leads there; an
 existing entry stays. JSON output reports the link as `skill.claude_link` with
 `path`, `state` (`created`, `current`, `preserved`, `failed`) and `detail`.
@@ -554,15 +563,16 @@ created for Claude Code.
 
 ### `reconc init [repo] [--profile existing|minimal|governed|advanced] [--pack NAME] [--hook KIND | --no-hooks] [--tests COMMAND | --no-tests] [--accept-managed-blocks] [--json] [--output PATH]`
 Canonical repository onboarding. Init installs and verifies the
-running global CLI, inspects the repository, selects a deterministic profile,
+global CLI if a shell finds none, inspects the repository, selects a deterministic profile,
 builds and applies one bootstrap plan, compiles policy when needed, writes a
 durable plan, a private rollback receipt, and the portable
 `.reconc/install.lock.json` ownership receipt, verifies every selected artifact
 and hook, and emits exactly one next action. A repository with no
-Reconc control artifact defaults to `minimal`; a valid receipt reuses its
-recorded selection. An earlier Reconc setup without a receipt performs no
-repository write until `--profile` is explicit. `--hook` replaces detected
-hooks, while `--no-hooks` selects none. Existing content is never overwritten:
+Reconc control artifact defaults to `minimal`. With a valid receipt init finishes the
+recorded setup: it brings back what is missing and renews what an older version wrote, and
+options add to it. An earlier Reconc setup without a receipt performs no
+repository write until `--profile` is explicit. In a new setup `--hook` replaces the detected
+hooks, `--hook all` selects every one, and `--no-hooks` none. Init refuses the home directory. Existing content is never overwritten:
 init appends one marked block to existing documents and ignore files, merges
 its entries into existing hook settings, leaves the Git hooks of other tools
 alone, and names what it changed. Any other difference creates hash-addressed
@@ -575,8 +585,9 @@ A new policy requires the repository's own tests: init detects the test command
 and installs the blocking rule `tests-before-done`. A terminal asks once, with
 yes as the default; without one the rule is installed and the output names the
 undo. `--tests` names the command and `--no-tests` installs no rule. Init never
-runs the tests. An existing policy is never changed; one line names the command
-that adds the rule. A policy file edited after init stays with its owner on
+runs the tests. In a repository with a recorded setup and no such rule yet, `--tests` adds
+the rule to the policy and leaves every other line. Otherwise an existing policy is never
+changed: init names the rule to edit or the lines to add. A policy file edited after init stays with its owner on
 every later init.
 
 ### `reconc bootstrap inspect [repo] [--json]`
@@ -641,15 +652,16 @@ warnings, and a first removal is rolled back when the second boundary fails.
 Repository-sync reports keep the exact command as the first `next_action` line
 and append one `Warning:` line per retention warning in both JSON and text.
 
-### `reconc bootstrap remove --plan PATH [--json]`
-Reverse one applied plan using the portable repository receipt as the maximum
-ownership authority. Exact receipt-owned files and generated artifacts are
+### `reconc bootstrap remove [repo] [--plan PATH] [--json]`
+Take the setup out of a repository, using the portable repository receipt as the maximum
+ownership authority. The receipt is enough, so it works in every clone; `--plan` names one
+recorded plan instead of a repository. Exact receipt-owned files and generated artifacts are
 removed; marker-delimited blocks are stripped while every outside byte is
 preserved, and agent settings that hold other entries keep them without those of
 Reconc. User-owned policy sources, documentation, TASKs, agent instructions
 outside managed blocks, and unrelated files remain. A private transaction
 receipt may remove its own exact lifecycle records but cannot expand portable
-ownership. Drift produces hash-addressed removal candidates, blocks the normal
+ownership. Local records that stay in `.reconc`, such as the audit log, are named. Drift produces hash-addressed removal candidates, blocks the normal
 mutation set, and any partial failure rolls back exact applied mutations.
 
 ### `reconc repo sync plan [repo] [--output PATH [--replace-output]] [--json]`
@@ -834,7 +846,8 @@ One-line, read-only policy health summary. Missing, stale, malformed,
 schema-drifted, migration-drifted, and non-portable current lockfiles surface as issues
 with explicit `reconc refresh .` remediation. A session that Stop released
 without proof is an issue too, and so is an installed hook that cannot run in
-this checkout. Useful as a session-start ping. Text names the connected agents,
+this checkout or that the agent skips, because its hooks are turned off or wait for an
+approval. Each issue names the step that helps. Useful as a session-start ping. Text names the connected agents,
 how long ago the last event came, and hooks of another Reconc version, which
 still work. A lockfile that another version wrote is no issue while the policy is
 unchanged. An active `hook pause` has a line of its own, and `hooks_paused_until` in
@@ -867,6 +880,8 @@ fingerprint, HEAD/index/worktree identity, typed TASK state, completion checks,
 current successful command receipts, required evidence, violations, exact
 remediation, and any older unresolved block superseded by the current candidate.
 JSON is the default; Markdown is rendered from the same verified typed data.
+The check `policy/current` names the rules that the work met. A passing Stop closes the work, so after it
+nothing is asked until the next change.
 `--output` stages the exact rendered stdout bytes in a private temporary file
 and atomically publishes them only after rendering completes. Final symlinks and
 non-regular targets are rejected without changing the existing path. Absolute paths,
@@ -921,9 +936,9 @@ publish an older pre-lock snapshot over newer policy. With
 `--strict-conflicts`, exits 1 when any rule conflict
 is detected. A `forbid_command` conflicts with `require_command` or
 `require_command_success` only when
-their exact trigger scopes overlap and the forbid rule blocks every acceptable
-required command; one blocked option among several valid alternatives remains
-satisfiable.
+their exact triggers and `scopes` overlap and the forbid rule, with its `command_match`,
+blocks every acceptable required command; one blocked option among several valid
+alternatives remains satisfiable.
 
 ### `reconc sources [repo] [--json]`
 Read-only inspection of the effective policy source order. Reports each
@@ -938,7 +953,8 @@ Without evidence flags it judges everything that differs from HEAD with the
 recorded evidence, exactly as `reconc done` does, and records the decision. A
 pass covers policy only; its summary names the TASK and proof checks that
 `reconc done` adds. With evidence flags it answers a what-if question: only the
-given evidence counts, the summary says `What-if`, and nothing is recorded.
+given evidence counts, the summary says `What-if`, and no evidence and no decision is
+recorded. Only an audit log that was switched on keeps an entry.
 `--terse` emits ~50-token JSON optimised for hook-loop calls.
 `--auto-claim` detects CI environment and auto-asserts `ci-green`; this is a
 self-reported acknowledgment, not authenticated CI success.
@@ -960,7 +976,8 @@ It inherits recorded read paths, commands, and claims from the active agent
 session. In `--staged` mode, successful-command rules accept a run whose recorded
 content is the present one, and current `reconc exec --staged` proofs bound to the
 exact HEAD and index; a session outcome without recorded content is not commit
-evidence. The CLI and its help reject explicit
+evidence. Changes and untracked files that the commit leaves behind do not matter, unless
+they are files of such a rule or a rule reads files itself; the refusal names them. The CLI and its help reject explicit
 `--command-success` and `--command-failure` flags with `--staged`; they remain
 available for `--base`/`--head` CI ranges.
 Missing or stale lockfiles fail closed without writing and require
@@ -969,15 +986,16 @@ Missing or stale lockfiles fail closed without writing and require
 `check` and `ci` keep text as the default and retain `--json` and, for
 `check`, `--terse` as compatibility aliases. `--format sarif` emits SARIF
 2.1.0: observe findings are `note`, warn findings are `warning`, and block/fix
-findings are `error`. Matched files use URI-escaped repository-relative
-artifact locations with no fabricated line or column. `--format junit` emits
+findings are `error`. Matched files use URI-escaped
+artifact locations relative to the root of the Git repository, also for a policy in one of
+its directories, with no fabricated line or column. `--format junit` emits
 JUnit XML: observe/warn findings are successful cases with `system-out`,
 block/fix findings are failures, and malformed policy, stale lock, Git, or
 other operational evaluation failures are errors. A clean run emits one
 successful policy-decision case.
 
-Both machine reports include the decision, bounded remediation and matched
-paths, candidate fingerprint/policy/worktree identity, dirty-path count, and
+Both machine reports include the decision, the message of each rule with what it lacks,
+bounded remediation and matched paths, candidate fingerprint/policy/worktree identity, dirty-path count, and
 Git range metadata where applicable. They exclude absolute repository and home
 paths, escape JSON/XML, URI, terminal-control, and workflow-command content,
 cap text, paths, findings, and total output, and never invent source
@@ -1239,13 +1257,17 @@ consume the normal 30-second Git command timeout.
 ### `reconc assert <rule-id> [repo] [--var K=V] [--read PATH] [--write PATH] [--command CMD] [--command-success CMD] [--command-failure CMD] [--claim NAME] [--json]`
 Evaluate exactly one rule, ignoring the rest of the lockfile. Useful
 for single-rule workflows and template-variable rule tests. The answer is a
-what-if for the given flags and is never recorded.
+what-if for the given flags and is never recorded. Without a path flag, a path that the
+rule concerns is made up. If the given paths do not concern the rule, it has no answer,
+and the command fails with exit 1.
 
 ### `reconc can write <path> [repo] [--why] [--json]`
 Ultra-terse yes/no for one proposed repository write, by the rules the hook asks
 before a write, including one that needs a signed approval. A rule that follows
 the write, such as required tests, does not say no; `reconc check --write PATH`
-shows those. Prints `yes` or
+shows those. Without a repository argument a relative path counts from the current
+directory, or from the repository root if only that file exists. Path flags of the other
+commands count from the repository root. Prints `yes` or
 `no: <rule> <message> <action>`. JSON carries `"what_if": true`. Exit 0 = yes, 2 = no,
 1 = error.
 
@@ -1384,10 +1406,11 @@ named, the others are renewed all the same, and the command exits 1.
 
 ### `reconc hook install <git-pre-commit|claude-code|codex|github-copilot|cursor|opencode|devin-cli|antigravity|kilo|grok|omp|dsh|pi|zcode|kimi-code> [repo] [--force] [--json] [--output PATH]`
 Write the hook into the repo. Without a policy the hook blocks the agent, and the
-command says so: run `reconc init .` first. Git pre-commit uses Git's active hooks path
+command says so: run `reconc init` first. The settings of the user, which a host reads in every
+project, are refused. Git pre-commit uses Git's active hooks path
 (`core.hooksPath`, otherwise `.git/hooks`), updates a Reconc-owned hook
 idempotently, preserves inactive legacy hooks, requires `--force` for a foreign
-active hook, and always refuses shared external targets. Claude Code and Codex
+active hook and keeps a copy of it as `pre-commit.before-reconc`, and always refuses shared external targets. Claude Code and Codex
 JSON configs are merged non-destructively. GitHub Copilot owns only
 `.github/hooks/reconc.json`; a foreign file at that path is never overwritten,
 including with `--force`. Cursor writes `.cursor/hooks.json`; OpenCode writes
@@ -1472,9 +1495,9 @@ generator registry, so an install from an earlier release is removed after an
 upgrade, and `hook install` replaces such output without reporting user edits.
 Modified or ambiguous Reconc-looking entries fail closed. Codex removes only its managed
 activation block and restores a force-replaced explicit `hooks = false` line
-or inline-table expression byte-for-byte. The shared repo-local wrapper is
-deliberately preserved because
-another platform may still depend on it. `kimi-code` accepts no repo argument
+or inline-table expression byte-for-byte. The shared repo-local wrapper stays as long as
+another hook calls it, and a setup of `reconc init` loses it with the last one. For
+`git-pre-commit`, a hook that `--force` replaced is active again. `kimi-code` accepts no repo argument
 and removes only the exact current Reconc marker block from the global TOML;
 modified managed content is never deleted. A hook that `reconc init` set up also
 leaves `.reconc/install.lock.json`, so `reconc repo sync` does not bring it back.

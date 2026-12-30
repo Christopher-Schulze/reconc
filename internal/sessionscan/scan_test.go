@@ -193,6 +193,25 @@ func TestEvidenceOfOneTurn(t *testing.T) {
 	}
 }
 
+// The logs often lie on another disk, behind a link.
+func TestScanFollowsALinkedLogDirectory(t *testing.T) {
+	for _, host := range Hosts() {
+		elsewhere, root := t.TempDir(), t.TempDir()
+		log := newTranscript(t, host, "linked")
+		log.prompt()
+		log.edit("cart.go")
+		log.final("Done, everything works.")
+		log.save(elsewhere)
+		directory := map[string]string{"claude": "projects", "codex": "sessions"}[host]
+		if err := os.Symlink(filepath.Join(elsewhere, directory), filepath.Join(root, directory)); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		if turns := scanRoot(t, root).Turns; len(turns) != 1 {
+			t.Errorf("%s: %d turns behind a link", host, len(turns))
+		}
+	}
+}
+
 func TestShellChangesNeedTheListOfTheHost(t *testing.T) {
 	const generate = "python3 generate.py"
 	listed := map[string]any{"stdout": "", "bashEditDiff": map[string]any{"files": []any{map[string]any{"filePath": project + "/cart.go"}}, "moreFiles": 0}}

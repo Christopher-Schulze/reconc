@@ -89,6 +89,31 @@ func TestBootstrapPhasesGovernedRoundTrip(t *testing.T) {
 	}
 }
 
+// A clone has no plan file, and somebody may stand in a subdirectory.
+func TestBootstrapRemoveWithoutAPlan(t *testing.T) {
+	repo := gitRepository(t, map[string]string{"a.txt": "a\n"})
+	if err := os.Mkdir(filepath.Join(repo, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := runForText(t, "init", repo, "--profile", "minimal", "--no-tests", "--hook", "claude-code"); err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	t.Chdir(filepath.Join(repo, "src"))
+	text, err := runForText(t, "bootstrap", "remove")
+	if err != nil || !strings.Contains(text, "Bootstrap remove: complete") {
+		t.Fatalf("remove: %v\n%s", err, text)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".reconc")); !os.IsNotExist(err) {
+		t.Fatalf("records after a removal: %v", err)
+	}
+	if text, err := runForText(t, "bootstrap", "remove"); err == nil || !strings.Contains(err.Error(), "has no setup of Reconc") {
+		t.Fatalf("a second removal: %v\n%s", err, text)
+	}
+	if text, err := runForText(t, "bootstrap", "remove", repo, "--plan", "plan.json"); err == nil {
+		t.Fatalf("a path beside a plan was accepted:\n%s", text)
+	}
+}
+
 func TestBootstrapApplyReportsDriftWithoutOverwriting(t *testing.T) {
 	repo := t.TempDir()
 	agentsPath := filepath.Join(repo, "AGENTS.md")

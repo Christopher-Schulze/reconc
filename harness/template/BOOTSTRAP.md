@@ -437,6 +437,7 @@ Required Reconc runtime ignores:
 - `!/tools/reconc/bin/`
 - `/tools/reconc/bin/*`
 - `!/tools/reconc/bin/hook`
+- `!/tools/reconc/bin/.gitattributes`
 - `/tools/reconc/dist/`
 - `.reconc/*`
 - `!.reconc/`

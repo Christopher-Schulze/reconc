@@ -7,6 +7,10 @@ import "strings"
 // resolver.
 const WrapperPath = "tools/reconc/bin/hook"
 
+// WrapperAttributesPath keeps the wrapper a shell script in every checkout. Git for
+// Windows writes CRLF line endings by default, and sh does not run such a script.
+const WrapperAttributesPath = "tools/reconc/bin/.gitattributes"
+
 // WrapperTargetPath is the optional install-time direct target used by the
 // wrapper before invoking its portable recovery resolver.
 const WrapperTargetPath = "tools/reconc/bin/hook-target"
@@ -330,4 +334,12 @@ func shellDirectoryResolver() string {
   [ "$reconc_matches" -eq 1 ]
 }
 `
+}
+
+// GenerateWrapperAttributes returns the Git attributes of the wrapper.
+func GenerateWrapperAttributes() *Artifact {
+	return &Artifact{
+		Kind: "hook-wrapper-attributes", TargetPath: WrapperAttributesPath,
+		Content: "# sh does not run a script with CRLF line endings.\nhook text eol=lf\n",
+	}
 }

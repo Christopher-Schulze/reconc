@@ -626,6 +626,11 @@ func planSyncArtifact(root string, artifact desiredArtifact, owned ManagedFile, 
 	}
 	action.CurrentSHA256 = bytesSHA256(current)
 	action.CurrentMode = uint32(info.Mode().Perm())
+	matchesTarget := action.CurrentSHA256 == desiredSHA
+	if !matchesTarget && artifact.sourcePath == "" {
+		// The wrapper has to be a shell script. Every other text is right with CRLF, too.
+		matchesTarget = artifact.component != "hook-wrapper" && contentIdentity(artifact.component, current) == contentIdentity(artifact.component, artifact.content)
+	}
 	if block.Path != "" {
 		action.ReceiptSHA256 = block.ManagedSHA256
 		currentBlock, blockErr := extractManagedBlock(current, block.BlockStart, block.BlockEnd)
@@ -635,19 +640,24 @@ func planSyncArtifact(root string, artifact desiredArtifact, owned ManagedFile, 
 			action.CandidatePath = syncCandidatePath(action)
 			return action, nil
 		}
-		if bytesSHA256(currentBlock) != block.ManagedSHA256 {
+		if matchesTarget && (modeSatisfies(info.Mode(), artifact.mode) || keepsOwnerMode(uint32(info.Mode().Perm()))) {
+			action.State = SyncUnchanged
+			action.Reason = "managed block and preserved outside bytes already match the target product"
+			return action, nil
+		}
+		if contentIdentity(block.Component, currentBlock) != block.ManagedSHA256 {
 			action.State = SyncUserDrift
 			action.Reason = "managed block bytes differ from the portable receipt"
 			action.CandidatePath = syncCandidatePath(action)
 			return action, nil
 		}
-		if action.CurrentSHA256 == desiredSHA && (modeSatisfies(info.Mode(), artifact.mode) || keepsOwnerMode(uint32(info.Mode().Perm()))) {
-			action.State = SyncUnchanged
-			action.Reason = "managed block and preserved outside bytes already match the target product"
-			return action, nil
-		}
 		action.State = SyncUpdateManagedBlock
 		action.Reason = "only the receipt-owned marker-delimited block will be replaced"
+		return action, nil
+	}
+	if owned.Path == "" && matchesTarget {
+		action.State = SyncUnchanged
+		action.Reason = "file already matches the target product and joins the receipt"
 		return action, nil
 	}
 	if owned.Path == "" {
@@ -657,15 +667,16 @@ func planSyncArtifact(root string, artifact desiredArtifact, owned ManagedFile, 
 		return action, nil
 	}
 	action.ReceiptSHA256 = owned.SHA256
-	if action.CurrentSHA256 != owned.SHA256 || !checkoutModeSatisfies(info.Mode(), owned.Mode) {
+	if matchesTarget && checkoutModeSatisfies(info.Mode(), artifact.mode) {
+		// Another command of this build, such as `reconc hook install`, may have written it.
+		action.State = SyncUnchanged
+		action.Reason = "receipt-owned file already matches the target product"
+		return action, nil
+	}
+	if action.CurrentSHA256 != owned.SHA256 && contentIdentity(owned.Component, current) != owned.SHA256 || !checkoutModeSatisfies(info.Mode(), owned.Mode) {
 		action.State = SyncUserDrift
 		action.Reason = "receipt-owned file changed since the recorded transaction"
 		action.CandidatePath = syncCandidatePath(action)
-		return action, nil
-	}
-	if action.CurrentSHA256 == desiredSHA && checkoutModeSatisfies(info.Mode(), artifact.mode) {
-		action.State = SyncUnchanged
-		action.Reason = "receipt-owned file already matches the target product"
 		return action, nil
 	}
 	action.State = SyncReplaceOwned
@@ -866,7 +877,7 @@ func planPolicyLockMigration(root string, receipt *RepositoryReceipt, productVer
 	if err != nil {
 		return nil, nil, err
 	}
-	action.CurrentSHA256 = bytesSHA256(body)
+	action.CurrentSHA256 = contentIdentity(action.Component, body)
 	if action.CurrentSHA256 != generated.SHA256 && action.CurrentSHA256 != action.DesiredSHA256 && !compiledPolicyLock(body) {
 		action.State = SyncUserDrift
 		action.Reason = "generated policy lock differs from the portable receipt and is no lock of the compiler"

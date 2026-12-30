@@ -455,7 +455,7 @@ func runCandidateNext(args []string, stdout io.Writer) (resultErr error) {
 	// A blocking CI decision for exactly this candidate judged a range or an
 	// index that the candidate evaluation below does not see.
 	if found && strings.HasPrefix(record.Event, "ci") && candidate.Fingerprint == record.CandidateFingerprint && record.Report.Decision == runtime.DecisionBlock {
-		if record.Event == stagedCIDecisionEvent {
+		if record.Event == stagedCIDecisionEvent && candidate.WorktreeMatchesIndex {
 			runtime.AttachStagedCommandRemediation(record.Report)
 		}
 		return writeNextStep(out, closeOutput, record.Report, candidate.RepoRoot, jsonOut)
@@ -593,9 +593,15 @@ func runCan(args []string, reconcVersion string, stdout, stderr io.Writer) error
 	if action != "write" {
 		return &CLIError{ExitCode: 1, Message: "reconc can: action must be 'write' (other actions not yet supported)"}
 	}
+	if strings.TrimSpace(path) == "" {
+		return &CLIError{ExitCode: 1, Message: "reconc can: the path is empty"}
+	}
 
 	inputs := runtime.Empty()
 	inputs.WritePaths = []string{path}
+	if !repoSet {
+		inputs.WritePaths = fromHere(repo, path)
+	}
 	startCan := time.Now()
 	evaluator := runtime.NewEvaluator()
 	report, err := evaluator.CheckRepoPolicyForPreWrite(repo, inputs)
@@ -666,7 +672,6 @@ func requireBoundApproval(evaluator *runtime.Evaluator, report *runtime.CheckRep
 	report.Decision = runtime.DecisionBlock
 	report.Violations = []runtime.Violation{{
 		RuleID: rules[0], Kind: policy.KindRequireClaim, Mode: policy.ModeBlock, MatchedPaths: normalized.WritePaths,
-		Message:           "The change needs a signed approval.",
 		Explanation:       "Rule '" + rules[0] + "' admits this change only with a signed approval of the operator for exactly this write.",
 		RecommendedAction: "Ask the operator for a signed approval of this change.",
 	}}
@@ -706,7 +711,7 @@ func writeNextRemediationText(writer io.Writer, remediation *runtime.Remediation
 	style := newTextStyler(writer)
 	fmt.Fprintf(writer, "next: [%s|%s] %s\n", remediation.Priority, remediation.Kind, style.ruleID(remediation.RuleID))
 	fmt.Fprintf(writer, "why: %s\n", remediation.Why)
-	fmt.Fprintf(writer, "do: %s\n", remediation.RecommendedAction)
+	fmt.Fprintf(writer, "do: %s\n", remediation.Advice())
 }
 
 func renderCheckText(r *runtime.CheckReport, w io.Writer) {

@@ -41,8 +41,8 @@ command with effects outside the repository, and before you state a claim or
 accept a finding in the name of the user.
 
 On a block, stop the write, read `violations[].recommended_action`, and run
-`reconc next .`. Tests that passed on exactly the staged content also prove the
-commit; otherwise use `reconc exec . --staged -- <command>`, and check with
+`reconc next .`. Tests that passed also prove the commit, unless files of their
+rule stay unstaged; otherwise use `reconc exec . -- <command>`, and check with
 `reconc ci . --staged`. Run
 `reconc proof . --format markdown` when a portable reviewer record is needed.
 After green tests, `reconc challenge . --detail` names unnoticed lines.

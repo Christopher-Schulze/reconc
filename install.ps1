@@ -391,7 +391,7 @@ function Install-ReconcVerifiedArtifact {
         $env:RECONC_INSTALL_CHANNEL = $InstallChannel
         $env:RECONC_INSTALL_ARTIFACT = $AssetName
         $env:RECONC_INSTALL_RELEASE_TAG = "reconc-v$ReleaseVersion"
-        $installArguments = @("install-cli", "--install-dir", $resolvedInstallDirectory, "--json")
+        $installArguments = @("install-cli", "--install-dir", $resolvedInstallDirectory)
         if ($SkipSkill) {
             $installArguments += "--no-skill"
         }
@@ -408,7 +408,7 @@ function Install-ReconcVerifiedArtifact {
         $detail = ($installOutput | Out-String).Trim()
         if ((Test-Path -LiteralPath $targetPath -PathType Leaf) -and
             (Get-ReconcFileSha256 -Path $targetPath) -eq $ExpectedChecksum) {
-            throw "Install transaction failed after publishing the verified binary; ownership receipt may be incomplete. Rerun this installer for version $ReleaseVersion. $detail"
+            throw "The verified binary is in place, but the installation is not finished and its ownership receipt may be incomplete. Follow this, then run the installer again: $detail"
         }
         throw "Install transaction failed and retained or restored the previous target. $detail"
     }
@@ -510,6 +510,7 @@ function Invoke-ReconcInstall {
             -InstallChannel $installChannel `
             -SkipSkill $SkipSkill
         Write-Host "installed reconc $releaseVersion ($installChannel) at $targetPath"
+        Write-Host "next: run ``reconc init`` in the repository of your project"
 
         if (-not (Test-ReconcCommandMatches -ExpectedChecksum $expectedChecksum -ExpectedPath $targetPath)) {
             $escapedDirectory = $installDirectory.Replace("'", "''")

@@ -274,7 +274,9 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 			return nil
 		}
 	}
+	parentSession := ""
 	if route.PlatformKind == hooks.KindCodex {
+		parentSession = agentsession.CodexParentSession(payload)
 		payload, err = agentsession.NormalizeCodexPayload(event, payload)
 		if err != nil {
 			exitCode, err = emitHookRuntimeFailure(adaptHookRuntimeFailure(route, hookRuntimeFailurePayloadValidate, err), stdout, stderr)
@@ -338,7 +340,7 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook runtime: event %q is not executable", event)}
 	}
 	result := agentsession.HookRequest{
-		Root: root, Handler: handler, RuntimeEvent: event, Payload: payload, Evaluator: evaluator, StopCache: stopCache,
+		Root: root, Handler: handler, RuntimeEvent: event, Payload: payload, ParentSession: parentSession, Evaluator: evaluator, StopCache: stopCache,
 	}.Run()
 	if route.PlatformKind == hooks.KindClaudeCode && route.Event == hooks.EventStop {
 		result = coverClaudeSessionCheckouts(project, root, handler, event, payload, resolveRoot, evaluator, stopCache, result)
@@ -472,23 +474,22 @@ func coverClaudeSessionCheckouts(
 		return agentsession.Result{ExitCode: 2, Stderr: "reconc hook (stop): find the checkouts this session changed: " + err.Error()}
 	}
 	for _, checkout := range checkouts {
-		if checkout.PolicyGap != "" {
-			return agentsession.Result{ExitCode: 2, Stderr: fmt.Sprintf(
-				"reconc hook (stop): this session changed the linked worktree %s, whose policy no longer keeps every rule of the project policy: %s. Bring the project policy into that worktree (merge it there or run `reconc refresh .` inside it) so its Stop gates can be evaluated.",
-				checkout.Root, checkout.PolicyGap)}
-		}
 		root, err := resolveRoot(checkout.Root)
 		if err != nil {
 			return agentsession.Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook (stop): resolve the checkout %s this session changed: %s", checkout.Root, err)}
+		}
+		if checkout.PolicyGap != "" {
+			// The state there counts the held Stops. This checkout passed, which
+			// ended its own count.
+			return agentsession.HoldStop(root, payload, fmt.Sprintf(
+				"reconc hook (stop): this session changed the linked worktree %s and did not prove that work, and the policy there lacks rules of the project: %s. Merge the branch of the project into that worktree, so its work can be judged.",
+				checkout.Root, checkout.PolicyGap))
 		}
 		other := agentsession.HookRequest{
 			Root: root, Handler: handler, RuntimeEvent: event, Payload: payload, Evaluator: evaluator, StopCache: stopCache,
 		}.Run()
 		if other.ExitCode != 0 || other.Stdout != "" || other.Err != nil {
-			if other.Stdout == "" && other.Stderr != "" {
-				other.Stderr = fmt.Sprintf("checkout %s: %s", checkout.Root, other.Stderr)
-			}
-			return other
+			return agentsession.InOtherCheckout(other, checkout.Root)
 		}
 		if other.Stderr != "" {
 			if result.Stderr != "" {

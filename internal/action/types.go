@@ -6,6 +6,8 @@ package action
 import (
 	"net/netip"
 	"regexp"
+	"slices"
+	"strings"
 )
 
 const (
@@ -240,17 +242,22 @@ const (
 	OperatorPathWithin Operator = "path_within"
 )
 
-func (o Operator) Valid() bool {
-	switch o {
-	case OperatorExists, OperatorEqual, OperatorNotEqual, OperatorIn,
-		OperatorNotIn, OperatorPrefix, OperatorSuffix, OperatorContains,
-		OperatorGlob, OperatorRegex, OperatorGreater, OperatorGreaterEq,
-		OperatorLess, OperatorLessEq, OperatorURL, OperatorCIDR,
-		OperatorPathWithin:
-		return true
-	default:
-		return false
+var operators = [...]Operator{
+	OperatorExists, OperatorEqual, OperatorNotEqual, OperatorIn,
+	OperatorNotIn, OperatorPrefix, OperatorSuffix, OperatorContains,
+	OperatorGlob, OperatorRegex, OperatorGreater, OperatorGreaterEq,
+	OperatorLess, OperatorLessEq, OperatorURL, OperatorCIDR,
+	OperatorPathWithin,
+}
+
+func (o Operator) Valid() bool { return slices.Contains(operators[:], o) }
+
+func operatorNames() string {
+	names := make([]string, len(operators))
+	for index, operator := range operators {
+		names[index] = string(operator)
 	}
+	return strings.Join(names, ", ")
 }
 
 type Effect struct {

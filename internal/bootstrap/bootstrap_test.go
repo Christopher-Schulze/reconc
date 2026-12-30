@@ -654,6 +654,25 @@ func TestInjectedFailureRollsBackExactCreatedState(t *testing.T) {
 	}
 }
 
+// The compiler leaves its advisory lock, which a rollback behind it removes too.
+func TestRollbackBehindTheCompileLeavesNothing(t *testing.T) {
+	bootstrapTestHome(t)
+	repo := t.TempDir()
+	plan, err := BuildPlan(Request{RepoRoot: repo, Profile: ProfileMinimal, Hooks: []string{hooks.KindZCode}}, "test-version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without sh ZCode cannot start a hook, so the verification fails.
+	t.Setenv("PATH", t.TempDir())
+	report, err := apply(plan, "test-version", applyOptions{})
+	if err == nil || !strings.Contains(err.Error(), "bootstrap verification failed") || strings.Contains(err.Error(), "rollback") || report.Status != ApplyRolledBack {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+	if remaining := bootstrapTreeSnapshot(t, repo); len(remaining) != 0 {
+		t.Fatalf("rollback did not restore empty repository: %v", remaining)
+	}
+}
+
 func TestBinaryArtifactIsChecksumPinnedAndStableNamed(t *testing.T) {
 	bootstrapTestHome(t)
 	repo := t.TempDir()

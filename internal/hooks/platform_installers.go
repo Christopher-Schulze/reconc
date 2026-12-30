@@ -59,7 +59,7 @@ func installDevinCLI(repoRoot string, force bool) (*InstallReport, error) {
 			mergeDiff = mergeReconcHooks(wrappedDest, wrappedGenerated, MergeOptions{Force: force, Kind: KindDevinCLI})
 			if len(mergeDiff.Blocked) != 0 {
 				return nil, &rerrors.PolicySourceError{
-					Message: target + " has incompatible hook values: " + strings.Join(mergeDiff.Blocked, "; ") + "; pass --force to replace only those values",
+					Message: target + incompatibleHookValues + strings.Join(mergeDiff.Blocked, "; ") + "; pass --force to replace only those values",
 				}
 			}
 			if hooksValue, ok := wrappedDest["hooks"].(map[string]interface{}); ok {

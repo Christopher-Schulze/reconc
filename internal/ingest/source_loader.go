@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"unicode"
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/customruntime"
@@ -447,13 +448,15 @@ func ScanInlinePolicyBlocks(relPath, text string) ([]policy.PolicySource, error)
 			if len(out) >= maxInlineBlocksPerSource {
 				return nil, fmt.Errorf("inline policy source %s exceeds %d blocks", relPath, maxInlineBlocksPerSource)
 			}
-			content := strings.TrimSpace(text[contentStart:contentOffset]) + "\n"
+			block := text[contentStart:contentOffset]
+			content := strings.TrimSpace(block) + "\n"
 			out = append(out, policy.PolicySource{
-				Kind:      policy.SourceInlineBlock,
-				Path:      relPath,
-				Content:   content,
-				BlockID:   fmt.Sprintf("%s:%d", relPath, lineNumber),
-				LineStart: lineNumber,
+				Kind:         policy.SourceInlineBlock,
+				Path:         relPath,
+				Content:      content,
+				BlockID:      fmt.Sprintf("%s:%d", relPath, lineNumber),
+				LineStart:    lineNumber,
+				LeadingLines: strings.Count(block[:len(block)-len(strings.TrimLeftFunc(block, unicode.IsSpace))], "\n"),
 			})
 			lineStartOffset = candidateNext
 			lineNumber = contentLine + 1
@@ -680,7 +683,7 @@ func loadPolicyFragmentSourcesWithDefaultsWithContext(ctx context.Context, reade
 				continue
 			}
 			rel = filepath.ToSlash(rel)
-			if _, dup := seen[rel]; dup {
+			if _, dup := seen[rel]; dup || slices.Contains(ConfigCandidates, rel) {
 				continue
 			}
 			seen[rel] = struct{}{}

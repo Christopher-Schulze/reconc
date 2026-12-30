@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -160,9 +161,10 @@ func claudeProjectKey(repoRoot string) string {
 	return key.String()
 }
 
-// withoutAgentMemoryPaths returns paths minus every agent-memory target and
-// every write into the Claude Code session scratchpad of this project. Both are
-// host-owned agent runtime state outside the repository, not repository writes.
+// withoutAgentMemoryPaths returns paths minus every agent-memory target, every write
+// into the Claude Code session scratchpad of this project, and every plan file of
+// Claude Code. They are host-owned agent runtime state outside the repository, not
+// repository writes.
 func withoutAgentMemoryPaths(repoRoot string, paths []string) []string {
 	if strings.TrimSpace(repoRoot) == "" {
 		return append([]string(nil), paths...)
@@ -181,8 +183,23 @@ func withoutAgentMemoryPaths(repoRoot string, paths []string) []string {
 	if !configOK {
 		return append([]string(nil), paths...)
 	}
+	paths = slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return claudePlanFile(configRoot, path) })
 	projectsRoot := filepath.Join(configRoot, "projects")
 	return filterAgentMemoryPaths(projectsRoot, paths, projectKeys)
+}
+
+// claudePlanFile reports a Markdown file directly in the directory where plan mode
+// keeps its plans. The names of plans tell no project.
+func claudePlanFile(configRoot, raw string) bool {
+	if !filepath.IsAbs(raw) || filepath.Ext(raw) != ".md" {
+		return false
+	}
+	plans, err := pathidentity.ResolveProspective(filepath.Join(configRoot, "plans"))
+	if err != nil {
+		return false
+	}
+	resolved, err := pathidentity.ResolveProspective(filepath.Clean(raw))
+	return err == nil && filepath.Dir(resolved) == plans && filepath.Ext(resolved) == ".md"
 }
 
 // filterClaudeScratchpadPaths drops writes into

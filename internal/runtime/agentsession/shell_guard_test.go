@@ -190,6 +190,16 @@ func TestForbiddenShellCommandReasonExplainsUnanalyzableCommands(t *testing.T) {
 			command:     `git "clean -fd`,
 			wantPhrases: []string{"Bash syntax", "Fix the syntax"},
 		},
+		{
+			name:        "a here-document without an end names its marker",
+			command:     "cat <<E\n\\\nE\ngit push",
+			wantPhrases: []string{"reads like text", "here-document", "marker"},
+		},
+		{
+			name:        "a word that only some shells know is no expansion",
+			command:     "repeat 3 git push",
+			wantPhrases: []string{"reads like text"},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -217,6 +227,7 @@ func TestUnanalyzableReasonsAreDistinct(t *testing.T) {
 		shellcommand.IncompleteNestingDepth,
 		shellcommand.IncompleteTooLarge,
 		shellcommand.IncompleteUnparsable,
+		shellcommand.IncompleteHiddenText,
 		shellcommand.IncompleteAnalysisState,
 	} {
 		message := unanalyzableShellCommandReason(reason)

@@ -69,6 +69,30 @@ func checkoutRoot() string {
 	}
 }
 
+// fromHere returns what a relative path can mean below the root: the file beside
+// the caller, as everywhere in a shell, and the path as Reconc itself prints it. The
+// one that exists is meant.
+func fromHere(root, name string) []string {
+	current, err := os.Getwd()
+	if err != nil || name == "" || filepath.IsAbs(name) || filepath.Clean(root) == "." {
+		return []string{name}
+	}
+	below, err := filepath.Rel(root, current)
+	if err != nil || !filepath.IsLocal(below) || below == "." {
+		return []string{name}
+	}
+	beside := filepath.Join(below, name)
+	switch {
+	case !filepath.IsLocal(beside):
+		return []string{name}
+	case !filepath.IsLocal(name) || pathExists(filepath.Join(root, beside)):
+		return []string{beside}
+	case pathExists(filepath.Join(root, name)):
+		return []string{name}
+	}
+	return []string{beside, name}
+}
+
 func pathExists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil

@@ -344,7 +344,9 @@ func (g *Gateway) serve() error {
 		}
 		return err
 	case result := <-wait:
-		if result.owner == "upstream" && result.err == nil {
+		if result.owner == "upstream" && (result.err == nil || errors.Is(reader.failure(), io.EOF)) {
+			// A client ends a stdio session by closing its side. Nobody reads the
+			// answer of a call that still runs, so there is nothing to wait for.
 			return nil
 		}
 		lifecycleErr := gatewayLifecycleEndError(g.ctx, result.owner, result.err)

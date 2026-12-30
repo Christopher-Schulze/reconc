@@ -17,8 +17,8 @@
 | Kind | Required fields | Semantics |
 |---|---|---|
 | `deny_write` | `paths` | Fails when any write path matches protected paths. |
-| `require_read` | `paths`, `before_paths` | Writes matching `paths` require a prior read matching `before_paths`. |
-| `require_command` | `commands`, `when_paths` | Writes matching `when_paths` require at least one command string. |
+| `require_read` | `paths`, `before_paths` | Writes matching `paths` require a prior read matching `before_paths`, by a read tool or by a command that shows the file, such as `cat` or `sed -n`. A commit that no agent session makes is not asked, because nothing records what a person read. |
+| `require_command` | `commands`, `when_paths` | Writes matching `when_paths` require that at least one of the commands ran, whatever its result. |
 | `require_command_success` | `commands`, `when_paths` | Like `require_command`, but success must be present in command results. |
 | `forbid_command` | `commands` | Fails when a command matches forbidden command patterns. |
 | `couple_change` | `paths`, `when_paths` | A primary write matching `paths` requires a companion write matching `when_paths`; literal patterns retain any-companion semantics, while repeating a `{name}` capture in both pattern sets binds each companion to its changed owner and requires every changed owner to match. |
@@ -40,13 +40,14 @@ boundary (`pip install` matches `pip install requests`, never
 `pip installer`). For `require_command_success`, prefix mode also
 accepts runs carrying extra arguments (such as a `-run` filter), so
 authors opt in deliberately. Composite sub-checks carry the field on
-the check entry.
+the check entry. A command that only starts another one, such as `sudo`, forbids
+everything it starts; `sudo rm` forbids `rm` behind `sudo` and leaves plain `rm` alone.
 
 ## Evidence Rule Kinds
 
 | Kind | Required fields | Semantics |
 |---|---|---|
-| `require_fresh_file` | `required_files`, `when_paths` | Writes matching `when_paths` require listed files to exist and optionally be fresh by `max_age_hours`. |
+| `require_fresh_file` | `required_files`, `when_paths` | Writes matching `when_paths` require listed files to exist and optionally be fresh by `max_age_hours`. The age counts from the modification time, which Git sets anew on every checkout, so in CI only the existence is checked in effect. |
 | `require_evidence` | `evidence`, `when_paths` | Writes matching `when_paths` require evidence files to satisfy existence/content/line-count assertions. |
 | `require_script` | `script`, `when_paths` | Writes matching `when_paths` require a repo-local policy-authored script to return success. |
 | `require_assurance` | `assurance`, `when_paths` | Writes matching `when_paths` require every applicable typed native assurance gate to pass. |
@@ -62,7 +63,10 @@ environment to reduce incidental secret exposure, but this is secret
 minimization rather than process isolation. `HOME` remains available because
 common toolchains need user-level caches and configuration; policy authors must
 therefore treat user configuration reachable through `HOME` as visible to the
-script. Payload-provided command strings are never
+script. A script runs in the repository root as a private copy of its file, so `$0`
+names the copy; what stands beside the script is reached from the repository root, as in
+`. scripts/lib.sh`. In `args`, `\{` and `\}` arrive as plain braces. What the script prints
+reaches the agent if it fails. Payload-provided command strings are never
 executed as scripts. Only `status=pass` with exit code 0 passes. Exit code 2 is
 a policy block. Timeout, launch or process failure, any other exit, and an
 unknown or contradictory status fail closed. Timeout diagnostics identify the

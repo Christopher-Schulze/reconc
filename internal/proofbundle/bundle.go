@@ -432,8 +432,8 @@ func uncertaintySummary(reason string) (string, string) {
 		return reason, "<ambiguous executable>"
 	case string(shellcommand.IncompleteDynamicCommand):
 		return reason, "<dynamic executable>"
-	case string(shellcommand.IncompleteUnparsable):
-		return reason, "<unparsable command>"
+	case string(shellcommand.IncompleteUnparsable), string(shellcommand.IncompleteHiddenText):
+		return string(shellcommand.IncompleteUnparsable), "<unparsable command>"
 	case string(shellcommand.IncompleteTooLarge):
 		return reason, "<command too large>"
 	case string(shellcommand.IncompleteNestingDepth):

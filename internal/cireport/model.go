@@ -50,11 +50,13 @@ type Git struct {
 
 // Finding is the provider-independent representation of one violation.
 type Finding struct {
-	RuleID         string
-	Kind           string
-	Mode           string
-	Level          string
-	Message        string
+	RuleID  string
+	Kind    string
+	Mode    string
+	Level   string
+	Message string
+	// Explanation says what of the rule is missing, which its message cannot know.
+	Explanation    string
 	Remediation    string
 	SourcePath     string
 	Paths          []string
@@ -173,15 +175,17 @@ func impactChanged(report impactlab.Report) bool {
 
 // Model is the complete deterministic input shared by both renderers.
 type Model struct {
-	FormatVersion     string
-	Command           string
-	ToolVersion       string
-	Decision          string
-	ExitCode          int
-	Summary           string
-	Candidate         Candidate
-	Git               *Git
-	Findings          []Finding
+	FormatVersion string
+	Command       string
+	ToolVersion   string
+	Decision      string
+	ExitCode      int
+	Summary       string
+	Candidate     Candidate
+	Git           *Git
+	Findings      []Finding
+	// PathPrefix leads from the root of the Git repository to the one of the policy.
+	PathPrefix        string
 	OperationalError  string
 	TruncatedFindings int
 }
@@ -205,7 +209,7 @@ func FromCheck(command, version string, candidate Candidate, git *Git, report *r
 			continue
 		}
 		var truncated bool
-		model.Findings, truncated = appendBoundedFinding(model.Findings, findingFromViolation(violation))
+		model.Findings, truncated = appendBoundedFinding(model.Findings, findingFromViolation(violation, report.RepoRoot))
 		if truncated {
 			model.TruncatedFindings++
 		}
@@ -243,12 +247,17 @@ func Operational(command, version, repo string, candidate Candidate, exitCode in
 	}
 }
 
-func findingFromViolation(violation runtime.Violation) Finding {
+func findingFromViolation(violation runtime.Violation, repo string) Finding {
+	explanation := violation.Explanation
+	if repo != "" {
+		// A file of the repository keeps its name.
+		explanation = strings.ReplaceAll(explanation, strings.TrimRight(repo, `/\`)+"/", "")
+	}
 	paths, omittedPaths := cleanPaths(violation.MatchedPaths)
 	return Finding{
 		RuleID: cleanText(violation.RuleID), Kind: cleanText(string(violation.Kind)),
 		Mode: cleanText(string(violation.Mode)), Level: levelForMode(string(violation.Mode)),
-		Message: cleanText(violation.Message), Remediation: cleanText(violation.RecommendedAction),
+		Message: cleanText(violation.Message), Explanation: redactHostText(explanation, repo), Remediation: cleanText(violation.RecommendedAction),
 		SourcePath: cleanRelativePath(violation.SourcePath), Paths: paths, OmittedPaths: omittedPaths,
 	}
 }
@@ -292,6 +301,14 @@ func levelForMode(mode string) string {
 	default:
 		return "note"
 	}
+}
+
+// detailed is the message of the rule and what of it is missing.
+func (finding Finding) detailed() string {
+	if finding.Explanation == "" {
+		return finding.Message
+	}
+	return finding.Message + " " + finding.Explanation
 }
 
 func redactHostText(value, repo string) string {

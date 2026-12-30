@@ -38,6 +38,9 @@ func update(ctx context.Context, currentVersion string, request UpdateRequest, a
 	if *diagnostic.Owner == ManagerSource {
 		report.Status = LifecycleRefused
 		report.NextAction = "Build the desired source revision, then run its path-qualified `reconc install-cli`."
+		if report.BinaryPath != nil && releasedBinary(*report.BinaryPath, currentVersion) {
+			report.NextAction = "This release is recorded as a build from source. Run `reconc install-cli` to correct that, then `reconc update` again."
+		}
 		return report, nil
 	}
 	if *diagnostic.Owner != ManagerDirect || !diagnostic.ReceiptValid {
@@ -137,7 +140,7 @@ func update(ctx context.Context, currentVersion string, request UpdateRequest, a
 		}
 	case skill.State == SkillUnmanaged || skill.State == SkillModifiedOwned:
 		report.Status = LifecycleRefused
-		report.NextAction = "Preserve and inspect the unmanaged or modified skill directory before updating."
+		report.NextAction = "The skill at " + skill.Path + " was modified. Run `reconc install-cli` to keep it as it is from now on, or move it away and run `reconc install-cli --skill-only` to restore it. Then update again."
 		return report, nil
 	case skill.State == SkillUnavailable:
 		report.Status = LifecycleRefused
@@ -218,6 +221,7 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 	targetPath := ""
 	mutationCommitted := false
 	rollbackFailed := false
+	var installed, replaced *Receipt
 	err = func() error {
 		prepared, err := loadReceiptFile(paths.receipt)
 		if err != nil {
@@ -399,6 +403,7 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 						skill.committed = true
 					}
 					mutationCommitted = true
+					installed, replaced = updatedReceipt, receipt
 					return nil
 				})
 			})
@@ -413,6 +418,7 @@ func applyDirectUpdate(ctx context.Context, report *LifecycleReport, release sel
 		report.NextAction = "Inspect the binary, skill, receipt, and any retained backup before retrying the failed update."
 		return report, nil
 	}
+	removeInterrupted(paths, installed, replaced)
 	if targetSkill != nil {
 		observe.pass(UpdatePhasePublish, "binary, skill and receipt")
 	} else {

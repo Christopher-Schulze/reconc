@@ -13,6 +13,7 @@ import (
 	"reconc.dev/reconc/internal/compiler"
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/jsonhash"
+	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/policyproof"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -293,7 +294,11 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 		}
 		violations := blockingViolations(policyReport)
 		if len(violations) == 0 {
-			add("policy/current", StatusPass, "current candidate policy evaluation is non-blocking", "")
+			detail, err := metRules(evaluator, policyReport, stateBefore.SessionID != "")
+			if err != nil {
+				return nil, err
+			}
+			add("policy/current", StatusPass, detail, "")
 		} else {
 			for _, violation := range violations {
 				if detail := agentsession.OpenDetail(stateBefore.RepoRoot, stateBefore.SessionID, violation); detail != "" {
@@ -305,7 +310,8 @@ func evaluateOnce(repo string, options Options) (*Report, error) {
 		}
 		for _, violation := range policyReport.Violations {
 			switch {
-			case violation.IsBlocking():
+			case violation.IsBlocking() || violation.Mode == policy.ModeObserve:
+				// A rule that only observes never changes the decision.
 			case options.Strict:
 				add(checkID(violation), StatusFail, violation.Message, exactPolicyAction(violation))
 			default:
@@ -466,7 +472,7 @@ func lockfileNextStep(err error) string {
 	var lockfile *rerrors.LockfileError
 	switch {
 	case errors.Is(err, runtime.ErrNotSetUp):
-		return "Run `reconc init .`."
+		return "Run `reconc init`."
 	case errors.Is(err, compiler.ErrNewerLockfile):
 		return "Run `reconc update`, then rerun `reconc done .`."
 	case errors.As(err, &lockfile):
@@ -487,6 +493,35 @@ func blockingViolations(report *runtime.CheckReport) []runtime.Violation {
 		}
 	}
 	return out
+}
+
+// maxNamedRules bounds the met rules in one line of a report.
+const maxNamedRules = 20
+
+// metRules says what the present work had to meet, so a proof shows more than that
+// nothing is open.
+func metRules(evaluator *runtime.Evaluator, report *runtime.CheckReport, session bool) (string, error) {
+	compiled, loaded := evaluator.LoadedCompiledPolicyEvaluator(report.RepoRoot)
+	if !loaded {
+		var err error
+		if compiled, _, err = evaluator.CurrentCompiledPolicyEvaluator(report.RepoRoot); err != nil {
+			return "", fmt.Errorf("read the compiled policy: %w", err)
+		}
+	}
+	met, err := compiled.MetRuleIDs(report)
+	if err != nil {
+		return "", fmt.Errorf("find the triggered rules: %w", err)
+	}
+	switch more := len(met) - maxNamedRules; {
+	case len(met) == 0 && session:
+		return "no rule asks for anything since the session started or its last accepted Stop", nil
+	case len(met) == 0:
+		return "no rule asks for anything here", nil
+	case more > 0:
+		return fmt.Sprintf("the work meets the rules %s and %d more", strings.Join(met[:maxNamedRules], ", "), more), nil
+	default:
+		return "the work meets the rules " + strings.Join(met, ", "), nil
+	}
 }
 
 func exactPolicyAction(violation runtime.Violation) string {

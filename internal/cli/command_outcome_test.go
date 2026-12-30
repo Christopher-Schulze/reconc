@@ -111,6 +111,23 @@ func TestLatestResultForTheContentDecides(t *testing.T) {
 	lab.expect(true)
 }
 
+// An experiment that fails and is taken back leaves the judged content as it was.
+func TestFailuresOnOtherContentStayThere(t *testing.T) {
+	lab := newContentLab(t)
+	lab.edit("src/a.txt", "edited\n")
+	lab.bash(contentCheck, nil)
+	lab.expect(true)
+	lab.sh("printf 'worse\\n' > src/a.txt")
+	// The second run replaces the receipt of the first one.
+	lab.hostRun(hostCall{command: contentCheck, failed: true})
+	lab.hostRun(hostCall{command: contentCheck, failed: true})
+	lab.sh("printf 'edited\\n' > src/a.txt")
+	lab.expect(true)
+	lab.expect(true)
+	lab.hostRun(hostCall{command: contentCheck, failed: true})
+	lab.expect(false)
+}
+
 func TestFailedExecEndsAnEarlierSuccess(t *testing.T) {
 	for name, rules := range map[string]string{"command": "", "assurance": uncacheableStopPolicies()["assurance"]} {
 		t.Run(name, func(t *testing.T) {

@@ -830,13 +830,37 @@ sh "$root/install.sh" --help >/dev/null
 
 printf '#!/usr/bin/env sh\nprintf "old\\n"\n' > "$install_dir/reconc"
 chmod +x "$install_dir/reconc"
-if installer_output=$(run_installer 2>&1); then
-  fail "installer reported success while the published binary was not PATH-ready"
+# Nothing puts the install directory on PATH on a new Mac. The installation is
+# complete all the same and names the one line that is left. A Reconc of this computer
+# would hide the new one.
+path_without_reconc=""
+while IFS= read -r directory; do
+  [ -x "$directory/reconc" ] || path_without_reconc="$path_without_reconc${path_without_reconc:+:}$directory"
+done <<<"${PATH//:/$'\n'}"
+if ! installer_output=$(PATH="$path_without_reconc" run_installer 2>&1); then
+  fail "installer failed because PATH does not find the binary yet: $installer_output"
 fi
 [ "$("$install_dir/reconc" --version)" = "reconc ${project_version}" ] \
-  || fail "PATH-inactive partial install did not publish the verified binary"
-printf '%s\n' "$installer_output" | grep -Fq 'ownership receipt may be incomplete' \
-  || fail "PATH-inactive partial install lacked exact recovery status"
+  || fail "installation without PATH did not publish the verified binary"
+printf '%s\n' "$installer_output" | grep -Fq "export PATH='$install_dir':\$PATH" \
+  || fail "installation without PATH does not name the missing line"
+[ -f "$receipt_home/install/receipt.json" ] && [ -f "$installer_user_home/.agents/skills/reconc/SKILL.md" ] \
+  || fail "installation without PATH left out the receipt or the skill"
+
+# Another command of that name in front keeps the installation from being used.
+shadow_bin="$tmp/shadow-bin"
+shadow_install="$tmp/shadow-install"
+mkdir -p "$shadow_bin" "$shadow_install"
+printf '#!/usr/bin/env sh\nprintf "other\\n"\n' > "$shadow_bin/reconc"
+chmod +x "$shadow_bin/reconc"
+if installer_output=$(PATH="$shadow_bin:$PATH" RECONC_HOME="$tmp/shadow-receipt" receipt_home="$tmp/shadow-receipt" \
+  RECONC_TEST_INSTALL_DIR="$shadow_install" run_installer 2>&1); then
+  fail "installer reported success while another reconc comes first on PATH"
+fi
+# TMPDIR can end with a slash, and the message has clean paths.
+advice="Move '$shadow_install' before '$shadow_bin' on PATH"
+printf '%s\n' "$installer_output" | grep -Fq "${advice//\/\///}" \
+  || fail "installer does not name the command that comes first on PATH: $installer_output"
 
 if ! receipt_install_output=$(
   HOME="$installer_user_home" \

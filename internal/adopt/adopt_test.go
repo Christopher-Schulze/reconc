@@ -678,3 +678,59 @@ func TestRenderTextSuggestionNumberingBoundaries(t *testing.T) {
 		t.Fatalf("numbered report changed:\n%s", got)
 	}
 }
+
+// YAML allows a list at the column of its key and any deeper one. The new rules take the
+// column of the list that is there, and no other line changes.
+func TestApplyKeepsTheIndentationOfTheList(t *testing.T) {
+	for name, existing := range map[string]string{
+		"column 0":  "rules:\n- id: mine\n  kind: forbid_command\n  commands: [\"x\"]\n  message: no\ndefault_mode: warn\n",
+		"2 spaces":  "rules:\n  - id: mine\n    kind: forbid_command\n    commands: [\"x\"]\n    message: no\n",
+		"4 spaces":  "rules:\n    - id: mine\n      kind: forbid_command\n      commands: [\"x\"]\n      message: no\n",
+		"a comment": "rules: # ours\n  # the first\n  - id: mine\n    kind: forbid_command\n    commands: [\"x\"]\n    message: no\n",
+		"empty":     "rules: [] # none yet\ndefault_mode: warn\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := t.TempDir()
+			mustWrite(t, filepath.Join(repo, "go.mod"), "module x\n")
+			mustWrite(t, filepath.Join(repo, ".reconc.yml"), existing)
+			added, err := Apply(repo, Enforce(mustScan(t, repo)))
+			if err != nil || len(added) != 2 {
+				t.Fatalf("added %v, %v", added, err)
+			}
+			body, err := os.ReadFile(filepath.Join(repo, ".reconc.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for line := range strings.Lines(strings.ReplaceAll(existing, "[] #", "#")) {
+				if !strings.Contains(string(body), line) {
+					t.Errorf("line %q is gone:\n%s", line, body)
+				}
+			}
+			ids, err := validateAdoptConfig(string(body))
+			if _, enforced := ids[bootstrap.TestRuleID]; err != nil || !enforced {
+				t.Fatalf("rules %v, %v:\n%s", ids, err, body)
+			}
+		})
+	}
+}
+
+func TestAddTestRuleStandsBesideOtherCommands(t *testing.T) {
+	const lint = "rules:\n- id: lint\n  kind: require_command_success\n  when_paths: [\"**/*.js\"]\n  commands: [\"npm run lint\"]\n  message: lint\n"
+	for _, test := range []struct {
+		name, policy string
+		added        bool
+	}{
+		{"another command", lint, true},
+		{"the same command", strings.Replace(lint, "npm run lint", "node --test", 1), false},
+		{"a test rule", strings.Replace(lint, "id: lint", "id: "+bootstrap.TestRuleID, 1), false},
+		{"no policy to read", "rules: [", false},
+	} {
+		repo := t.TempDir()
+		mustWrite(t, filepath.Join(repo, ".reconc.yml"), test.policy)
+		added, err := AddTestRule(repo, "node --test")
+		body, readErr := os.ReadFile(filepath.Join(repo, ".reconc.yml"))
+		if err != nil || readErr != nil || added != test.added || strings.Contains(string(body), bootstrap.TestRuleID) != (test.added || test.name == "a test rule") {
+			t.Errorf("%s: added %t, %v, %v:\n%s", test.name, added, err, readErr, body)
+		}
+	}
+}

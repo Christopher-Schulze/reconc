@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"reconc.dev/reconc/internal/atomicfile"
 	rerrors "reconc.dev/reconc/internal/errors"
@@ -97,6 +98,15 @@ func Uninstall(kind, repoRoot string) (*UninstallReport, error) {
 	if definition.Activation.RequiresWrapper {
 		report.WrapperPath = WrapperPath
 		report.WrapperAction = "preserved-shared"
+	}
+	if kind == KindGitPreCommit && action == "removed" {
+		restored, err := restoreFormerHook(root)
+		if err != nil {
+			return nil, &rerrors.PolicySourceError{Message: "the hook is removed", Cause: err}
+		}
+		if restored {
+			report.NextAction = "The hook that was there before is active again."
+		}
 	}
 	return report, nil
 }
@@ -301,6 +311,24 @@ func jsonUninstallMutation(target, display string, before []byte, mode os.FileMo
 	return []uninstallMutation{mutation}, display, "updated", removed, nil
 }
 
+// SaysNothing reports settings that hold nothing once the Reconc entries are gone. A host
+// reads them like a missing file.
+func SaysNothing(settings []byte) bool {
+	var object map[string]interface{}
+	if err := decodeHostJSON(settings, &object); err != nil {
+		return false
+	}
+	for key, value := range object {
+		if key == "version" || key == "$schema" {
+			continue
+		}
+		if inner, ok := value.(map[string]interface{}); !ok || len(inner) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func planCodexActivationRemoval(root string) (*uninstallMutation, string, error) {
 	const relative = ".codex/config.toml"
 	path := filepath.Join(root, filepath.FromSlash(relative))
@@ -322,7 +350,13 @@ func planCodexActivationRemoval(root string) (*uninstallMutation, string, error)
 	if err != nil {
 		return nil, "", err
 	}
-	mutation := &uninstallMutation{path: path, display: relative, before: data, after: []byte(updated), mode: info.Mode().Perm()}
+	mutation := &uninstallMutation{path: path, display: relative, before: data, mode: info.Mode().Perm()}
+	if strings.TrimSpace(updated) == "" {
+		// Nothing else is in the file.
+		mutation.remove = true
+	} else {
+		mutation.after = []byte(updated)
+	}
 	return mutation, "removed-managed-block", nil
 }
 

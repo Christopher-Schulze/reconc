@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -82,10 +83,13 @@ func runInstallCLI(args []string, version string, stdout io.Writer) error {
 			if link := report.Skill.ClaudeLink; link != nil {
 				fmt.Fprintf(stdout, "Claude Code skill: %s (%s; %s)\n", link.Path, link.State, link.Detail)
 			}
+		} else if report.SkillKept != "" {
+			fmt.Fprintf(stdout, "Portable skill: not installed; %s\n", report.SkillKept)
 		}
 		fmt.Fprintf(stdout, "Next: %s\n", report.Status.NextAction)
 	}
-	if !report.Status.Ready {
+	if report.Receipt == nil {
+		// Another command of the same name comes first on PATH.
 		return &CLIError{ExitCode: 1, Message: ""}
 	}
 	return nil
@@ -102,12 +106,15 @@ func ensureCurrentUserCLI(command string, version string) (userCLIState, error) 
 	if callableReceiptOwnedCLI(diagnostic) {
 		return keptUserCLI(diagnostic), nil
 	}
-	if reason := directInstallReplacementRefusal(diagnostic); reason != "" {
-		return userCLIState{}, userCLICommandError(command, reason)
-	}
 	status, err := usercli.InspectCurrent("")
 	if err != nil {
 		return userCLIState{}, userCLICommandError(command, "inspect user CLI: "+err.Error())
+	}
+	if diagnostic.ReceiptValid && status.Current && !status.PathVisible {
+		return userCLIState{}, userCLICommandError(command, status.TargetPath+" is installed, but a shell does not find it as `reconc`. "+status.NextAction)
+	}
+	if reason := directInstallReplacementRefusal(diagnostic); reason != "" {
+		return userCLIState{}, userCLICommandError(command, reason)
 	}
 	if !status.Current && diagnostic.ResolvedPath != nil {
 		if !sameBinary(*diagnostic.ResolvedPath, status.SourcePath) {
@@ -115,6 +122,9 @@ func ensureCurrentUserCLI(command string, version string) (userCLIState, error) 
 		}
 		if status.Installed {
 			return userCLIState{Detail: "the running build is directly callable as reconc; " + status.TargetPath + " is another one and stays unchanged"}, nil
+		}
+		if found, wins := commandOnPATH(filepath.Dir(status.TargetPath)); !wins {
+			return userCLIState{Detail: "the running build is directly callable as " + found}, nil
 		}
 	}
 	if !status.Current && status.Installed {
@@ -133,6 +143,24 @@ func ensureCurrentUserCLI(command string, version string) (userCLIState, error) 
 		return userCLIState{Detail: detail}, nil
 	}
 	return userCLIState{}, userCLICommandError(command, "the running Reconc build was installed but is not directly callable from PATH; "+report.Status.NextAction)
+}
+
+// commandOnPATH returns the `reconc` that a shell finds, and whether one in the given
+// directory would come before it.
+func commandOnPATH(directory string) (found string, wins bool) {
+	found, err := exec.LookPath("reconc")
+	if err != nil {
+		return "", true
+	}
+	for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
+		switch filepath.Clean(entry) {
+		case directory:
+			return found, true
+		case filepath.Dir(found):
+			return found, false
+		}
+	}
+	return found, false
 }
 
 // sameBinary reports whether two paths lead to one file.
@@ -196,7 +224,7 @@ func installCLIOptions(version string) (usercli.InstallOptions, error) {
 	options := usercli.InstallOptions{Version: strings.TrimSpace(version)}
 	manager := usercli.Manager(strings.TrimSpace(os.Getenv("RECONC_INSTALL_MANAGER")))
 	if manager == "" || manager == usercli.ManagerSource {
-		options.Manager = usercli.ManagerSource
+		options.Manager = manager
 		return options, nil
 	}
 	if manager != usercli.ManagerDirect {

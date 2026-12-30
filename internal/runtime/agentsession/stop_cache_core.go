@@ -414,8 +414,8 @@ func runStopPolicyCheckLockedAttempt(
 	if len(blocking) == 0 && !gitSnapshot.StatusOK && gitMetadataPresent(repoRoot) {
 		// The recorded writes pass, but changes that no tool reported would pass
 		// unseen.
-		failure, _, _ := strings.Cut(strings.TrimPrefix(gitSnapshot.Status, "error:"), "\n")
-		return stopPolicyCheckResult{}, fmt.Errorf("%w: %s", errStopGitUnverified, failure)
+		failure := strings.Fields(strings.TrimPrefix(gitSnapshot.Status, "error:"))
+		return stopPolicyCheckResult{}, fmt.Errorf("%w: %s", errStopGitUnverified, strings.Join(failure, " "))
 	}
 	updated, err := mutateSessionStateResolved(repoRoot, state.SessionID, func(current SessionState) SessionState {
 		current.ReportPath = sessionReportPath(repoRoot, state.SessionID)

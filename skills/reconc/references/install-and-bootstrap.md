@@ -23,8 +23,9 @@ repository hooks in the product source tree. Product integration tests use
 repository before following bootstrap or the repository decision loop.
 
 `install-cli` atomically publishes the exact running build and the embedded
-portable skill at `~/.agents/skills/reconc`, then proves bare `reconc` resolves
-to the build. If Claude Code is present, a link in its skill directory leads to
+portable skill at `~/.agents/skills/reconc`. If no shell finds `reconc` yet, its last line
+is the one to add to the shell profile; if another `reconc` comes first on PATH, it fails
+and names the directory to move. If Claude Code is present, a link in its skill directory leads to
 that skill; an existing entry stays. Use `--no-skill` for a binary-only install, `--skill-dir PATH` for
 an explicit skill destination, or `--skill-only` for an already owned current
 binary. An archive or raw binary download alone does not install a skill.
@@ -40,7 +41,7 @@ automatically, including when the binary is already current. Without a
 receipt-owned skill, `update` updates only the binary and never installs the
 skill silently: follow the explicit `install-cli --skill-only` action in the
 report, after moving an unmanaged skill directory aside. A modified owned skill
-blocks the update and must be inspected before retrying. `reconc skill-manifest --json` prints the
+blocks the update; `reconc install-cli` leaves it to the user as it is, and then the update runs. `reconc skill-manifest --json` prints the
 running binary's embedded skill identity for read-only verification.
 
 ## Bootstrap A Repo
@@ -48,7 +49,7 @@ running binary's embedded skill identity for read-only verification.
 For a new target repo:
 
 ```bash
-reconc init .
+reconc init
 reconc session-briefing . --json
 ```
 
@@ -57,9 +58,11 @@ detected test command through the blocking rule `tests-before-done`; use
 `--tests "COMMAND"` to name another one or `--no-tests` to skip it. It scaffolds `.reconc.yml` and
 `AGENTS.md` when missing, compiles the lockfile, installs git hooks, and wires
 native agent hooks when supported directories such as `.claude/`, `.codex/`,
-`.cursor/`, `.opencode/`, `.devin/`, `.agents/`, `.kilo/`, `.omp/`, `.dsh/`, `.pi/`,
+`.cursor/`, `.opencode/`, `.devin/`, `.kilo/`, `.omp/`, `.dsh/`, `.pi/`,
 `.zcode/`, or `.grok/`
-already exist.
+already exist. Run it again in a fresh clone, after an update of Reconc, or when a part of
+the setup is missing: it finishes the recorded setup and names what it wrote. Options such as
+`--hook codex` add to it. `reconc bootstrap remove` takes the setup out again.
 Load the DeepSeek Harness overlay from the repository root
 with `npx --yes @deepseek-ai/dsh@0.1.5-rc.2 --profile headless --patch .dsh/reconc.patch.yml`;
 a global `dsh` installation is not required.
@@ -76,9 +79,8 @@ reconc hook install kimi-code
 
 Never add a repository argument, install Kimi itself, or write the real Kimi
 configuration during tests. Use an isolated temporary `KIMI_CODE_HOME`.
-Init mutation performs the same exact running-build installation, fails
-before repository writes when bare `reconc` still does not resolve to it, and
-transactional verification repeats that check.
+Init installs the running build if a shell finds no `reconc`, and fails
+before repository writes when bare `reconc` still does not resolve.
 
 For the full repo-local governance rollout with copied Reconc toolkit, harness,
 root scaffold, `start.md`, TASK files, and repo-local release binaries, have an

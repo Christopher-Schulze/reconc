@@ -47,6 +47,45 @@ func TestAssertRuleByIDSynthesizesTemplateTrigger(t *testing.T) {
 	}
 }
 
+// assert has to trigger the rule that it asks. One that nothing triggered did not
+// pass.
+func TestAssertTriggersEveryKindOfRule(t *testing.T) {
+	withRECONCHome(t)
+	repo := makeRepo(t, "# project\n", "", `rules:
+  - {id: braces, kind: require_claim, when_paths: ['{src,lib}/**/*.[ch]'], claims: [c], mode: block, message: m}
+  - {id: couple, kind: couple_change, paths: ['src/**'], when_paths: ['docs/**'], mode: block, message: m}
+  - {id: read, kind: require_read, paths: ['src/[!a]?.go'], before_paths: ['docs/**'], mode: block, message: m}
+  - {id: composite, kind: all_of, when_paths: ['src/\\*.go'], checks: [{kind: require_claim, claims: [c]}], mode: block, message: m}
+  - {id: deny, kind: deny_write, paths: ['gen/**'], mode: block, message: m}
+scopes:
+  - paths: ['svc/**']
+    rules:
+      - {id: scoped, kind: require_claim, when_paths: ['**/*.go'], claims: [c], mode: block, message: m}
+`)
+	for id, want := range map[string]Decision{"braces": DecisionBlock, "couple": DecisionBlock, "read": DecisionBlock, "composite": DecisionBlock, "deny": DecisionPass} {
+		report, err := AssertRuleByID(repo, id, nil, Empty())
+		if err != nil || report.Decision != want {
+			t.Errorf("%s: %v, %+v, want %s", id, err, report, want)
+		}
+	}
+	if _, err := AssertRuleByID(repo, "scoped", nil, Empty()); err == nil || !strings.Contains(err.Error(), "was not triggered") {
+		t.Errorf("scoped: %v", err)
+	}
+	inputs := Empty()
+	inputs.WritePaths = []string{"svc/a.go"}
+	if report, err := AssertRuleByID(repo, "scoped", nil, inputs); err != nil || report.Decision != DecisionBlock {
+		t.Errorf("scoped with a path: %v, %+v", err, report)
+	}
+}
+
+func TestSamplePathMatchesItsPattern(t *testing.T) {
+	for _, pattern := range []string{"src/**", "**/*.go", "a/{b,c}/[xyz].?", "[]a]b", "[^a-w]", `a\*b`, "{[}],a}", "**", "{,a}/b", "é/*", "[!x]"} {
+		if sample := samplePath(pattern); sample == "" {
+			t.Errorf("%s: no path", pattern)
+		}
+	}
+}
+
 func TestCheckRepoPolicyForKindsFiltersWithoutWeakeningEvaluation(t *testing.T) {
 	withRECONCHome(t)
 	repo := makeRepo(t, "# project\n", "", `rules:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -48,9 +49,16 @@ func captureReadOnlyGitSnapshot(root string) (*commandproof.Snapshot, error) {
 }
 
 func captureReadOnlyGitState(root string) (commandproof.Snapshot, error) {
-	commonDirectory, err := syncGitOutput(root, nil, "rev-parse", "--git-common-dir")
+	places, err := syncGitOutput(root, nil, "rev-parse", "--git-common-dir", "--git-path", "index")
 	if err != nil {
 		return commandproof.Snapshot{}, fmt.Errorf("resolve repository Git object directory: %w", err)
+	}
+	commonDirectory, index, found := strings.Cut(places, "\n")
+	if !found {
+		return commandproof.Snapshot{}, errors.New("resolve repository Git index: git named no path")
+	}
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(root, index)
 	}
 	if !filepath.IsAbs(commonDirectory) {
 		commonDirectory = filepath.Join(root, commonDirectory)
@@ -81,6 +89,10 @@ func captureReadOnlyGitState(root string) (commandproof.Snapshot, error) {
 	objects := &gitexec.ObjectDirectories{
 		ObjectDirectory:            ephemeralObjects,
 		AlternateObjectDirectories: gitPathListEntry(objectDirectory),
+		IndexFile:                  filepath.Join(ephemeralObjects, "index"),
+	}
+	if err := copyGitIndex(index, objects.IndexFile); err != nil {
+		return commandproof.Snapshot{}, fmt.Errorf("copy repository Git index: %w", err)
 	}
 	head, err := syncGitHead(root)
 	if err != nil {
@@ -94,6 +106,24 @@ func captureReadOnlyGitState(root string) (commandproof.Snapshot, error) {
 		return commandproof.Snapshot{}, errors.New("capture repository sync index tree: git returned an empty object identity")
 	}
 	return commandproof.Snapshot{RepoRoot: root, Head: head, IndexTree: indexTree}, nil
+}
+
+// copyGitIndex copies the index, if the repository has one yet.
+func copyGitIndex(source, target string) (resultErr error) {
+	from, err := os.Open(source)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, from.Close()) }()
+	to, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(to, from)
+	return errors.Join(err, to.Close())
 }
 
 func syncGitHead(root string) (string, error) {

@@ -110,8 +110,8 @@ func recordSuccessForRecapture(t *testing.T, repo, command string) {
 		t.Fatal(err)
 	}
 	stored, err := publishWorktreeResult(root, observed.state, nil, commandRun{command: command, outcome: "success", startedAt: time.Now()})
-	if err != nil || !stored {
-		t.Fatalf("store result: %t, %v", stored, err)
+	if err != nil || stored == "" {
+		t.Fatalf("store result: %q, %v", stored, err)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -843,4 +844,27 @@ func loadVerifiedSnapshot(repoRoot string) ([]Entry, *chainHead, error) {
 
 func readAuditEntries(path string) ([]Entry, error) {
 	return readAuditEntriesContext(context.Background(), path)
+}
+
+// A question about a directory without Reconc leaves nothing in it.
+func TestReadersCreateNothing(t *testing.T) {
+	repo := t.TempDir()
+	if entries, err := Tail(repo, TailOptions{}); err != nil || len(entries) != 0 {
+		t.Fatalf("tail: %v, %v", entries, err)
+	}
+	if stats, err := Stats(repo); err != nil || stats.TotalEntries != 0 {
+		t.Fatalf("stats: %+v, %v", stats, err)
+	}
+	if report, err := Verify(repo); err != nil || !report.Valid || report.Entries != 0 {
+		t.Fatalf("verify: %+v, %v", report, err)
+	}
+	if _, err := InspectRetentionContext(t.Context(), repo); err != nil {
+		t.Fatalf("retention: %v", err)
+	}
+	if err := ExportJSONL(repo, io.Discard); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if entries, err := os.ReadDir(repo); err != nil || len(entries) != 0 {
+		t.Fatalf("left behind: %v, %v", entries, err)
+	}
 }

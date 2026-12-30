@@ -116,9 +116,11 @@ reconc ci . --staged \
   --read docs/documentation.md
 ```
 
-Tests that passed on exactly the staged content already prove the commit, whether
-`reconc exec` or the agent hook recorded them, so do not repeat them. Without such
-a run, stage the intended candidate and use `exec --staged`: it publishes command
+Tests that passed already prove the commit, whether `reconc exec` or the agent hook
+recorded them, so do not repeat them. Other changes and untracked files may stay out of
+the commit, unless they are files of the test rule: the refusal names those. Without such
+a run, stage the intended candidate and run the tests with `reconc exec`. With `--staged` it
+needs a worktree without other changes, and it publishes command
 success only when the real exit code is zero and HEAD plus the staged index remain
 unchanged. `ci --command-success` proves no commit. A later relevant
 write, restage, or commit requires evidence for the new candidate. Manual

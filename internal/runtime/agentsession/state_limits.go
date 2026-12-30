@@ -757,6 +757,7 @@ type commandResultKey struct {
 	HasInterrupt  bool
 	IsInterrupt   bool
 	ContentBound  bool
+	Receipt       string
 	Located       bool
 }
 
@@ -768,6 +769,7 @@ func commandResultIdentity(result CommandResult) commandResultKey {
 		ToolUseID:     result.ToolUseID,
 		Error:         result.Error,
 		ContentBound:  result.ContentBound,
+		Receipt:       result.Receipt,
 		Located:       result.Located,
 	}
 	if result.ExitCode != nil {

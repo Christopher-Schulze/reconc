@@ -349,3 +349,27 @@ func assertJUnitContract(t *testing.T, body []byte, fixture contractFixture) {
 		}
 	}
 }
+
+// A reader of the report has nothing else: it says what is missing, and its paths
+// count from the root of the Git repository.
+func TestFindingsSayWhatIsMissing(t *testing.T) {
+	report := &runtime.CheckReport{RepoRoot: "/work/repo/svc/a", Decision: runtime.DecisionBlock, Violations: []runtime.Violation{{
+		RuleID: "ev", Kind: policy.KindRequireEvidence, Mode: policy.ModeBlock, Message: "Write the report.", MatchedPaths: []string{"src/a b"},
+		Explanation: "/work/repo/svc/a/report.txt: file does not exist.", RecommendedAction: "Satisfy the listed assertions.",
+	}}}
+	model := FromCheck("ci", "test", Candidate{}, nil, report)
+	model.PathPrefix = "svc/a/"
+	for _, format := range []Format{FormatSARIF, FormatJUnit} {
+		body, err := Render(format, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(body)
+		if !strings.Contains(text, "report.txt: file does not exist.") || strings.Contains(text, "/work/repo") {
+			t.Errorf("%s: %s", format, text)
+		}
+		if format == FormatSARIF && !strings.Contains(text, `"uri": "svc/a/src/a%20b"`) {
+			t.Errorf("wrong path: %s", text)
+		}
+	}
+}

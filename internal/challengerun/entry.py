@@ -111,14 +111,28 @@ except NameError:
 """) + ", {})"
 
 
+def whole_files(files, present, missing):
+    """What the files hold that only one version of the project has: functions, and
+    the statements around them by directory. A renamed file keeps both, and another
+    directory only leaves the functions as they are."""
+    functions, statements = {}, set()
+    for pair in files:
+        if pair[present] and not pair[missing]:
+            inside, outside = definitions(pair[present])
+            for key, node in inside.items():
+                functions.setdefault(key, set()).add(ast.dump(node))
+            for key, (_, value) in outside.items():
+                statements.add((os.path.dirname(pair["path"]), key, str(value)))
+    return functions, statements
+
+
+def stays(files, path, key, value):
+    return (os.path.dirname(path), key, str(value)) in files[1]
+
+
 def instrument(files):
     answer = {"files": {}, "restored": [], "emptied": [], "unmeasured": []}
-    # A file that only moved keeps its functions.
-    moved = {}
-    for pair in files:
-        if pair["old"] and not pair["new"]:
-            for key, node in definitions(pair["old"])[0].items():
-                moved.setdefault(key, set()).add(ast.dump(node))
+    left, arrived = whole_files(files, "old", "new"), whole_files(files, "new", "old")
     for pair in files:
         path = pair["path"]
         if path.split("/")[-1].startswith("test_") or path.endswith("_test.py"):
@@ -127,12 +141,12 @@ def instrument(files):
         new, after = definitions(pair["new"])
         for key, (line, value) in after.items():
             known = before.pop(key, None)
-            if known is None and key.endswith(" signature"):
+            if known is None and (key.endswith(" signature") or not pair["old"] and stays(left, path, key, value)):
                 continue
             if known is None or known[1] != value:
                 answer["unmeasured"].append(f"{path}:{line} {key}")
-        for key, (line, _) in before.items():
-            if not key.endswith(" signature"):
+        for key, (line, value) in before.items():
+            if not key.endswith(" signature") and (pair["new"] or not stays(arrived, path, key, value)):
                 answer["unmeasured"].append(f"{path}:{line} deleted {key}")
         raw = (pair["new"] or "").encode()
         lines = raw.splitlines(keepends=True)
@@ -141,13 +155,14 @@ def instrument(files):
             previous = old.pop(key, None)
             if previous and ast.dump(previous) == ast.dump(node):
                 continue
-            if not pair["old"] and ast.dump(node) in moved.get(key, ()):
+            if not pair["old"] and ast.dump(node) in left[0].get(key, ()):
                 continue
             note = f"_reconc_entry({key + ' ' + path + ':' + str(node.lineno)!r}{', True' if reused(node) else ''})"
             raw = insert(raw, lines, docstring(node), node.body[0], note.encode())
             marked.append([path, key])
-        for key in old:
-            answer["emptied"].append([path, key])
+        for key, node in old.items():
+            if pair["new"] or ast.dump(node) not in arrived[0].get(key, ()):
+                answer["emptied"].append([path, key])
         if not marked:
             continue
         tree = ast.parse(pair["new"])

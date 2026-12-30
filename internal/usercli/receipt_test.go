@@ -246,22 +246,104 @@ func TestInstallWithReceiptRollsBackBinaryWhenReceiptPublicationFails(t *testing
 	}
 }
 
-func TestInstallDoesNotPublishReceiptUntilBarePathIdentityMatches(t *testing.T) {
+// On a new Mac nothing puts the install directory on PATH. The installation is complete
+// all the same, and only the line in the shell profile is left to do.
+func TestInstallIsCompleteBeforePATHFindsIt(t *testing.T) {
 	installDirectory := t.TempDir()
-	home := t.TempDir()
-	t.Setenv("RECONC_HOME", home)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RECONC_HOME", t.TempDir())
 	t.Setenv("RECONC_INSTALL_DIR", installDirectory)
 	t.Setenv("PATH", t.TempDir())
 
-	report, err := InstallCurrentWithReceipt("", InstallOptions{Version: "test"})
+	report, err := InstallCurrentWithReceipt("", InstallOptions{Version: "test", SkillMode: SkillInstall})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Status.Ready || report.Receipt != nil || report.ReceiptPath != "" {
-		t.Fatalf("off-PATH install claimed receipt: %+v", report)
+	if report.Status.Ready || report.Receipt == nil || report.Skill == nil || !strings.Contains(report.Status.NextAction, "PATH=") {
+		t.Fatalf("install without PATH = %+v, status %+v", report, report.Status)
 	}
-	if _, _, err := LoadReceipt(); !os.IsNotExist(err) {
-		t.Fatalf("off-PATH receipt load error = %v, want not-exist", err)
+	diagnostic, err := DiagnoseGlobal("test")
+	if err != nil || diagnostic.Status != DiagnosticShadowed || !strings.Contains(diagnostic.NextAction, "PATH=") {
+		t.Fatalf("diagnosis without PATH = %+v, %v", diagnostic, err)
+	}
+
+	// A newer build replaces the owned one before PATH is right.
+	if err := os.WriteFile(report.Status.TargetPath, []byte("#!/bin/sh\necho older reconc\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := InstallCurrentWithReceipt("", InstallOptions{Version: "test"}); err != nil || !again.Changed || again.Receipt == nil {
+		t.Fatalf("second install without PATH = %+v, %v", again, err)
+	}
+
+	t.Setenv("PATH", installDirectory)
+	diagnostic, err = DiagnoseGlobal("test")
+	if err != nil || diagnostic.Status != DiagnosticHealthy {
+		t.Fatalf("diagnosis with PATH = %+v, %v", diagnostic, err)
+	}
+}
+
+// Only a build of a release carries its version. `install-cli` of such a binary records
+// the release, so that `reconc update` works.
+func TestReleasedBinary(t *testing.T) {
+	for _, test := range []struct {
+		embedded, version string
+		want              bool
+	}{
+		{"1.2.3", "1.2.3", true},
+		{"1.2.3", "1.2.4", false},
+		{"1.2.3-rc.1", "1.2.3-rc.1", false},
+		{"dev+0123456789ab", "dev+0123456789ab", false},
+		{"", "1.2.3", false},
+	} {
+		body := "binary"
+		if test.embedded != "" {
+			marker, err := buildprovenance.FormatMarker(buildprovenance.Provenance{
+				Version: test.embedded, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, SourceDigest: strings.Repeat("a", 64),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body += marker
+		}
+		path := filepath.Join(t.TempDir(), "reconc")
+		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := releasedBinary(path, test.version); got != test.want {
+			t.Errorf("releasedBinary of %q as %q = %t", test.embedded, test.version, got)
+		}
+	}
+}
+
+func TestInstallKeepsTheOwnerOfTheSameBinary(t *testing.T) {
+	installDirectory := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RECONC_HOME", t.TempDir())
+	t.Setenv("RECONC_INSTALL_DIR", installDirectory)
+	t.Setenv("PATH", installDirectory)
+	first, err := InstallCurrentWithReceipt("", InstallOptions{Version: "1.2.3"})
+	if err != nil || first.Receipt.Manager != ManagerSource {
+		t.Fatalf("source install = %+v, %v", first, err)
+	}
+	tag := "reconc-v1.2.3"
+	direct, err := NewReceipt(ReceiptInput{
+		Manager: ManagerDirect, Channel: ChannelStable, Version: "1.2.3", SourceRepository: "Christopher-Schulze/reconc", ReleaseTag: &tag,
+		ArtifactName: "reconc-1.2.3-" + runtime.GOOS + "-" + runtime.GOARCH, ArtifactSHA256: first.Receipt.ArtifactSHA256, BinaryPath: first.Receipt.BinaryPath,
+		GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, SourceDigest: strings.Repeat("a", 64), ProvenanceState: ProvenanceEmbeddedVerified,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeReceiptUnlocked(first.ReceiptPath, direct); err != nil {
+		t.Fatal(err)
+	}
+	again, err := InstallCurrentWithReceipt("", InstallOptions{Version: "1.2.3", SkillMode: SkillInstall})
+	if err != nil || again.Receipt.Manager != ManagerDirect || again.Receipt.Channel != ChannelStable || again.Receipt.Skill == nil {
+		t.Fatalf("install of the same binary = %+v, %v", again.Receipt, err)
+	}
+	named, err := InstallCurrentWithReceipt("", InstallOptions{Version: "1.2.3", Manager: ManagerSource})
+	if err != nil || named.Receipt.Manager != ManagerSource {
+		t.Fatalf("install with a named owner = %+v, %v", named.Receipt, err)
 	}
 }
 
@@ -292,6 +374,26 @@ func TestInstallDoesNotTreatAnIdenticalPATHCopyAsTheTarget(t *testing.T) {
 	}
 	if _, _, err := LoadReceipt(); !os.IsNotExist(err) {
 		t.Fatalf("identical shadow receipt load error = %v, want not-exist", err)
+	}
+}
+
+// A package manager links its commands into the directory on PATH, and only that one can be
+// moved.
+func TestPATHAdviceNamesTheEntryOfThePATH(t *testing.T) {
+	installDirectory, cellar, linked := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("RECONC_HOME", t.TempDir())
+	t.Setenv("RECONC_INSTALL_DIR", installDirectory)
+	other := filepath.Join(cellar, executableName())
+	if err := os.WriteFile(other, []byte("#!/bin/sh\necho other\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(linked, executableName())); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	t.Setenv("PATH", linked)
+	report, err := InstallCurrentWithReceipt("", InstallOptions{Version: "test"})
+	if err != nil || report.Receipt != nil || !strings.Contains(report.Status.NextAction, "before "+quote(linked)+" on PATH") {
+		t.Fatalf("install behind another command: %+v, %v", report.Status, err)
 	}
 }
 

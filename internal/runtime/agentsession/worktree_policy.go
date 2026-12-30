@@ -155,6 +155,10 @@ func OtherSessionCheckouts(projectRoot, evaluatedRoot string, payloadBytes []byt
 		checkout := SessionCheckout{Root: root}
 		if root != projectRoot {
 			checkout.PolicyGap = worktreePolicyGap(projectRoot, root)
+			if checkout.PolicyGap != "" && len(unverifiedIn(root, payload.SessionID, sessionStatePath(root, payload.SessionID))) == 0 {
+				// Work that passed its Stop needs no other policy to judge it.
+				checkout.PolicyGap = ""
+			}
 		}
 		checkouts = append(checkouts, checkout)
 	}

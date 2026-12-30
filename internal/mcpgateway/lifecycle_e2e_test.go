@@ -387,6 +387,35 @@ func TestGatewayShutdownCancelsActiveDownstreamCall(t *testing.T) {
 	}
 }
 
+// A client ends a stdio session by closing its side. The gateway then has nobody to
+// answer and ends at once, without an error, also while a call runs.
+func TestClientLeavingDuringACallEndsTheGateway(t *testing.T) {
+	markerDirectory := t.TempDir()
+	invokedPath := filepath.Join(markerDirectory, "invoked")
+	t.Setenv(fakeProcessEnvironment, "1")
+	t.Setenv(fakeMarkerEnvironment, invokedPath)
+	t.Setenv(fakeModeEnvironment, "hang")
+	t.Setenv(fakeCancellationMarkerEnvironment, filepath.Join(markerDirectory, "cancelled"))
+	plan, evaluator := testGatewayPlan(t, action.DecisionAllow)
+	harness := newRawGatewayHarnessWithOptions(t, plan, evaluator, rawGatewayOptions{callTimeout: time.Minute})
+	harness.exchange(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"leaving-test","version":"test"}}}`)
+	harness.notify(t, `{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}`)
+	harness.notify(t, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo","arguments":{"value":"leaving"}}}`)
+	waitForRegularFile(t, invokedPath)
+	if err := harness.input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-harness.done:
+		harness.done <- nil
+		if err != nil {
+			t.Errorf("the gateway ended with %v", err)
+		}
+	case <-time.After(ShutdownTimeout / 2):
+		t.Error("the gateway waited for a call whose client is gone")
+	}
+}
+
 func TestGatewayRejectsExecutableReplacementBeforeDispatch(t *testing.T) {
 	markerDirectory := t.TempDir()
 	t.Setenv(fakeProcessEnvironment, "1")
@@ -475,6 +504,24 @@ func TestGatewayRejectsPinnedPolicySourceDriftBeforeDispatch(t *testing.T) {
 	body, err := json.Marshal(result.StructuredContent)
 	if err != nil || !bytes.Contains(body, []byte(action.ReasonPolicyStale)) {
 		t.Fatalf("pinned policy drift evidence = %s, %v", body, err)
+	}
+	// Compiling the changed policy gives it another digest, so that is no way out.
+	drifted.LockDigest = strings.Repeat("d", 64)
+	harness.gateway.config.PolicyLoader = staticPolicyLoader{snapshot: drifted}
+	result, err = harness.session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "echo", Arguments: json.RawMessage(`{"value":"blocked"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := json.Marshal(result.StructuredContent)
+	if err != nil || !bytes.Contains(refreshed, []byte(`"reason_code":"lock_mismatch"`)) {
+		t.Fatalf("other lock digest evidence = %s, %v", refreshed, err)
+	}
+	for _, evidence := range [][]byte{body, refreshed} {
+		if bytes.Contains(evidence, []byte("reconc refresh")) || !bytes.Contains(evidence, []byte("start the gateway with its lock digest")) {
+			t.Errorf("a pinned gateway names the wrong way out: %s", evidence)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(markerDirectory, "invoked")); !os.IsNotExist(err) {
 		t.Fatalf("pinned policy drift reached downstream: %v", err)

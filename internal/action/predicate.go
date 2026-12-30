@@ -180,8 +180,12 @@ func (c *CompiledCondition) sourceCondition() Condition {
 }
 
 func compilePredicate(predicate *Predicate, decision Decision, phases []Phase) (*CompiledPredicate, error) {
-	if !predicate.Source.Valid() || !predicate.Op.Valid() {
-		return nil, fmt.Errorf("predicate source or operator is invalid")
+	if !predicate.Source.Valid() {
+		return nil, fmt.Errorf("predicate.source is invalid: %q; valid are %s, %s, %s, and %s", predicate.Source,
+			SourceArguments, SourceContext, SourceResult, SourceProgress)
+	}
+	if !predicate.Op.Valid() {
+		return nil, fmt.Errorf("predicate.op is invalid: %q; valid are %s", predicate.Op, operatorNames())
 	}
 	tokens, err := CompilePointer(predicate.Pointer)
 	if err != nil {

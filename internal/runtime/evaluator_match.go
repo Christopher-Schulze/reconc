@@ -135,15 +135,26 @@ func findForbiddenCommands(cache *commandInvocationCache, commands, expected []s
 			continue
 		}
 		hit := forbiddenHit{command: command, uncertain: true}
+		for index, compiled := range compiledExpected {
+			// Only a lockfile of an earlier release can hold a command that no
+			// invocation can be. Its text still counts.
+			if text := strings.Join(strings.Fields(command), " "); compiled.ForbidProblem() != "" &&
+				(text == normalizedExpected[index] || match == policy.CommandMatchPrefix && strings.HasPrefix(text, normalizedExpected[index]+" ")) {
+				hit.part, hit.expected, hit.uncertain = command, normalizedExpected[index], false
+			}
+		}
 		for _, invocation := range observed.segments {
 			for index, compiled := range compiledExpected {
+				if compiled.ForbidProblem() != "" {
+					continue
+				}
 				// Deny direction: fold the program name so a forbidden command
 				// cannot be smuggled past the gate by changing its case on a
 				// case-insensitive filesystem.
 				// A certain match says more than one that is only possible.
 				matched, uncertain := compiled.Match(invocation, match == policy.CommandMatchPrefix, true)
 				if matched && hit.uncertain || uncertain && hit.part == "" {
-					hit.part, hit.expected, hit.uncertain = strings.Join(invocation.Words, " "), normalizedExpected[index], !matched
+					hit.part, hit.expected, hit.uncertain = strings.Join(slices.Concat(invocation.Wrappers, invocation.Words), " "), normalizedExpected[index], !matched
 				}
 			}
 			if !hit.uncertain {
@@ -273,10 +284,29 @@ type contentScope struct {
 	ruleScope []string
 	// submodules finds the submodules among the paths. It may be nil.
 	submodules *submoduleFinder
+	// unstaged are the relevant paths that a commit leaves behind. Every run saw them.
+	unstaged []string
+}
+
+// contentScope returns what decides whether a run still counts for a rule.
+func (ctx *evalContext) contentScope(rule *policy.Rule, inputs ExecutionInputs) (contentScope, error) {
+	scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
+	var err error
+	scope.unstaged, err = scope.relevant(inputs.Unstaged)
+	return scope, err
+}
+
+// unstagedDetail says why no run counts for a commit that leaves files of the rule
+// behind. It is empty if there are none.
+func (scope contentScope) unstagedDetail() string {
+	if len(scope.unstaged) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("A run counts for this commit only without the changes that are not staged: %s.", boundedPathList(scope.unstaged))
 }
 
 func (scope contentScope) current(content *ContentBinding) (bool, error) {
-	if content.Unknown {
+	if content.Unknown || len(scope.unstaged) > 0 {
 		return false, nil
 	}
 	for _, changed := range [][]string{content.ChangedSince, content.ChangedDuringRun} {
@@ -391,19 +421,35 @@ func staleReceipt(result CommandResult) bool {
 	return result.Content != nil && !result.Content.proven()
 }
 
-// currentReceiptCommands lets a receipt answer whether a command ran when the
-// session itself has no record of it.
-func currentReceiptCommands(ctx *evalContext, inputs ExecutionInputs, expected []string, match policy.CommandMatch) []string {
-	var commands []string
-	for _, result := range inputs.CommandResults {
-		if result.Outcome == CommandOutcomeSuccess && result.Content != nil && result.Content.proven() {
-			commands = append(commands, result.Command)
+// ranCommands finds the runs of an expected command, however they ended. A step of a
+// chain counts if the chain succeeded, and a receipt answers for a session without a
+// record of its own while the content is the one it ran on.
+func ranCommands(ctx *evalContext, inputs ExecutionInputs, expected []string, match policy.CommandMatch) []string {
+	repoRoot := ctxRepoRoot(ctx)
+	if matched := matchingCommandsWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.Commands, expected, repoRoot, match); len(matched) > 0 {
+		return matched
+	}
+	evidence := ctx.commandEvidence
+	if evidence == nil {
+		evidence = newCommandEvidenceIndex(inputs, repoRoot)
+	}
+	own := make(map[string]bool, len(inputs.Commands))
+	for _, command := range inputs.Commands {
+		own[command] = true
+	}
+	expected = ctx.commandCache.normalizedExpectedCommands(expected, repoRoot)
+	var matched []string
+	for index := range evidence.results {
+		result := &evidence.results[index]
+		if !own[result.raw] && (result.content == nil || !result.content.proven()) {
+			continue
+		}
+		if commandMatchesExpected(result.normalized, expected, match) ||
+			result.outcome == CommandOutcomeSuccess && successfulCommandMatchesExpected(result.normalized, expected, match) {
+			matched = append(matched, result.raw)
 		}
 	}
-	if len(commands) == 0 {
-		return nil
-	}
-	return matchingCommandsWithEvidence(nil, ctx.commandCache, commands, expected, ctx.repoRoot, match)
+	return matched
 }
 
 // maxStalePathsShown bounds the paths one explanation names.
@@ -412,6 +458,12 @@ const maxStalePathsShown = 8
 // missingSuccessDetail explains why no recorded run of a required command
 // counts. It returns "" when none is known.
 func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []string, scope contentScope, minimumEpoch uint64, match policy.CommandMatch, violation *Violation) (string, error) {
+	if detail := scope.unstagedDetail(); detail != "" {
+		if violation != nil {
+			violation.leavesChanges = true
+		}
+		return detail, nil
+	}
 	evidence := ctx.commandEvidence
 	if evidence == nil {
 		evidence = newCommandEvidenceIndex(inputs, ctx.repoRoot)
@@ -488,7 +540,7 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 		case failed:
 			continue
 		case len(during) > 0:
-			return fmt.Sprintf("%s passed, but %s changed while it ran. If the command writes there itself, another run cannot help: ignore the file in Git or write it outside of the checked paths.", quote(result.raw), boundedPathList(during)), nil
+			return fmt.Sprintf("%s passed, but %s changed while it ran. Run it once more. If that changes again, the command writes there itself every time and another run cannot help: ignore the file in Git or write it outside of the checked paths.", quote(result.raw), boundedPathList(during)), nil
 		case len(since) > 0:
 			return fmt.Sprintf("%s passed earlier, but %s changed since.", quote(result.raw), boundedPathList(since)), nil
 		}
@@ -528,6 +580,9 @@ func provenTests(command, text string, expected []string) (tests string, attribu
 	return text, true
 }
 
+// severalCalls marks a command line that is more than one plain command.
+var severalCalls = lazyregexp.New(`[&=;(){}]|^(?:\S*/)?g?(?:time|timeout|nice|nohup|stdbuf|env|command|caffeinate|noglob|nocorrect) `)
+
 // chainPart is one command of a command line.
 type chainPart struct {
 	command string
@@ -538,7 +593,7 @@ type chainPart struct {
 // chainParts returns the commands that succeeded when command did, if it is more
 // than one plain command.
 func chainParts(command string) []chainPart {
-	if !strings.ContainsAny(command, "&=") {
+	if !severalCalls.MatchString(command) {
 		return nil
 	}
 	calls := shellcommand.SuccessfulCalls(command)
@@ -556,6 +611,13 @@ func chainParts(command string) []chainPart {
 func successfulCommandMatchesExpected(command string, expected []string, match policy.CommandMatch) bool {
 	if singleCommandMatchesExpected(command, expected, match) {
 		return true
+	}
+	if !slices.ContainsFunc(expected, func(candidate string) bool {
+		// Reading a command line costs more than looking for the name of a program.
+		program, _, _ := strings.Cut(candidate, " ")
+		return strings.Contains(command, program)
+	}) {
+		return false
 	}
 	return slices.ContainsFunc(chainParts(command), func(part chainPart) bool {
 		return !part.enclosed && singleCommandMatchesExpected(part.command, expected, match)
@@ -587,7 +649,8 @@ func normalizeExpectedCommands(expected []string, repoRoot string) []string {
 
 // commandMatchesExpected compares one normalized recorded command
 // against the normalized expected commands. Exact mode requires
-// equality; prefix mode (opt-in via command_match) also accepts the
+// equality or another spelling of the same tests, with any redirects at
+// its end; prefix mode (opt-in via command_match) also accepts the
 // expected command extended at a token boundary, so
 // "pip install" matches "pip install requests" but never
 // "pip installer".
@@ -600,7 +663,7 @@ func commandMatchesExpected(normalized string, normalizedExpected []string, matc
 			return true
 		}
 	}
-	return false
+	return singleCommandMatchesExpected(stripTrailingRedirects(normalized), normalizedExpected, policy.CommandMatchExact)
 }
 
 // ruleCommandMatchMode returns the compiled command_match mode; absent means

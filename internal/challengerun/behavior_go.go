@@ -24,6 +24,8 @@ type goFile struct {
 	functions []*goFunction
 	// names are the package-level names, methods as Type.Method.
 	names map[string]bool
+	// packages are the imports by the names that the file uses for them.
+	packages map[string]string
 }
 
 type goFunction struct {
@@ -49,7 +51,7 @@ func parseGoIn(set *token.FileSet, name string, source []byte) (*goFile, error) 
 	if err != nil {
 		return nil, err
 	}
-	file.tree = tree
+	file.tree, file.packages = tree, importedPackages(tree)
 	for _, declaration := range tree.Decls {
 		switch declaration := declaration.(type) {
 		case *ast.FuncDecl:
@@ -755,27 +757,32 @@ func goDeclarationAt(name string, source []byte, line int) string {
 	return ""
 }
 
-// changedGoTests names the tests of a file that are new or have another body.
-func changedGoTests(pair versionPair) []string {
-	fresh, err := parseGo(pair.path, pair.new)
-	if err != nil || !pair.hasNew {
+// changedGoTests names the tests of a file that are new or do something else. With
+// moves a test that only went to another file is unchanged, and one that means
+// another package by a name is changed.
+func changedGoTests(pair goPair, moves *goMoves) []string {
+	if pair.new == nil {
 		return nil
 	}
-	before := map[string]string{}
-	if pair.hasOld {
-		if old, err := parseGo(pair.path, pair.old); err == nil {
-			for _, function := range old.functions {
-				before[function.key] = function.plain(function.node.Type) + function.plain(function.node.Body)
-			}
+	plain := func(function *goFunction) string {
+		return function.plain(function.node.Type) + function.plain(function.node.Body)
+	}
+	before := map[string]*goFunction{}
+	if pair.old != nil {
+		for _, function := range pair.old.functions {
+			before[function.key] = function
 		}
 	}
 	var changed []string
-	for _, function := range fresh.functions {
+	for _, function := range pair.new.functions {
 		// A suite runs its methods as subtests with their names.
 		name := function.node.Name.Name
 		rest, isTest := strings.CutPrefix(name, "Test")
 		isTest = isTest && (rest == "" || strings.ToLower(rest[:1]) != rest[:1] || rest[0] == '_' || rest[0] >= '0' && rest[0] <= '9')
-		if isTest && name != "TestMain" && before[function.key] != function.plain(function.node.Type)+function.plain(function.node.Body) {
+		if !isTest || name == "TestMain" || moves != nil && moves.pieces[goPlace{pair.path, function.key, false}] {
+			continue
+		}
+		if old := before[function.key]; old == nil || plain(old) != plain(function) || moves != nil && !moves.samePackages(pair.old, pair.new, function.node) {
 			changed = append(changed, function.key)
 		}
 	}

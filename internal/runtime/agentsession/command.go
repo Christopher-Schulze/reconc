@@ -98,14 +98,14 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 	if outcome != "success" && outcome != "failure" {
 		return errors.New("command outcome must be success or failure")
 	}
-	contentBound := false
+	receipt := ""
 	run := commandRun{command: command, outcome: outcome, startedAt: binding.startedAt}
 	var storeErr error
 	switch {
 	case binding.stagedHead != "":
-		contentBound, storeErr = storeStagedWorktreeResult(binding.root.Path(), binding.stagedHead, run)
+		receipt, storeErr = storeStagedWorktreeResult(binding.root.Path(), binding.stagedHead, run)
 	case binding.observed:
-		contentBound, storeErr = storeWorktreeResult(binding.root.Path(), binding.state, run)
+		receipt, storeErr = storeWorktreeResult(binding.root.Path(), binding.state, run)
 	}
 	if storeErr != nil {
 		return fmt.Errorf("store worktree proof: %w", storeErr)
@@ -115,10 +115,10 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 	}
 	var bindingErr error
 	updated, err := mutateSessionStateResolvedMode(binding.root.Path(), binding.sessionID, func(state SessionState) SessionState {
-		state, bindingErr = appendCommandExecutionResult(state, binding, command, outcome, exitCode, contentBound)
+		state, bindingErr = appendCommandExecutionResult(state, binding, command, outcome, exitCode, receipt)
 		return state
 	}, false)
-	if contentBound && (errors.Is(err, os.ErrNotExist) || errors.Is(bindingErr, errBoundSessionReplaced)) {
+	if receipt != "" && (errors.Is(err, os.ErrNotExist) || errors.Is(bindingErr, errBoundSessionReplaced)) {
 		// The session active at the start ended meanwhile. The receipt holds
 		// the result for every session on this content.
 		return nil
@@ -137,7 +137,7 @@ func RecordCommandOutcome(binding CommandExecution, command, outcome string, exi
 
 var errBoundSessionReplaced = errors.New("bound session was restarted or its causal epoch regressed")
 
-func appendCommandExecutionResult(state SessionState, binding CommandExecution, command, outcome string, exitCode int, contentBound bool) (SessionState, error) {
+func appendCommandExecutionResult(state SessionState, binding CommandExecution, command, outcome string, exitCode int, receipt string) (SessionState, error) {
 	if state.CommandEvidenceGeneration != binding.generation || state.EvidenceEpoch < binding.epoch {
 		return state, errBoundSessionReplaced
 	}
@@ -148,7 +148,7 @@ func appendCommandExecutionResult(state SessionState, binding CommandExecution, 
 	state = AppendCommand(state, command)
 	state = AppendCommandResult(state, CommandResult{
 		Command: command, Outcome: outcome, EvidenceEpoch: binding.epoch, ToolUseID: "reconc-exec",
-		ExitCode: &exitCode, IsInterrupt: &interrupted, ContentBound: contentBound,
+		ExitCode: &exitCode, IsInterrupt: &interrupted, ContentBound: receipt != "", Receipt: receipt,
 	})
 	signatureInput := command + "\x00" + outcome + "\x00" + strconv.Itoa(exitCode)
 	signatureHash := sha256.Sum256([]byte(signatureInput))

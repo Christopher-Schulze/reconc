@@ -74,8 +74,19 @@ func DetectTests(root string, detection Result) TestPlan {
 		}
 		probe.addModules(&plan, stack)
 	}
-	if command := probe.rootCommand(); command.Stack != "" {
+	if command := probe.buildCommand("."); command.Stack != "" {
 		plan.Commands = append(plan.Commands, command)
+	}
+	nested := probe.nestedBuilds(plan.Commands)
+	for _, command := range nested[:min(len(nested), maxTestModules)] {
+		advice := ""
+		if len(plan.Commands) > 0 {
+			advice = " needs a rule of its own in .reconc.yml"
+		}
+		plan.Notes = append(plan.Notes, fmt.Sprintf("%s (`%s`%s)", command.Evidence, command.Commands[0], advice))
+	}
+	if len(nested) > maxTestModules {
+		plan.Notes = append(plan.Notes, fmt.Sprintf("%d more projects", len(nested)-maxTestModules))
 	}
 	runner, evidence, recipe := probe.taskRunner()
 	if runner != "" && len(plan.Commands) == 0 {
@@ -94,8 +105,13 @@ func DetectTests(root string, detection Result) TestPlan {
 	}
 	if len(plan.Commands) == 0 {
 		plan.Example = probe.example()
+		if plan.Example == "" && len(nested) > 0 {
+			plan.Example = nested[0].Commands[0]
+		}
 		if len(plan.Notes) == 0 {
 			plan.Notes = append(plan.Notes, "no test command detected")
+		} else if len(nested) > 0 {
+			plan.Notes[0] = "no test command at the root, only in " + plan.Notes[0]
 		}
 	}
 	return plan
@@ -518,6 +534,11 @@ func (probe testProbe) scriptRunsPackages() bool {
 func (probe testProbe) nodeManagers(directory string) []string {
 	managers := []string{}
 	for _, manager := range []string{"bun", "npm", "pnpm", "yarn"} {
+		// The evidence is bounded, and many nested packages can use it up.
+		if probe.detection.managersIn[directory][manager] {
+			managers = append(managers, manager)
+			continue
+		}
 		for _, evidence := range probe.detection.PackageManagers[manager] {
 			if path.Dir(evidence) == directory {
 				managers = append(managers, manager)
@@ -538,40 +559,41 @@ func (probe testProbe) usesPytest(directory string) bool {
 		}, func(name string) bool { return strings.Contains(string(probe.read(directory, name)), "pytest") })
 }
 
-// rootCommand covers the stacks whose build tool names one test command at the
-// repository root.
-func (probe testProbe) rootCommand() TestCommand {
+// buildCommand covers the stacks whose build tool names one test command in the
+// directory of its manifest.
+func (probe testProbe) buildCommand(root string) TestCommand {
 	command := func(stack, evidence string, commands ...string) TestCommand {
-		return TestCommand{Stack: stack, Root: ".", Commands: commands, WhenPaths: slices.Clone(testGlobs[stack]), Evidence: evidence}
+		return TestCommand{Stack: stack, Root: root, Commands: commands, WhenPaths: slices.Clone(testGlobs[stack]), Evidence: path.Join(root, evidence)}
 	}
-	contains := func(name, text string) bool { return strings.Contains(string(probe.read(".", name)), text) }
+	contains := func(name, text string) bool { return strings.Contains(string(probe.read(root, name)), text) }
+	hasDirectory := func(name string) bool { return probe.directory(path.Join(root, name)) }
 	// The later commands of a build tool include the tests.
 	switch {
-	case probe.exists(".", "gradlew"):
+	case probe.exists(root, "gradlew"):
 		return command("java", "gradlew", "./gradlew test", "./gradlew check", "./gradlew build")
-	case probe.exists(".", "mvnw"):
+	case probe.exists(root, "mvnw"):
 		return command("java", "mvnw", "./mvnw test", "./mvnw verify")
-	case probe.exists(".", "pom.xml"):
+	case probe.exists(root, "pom.xml"):
 		return command("java", "pom.xml", "mvn test", "mvn verify")
-	case probe.exists(".", "build.gradle"):
+	case probe.exists(root, "build.gradle"):
 		return command("java", "build.gradle", "gradle test", "gradle check", "gradle build")
-	case probe.exists(".", "build.gradle.kts"):
+	case probe.exists(root, "build.gradle.kts"):
 		return command("java", "build.gradle.kts", "gradle test", "gradle check", "gradle build")
-	case probe.exists(".", "build.sbt"):
+	case probe.exists(root, "build.sbt"):
 		return command("java", "build.sbt", "sbt test")
-	case probe.exists(".", "mix.exs"):
+	case probe.exists(root, "mix.exs") && hasDirectory("test"):
 		return command("elixir", "mix.exs", "mix test")
-	case probe.exists(".", "build.zig"):
+	case zigTestStep().Match(probe.read(root, "build.zig")):
 		return command("zig", "build.zig", "zig build test")
-	case probe.exists(".", "Package.swift") && probe.directory("Tests"):
+	case probe.exists(root, "Package.swift") && hasDirectory("Tests"):
 		return command("swift", "Package.swift", "swift test")
-	case contains("pubspec.yaml", "flutter_test") && probe.directory("test"):
+	case contains("pubspec.yaml", "flutter_test") && hasDirectory("test"):
 		return command("dart", "pubspec.yaml", "flutter test")
-	case contains("pubspec.yaml", " test:") && probe.directory("test"):
+	case contains("pubspec.yaml", " test:") && hasDirectory("test"):
 		return command("dart", "pubspec.yaml", "dart test")
 	}
 	for _, extension := range []string{".sln", ".slnx", ".csproj", ".fsproj", ".vbproj"} {
-		if names := probe.files(".", "", extension); len(names) > 0 {
+		if names := probe.files(root, "", extension); len(names) > 0 {
 			return command("csharp", names[0], "dotnet test")
 		}
 	}
@@ -579,21 +601,21 @@ func (probe testProbe) rootCommand() TestCommand {
 		var deno struct {
 			Tasks map[string]json.RawMessage `json:"tasks"`
 		}
-		if json.Unmarshal(probe.read(".", name), &deno) == nil && len(deno.Tasks["test"]) > 0 {
+		if json.Unmarshal(probe.read(root, name), &deno) == nil && len(deno.Tasks["test"]) > 0 {
 			return command("deno", name, "deno task test")
 		}
 	}
 	var composer struct {
 		Scripts map[string]json.RawMessage `json:"scripts"`
 	}
-	if json.Unmarshal(probe.read(".", "composer.json"), &composer) == nil && len(composer.Scripts["test"]) > 0 {
+	if json.Unmarshal(probe.read(root, "composer.json"), &composer) == nil && len(composer.Scripts["test"]) > 0 {
 		if strings.Contains(string(composer.Scripts["test"]), "@php artisan test\"") {
 			return command("php", "composer.json", "composer test", "php artisan test")
 		}
 		return command("php", "composer.json", "composer test")
 	}
 	for _, name := range []string{"phpunit.xml", "phpunit.xml.dist"} {
-		if probe.exists(".", name) && probe.exists(".", "composer.json") {
+		if probe.exists(root, name) && probe.exists(root, "composer.json") {
 			if contains("composer.json", "pestphp/pest") {
 				return command("php", name, "vendor/bin/pest", "./vendor/bin/pest")
 			}
@@ -601,15 +623,48 @@ func (probe testProbe) rootCommand() TestCommand {
 		}
 	}
 	switch {
-	case !probe.exists(".", "Gemfile"):
-	case probe.exists(".", ".rspec") || probe.exists(".", "spec/spec_helper.rb"):
+	case !probe.exists(root, "Gemfile"):
+	case probe.exists(root, ".rspec") || probe.exists(root, "spec/spec_helper.rb"):
 		return command("ruby", "Gemfile", "bundle exec rspec", "rspec", "bin/rspec")
-	case probe.exists(".", "bin/rails") && probe.directory("test"):
+	case probe.exists(root, "bin/rails") && hasDirectory("test"):
 		return command("ruby", "bin/rails", "bin/rails test", "rails test", "bundle exec rails test")
 	case contains("Rakefile", "Rake::TestTask"):
 		return command("ruby", "Rakefile", "bundle exec rake test", "rake test")
 	}
 	return TestCommand{}
+}
+
+// zigTestStep finds the step that `zig build test` runs. Without it the command fails.
+var zigTestStep = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\bstep\(\s*"test"`) })
+
+// buildManifest reports a file that can make buildCommand find a command.
+func buildManifest(name string) bool {
+	switch name {
+	case "gradlew", "mvnw", "pom.xml", "build.gradle", "build.gradle.kts", "build.sbt", "mix.exs", "build.zig", "Package.swift",
+		"pubspec.yaml", "deno.json", "deno.jsonc", "composer.json", "Gemfile":
+		return true
+	}
+	return slices.Contains([]string{".sln", ".slnx", ".csproj", ".fsproj", ".vbproj"}, path.Ext(name))
+}
+
+// nestedBuilds lists the projects below the root that no rule covers. Whether their tests
+// run on every computer is for the user to say, so they get no rule by themselves.
+func (probe testProbe) nestedBuilds(covered []TestCommand) []TestCommand {
+	nested := []TestCommand{}
+	for _, directory := range probe.detection.buildDirectories {
+		if directory == "." || testData(directory) {
+			continue
+		}
+		command := probe.buildCommand(directory)
+		if command.Stack == "" || slices.ContainsFunc(slices.Concat(covered, nested), func(above TestCommand) bool {
+			return above.Stack == command.Stack && (above.Root == "." || strings.HasPrefix(directory+"/", above.Root+"/"))
+		}) {
+			continue
+		}
+		command.Commands[0] = "cd " + shellDirectory(directory) + " && " + command.Commands[0]
+		nested = append(nested, command)
+	}
+	return nested
 }
 
 // files lists the names in one directory that have the given start and end.

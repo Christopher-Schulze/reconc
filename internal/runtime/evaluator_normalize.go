@@ -292,6 +292,10 @@ func (n *commandSemanticNormalizer) normalize(command string) string {
 		if n.consumeQuotedOrEscaped(command, &index, current) {
 			continue
 		}
+		if startsComment(command, index) {
+			index = commentEnd(command, index) - 1
+			continue
+		}
 		if current == '\r' || current == '\n' {
 			n.consumeNewline(command, &index, current)
 			continue
@@ -324,6 +328,20 @@ func (n *commandSemanticNormalizer) normalize(command string) string {
 		n.output = n.output[:len(n.output)-1]
 	}
 	return string(n.output)
+}
+
+// startsComment reports an unquoted # at the start of a word. Without its line break the
+// comment would swallow the commands behind it.
+func startsComment(command string, index int) bool {
+	return command[index] == '#' && (index == 0 || strings.IndexByte(" \t\r\n;|&(", command[index-1]) >= 0)
+}
+
+// commentEnd is the position of the line break behind a comment.
+func commentEnd(command string, index int) int {
+	if length := strings.IndexAny(command[index:], "\r\n"); length >= 0 {
+		return index + length
+	}
+	return len(command)
 }
 
 func (n *commandSemanticNormalizer) consumeQuotedOrEscaped(command string, index *int, current byte) bool {
@@ -546,7 +564,7 @@ func normalizeShellWhitespace(command string) string {
 // collapsing could change, whatever its quoting.
 func hasOnlySingleInnerSpaces(command string) bool {
 	return !strings.HasPrefix(command, " ") && !strings.HasSuffix(command, " ") &&
-		!strings.ContainsAny(command, "\t\r\n") && !strings.Contains(command, "  ")
+		!strings.ContainsAny(command, "\t\r\n#") && !strings.Contains(command, "  ")
 }
 
 func collapseShellWhitespace(command string) string {
@@ -590,6 +608,11 @@ func collapseShellWhitespace(command string) string {
 			quote = current
 			normalized.WriteByte(current)
 			lastUnquotedSeparator = false
+			continue
+		}
+		if startsComment(command, index) {
+			index = commentEnd(command, index) - 1
+			pendingSpace = false
 			continue
 		}
 		if current == '\r' || current == '\n' {

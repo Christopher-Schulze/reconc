@@ -20,6 +20,7 @@ func TestBodyKeepsWhatEveryCloneNeeds(t *testing.T) {
 	}
 	for path, ignored := range map[string]bool{
 		"tools/reconc/bin/hook":              false,
+		"tools/reconc/bin/.gitattributes":    false,
 		".reconc/policy.lock.json":           false,
 		".reconc/install.lock.json":          false,
 		"tools/reconc/bin/hook-target":       true,

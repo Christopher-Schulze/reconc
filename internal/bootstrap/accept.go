@@ -1,9 +1,9 @@
 package bootstrap
 
 import (
-	"bytes"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // ManagedAcceptanceReport is the bounded result of explicitly promoting pure
@@ -12,6 +12,28 @@ type ManagedAcceptanceReport struct {
 	Updated           []string `json:"updated"`
 	RemovedCandidates []string `json:"removed_candidates"`
 	Remaining         []string `json:"remaining"`
+	// applied are the changed files with their content before.
+	applied []removalMutation
+}
+
+// undo gives the accepted files their former content back. A file that changed since then
+// stays, and undo names it.
+func (report *ManagedAcceptanceReport) undo(root string) error {
+	reversed := make([]removalMutation, 0, len(report.applied))
+	for _, mutation := range report.applied {
+		body, mode, info, err := readRemovalSnapshot(mutation.path, maxBinaryBytes)
+		if err != nil {
+			return fmt.Errorf("read %s to undo its change: %w", mutation.relative, err)
+		}
+		if bytesSHA256(body) != bytesSHA256(mutation.after) {
+			return fmt.Errorf("%s changed again during the setup; its Reconc entries are still there", mutation.relative)
+		}
+		reversed = append(reversed, removalMutation{relative: mutation.relative, path: mutation.path, before: body, after: mutation.before, mode: mode, identity: info})
+	}
+	if _, _, _, err := applyRemovalTransaction(root, reversed); err != nil {
+		return fmt.Errorf("undo the changes of the setup: %w", err)
+	}
+	return nil
 }
 
 // HasManagedCandidates reports whether a plan contains at least one conflict
@@ -85,15 +107,16 @@ func acceptManagedCandidatesLocked(plan *Plan, report *Report) (*ManagedAcceptan
 			if err != nil {
 				return result, fmt.Errorf("inspect managed candidate %s: %w", action.CandidatePath, err)
 			}
-			pureBase := string(current)
-			pureAppendBase := pureBase + managedAppendSeparator(pureBase)
-			if !found || (stripped != pureBase && stripped != pureAppendBase) {
+			// The block brings its own blank line and ends a last line without one.
+			if !found || strings.TrimRight(stripped, "\r\n") != strings.TrimRight(string(current), "\r\n") {
 				return result, fmt.Errorf("candidate %s changes content outside its Reconc managed block", action.CandidatePath)
 			}
 		}
+		// The candidate goes first. The next setup writes it again if this one dies here, but
+		// would not look for it once the target is done.
 		mutations = append(mutations,
-			removalMutation{relative: action.Path, path: target, before: current, after: desired, mode: currentMode, identity: currentInfo},
 			removalMutation{relative: action.CandidatePath, path: candidate, before: desired, mode: desiredMode, remove: true, identity: desiredInfo},
+			removalMutation{relative: action.Path, path: target, before: current, after: desired, mode: currentMode, identity: currentInfo},
 		)
 		accepted++
 	}
@@ -104,20 +127,15 @@ func acceptManagedCandidatesLocked(plan *Plan, report *Report) (*ManagedAcceptan
 	if err != nil {
 		return result, fmt.Errorf("accept managed bootstrap candidates (rolled back %v): %w", rolledBack, err)
 	}
+	for _, mutation := range mutations {
+		if !mutation.remove {
+			result.applied = append(result.applied, mutation)
+		}
+	}
 	result.Updated = updated
 	result.RemovedCandidates = removed
 	sort.Strings(result.Updated)
 	sort.Strings(result.RemovedCandidates)
 	sort.Strings(result.Remaining)
 	return result, nil
-}
-
-func managedAppendSeparator(existing string) string {
-	if existing == "" {
-		return ""
-	}
-	if bytes.HasSuffix([]byte(existing), []byte("\n")) {
-		return "\n"
-	}
-	return "\n\n"
 }

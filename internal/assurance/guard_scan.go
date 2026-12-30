@@ -3,6 +3,8 @@ package assurance
 import (
 	"bytes"
 	"strings"
+
+	"reconc.dev/reconc/internal/lazyregexp"
 )
 
 type guardLexMode uint8
@@ -69,8 +71,32 @@ func scanGuardLine(extension, line string, state *guardLexState) string {
 
 		index++
 	}
+	if state.mode == guardLexString && !state.escaped && !state.doubledQuotes && !guardStringSpansLines(extension, state.delimiter) {
+		// It was no string: an apostrophe in a text, or one in a regular expression.
+		// The code below it must not hide in it.
+		*state = guardLexState{}
+	}
+	state.escaped = false
 	return string(code)
 }
+
+// guardStringSpansLines reports whether a string can go on in the next line without
+// a backslash.
+func guardStringSpansLines(extension, delimiter string) bool {
+	if len(delimiter) > 1 || delimiter == "`" {
+		return true
+	}
+	switch extension {
+	case ".rb", ".php", ".sh", ".bash", ".zsh", ".ksh", ".pl", ".pm", ".ex", ".exs", ".sql":
+		return true
+	case ".rs":
+		return delimiter == `"`
+	}
+	return powerShellExtension(extension)
+}
+
+// rustCharacter tells a character from a lifetime such as 'a.
+var rustCharacter = lazyregexp.New(`^'(?:\\[^']*|[^\\'])'`)
 
 func guardCommentStart(extension string, line []byte, index int) (opening, closing string, lineComment bool) {
 	switch {
@@ -116,6 +142,9 @@ func guardStringStart(extension string, line []byte, index int) (consumed int, d
 		}
 	}
 	if index >= len(line) {
+		return 0, "", false, false, false, false
+	}
+	if extension == ".rs" && line[index] == '\'' && !rustCharacter.MatchString(string(line[index:min(len(line), index+16)])) {
 		return 0, "", false, false, false, false
 	}
 	switch line[index] {

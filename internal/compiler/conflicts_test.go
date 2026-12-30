@@ -283,3 +283,43 @@ func TestDetectConflictsKeepsRulesWithAnotherTrigger(t *testing.T) {
 		t.Fatalf("a real duplicate is not reported: %+v", conflicts)
 	}
 }
+
+// Two rules contradict each other only for files that both concern, and a forbidden
+// prefix stops every command that it starts.
+func TestDetectConflictsReadsScopesAndPrefixes(t *testing.T) {
+	ts := []string{"**/*.ts"}
+	a, b := []string{"apps/a/**"}, []string{"apps/b/**"}
+	forbid := func(scope []string, match policy.CommandMatch, commands ...string) policy.Rule {
+		return policy.Rule{ID: "forbid", Kind: policy.KindForbidCommand, WhenPaths: ts, ScopePaths: scope, CommandMatch: match, Commands: commands}
+	}
+	require := func(scope []string, commands ...string) policy.Rule {
+		return policy.Rule{ID: "require", Kind: policy.KindRequireCommandSuccess, WhenPaths: ts, ScopePaths: scope, Commands: commands}
+	}
+	deny := func(scope []string) policy.Rule {
+		return policy.Rule{ID: "deny", Kind: policy.KindDenyWrite, Paths: ts, ScopePaths: scope}
+	}
+	read := func(scope []string) policy.Rule {
+		return policy.Rule{ID: "read", Kind: policy.KindRequireRead, Paths: ts, BeforePaths: []string{"README.md"}, ScopePaths: scope}
+	}
+	for _, test := range []struct {
+		name  string
+		rules []policy.Rule
+		want  int
+	}{
+		{"two scopes", []policy.Rule{forbid(a, "", "npm test"), require(b, "npm test")}, 0},
+		{"one scope", []policy.Rule{forbid(a, "", "npm test"), require(a, "npm test")}, 1},
+		{"a scope in the repository", []policy.Rule{forbid(a, "", "npm test"), require(nil, "npm test")}, 1},
+		{"prefix", []policy.Rule{forbid(nil, policy.CommandMatchPrefix, "npm"), require(nil, "npm test")}, 1},
+		{"prefix below a directory", []policy.Rule{forbid(nil, policy.CommandMatchPrefix, "npm"), require(nil, "cd web && npm test")}, 1},
+		{"no prefix", []policy.Rule{forbid(nil, "", "npm"), require(nil, "npm test")}, 0},
+		{"another way remains", []policy.Rule{forbid(nil, policy.CommandMatchPrefix, "npm"), require(nil, "npm test", "pnpm test")}, 0},
+		{"denied in another scope", []policy.Rule{deny(a), read(b)}, 0},
+		{"denied in a part only", []policy.Rule{deny(a), read(nil)}, 0},
+		{"denied everywhere", []policy.Rule{deny(nil), read(b)}, 1},
+		{"denied in the same scope", []policy.Rule{deny(a), read(a)}, 1},
+	} {
+		if got := DetectConflicts(test.rules); len(got) != test.want {
+			t.Errorf("%s: %d conflicts, want %d: %+v", test.name, len(got), test.want, got)
+		}
+	}
+}

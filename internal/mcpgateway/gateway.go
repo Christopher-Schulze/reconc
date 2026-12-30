@@ -952,7 +952,7 @@ func (g *Gateway) freshSnapshot(ctx context.Context) (PolicySnapshot, error) {
 		return PolicySnapshot{}, fmt.Errorf("policy repository identity drifted")
 	}
 	if err := g.config.PolicyAuthority.VerifyLockDigest(snapshot.LockDigest); err != nil {
-		return PolicySnapshot{}, err
+		return PolicySnapshot{}, &action.RequestError{Code: action.ReasonLockMismatch, Message: err.Error()}
 	}
 	if g.config.PolicyAuthority.Mode == action.AuthorityOperatorPinned &&
 		(snapshot.SourceDigest != g.snapshot.SourceDigest ||

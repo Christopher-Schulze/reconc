@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	rerrors "reconc.dev/reconc/internal/errors"
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/policy"
+	"reconc.dev/reconc/internal/shellcommand"
 	"reconc.dev/reconc/internal/templates"
 )
 
@@ -22,7 +24,7 @@ func AdmitRules(rules []policy.Rule) error {
 		}
 		if rule.OutsideItsScope() {
 			return &rerrors.RuleValidationError{
-				Message: context + " never applies: its scope and its paths have no file in common; move the rule out of scopes, or use kind all_of with when_paths and checks for a rule about two areas",
+				Message: context + " never applies: its scope and its paths have no file in common. Both count from the repository root, so write the directory of the scope in front of the paths, or move the rule out of scopes; a rule about two areas is kind all_of with when_paths and checks",
 			}
 		}
 		if err := validateDistinctVariables(rule, context); err != nil {
@@ -30,6 +32,34 @@ func AdmitRules(rules []policy.Rule) error {
 		}
 		if err := validateCapturedVariables(rule, context); err != nil {
 			return err
+		}
+		if err := admitForbiddenCommands(rule, context); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// admitForbiddenCommands refuses what no single invocation can be.
+func admitForbiddenCommands(rule policy.Rule, context string) error {
+	refuse := func(field string, commands []string) error {
+		for index, command := range commands {
+			if problem := shellcommand.CompileExpectation(command, 8).ForbidProblem(); problem != "" {
+				return &rerrors.RuleValidationError{
+					Message: context + " field '" + field + "[" + strconv.Itoa(index) + "]' cannot be forbidden: " + strconv.Quote(command) + " " + problem,
+				}
+			}
+		}
+		return nil
+	}
+	if rule.Kind == policy.KindForbidCommand {
+		return refuse("commands", rule.Commands)
+	}
+	for index, check := range rule.Checks {
+		if check.Kind == policy.KindForbidCommand {
+			if err := refuse("checks["+strconv.Itoa(index)+"].commands", check.Commands); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -78,6 +108,16 @@ func unmatchablePathPattern(pattern string) string {
 	if strings.HasPrefix(cleaned, "!") {
 		return `starts with "!", which does not negate a pattern; name exceptions in exclude_paths of a deny_write rule, or write \! for a file name that starts with "!"`
 	}
+	switch {
+	case cleaned == "~" || strings.HasPrefix(cleaned, "~/"):
+		return "starts in a home directory, and rules only see files of the repository"
+	case strings.HasPrefix(cleaned, "$"):
+		return "starts with a variable, which stays as it is written; write the path from the repository root"
+	case driveLetter.MatchString(cleaned):
+		return "starts with a drive; write the path from the repository root"
+	case windowsSeparator.MatchString(cleaned):
+		return `has a "\" in front of a name, which only takes the next letter as it is; write "/" between directories`
+	}
 	segments := patternSegments(cleaned)
 	kept := make([]string, 0, len(segments))
 	for index, segment := range segments {
@@ -97,6 +137,11 @@ func unmatchablePathPattern(pattern string) string {
 	}
 	return ""
 }
+
+var (
+	driveLetter      = lazyregexp.New(`^[A-Za-z]:[/\\]`)
+	windowsSeparator = lazyregexp.New(`\\[A-Za-z0-9_.]|[A-Za-z0-9_]\\\*\*`)
+)
 
 // patternSegments splits a glob at each "/" outside of braces, classes and
 // escapes.

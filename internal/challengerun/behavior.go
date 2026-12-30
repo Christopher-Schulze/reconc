@@ -340,8 +340,9 @@ func (space *workspace) changedTests(ctx context.Context) (map[string][]string, 
 	if err != nil {
 		return nil, err
 	}
-	for _, pair := range goFiles {
-		if changed := changedGoTests(pair); len(changed) > 0 {
+	pairs, _ := goPairs(goFiles)
+	for _, pair := range pairs {
+		if changed := changedGoTests(pair, nil); len(changed) > 0 {
 			tests[pair.path] = changed
 		}
 	}

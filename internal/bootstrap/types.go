@@ -81,6 +81,9 @@ type Selection struct {
 	KeepPaths []string `json:"keep_paths,omitempty"`
 	// MergeHooks are hook kinds whose settings file also holds user content.
 	MergeHooks []string `json:"merge_hooks,omitempty"`
+	// ownsWrapper is true if the committed receipt owns the hook wrapper. A hook that it
+	// does not list may call it.
+	ownsWrapper bool
 }
 
 type HarnessPackSelection struct {
@@ -193,6 +196,8 @@ type Report struct {
 	ReceiptPath   string       `json:"receipt_path,omitempty"`
 	Summary       ApplySummary `json:"summary"`
 	NextAction    string       `json:"next_action"`
+	// receiptExtended is true if the committed receipt records something new.
+	receiptExtended bool
 }
 
 type ApplySummary struct {

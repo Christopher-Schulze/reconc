@@ -206,7 +206,7 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 	var openPoints []string
 
 	if !discovery.Discovered {
-		issues = append(issues, "no policy markers found; run `reconc init .`")
+		issues = append(issues, "no policy markers found; run `reconc init`")
 	} else {
 		snapshot, err := inspectSessionPolicy(discovery)
 		if snapshot != nil && snapshot.validation != nil {
@@ -325,8 +325,11 @@ type agentHookSummary struct {
 	connected []string
 	// lastSeen and lastKind name the newest event of any connected agent.
 	lastSeen, lastKind string
-	broken             []string
-	outdated           int
+	// broken are hooks that cannot run or that the host skips.
+	broken []string
+	// hints are steps in the host that Reconc cannot see.
+	hints    []string
+	outdated int
 }
 
 func summarizeAgentHooks(repo string) (agentHookSummary, error) {
@@ -343,8 +346,18 @@ func summarizeAgentHooks(repo string) (agentHookSummary, error) {
 		case report.Outdated():
 			summary.outdated++
 		case report.State == hooks.StateDegraded:
-			summary.broken = append(summary.broken, fmt.Sprintf("%s hook does not work: %s; run `reconc hook install %s .`", report.Kind, report.Detail, report.Kind))
+			summary.broken = append(summary.broken, fmt.Sprintf("%s hook does not work: %s; %s", report.Kind, report.Detail, report.Advice()))
 			continue
+		case report.Skipped():
+			issue := fmt.Sprintf("check the hooks of %s: %s", report.Kind, report.Detail)
+			if advice := report.Advice(); advice != "" {
+				issue += "; " + advice
+			}
+			summary.broken = append(summary.broken, issue)
+			continue
+		}
+		if hint := report.Hint(); hint != "" {
+			summary.hints = append(summary.hints, hint)
 		}
 		if report.Kind == hooks.KindGitPreCommit {
 			continue

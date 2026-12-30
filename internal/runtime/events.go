@@ -79,6 +79,16 @@ type ExecutionInputs struct {
 	// GitPaths names the write paths that come from Git. Git names the entry
 	// itself, so a symbolic link counts as the link and never as its target.
 	GitPaths map[string]struct{} `json:"-"`
+	// OtherRevision is true if the judged content is a revision that is not checked
+	// out, so the files on disk do not tell which of its paths are gone.
+	OtherRevision bool `json:"-"`
+	// Unstaged are the paths that a commit leaves behind: their content in the worktree is
+	// not the one that is committed. The commands ran with it.
+	Unstaged []string `json:"-"`
+
+	// ReadsUnknown is true if nothing recorded what was read, as in a commit that no
+	// agent session makes. Rules about reading then ask for nothing.
+	ReadsUnknown bool `json:"-"`
 
 	// Challenges answers for rules that require a challenge. It is nil on
 	// routes that do not judge the worktree, which then do not ask.
@@ -99,14 +109,20 @@ func (inputs ExecutionInputs) includingCommitted() ExecutionInputs {
 		epochs = map[string]uint64{}
 	}
 	paths := slices.Clone(inputs.WritePaths)
+	// Git named them, and it names a submodule as one path.
+	named := maps.Clone(inputs.GitPaths)
+	if named == nil {
+		named = make(map[string]struct{}, len(inputs.CommittedWrites))
+	}
 	for path, epoch := range inputs.CommittedWrites {
+		named[path] = struct{}{}
 		epochs[path] = max(epochs[path], epoch)
 		if !slices.Contains(paths, path) {
 			paths = append(paths, path)
 		}
 	}
 	slices.Sort(paths)
-	inputs.WritePaths, inputs.WriteEpochs = paths, epochs
+	inputs.WritePaths, inputs.WriteEpochs, inputs.GitPaths = paths, epochs, named
 	return inputs
 }
 
@@ -137,6 +153,9 @@ func (e ExecutionInputs) MergedWith(other ExecutionInputs) ExecutionInputs {
 		Claims:         appendCopy(e.Claims, other.Claims),
 		CommandResults: appendCommandResults(e.CommandResults, other.CommandResults),
 		GitPaths:       e.GitPaths,
+		OtherRevision:  e.OtherRevision,
+		Unstaged:       e.Unstaged,
+		ReadsUnknown:   e.ReadsUnknown,
 		Challenges:     e.Challenges,
 	}
 }

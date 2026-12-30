@@ -38,12 +38,26 @@ type sessionBaseline struct {
 	// Unproven are paths of which a commit of this session holds other content
 	// than the one that was judged. Taking the file back brings it forward.
 	Unproven []string `json:"unproven,omitempty"`
+	// Began is the content at the start of the session once the state above is
+	// another one: that of a passing Stop, or that of the session it continues.
+	Began *workstate.State `json:"began,omitempty"`
+	// Inherited is true if the session continues unverified work of another one.
+	Inherited bool `json:"inherited,omitempty"`
+}
+
+// start is the content at the start of the session.
+func (baseline sessionBaseline) start() workstate.State {
+	if baseline.Began != nil {
+		return *baseline.Began
+	}
+	return baseline.State
 }
 
 // saveSessionBaseline records the content a new session starts from. Outside
 // Git there is none, and the session answers only for the writes its host
-// reports.
-func saveSessionBaseline(root, sessionID string, startedAt time.Time, snapshot stopPolicyGitSnapshot) error {
+// reports. A session that continues unverified work also answers for what changed
+// since the baseline of the session before.
+func saveSessionBaseline(root, sessionID string, startedAt time.Time, snapshot stopPolicyGitSnapshot, continued *sessionBaseline) error {
 	if err := removeSessionBaseline(root, sessionID); err != nil {
 		return err
 	}
@@ -51,14 +65,23 @@ func saveSessionBaseline(root, sessionID string, startedAt time.Time, snapshot s
 	if err != nil && !gitMetadataPresent(root) {
 		return nil
 	}
-	return writeSessionBaseline(root, sessionID, current.state, startedAt, nil)
+	baseline := sessionBaseline{State: current.state, ObservedAtUnixNano: startedAt.UnixNano()}
+	if continued != nil {
+		baseline = *continued
+		baseline.Began, baseline.Inherited = &current.state, true
+	}
+	return writeSessionBaseline(root, sessionID, baseline)
 }
 
-func writeSessionBaseline(root, sessionID string, state workstate.State, observedAt time.Time, unproven []string) error {
+func writeSessionBaseline(root, sessionID string, baseline sessionBaseline) error {
 	path := sessionBaselinePath(root, sessionID)
-	data, err := json.Marshal(sessionBaseline{State: state, ObservedAtUnixNano: observedAt.UnixNano(), Unproven: unproven})
+	data, err := json.Marshal(baseline)
 	if err == nil && len(data) > commandreceipt.WorktreeMaxSize {
-		data, err = json.Marshal(sessionBaseline{ObservedAtUnixNano: observedAt.UnixNano()})
+		baseline.Began = nil
+		data, err = json.Marshal(baseline)
+	}
+	if err == nil && len(data) > commandreceipt.WorktreeMaxSize {
+		data, err = json.Marshal(sessionBaseline{ObservedAtUnixNano: baseline.ObservedAtUnixNano})
 	}
 	if err != nil {
 		return fmt.Errorf("marshal session baseline: %w", err)
@@ -98,6 +121,8 @@ type sessionScope struct {
 	baseline  sessionBaseline
 	known     bool
 	openedAt  time.Time
+	// alone keeps the scope from asking what the session did in other checkouts.
+	alone bool
 
 	snapshot stopPolicyGitSnapshot
 	changed  []string
@@ -105,6 +130,8 @@ type sessionScope struct {
 	// current has no head when the content cannot be recorded.
 	current  workstate.State
 	observed bool
+	// asFound is true if nothing is left of what the session changed.
+	asFound bool
 	// committed holds what commits made here changed, up to committedAt.
 	committed   map[string]struct{}
 	committedAt string
@@ -121,14 +148,14 @@ func newSessionScope(root, sessionID string) *sessionScope {
 // apply adds the changes no host reported to the recorded writes and names the
 // recorded writes a commit already contains.
 func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) SessionState {
-	if !scope.known || !snapshot.StatusOK || !scope.observe(snapshot, scanCache) || len(scope.changed) == 0 {
+	if !scope.known || !snapshot.StatusOK || !scope.observe(snapshot, scanCache) || len(scope.changed) == 0 || scope.asFound {
 		return state
 	}
 	recorded := make(map[string]string, len(state.WritePaths))
 	for index, path := range repositoryRelativePaths(scope.root, state.WritePaths) {
 		recorded[path] = state.WritePaths[index]
 	}
-	var unreported, committed, undone []string
+	var unreported, clean, undone []string
 	for _, path := range scope.changed {
 		written, reported := recorded[path]
 		_, dirty := scope.dirty[path]
@@ -139,13 +166,12 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 			unreported = append(unreported, path)
 		case !dirty && reported && state.WriteEpochs[written] > state.VerifiedEpoch:
 			state.committedPaths = append(state.committedPaths, written)
-		case !dirty && !reported:
-			committed = append(committed, path)
+		case !dirty:
+			// Reported or not: a passing Stop judged another content.
+			clean = append(clean, path)
 		}
 	}
-	// Without a report only the reflog tells work committed here from commits
-	// that arrived by a pull, a merge, or a checkout.
-	committed = append(scope.committedHere(committed), undone...)
+	committed := append(scope.writtenHere(clean), undone...)
 	own := pathSet(withoutForeignWrites(scope.root, scope.sessionID, slices.Concat(unreported, committed)))
 	if len(own) == 0 {
 		return state
@@ -176,12 +202,137 @@ const (
 	maxReflogComparisons = 16
 )
 
-// committedHere keeps the paths that a commit made in this checkout since the
-// baseline changed. A commit Git cannot compare keeps every path.
-func (scope *sessionScope) committedHere(paths []string) []string {
+// writtenHere keeps the paths that hold the content of HEAD through this session: one
+// of its commits changed them, it took them back, or it wrote them in another checkout
+// without a passing Stop there. The others arrived by a pull, a merge, or a checkout.
+func (scope *sessionScope) writtenHere(paths []string) []string {
 	if len(paths) == 0 {
 		return nil
 	}
+	here := scope.committedHere(slices.Clone(paths))
+	committed := pathSet(here)
+	rest := slices.DeleteFunc(slices.Clone(paths), func(path string) bool { _, known := committed[path]; return known })
+	if len(rest) == 0 {
+		return here
+	}
+	arrived := map[string]struct{}{}
+	if scope.baseline.Head != scope.current.Head {
+		between, err := pathsBetweenCommits(scope.root, scope.baseline.Head, scope.current.Head)
+		if err != nil {
+			return paths
+		}
+		arrived = pathSet(between)
+	}
+	var elsewhere map[string]struct{}
+	start := scope.baseline.start()
+	for _, path := range rest {
+		if _, commits := arrived[path]; !commits {
+			if found, dirty := start.Paths[path]; dirty && found == scope.baseline.Paths[path] && !scope.baseline.Inherited {
+				// The change that is gone was there before the session.
+				continue
+			}
+		} else {
+			if scope.alone {
+				continue
+			}
+			if elsewhere == nil {
+				elsewhere = unverifiedElsewhere(scope.root, scope.sessionID)
+			}
+			if _, own := elsewhere[path]; !own {
+				continue
+			}
+		}
+		here = append(here, path)
+	}
+	return here
+}
+
+// maxProjectDirs bounds the projects that one search for other checkouts looks at.
+const maxProjectDirs = 4096
+
+// unverifiedElsewhere lists what the session wrote in other checkouts and no passing
+// Stop judged, such as the branch of an agent's worktree. The worktree may be gone, and
+// then no Stop can judge the work there anymore.
+func unverifiedElsewhere(root, sessionID string) map[string]struct{} {
+	unverified := map[string]struct{}{}
+	statePath := sessionStatePath(root, sessionID)
+	projects := filepath.Dir(projectDir(root))
+	inProject, err := filepath.Rel(projectDir(root), statePath)
+	if err != nil {
+		return unverified
+	}
+	entries, err := boundedio.ReadDirNoSymlink(projects, maxProjectDirs)
+	if err != nil {
+		return unverified
+	}
+	for _, entry := range entries {
+		other := filepath.Join(projects, entry.Name(), inProject)
+		if other == statePath {
+			continue
+		}
+		if _, err := os.Lstat(other); err != nil {
+			continue
+		}
+		checkout := recordedIdentity(other).RepoRoot
+		if !filepath.IsAbs(checkout) || sessionStatePath(checkout, sessionID) != other {
+			continue
+		}
+		for _, path := range unverifiedIn(checkout, sessionID, other) {
+			unverified[path] = struct{}{}
+		}
+	}
+	return unverified
+}
+
+// unverifiedIn lists the unverified work of a session in one checkout by paths
+// relative to it.
+func unverifiedIn(checkout, sessionID, statePath string) []string {
+	if _, err := os.Lstat(checkout); err == nil {
+		state, err := inspectSessionStateResolved(checkout, sessionID)
+		if err != nil {
+			return nil
+		}
+		if state, err = loadCompleteSessionEvidence(checkout, state); err != nil {
+			return nil
+		}
+		// That checkout may in turn have received work from here.
+		scope := newSessionScope(checkout, sessionID)
+		scope.alone = true
+		writes, committed := scope.unverified(state, completionPolicyGitSnapshotFor(checkout))
+		return repositoryRelativePaths(checkout, append(writes, committed...))
+	}
+	// Only what the host reported is left of a checkout that is gone.
+	data, err := boundedio.ReadRegularFile(statePath, maxLegacySessionStateBytes)
+	if err != nil {
+		return nil
+	}
+	var state SessionState
+	if err := json.Unmarshal(data, &state); err != nil || state.SessionID != sessionID {
+		return nil
+	}
+	if complete, err := loadCompleteSessionEvidence(checkout, state); err == nil {
+		state = complete
+	}
+	var open []string
+	for _, path := range state.WritePaths {
+		if state.WriteEpochs[path] <= state.VerifiedEpoch {
+			continue
+		}
+		if filepath.IsAbs(path) {
+			relative, err := filepath.Rel(checkout, path)
+			if err != nil {
+				continue
+			}
+			path = relative
+		}
+		open = append(open, filepath.ToSlash(path))
+	}
+	return open
+}
+
+// committedHere keeps the paths that a commit made in this checkout since the
+// baseline changed. A commit Git cannot compare keeps every path.
+func (scope *sessionScope) committedHere(paths []string) []string {
 	if scope.committed == nil || scope.committedAt != scope.snapshot.Head {
 		committed, comparable := scope.localChanges()
 		if !comparable {
@@ -248,8 +399,8 @@ func localCommits(root, start string, since time.Time) [][]string {
 			continue
 		}
 		before, after := fields[0], fields[1]
-		if after == start {
-			// This entry led to the start, or back to it.
+		if after == start && seconds == since.Unix() {
+			// The reflog counts seconds, so this entry can be older than the start.
 			comparisons, joined = nil, false
 			continue
 		}
@@ -258,7 +409,7 @@ func localCommits(root, start string, since time.Time) [][]string {
 			// Only what differs from every parent was written here.
 			comparisons = append(comparisons, []string{"-c", "-r", "--no-commit-id", after, "--"})
 			joined = false
-		case strings.HasPrefix(message, "commit") || strings.HasPrefix(message, "revert"):
+		case strings.HasPrefix(message, "commit"), strings.HasPrefix(message, "revert"), strings.HasPrefix(message, "rebase (continue)"):
 			if joined && comparisons[len(comparisons)-1][2] == before {
 				comparisons[len(comparisons)-1][2] = after
 				continue
@@ -319,7 +470,14 @@ func (scope *sessionScope) verified() error {
 	if !scope.observed || len(scope.changed) == 0 && scope.baseline.Head != "" {
 		return nil
 	}
-	return writeSessionBaseline(scope.root, scope.sessionID, scope.current, scope.openedAt, scope.unproven())
+	began := scope.baseline.start()
+	judged := sessionBaseline{
+		State: scope.current, ObservedAtUnixNano: scope.openedAt.UnixNano(), Unproven: scope.unproven(), Inherited: scope.baseline.Inherited,
+	}
+	if began.Head != "" {
+		judged.Began = &began
+	}
+	return writeSessionBaseline(scope.root, scope.sessionID, judged)
 }
 
 // unproven lists the changed files whose committed content nobody judged.
@@ -372,6 +530,16 @@ func (scope *sessionScope) observe(snapshot stopPolicyGitSnapshot, scanCache *st
 	default:
 		return false
 	}
+	scope.asFound = false
+	if began := scope.baseline.Began; began != nil && !scope.baseline.Inherited && unknown == nil && len(changed) > 0 {
+		if began.Head == current.state.Head && len(paths) == 0 {
+			// Only the commit is left that the session started on.
+			scope.asFound = true
+		} else {
+			left, err := changedSince(scope.root, *began, current)
+			scope.asFound = err == nil && len(left) == 0
+		}
+	}
 	scope.dirty = make(map[string]struct{}, len(paths))
 	for _, path := range paths {
 		scope.dirty[path] = struct{}{}
@@ -414,7 +582,8 @@ func pathsNewerThan(root string, paths []string, since time.Time) []string {
 }
 
 // withoutForeignWrites drops paths that another session of this worktree wrote
-// while this one was at work and has not verified yet.
+// while this one was at work and has not verified yet. A child agent works for its
+// parent, and what changed after the end of a session is not its write.
 func withoutForeignWrites(root, sessionID string, paths []string) []string {
 	if len(paths) == 0 {
 		return nil
@@ -434,13 +603,21 @@ func withoutForeignWrites(root, sessionID string, paths []string) []string {
 		if entry.Name() == own || !strings.HasSuffix(entry.Name(), ".json") || read == maxConcurrentSessions {
 			continue
 		}
-		if info, err := entry.Info(); err != nil || info.ModTime().Before(baseline.ModTime()) {
+		info, err := entry.Info()
+		if err != nil || info.ModTime().Before(baseline.ModTime()) {
 			// Whatever it wrote is part of the content this session began with.
 			continue
 		}
 		read++
-		for _, path := range foreignWrites(root, filepath.Join(filepath.Dir(sessionStatePath(root, sessionID)), entry.Name())) {
-			foreign[path] = struct{}{}
+		statePath := filepath.Join(filepath.Dir(sessionStatePath(root, sessionID)), entry.Name())
+		identity := recordedIdentity(statePath)
+		if identity.ParentSession == sessionID || validateSessionID(identity.SessionID) != nil || sessionStatePath(root, identity.SessionID) != statePath {
+			continue
+		}
+		for _, path := range openWrites(root, identity.SessionID) {
+			if identity.EndedAtUnixNano == 0 || !changedAfter(root, path, time.Unix(0, identity.EndedAtUnixNano)) {
+				foreign[path] = struct{}{}
+			}
 		}
 	}
 	kept := make([]string, 0, len(paths))
@@ -452,21 +629,34 @@ func withoutForeignWrites(root, sessionID string, paths []string) []string {
 	return kept
 }
 
-// foreignWrites reads another session's writes without its lock. An unreadable
-// session attributes nothing.
-func foreignWrites(root, statePath string) []string {
+// changedAfter reports whether a file that exists changed after a time.
+func changedAfter(root, path string, moment time.Time) bool {
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+	return err == nil && fileChangeTime(info).After(moment)
+}
+
+// sessionIdentity says which session of which checkout a state belongs to.
+type sessionIdentity struct {
+	RepoRoot        string `json:"repo_root"`
+	SessionID       string `json:"session_id"`
+	ParentSession   string `json:"parent_session"`
+	EndedAtUnixNano int64  `json:"ended_at_unix_nano"`
+}
+
+// recordedIdentity is empty for an unreadable state.
+func recordedIdentity(statePath string) sessionIdentity {
+	var identity sessionIdentity
 	data, err := boundedio.ReadRegularFile(statePath, maxLegacySessionStateBytes)
-	if err != nil {
-		return nil
+	if err != nil || json.Unmarshal(data, &identity) != nil {
+		return sessionIdentity{}
 	}
-	var identity struct {
-		SessionID string `json:"session_id"`
-	}
-	if err := json.Unmarshal(data, &identity); err != nil || validateSessionID(identity.SessionID) != nil ||
-		sessionStatePath(root, identity.SessionID) != statePath {
-		return nil
-	}
-	state, err := inspectSessionStateResolved(root, identity.SessionID)
+	return identity
+}
+
+// openWrites lists what a session reported and no passing Stop judged. It reads the
+// state without its lock, and an unreadable session has nothing.
+func openWrites(root, sessionID string) []string {
+	state, err := inspectSessionStateResolved(root, sessionID)
 	if err != nil {
 		return nil
 	}

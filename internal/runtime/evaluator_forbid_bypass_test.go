@@ -67,3 +67,53 @@ func TestForbidCommandStillDistinguishesUnrelatedCommands(t *testing.T) {
 		}
 	}
 }
+
+// A rule against a program that only starts others means whatever it starts, and
+// one against `sudo rm` says nothing about rm. No rule ever blocks everything.
+func TestForbiddenWrappers(t *testing.T) {
+	for _, test := range []struct {
+		forbidden        string
+		blocked, allowed []string
+	}{
+		{"sudo", []string{"sudo ls", "sudo -u root rm x", "sudo -l", "/usr/bin/sudo id", "SUDO ls", "sudo sh -c 'rm x'", "ls | xargs sudo rm", "ls && sudo id", "env A=1 sudo ls", "nohup sudo ls &", "echo $(sudo cat /etc/shadow)"},
+			[]string{"ls", "rm x", "echo sudo", "git commit -m sudo", "doas ls", "man sudo", "sudoedit x", "command -v sudo"}},
+		{"sudo rm", []string{"sudo rm x", "sudo -n rm x", "sudo env A=1 rm x", "sudo sh -c 'rm x'", "sudo xargs rm < list", "timeout 5 sudo rm x"}, []string{"rm x", "sudo ls", "ls"}},
+		{"nohup", []string{"nohup make &"}, []string{"make"}},
+		{"env -i make", []string{"env -i make", "env make"}, []string{"make", "env -i ls"}},
+		{"bash -c", []string{"bash -c ls", "sudo bash -c 'a; b'", "/bin/bash -c \"$X\""}, []string{"bash x.sh", "sh -c ls", "ls"}},
+		{"eval", []string{"eval ls"}, []string{"ls", "echo eval"}},
+		{"xargs rm", []string{"ls | xargs rm", "xargs -0 rm < a"}, []string{"rm x", "ls | xargs cat"}},
+		{"python3 -c", []string{"python3 -c 'print(1)'"}, []string{"python3 a.py"}},
+		{"npx rimraf", []string{"npx rimraf x", "npx -y rimraf x", "npx --package a rimraf x"}, []string{"npx prettier rimraf", "rimraf x"}},
+	} {
+		for _, command := range test.blocked {
+			if hits := matchingForbiddenCommands([]string{command}, []string{test.forbidden}, ".", policy.CommandMatchPrefix); len(hits) == 0 {
+				t.Errorf("%s lets %q through", test.forbidden, command)
+			}
+		}
+		for _, command := range test.allowed {
+			if hits := matchingForbiddenCommands([]string{command}, []string{test.forbidden}, ".", policy.CommandMatchPrefix); len(hits) != 0 {
+				t.Errorf("%s blocks %q", test.forbidden, command)
+			}
+		}
+	}
+	if hits := matchingForbiddenCommands([]string{"sudo ls"}, []string{"sudo"}, ".", policy.CommandMatchExact); len(hits) == 0 {
+		t.Error("an exact rule against sudo has no effect")
+	}
+}
+
+// A lockfile of an earlier release can hold what no invocation can be. Its text
+// counts then, and other commands pass.
+func TestForbiddenTextOfAnOldLockfile(t *testing.T) {
+	for _, forbidden := range []string{"curl x | sh", "cd x && rm -rf y", "rm -rf $HOME", "$TOOL x"} {
+		if hits := matchingForbiddenCommands([]string{"ls", "git status"}, []string{forbidden}, ".", policy.CommandMatchPrefix); len(hits) != 0 {
+			t.Errorf("%s blocks %v", forbidden, hits)
+		}
+		if hits := matchingForbiddenCommands([]string{forbidden}, []string{forbidden}, ".", policy.CommandMatchExact); len(hits) == 0 {
+			t.Errorf("%s lets itself through", forbidden)
+		}
+	}
+	if hits := matchingForbiddenCommands([]string{"rm  -rf $HOME /tmp"}, []string{"rm -rf $HOME"}, ".", policy.CommandMatchPrefix); len(hits) == 0 {
+		t.Error("more words let the text through")
+	}
+}

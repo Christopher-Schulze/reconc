@@ -63,9 +63,26 @@ func pruneObsoleteBootstrapReceipts(root string, currentPlanDigest string) []str
 	return pruneObsoleteBootstrapReceiptsWithRemover(root, currentPlanDigest, removeValidatedRegularFileOutcome)
 }
 
+// dropBootstrapReceipts removes every validated pair, once the setup they describe is gone.
+func dropBootstrapReceipts(root string) []string {
+	if _, err := os.Lstat(filepath.Join(root, ".reconc")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return pruneBootstrapReceiptsWithRemover(root, "", 0, removeValidatedRegularFileOutcome)
+}
+
 func pruneObsoleteBootstrapReceiptsWithRemover(
 	root string,
 	currentPlanDigest string,
+	remover bootstrapRetentionRemover,
+) []string {
+	return pruneBootstrapReceiptsWithRemover(root, currentPlanDigest, maxObsoleteBootstrapReceipts, remover)
+}
+
+func pruneBootstrapReceiptsWithRemover(
+	root string,
+	currentPlanDigest string,
+	retained int,
 	remover bootstrapRetentionRemover,
 ) []string {
 	warnings := []string{}
@@ -103,10 +120,10 @@ func pruneObsoleteBootstrapReceiptsWithRemover(
 		}
 		return candidates[left].modified.After(candidates[right].modified)
 	})
-	if len(candidates) <= maxObsoleteBootstrapReceipts {
+	if len(candidates) <= retained {
 		return warnings
 	}
-	for _, candidate := range candidates[maxObsoleteBootstrapReceipts:] {
+	for _, candidate := range candidates[retained:] {
 		if err := removeValidatedBootstrapPair(candidate, remover); err != nil {
 			warnings = append(warnings, err.Error())
 		}
@@ -162,17 +179,18 @@ func inspectObsoleteBootstrapReceiptWithHooks(
 	if err != nil || filepath.Clean(receiptPath) != expectedReceiptPath {
 		return nil, false
 	}
-	planPath, err := safeBootstrapTarget(root, recordedPlanPath(&Plan{PlanDigest: receipt.PlanDigest}))
+	recordedPath := recordedPlanPath(&Plan{PlanDigest: receipt.PlanDigest})
+	planPath, err := safeBootstrapTarget(root, recordedPath)
 	if err != nil {
 		return nil, false
 	}
 	plan, err := hooks.loadPlan(planPath)
-	if err != nil || plan == nil || plan.RepoRoot != root || validateInstallReceipt(plan, &receipt) != nil {
+	if (err != nil || plan == nil || plan.RepoRoot != root || validateInstallReceipt(plan, &receipt) != nil) && !recordedElsewhere(planPath, root) {
 		return nil, false
 	}
 	planSHA := ""
 	for _, entry := range receipt.Entries {
-		if entry.Path == recordedPlanPath(plan) && entry.Ownership == "file" && entry.Mode == 0o600 {
+		if entry.Path == recordedPath && entry.Ownership == "file" && entry.Mode == 0o600 {
 			planSHA = entry.SHA256
 			break
 		}

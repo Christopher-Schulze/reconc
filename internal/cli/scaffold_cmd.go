@@ -14,6 +14,7 @@ import (
 	reconbootstrap "reconc.dev/reconc/internal/bootstrap"
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/hooks"
+	"reconc.dev/reconc/internal/stackdetect"
 )
 
 type initCLIOptions struct {
@@ -136,8 +137,9 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 		}
 		return commitOutput(closeOutput, initResultError(true, err))
 	}
+	var addedTests []reconbootstrap.TestRule
 	if options.request.Tests != "" {
-		if err := addTestsToRecordedPolicy(&options.request, version); err != nil {
+		if addedTests, err = addTestsToRecordedPolicy(&options.request, version); err != nil {
 			return commitOutput(closeOutput, initResultError(options.jsonOut, err))
 		}
 	}
@@ -148,6 +150,12 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 	}
 	report, initErr := reconbootstrap.Initialize(options.request, version)
 	if report != nil {
+		if len(addedTests) > 0 {
+			report.Changed = true
+			if len(report.Tests) == 0 {
+				report.Tests = addedTests
+			}
+		}
 		report.Checks = append(report.Checks, reconbootstrap.Check{
 			Name: "user-cli", Status: "PASS", Detail: installed.Detail,
 		})
@@ -172,25 +180,26 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 }
 
 // addTestsToRecordedPolicy adds the test rule of `--tests` to the policy of an
-// earlier init that found no test command. Every other line stays, and the
-// setup is then completed as recorded. A policy with such a rule is left to
+// earlier init that found no test command, and returns it. Every other line stays,
+// and the setup is then completed as recorded. A policy with such a rule is left to
 // init, which names the rule to edit.
-func addTestsToRecordedPolicy(request *reconbootstrap.InitRequest, version string) error {
+func addTestsToRecordedPolicy(request *reconbootstrap.InitRequest, version string) ([]reconbootstrap.TestRule, error) {
 	if _, err := reconbootstrap.LoadRepositoryReceipt(request.RepoRoot); err != nil {
-		return nil
+		return nil, nil
 	}
 	added, err := adopt.AddTestRule(request.RepoRoot, request.Tests)
 	if err != nil {
-		return fmt.Errorf("add the test rule: %w", err)
+		return nil, fmt.Errorf("add the test rule: %w", err)
 	}
 	if !added {
-		return nil
+		return nil, nil
 	}
+	rules := reconbootstrap.TestRules([]stackdetect.TestCommand{stackdetect.ExplicitTests(request.Tests)})
 	request.Tests = ""
 	if _, err := compiler.CompileRepoPolicy(request.RepoRoot, version); err != nil {
-		return fmt.Errorf("compile the added test rule: %w", err)
+		return nil, fmt.Errorf("compile the added test rule: %w", err)
 	}
-	return nil
+	return rules, nil
 }
 
 func renderInitResult(stdout io.Writer, report *reconbootstrap.InitReport, jsonOut bool) error {
@@ -271,6 +280,11 @@ func renderCompletedInit(stdout io.Writer, style textStyler, report *reconbootst
 	}
 	// An agent that was connected after the first init is not in its report.
 	agents, err := summarizeAgentHooks(report.RepoRoot)
+	defer func() {
+		for _, hint := range agents.hints {
+			fmt.Fprintf(stdout, "  %s\n", hint)
+		}
+	}()
 	if err == nil && len(agents.broken) > 0 {
 		for _, issue := range agents.broken {
 			fmt.Fprintf(stdout, "Next: %s\n", issue)

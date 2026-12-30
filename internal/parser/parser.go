@@ -78,7 +78,7 @@ func parseRuleDocumentsWithDecoder(bundle *ingest.SourceBundle, decode sourceDoc
 
 	defaultMode := DefaultMode
 	rules := []policy.Rule{}
-	seen := map[string]string{} // rule id -> source path of first sighting
+	seen := map[string]definingSource{} // rule id -> source of first sighting
 	var mcpPolicy *policy.MCPPolicy
 	var actionPolicy *action.Plan
 	templateCache := &templateSnapshot{}
@@ -146,12 +146,10 @@ func parseRuleDocumentsWithDecoder(bundle *ingest.SourceBundle, decode sourceDoc
 			return nil, err
 		}
 		for _, r := range coerced {
-			if firstPath, dup := seen[r.ID]; dup {
-				return nil, &rerrors.RuleValidationError{
-					Message: "duplicate rule id: " + r.ID + " (first defined in " + firstPath + ", redefined in " + src.Path + ")",
-				}
+			if first, duplicate := seen[r.ID]; duplicate {
+				return nil, duplicateRule(r.ID, first, definingSource{src, document.root}, "")
 			}
-			seen[r.ID] = src.Path
+			seen[r.ID] = definingSource{src, document.root}
 			rules = append(rules, r)
 		}
 
@@ -164,12 +162,10 @@ func parseRuleDocumentsWithDecoder(bundle *ingest.SourceBundle, decode sourceDoc
 			return nil, err
 		}
 		for _, r := range scoped {
-			if firstPath, dup := seen[r.ID]; dup {
-				return nil, &rerrors.RuleValidationError{
-					Message: "duplicate rule id: " + r.ID + " (first defined in " + firstPath + ", redefined in scope of " + src.Path + ")",
-				}
+			if first, duplicate := seen[r.ID]; duplicate {
+				return nil, duplicateRule(r.ID, first, definingSource{src, document.root}, "scope of ")
 			}
-			seen[r.ID] = src.Path
+			seen[r.ID] = definingSource{src, document.root}
 			rules = append(rules, r)
 		}
 	}
@@ -756,6 +752,7 @@ func validateRuleItem(
 		Commands:             commands,
 		Claims:               claims,
 		CommandMatch:         commandMatch,
+		CommandMatchGiven:    kind == policy.KindForbidCommand && item["command_match"] != nil,
 		Challenge:            challenge,
 		Handoff:              handoff,
 		TestPaths:            testPaths,
@@ -906,6 +903,11 @@ func validateRepoRelativeTemplatePath(value, context string) error {
 	probe, err := templates.MaskVariables(value, "reconc-template-value")
 	if err != nil {
 		return &rerrors.RuleValidationError{Message: context + " has invalid template syntax: " + err.Error()}
+	}
+	if strings.ContainsAny(probe, "*?") {
+		return &rerrors.RuleValidationError{
+			Message: context + " names one file, so " + strconv.Quote(value) + " would look for a file with that very name; write the path, or {name} for a part that when_paths captures",
+		}
 	}
 	if isRepoRelativePath(probe) {
 		return nil
@@ -1074,7 +1076,7 @@ func parseCheckWithSource(item map[string]interface{}, ruleID, listKey, sourcePa
 		if err != nil {
 			return policy.Check{}, err
 		}
-		check.CommandMatch = match
+		check.CommandMatch, check.CommandMatchGiven = match, kind == policy.KindForbidCommand && item["command_match"] != nil
 
 	case policy.KindDenyWrite:
 		paths, err := optionalContainList(item, "paths", ruleID, listKey, index)
@@ -1397,11 +1399,15 @@ func optionalStringList(item map[string]interface{}, key, ruleID string) ([]stri
 		}
 	}
 	out := make([]string, 0, len(list))
-	for _, v := range list {
+	for index, v := range list {
 		str, isStr := v.(string)
 		if !isStr || strings.TrimSpace(str) == "" {
+			problem := "is empty; put a value that starts with \"!\" or \"#\" in quotes"
+			if v != nil && !isStr {
+				problem = fmt.Sprintf("is the value %v; put a text in quotes that YAML reads as something else", v)
+			}
 			return nil, &rerrors.RuleValidationError{
-				Message: "rule '" + ruleID + "' field '" + key + "' must be a list of non-empty strings",
+				Message: "rule '" + ruleID + "' field '" + key + "' must be a list of non-empty strings: entry " + strconv.Itoa(index+1) + " " + problem,
 			}
 		}
 		out = append(out, strings.TrimSpace(str))
@@ -1412,23 +1418,47 @@ func optionalStringList(item map[string]interface{}, key, ruleID string) ([]stri
 // validateGlobPatterns rejects syntactically invalid glob patterns at compile
 // time so a malformed pattern (for example an unterminated character class)
 // fails the compile instead of producing a lockfile that only the runtime
-// evaluator can reject. The probe path never matches; only a pattern syntax
-// error is surfaced. Template placeholders such as {task_id} are legal brace
-// groups to doublestar and pass validation.
+// evaluator can reject. It asks what the evaluator asks. Template placeholders
+// such as {task_id} are legal brace groups and pass validation.
 func validateGlobPatterns(patterns []string, context string) error {
 	for _, pattern := range patterns {
-		if _, err := templates.Variables(pattern); err != nil {
+		variables, err := templates.Variables(pattern)
+		if err != nil {
 			return &rerrors.RuleValidationError{
 				Message: context + " has invalid template syntax in " + strconv.Quote(pattern) + ": " + err.Error(),
 			}
 		}
-		if _, err := doublestar.Match(pattern, "reconc-glob-syntax-probe"); err != nil {
+		if !action.ValidGlob(pattern) {
 			return &rerrors.RuleValidationError{
-				Message: context + " has an invalid glob pattern " + strconv.Quote(pattern) + ": " + err.Error(),
+				Message: context + " has an invalid glob pattern " + strconv.Quote(pattern) + ": " + doublestar.ErrBadPattern.Error(),
+			}
+		}
+		if name := variableInClass(pattern, variables); name != "" {
+			return &rerrors.RuleValidationError{
+				Message: context + " has the variable {" + name + "} inside of a character class in " + strconv.Quote(pattern) + "; escape the braces, or put the variable behind the class",
 			}
 		}
 	}
 	return nil
+}
+
+// variableInClass names a variable that a glob reads as letters of a class.
+func variableInClass(pattern string, variables []templates.Variable) string {
+	for index := 0; index < len(pattern); index++ {
+		switch pattern[index] {
+		case '\\':
+			index++
+		case '[':
+			end := action.GlobClassEnd(pattern, index)
+			for _, variable := range variables {
+				if index < variable.Start && variable.Start < end {
+					return variable.Name
+				}
+			}
+			index = end
+		}
+	}
+	return ""
 }
 
 // validateCoupleOwnerBindings makes template-bearing couple_change rules

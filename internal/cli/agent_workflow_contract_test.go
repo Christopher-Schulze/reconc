@@ -45,7 +45,7 @@ func TestAgentReadOnlyEntryPreservesUninitializedAndStaleRepositories(t *testing
 					if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
 						t.Fatal(err)
 					}
-					want := "not set up for Reconc; run `reconc init .`"
+					want := "not set up for Reconc; run `reconc init`"
 					if stale {
 						want = "source_digest does not match"
 					}

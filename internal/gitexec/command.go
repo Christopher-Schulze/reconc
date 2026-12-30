@@ -26,10 +26,12 @@ const (
 )
 
 // ObjectDirectories permits the repository-sync snapshot writer to isolate
-// new objects while reading existing repository objects through an alternate.
+// new objects while reading existing repository objects through an alternate. IndexFile
+// is a private copy of the index, because Git also writes to the one it reads.
 type ObjectDirectories struct {
 	ObjectDirectory            string
 	AlternateObjectDirectories string
+	IndexFile                  string
 }
 
 // CommandContext returns a Git command whose repository authority, config,
@@ -110,6 +112,7 @@ func hermeticEnvironment(directory string, objects *ObjectDirectories, userConfi
 	}
 	overrides := map[string]string{
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES": objects.AlternateObjectDirectories,
+		"GIT_INDEX_FILE":                   objects.IndexFile,
 		"GIT_OBJECT_DIRECTORY":             objects.ObjectDirectory,
 	}
 	keys := make([]string, 0, len(overrides))

@@ -83,6 +83,8 @@ type Violation struct {
 	SourceBlockID     string      `json:"source_block_id,omitempty"`
 	// challengeArgv is the challenge that would answer the violation.
 	challengeArgv []string
+	// leavesChanges is true if a commit leaves files behind that the tests would see.
+	leavesChanges bool
 }
 
 // IsBlocking reports whether this violation alone would force a
@@ -125,6 +127,7 @@ type CheckReport struct {
 	cacheableDecision        bool
 	claimRemediation         ClaimRemediationContext
 	stagedCommandRemediation bool
+	notChecked               string
 }
 
 // CacheableDecision reports whether the result came from a complete policy
@@ -235,3 +238,14 @@ func renderSummary(r CheckReport) string {
 	}
 	return fmt.Sprintf("Policy check found %d non-blocking violation(s).", r.ViolationCount)
 }
+
+// noteUnread says which rules about reading were not judged.
+func (r *CheckReport) noteUnread(rules []string) {
+	if len(rules) > 0 {
+		r.notChecked = "Not checked, because no agent session tells what was read: " + joinForHumans(rules) + "."
+		r.Summary += " " + r.notChecked
+	}
+}
+
+// NotChecked names the rules that nobody could judge, or is empty.
+func (r *CheckReport) NotChecked() string { return r.notChecked }

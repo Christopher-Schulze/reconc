@@ -170,6 +170,24 @@ func TestParseRejectsInvalidMode(t *testing.T) {
 	}
 }
 
+// What the evaluator cannot use must not reach a lockfile.
+func TestVariablesInsideACharacterClassAreRefused(t *testing.T) {
+	for pattern, wrong := range map[string]bool{
+		"docs/[{task}].md":        true,
+		"docs/[^{task}]*.md":      true,
+		"docs/{a,[]{task}]}.md":   true,
+		"docs/[a-c]{task}.md":     false,
+		`docs/\[{task}].md`:       false,
+		"docs/[[]{task}.md":       false,
+		"docs/{[ab],c}/{task}.md": false,
+	} {
+		err := validateGlobPatterns([]string{pattern}, "rule")
+		if wrong != (err != nil) || wrong && !strings.Contains(err.Error(), "{task} inside of a character class") {
+			t.Errorf("%s: %v", pattern, err)
+		}
+	}
+}
+
 func TestParseRejectsMalformedGlobAtCompileTime(t *testing.T) {
 	_, err := ParseRuleDocuments(makeBundle(policy.PolicySource{
 		Kind:    policy.SourcePolicyFile,

@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -442,7 +444,7 @@ func evalRequireFreshFile(ctx *evalContext, rule *policy.Rule, defaultMode polic
 		"Write activity %s triggered require_fresh_file rule %s (%s).",
 		joinForHumans(triggeredPaths.values()), quote(v.RuleID), strings.Join(parts, "; "),
 	)
-	v.RecommendedAction = "Regenerate or refresh the listed files: " + joinForHumans(requiredPaths) + "."
+	v.RecommendedAction = "Regenerate or refresh the listed files: " + joinForHumans(slices.Concat(missing.values(), stale.values())) + "."
 	return v, nil
 }
 
@@ -653,6 +655,10 @@ func evalRequireRead(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mod
 	if len(matchedReads) > 0 {
 		return nil, nil
 	}
+	if inputs.ReadsUnknown {
+		ctx.unread = append(ctx.unread, rule.ID)
+		return nil, nil
+	}
 	return buildViolation(rule, defaultMode, triggered, nil, nil, required, nil, nil), nil
 }
 
@@ -672,10 +678,29 @@ func evalCoupleChange(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mo
 	if err != nil {
 		return nil, err
 	}
-	if len(coupled) > 0 {
+	deleted := func(path string) bool { return ctx.deleted(inputs, path) }
+	if len(coupled) > 0 && (!allOf(coupled, deleted) || allOf(triggered, deleted)) {
 		return nil, nil
 	}
-	return buildViolation(rule, defaultMode, triggered, nil, nil, required, nil, nil), nil
+	violation := buildViolation(rule, defaultMode, triggered, nil, nil, required, nil, nil)
+	if len(coupled) > 0 {
+		violation.Explanation += " Deleting " + joinForHumans(coupled) + " is no update of it."
+	}
+	return violation, nil
+}
+
+// deleted reports a path that Git names and that is gone. A companion that the
+// change deletes was not updated, unless what triggered the rule is gone as well.
+func (ctx *evalContext) deleted(inputs ExecutionInputs, path string) bool {
+	if _, named := inputs.GitPaths[path]; !named || inputs.OtherRevision {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(ctx.repoRoot, filepath.FromSlash(path)))
+	return os.IsNotExist(err)
+}
+
+func allOf(paths []string, holds func(string) bool) bool {
+	return !slices.ContainsFunc(paths, func(path string) bool { return !holds(path) })
 }
 
 // coupleChangeUsesTemplateOwners is the opt-in owner-aware form of
@@ -704,8 +729,15 @@ func evalOwnerAwareCoupleChange(ctx *evalContext, rule *policy.Rule, defaultMode
 	// Every source in one owner yields the same concrete companion pattern, so
 	// its answer is computed once per rule instead of once per source path.
 	companionPresent := map[string]bool{}
+	writes := inputs.repositoryWrites()
+	all := newPathIndex(writes)
+	kept := newPathIndex(slices.DeleteFunc(slices.Clone(writes), func(path string) bool { return ctx.deleted(inputs, path) }))
 	for _, context := range contexts {
 		triggered.add(context.path)
+		companions, state := kept, "kept "
+		if ctx.deleted(inputs, context.path) {
+			companions, state = all, "gone "
+		}
 		ownerMatched := false
 		for _, requiredPattern := range rule.WhenPaths {
 			concrete, substituteErr := substituteTemplateGlobLiteral(requiredPattern, context.captures)
@@ -717,14 +749,14 @@ func evalOwnerAwareCoupleChange(ctx *evalContext, rule *policy.Rule, defaultMode
 				// fails closed below.
 				continue
 			}
-			present, known := companionPresent[concrete]
+			present, known := companionPresent[state+concrete]
 			if !known {
 				var matchErr error
-				present, matchErr = anyConcreteCouplePath(concrete, inputs.repositoryWrites())
+				present, matchErr = companions.any(concrete)
 				if matchErr != nil {
 					return nil, matchErr
 				}
-				companionPresent[concrete] = present
+				companionPresent[state+concrete] = present
 			}
 			if !present {
 				continue
@@ -748,25 +780,6 @@ func evalOwnerAwareCoupleChange(ctx *evalContext, rule *policy.Rule, defaultMode
 		"Update a companion path matching %s for each changed owner.", joinForHumans(rule.WhenPaths),
 	)
 	return violation, nil
-}
-
-// compileConcreteCouplePattern is the compile seam for owner-substituted
-// companion patterns.
-var compileConcreteCouplePattern = CompilePathMatcher
-
-// anyConcreteCouplePath compiles the concrete companion pattern once and
-// stops at the first written path it matches.
-func anyConcreteCouplePath(pattern string, writes []string) (bool, error) {
-	matcher, err := compileConcreteCouplePattern(pattern)
-	if err != nil {
-		return false, err
-	}
-	for _, write := range writes {
-		if matcher.Match(write) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func collectCoupleSourceContexts(ctx *evalContext, patterns, companions, writes []string) ([]matchContext, error) {
@@ -959,24 +972,24 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	}
 	required := stringListField(rule, "commands")
 	var matched []string
+	var scope contentScope
 	repoRoot := ctxRepoRoot(ctx)
 	if requireSuccess {
 		minimumEpoch := latestWriteEpoch(triggered, inputs.WriteEpochs)
-		scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
+		if scope, err = ctx.contentScope(rule, inputs); err != nil {
+			return nil, err
+		}
 		matched, err = matchingCommandResultsSinceWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.CommandResults, required, CommandOutcomeSuccess, repoRoot, minimumEpoch, scope, ruleCommandMatchMode(rule))
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		matched = matchingCommandsWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.Commands, required, repoRoot, ruleCommandMatchMode(rule))
-		if len(matched) == 0 {
-			matched = currentReceiptCommands(ctx, inputs, required, ruleCommandMatchMode(rule))
-		}
+		matched = ranCommands(ctx, inputs, required, ruleCommandMatchMode(rule))
 	}
 	var cover workspaceCover
 	if requireSuccess && rule.Cover != "" {
 		applies := false
-		if cover, applies, err = coverDependents(ctx, rule, inputs, triggered); err != nil {
+		if cover, applies, err = coverDependents(ctx, rule, inputs, triggered, scope); err != nil {
 			return nil, err
 		}
 		switch {
@@ -989,7 +1002,13 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 			}
 			return untestedWarning(rule, triggered, cover.untested), nil
 		default:
-			return coverViolation(rule, defaultMode, triggered, cover), nil
+			violation := coverViolation(rule, defaultMode, triggered, cover)
+			if detail := scope.unstagedDetail(); detail != "" {
+				violation.leavesChanges = true
+				violation.Explanation += " " + detail
+				boundViolationText(violation)
+			}
+			return violation, nil
 		}
 	}
 	if len(matched) > 0 {
@@ -1000,7 +1019,6 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 	}
 	violation := buildViolation(rule, defaultMode, triggered, nil, nil, nil, required, nil)
 	if requireSuccess {
-		scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
 		detail, err := missingSuccessDetail(ctx, inputs, required, scope, latestWriteEpoch(triggered, inputs.WriteEpochs), ruleCommandMatchMode(rule), violation)
 		if err != nil {
 			return nil, err

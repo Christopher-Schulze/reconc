@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/policy"
+	"reconc.dev/reconc/internal/shellcommand"
 )
 
 // Conflict describes a detected static inconsistency between two
@@ -226,6 +227,10 @@ func findDenyVsRequireRead(denies, reads []*policy.Rule, limit int) ([]Conflict,
 			denySet[p] = struct{}{}
 		}
 		for _, r := range reads {
+			if len(d.ScopePaths) > 0 && (len(r.ScopePaths) == 0 || !staticTriggerScopesOverlap(d.ScopePaths, r.ScopePaths)) {
+				// Outside of the scope of the denial the read still matters.
+				continue
+			}
 			for _, w := range r.Paths {
 				if exactPathListed(d.ExcludePaths, w) {
 					continue
@@ -266,20 +271,39 @@ func exactPathListed(paths []string, target string) bool {
 func findForbidVsRequireCommand(forbids, requires []*policy.Rule, limit int) ([]Conflict, bool) {
 	var out []Conflict
 	required := make([][]string, len(requires))
+	invocations := map[string][]shellcommand.Invocation{}
 	for index, r := range requires {
 		required[index] = normalizedStaticCommands(r.Commands)
+		for _, command := range required[index] {
+			if _, known := invocations[command]; !known {
+				invocations[command], _ = shellcommand.Invocations(command, 8)
+			}
+		}
 	}
 	for _, f := range forbids {
-		forbidden := map[string]struct{}{}
+		var forbidden []shellcommand.CompiledExpectation
 		for _, command := range normalizedStaticCommands(f.Commands) {
-			forbidden[command] = struct{}{}
+			forbidden = append(forbidden, shellcommand.CompileExpectation(command, 8))
+		}
+		// The evaluation decides in the same way, so a prefix also stops what it extends to.
+		stops := map[string]bool{}
+		stopped := func(command string) bool {
+			result, known := stops[command]
+			if !known {
+				result = slices.ContainsFunc(invocations[command], func(invocation shellcommand.Invocation) bool {
+					return slices.ContainsFunc(forbidden, func(expected shellcommand.CompiledExpectation) bool {
+						matched, _ := expected.Match(invocation, f.CommandMatch == policy.CommandMatchPrefix, true)
+						return matched
+					})
+				})
+				stops[command] = result
+			}
+			return result
 		}
 		for index, r := range requires {
 			blocked := required[index]
-			if len(blocked) == 0 || slices.ContainsFunc(blocked, func(command string) bool {
-				_, found := forbidden[command]
-				return !found
-			}) || !staticTriggerScopesOverlap(f.WhenPaths, r.WhenPaths) {
+			if len(blocked) == 0 || !staticTriggerScopesOverlap(f.WhenPaths, r.WhenPaths) || !staticTriggerScopesOverlap(f.ScopePaths, r.ScopePaths) ||
+				slices.ContainsFunc(blocked, func(command string) bool { return !stopped(command) }) {
 				continue
 			}
 			if len(out) >= limit {

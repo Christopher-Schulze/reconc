@@ -7,12 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
+	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/hooks"
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 )
 
@@ -126,7 +129,7 @@ func apply(plan *Plan, productVersion string, options applyOptions) (*Report, er
 		closeCreatedRecords(created)
 		closeCreatedDirectoryIdentities(createdDirs)
 	}()
-	for _, action := range plan.Actions {
+	for _, action := range wrapperFirst(plan.Actions) {
 		if action.State != ActionCreate {
 			continue
 		}
@@ -167,7 +170,17 @@ func apply(plan *Plan, productVersion string, options applyOptions) (*Report, er
 			report.RolledBack = rolledBack
 			return report, joinApplyRollbackError(err, rollbackErr)
 		}
-		if _, err := compiler.CompileRepoPolicy(plan.RepoRoot, productVersion); err != nil {
+		guardPath := filepath.Join(plan.RepoRoot, filepath.FromSlash(compiler.CompileLockRelativePath))
+		_, guardErr := os.Lstat(guardPath)
+		_, err = compiler.CompileRepoPolicy(plan.RepoRoot, productVersion)
+		if os.IsNotExist(guardErr) {
+			// The compiler leaves its advisory lock, which would keep a rollback
+			// from removing the directory.
+			if record, captureErr := captureCreatedRecord(guardPath); captureErr == nil {
+				created = append(created, record)
+			}
+		}
+		if err != nil {
 			if record, captureErr := captureCreatedRecord(lockPath); captureErr == nil {
 				created = append(created, record)
 			} else if !os.IsNotExist(captureErr) {
@@ -236,7 +249,25 @@ func apply(plan *Plan, productVersion string, options applyOptions) (*Report, er
 		report.RolledBack = rolledBack
 		return report, joinApplyRollbackError(err, rollbackErr)
 	}
-	if receipt != nil {
+	previousReceipt, err := LoadRepositoryReceipt(plan.RepoRoot)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		rolledBack, rollbackErr := rollbackCreated(plan.RepoRoot, created, createdDirs)
+		report.RolledBack = rolledBack
+		return report, joinApplyRollbackError(damagedReceipt(err), rollbackErr)
+	}
+	switch {
+	case err == nil:
+		extended, extendErr := extendRepositoryReceipt(plan, previousReceipt)
+		if extendErr == nil && extended != previousReceipt {
+			extendErr = replaceRepositoryReceipt(plan.RepoRoot, previousReceipt, extended)
+		}
+		if extendErr != nil {
+			rolledBack, rollbackErr := rollbackCreated(plan.RepoRoot, created, createdDirs)
+			report.RolledBack = rolledBack
+			return report, joinApplyRollbackError(extendErr, rollbackErr)
+		}
+		report.receiptExtended = extended != previousReceipt
+	case receipt != nil:
 		repositoryReceipt, receiptErr := BuildRepositoryReceipt(plan, receipt, 1, plan.PlanDigest)
 		if receiptErr != nil {
 			rolledBack, rollbackErr := rollbackCreated(plan.RepoRoot, created, createdDirs)
@@ -332,6 +363,15 @@ func renderBootstrapCommand(program string, args ...string) string {
 		parts = append(parts, quoteBootstrapArgument(argument))
 	}
 	return strings.Join(parts, " ")
+}
+
+// wrapperFirst orders the files of a setup so that no hook ever calls a wrapper that is not
+// there yet. An agent blocks on that, and somebody may end the setup halfway.
+func wrapperFirst(actions []Action) []Action {
+	isWrapper := func(action Action) bool { return strings.HasPrefix(action.Component, "hook-wrapper") }
+	others := slices.DeleteFunc(slices.Clone(actions), isWrapper)
+	wrapper := slices.DeleteFunc(slices.Clone(actions), func(action Action) bool { return !isWrapper(action) })
+	return append(wrapper, others...)
 }
 
 func materializeCandidates(plan *Plan, conflicts []Action, artifacts map[string]desiredArtifact, options applyOptions) ([]createdRecord, []createdDirectory, error) {
@@ -707,6 +747,38 @@ func publishArtifactWithHooks(root string, artifact desiredArtifact, relative, e
 // deterministic stage left by a crashed transaction is recoverable only when
 // its exact path, regular-file identity, and content digest match the current
 // publication. Ambiguous residue is preserved for manual inspection.
+// maxSetupDirectoryEntries bounds the directories in which a setup looks for what an
+// interrupted one left behind.
+const maxSetupDirectoryEntries = 1 << 14
+
+var stageEnding = lazyregexp.New(`^\..+\.reconc-bootstrap-[0-9a-f]{12}\.tmp$`)
+
+// removeInterrupted removes what a killed setup wrote beside these files and did not
+// publish. The caller holds the repository lock, under which no other setup writes there.
+func removeInterrupted(root string, paths []string) {
+	targets := map[string][]string{}
+	for _, relative := range append(slices.Clone(paths), RepositoryReceiptRelativePath, policyLockfilePath) {
+		if target, err := safeBootstrapTarget(root, relative); err == nil {
+			directory := filepath.Dir(target)
+			targets[directory] = append(targets[directory], filepath.Base(target))
+		}
+	}
+	for directory, names := range targets {
+		entries, err := boundedio.ReadDirNoSymlink(directory, maxSetupDirectoryEntries)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && (stageEnding.MatchString(entry.Name()) || slices.ContainsFunc(names, func(target string) bool {
+				return atomicfile.IsTemporaryName(target, entry.Name())
+			})) {
+				// One that stays is named if it is in the way.
+				_ = os.Remove(filepath.Join(directory, entry.Name()))
+			}
+		}
+	}
+}
+
 func openBootstrapStage(
 	parent *os.Root,
 	parentInfo os.FileInfo,

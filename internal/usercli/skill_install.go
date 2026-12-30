@@ -80,6 +80,24 @@ func embeddedSkillReceipt(path string) (*SkillReceipt, []skillbundle.File, error
 	return &SkillReceipt{Path: path, ManifestDigest: manifest.Digest, Files: files}, manifest.Files, nil
 }
 
+// foreignSkillError reports a skill directory that is not the one Reconc installs, or that
+// was changed since then. It may hold work of the user.
+type foreignSkillError struct {
+	path string
+	// modified says what differs from the skill that Reconc installed there.
+	modified error
+}
+
+func (err *foreignSkillError) Error() string {
+	state := " is unmanaged and not this version of the skill"
+	if err.modified != nil {
+		state = " was modified since its installation (" + err.modified.Error() + ")"
+	}
+	return err.path + state + ", so it stays unchanged. To replace it, move it away and run `reconc install-cli --skill-only`."
+}
+
+func (err *foreignSkillError) Unwrap() error { return err.modified }
+
 func prepareSkillInstallation(explicit string, previous *Receipt) (*skillInstallation, error) {
 	if strings.TrimSpace(explicit) == "" && previous != nil && previous.Skill != nil {
 		explicit = previous.Skill.Path
@@ -126,13 +144,20 @@ func prepareSkillInstallationPayload(target string, previous *Receipt, desired *
 	case !info.IsDir() || info.Mode()&os.ModeSymlink != 0:
 		return nil, fmt.Errorf("skill destination is not a real directory: %s", target)
 	case transaction.previous == nil:
-		return nil, fmt.Errorf("skill destination is unmanaged; preserving %s", target)
-	default:
-		if err := verifySkillTree(target, transaction.previous.Files); err != nil {
-			return nil, fmt.Errorf("owned skill was modified; preserving %s: %w", target, err)
+		// An uninstall leaves the skill in place. The same files are taken over again.
+		if verifySkillTree(target, desired.Files) != nil {
+			return nil, &foreignSkillError{path: target}
 		}
 		transaction.priorExists = true
-		transaction.changed = !sameSkillReceipt(transaction.previous, desired)
+	default:
+		modified := verifySkillTree(target, transaction.previous.Files)
+		// An installation that was killed before it wrote its receipt left the desired
+		// files behind.
+		if modified != nil && verifySkillTree(target, desired.Files) != nil {
+			return nil, &foreignSkillError{path: target, modified: modified}
+		}
+		transaction.priorExists = true
+		transaction.changed = modified == nil && !sameSkillReceipt(transaction.previous, desired)
 	}
 	if !transaction.changed {
 		return transaction, nil

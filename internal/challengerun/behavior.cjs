@@ -481,13 +481,26 @@ const testTexts = (module) => {
   return found;
 };
 
+// wholeFiles holds what the modules contain that only one version of the project has:
+// functions, and the statements around them by directory. A renamed file keeps both,
+// and another directory only leaves the functions as they are.
+const wholeFiles = (modules, present, missing) => {
+  const found = { functions: new Set(), statements: new Set() };
+  for (const { path: name, [present]: module, [missing]: other } of modules) {
+    if (!module || other) continue;
+    for (const one of module.functions) found.functions.add(one.key + "\0" + module.source(one.node));
+    for (const one of rest(module)) found.statements.add(path.dirname(name) + "\0" + one.text);
+  }
+  return found;
+};
+
 // enter writes a mark at the start of every changed function and lets it go on.
 const enter = (files) => {
   const answer = { files: {}, restored: [], emptied: [], unmeasured: [], tests: {} };
   const parse = (name, text) => (text === null || text === undefined ? undefined : new Module(name, text));
   const modules = files.map((one) => ({ path: one.path, old: parse(one.path, one.old), fresh: parse(one.path, one.new) }));
-  const moved = new Set();
-  for (const one of modules) if (one.old && !one.fresh) for (const lost of one.old.functions) moved.add(lost.key + "\0" + one.old.source(lost.node));
+  const left = wholeFiles(modules, "old", "fresh");
+  const arrived = wholeFiles(modules, "fresh", "old");
   for (const { path: name, old, fresh } of modules) {
     if (isTestFile(name)) {
       const before = old ? testTexts(old) : new Map();
@@ -502,7 +515,7 @@ const enter = (files) => {
       const text = fresh.source(one.node);
       const known = previous.get(one.key);
       previous.delete(one.key);
-      if (known === text || (!old && moved.has(one.key + "\0" + text)) || !one.node.body) continue;
+      if (known === text || (!old && left.functions.has(one.key + "\0" + text)) || !one.node.body) continue;
       const label = `${one.key} ${name}:${fresh.lines(one.node)[0]}`;
       // A default value or a pattern can fail before the first statement.
       const early = one.node.parameters.some((parameter) => parameter.initializer || !ts.isIdentifier(parameter.name));
@@ -524,10 +537,10 @@ const enter = (files) => {
       }
       answer.restored.push([name, one.key]);
     }
-    for (const key of previous.keys()) answer.emptied.push([name, key]);
+    for (const [key, text] of previous) if (fresh || !arrived.functions.has(key + "\0" + text)) answer.emptied.push([name, key]);
     const outside = new Set(old ? rest(old).map((one) => one.text) : []);
     for (const one of fresh ? rest(fresh) : []) {
-      if (!outside.has(one.text)) answer.unmeasured.push(`${name}:${one.line} ${one.text.split("\n")[0].slice(0, 60)}`);
+      if (!outside.has(one.text) && (old || !left.statements.has(path.dirname(name) + "\0" + one.text))) answer.unmeasured.push(`${name}:${one.line} ${one.text.split("\n")[0].slice(0, 60)}`);
     }
     if (parts.length > 0) answer.files[name] = spliced(fresh.text, parts);
   }

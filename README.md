@@ -83,7 +83,7 @@ The proof ends when a file that the rule names changes again, whoever changes it
 Committing the tested files does not end it.
 
 **Stuck?** Run `reconc hook pause . --for 30m --reason "<why>"` in your own
-terminal. Until then nothing blocks, and `reconc hook resume .` ends the pause
+terminal. Until then no rule blocks, and `reconc hook resume .` ends the pause
 early. The agent cannot do this for you.
 
 ## How it works
@@ -262,12 +262,12 @@ install command. Work without an agent is affected only by the Git commit hook, 
 it is installed in that clone.
 
 **How do I update it?** `reconc update` updates the program and its skill, and your
-agents keep working. Then `reconc hook install --outdated .` renews the hooks of a
-repository. `reconc repo sync` updates its other files after your review.
+agents keep working. Then `reconc init` in a repository renews what the setup wrote
+there. Commit the changed files.
 
-**How do I remove it?** `reconc hook uninstall claude-code .` removes one hook,
-`reconc hook uninstall git-pre-commit .` the commit check, and `reconc uninstall`
-the program. Remove the hooks first: without the program they block. See [Uninstall](docs/documentation.md#uninstall-and-remove).
+**How do I remove it?** `reconc bootstrap remove` takes the setup out of a repository,
+and `reconc uninstall` removes the program. `reconc hook uninstall claude-code .`
+disconnects one agent only. Do the repositories first: without the program their hooks block. See [Uninstall](docs/documentation.md#uninstall-and-remove).
 
 More answers are in the [documentation](docs/documentation.md#faq).
 

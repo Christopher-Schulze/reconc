@@ -486,8 +486,9 @@ func observeCommandStart(root string, payload *HookPayload, evaluator *runtime.E
 // commandContentBinding is what the end of a host command proves.
 type commandContentBinding struct {
 	observed bool
-	bound    bool
-	epoch    uint64
+	// receipt names the repository receipt of the result, or is empty.
+	receipt string
+	epoch   uint64
 	// located is the command spelled from the repository root.
 	located string
 }
@@ -526,7 +527,7 @@ func finishCommandObservation(root string, payload *HookPayload, outcome string)
 		output.WriteString(payload.Error)
 		run.failures = testresult.Names(testresult.TextFailures(output.String()))
 	}
-	binding.bound, err = storeWorktreeResult(root, start.State, run)
+	binding.receipt, err = storeWorktreeResult(root, start.State, run)
 	return binding, errors.Join(removeErr, err)
 }
 
@@ -539,44 +540,49 @@ type commandRun struct {
 }
 
 // storeWorktreeResult publishes a receipt for the content at the end of the
-// command and names every path that changed while it ran.
-func storeWorktreeResult(root string, before workstate.State, run commandRun) (bool, error) {
+// command and names every path that changed while it ran. It returns the name of
+// the receipt, which is empty without one.
+func storeWorktreeResult(root string, before workstate.State, run commandRun) (string, error) {
 	after, err := captureWorkState(root)
 	if err != nil {
-		return false, nil
+		return "", nil
 	}
 	changed, err := changedSince(root, before, after)
 	if err != nil {
-		return false, nil
+		return "", nil
 	}
 	return publishWorktreeResult(root, after.state, changed, run)
 }
 
 // storeStagedWorktreeResult publishes a receipt for a run whose caller proved
 // an unchanged HEAD, index, and worktree.
-func storeStagedWorktreeResult(root, head string, run commandRun) (bool, error) {
+func storeStagedWorktreeResult(root, head string, run commandRun) (string, error) {
 	snapshot := completionPolicyGitSnapshotFor(root)
 	if !snapshot.StatusOK || !gitWorktreeMatchesIndex(snapshot.Status) {
-		return false, nil
+		return "", nil
 	}
 	after, err := workStateFromSnapshot(root, snapshot, nil)
 	if err != nil || !strings.EqualFold(after.state.Head, head) {
-		return false, nil
+		return "", nil
 	}
 	return publishWorktreeResult(root, after.state, nil, run)
 }
 
-func publishWorktreeResult(root string, state workstate.State, changed []string, run commandRun) (bool, error) {
-	err := commandproof.StoreWorktreeProof(commandreceipt.WorktreeProof{
+func publishWorktreeResult(root string, state workstate.State, changed []string, run commandRun) (string, error) {
+	proof := commandreceipt.WorktreeProof{
 		RepoRoot: root, State: state, ChangedDuringRun: changed,
 		Failures: run.failures,
-		Command:  run.command, Outcome: run.outcome, StartedAt: run.startedAt.UTC(), CompletedAt: time.Now().UTC(),
-	})
+		Command:  strings.TrimSpace(run.command), Outcome: run.outcome, StartedAt: run.startedAt.UTC(), CompletedAt: time.Now().UTC(),
+	}
+	err := commandproof.StoreWorktreeProof(proof)
 	if errors.Is(err, commandproof.ErrWorktreeProofTooLarge) {
 		// The result still counts by the order of events.
-		return false, nil
+		return "", nil
 	}
-	return err == nil, err
+	if err != nil {
+		return "", err
+	}
+	return proof.Identity()
 }
 
 // sortByCompletion puts results of the session, repository receipts, and staged
@@ -592,20 +598,28 @@ func sortByCompletion(results []runtime.CommandResult) {
 // verified is the time of the passing Stop that judged exactly the present
 // content, or zero. Its evidence stays good after the receipt has expired.
 func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded []CommandResult, verified time.Time, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) error {
+	var proofs []commandreceipt.WorktreeProof
+	var err error
+	if snapshot.StatusOK {
+		if proofs, err = commandproof.LoadWorktreeProofs(root, time.Now()); err != nil {
+			return err
+		}
+	}
 	for index, result := range settledCommandResults(recorded) {
 		if result.ContentBound && index < len(inputs.CommandResults) {
-			// The receipt carries this result. Without it nothing proves the
-			// content, so the recorded copy alone never does.
-			judged := !verified.IsZero() && (result.Outcome != runtime.CommandOutcomeSuccess || !inputs.CommandResults[index].CompletedAt.After(verified))
+			// The receipt carries this result. Without it only a passing Stop on the
+			// present content can vouch for a success, and a later failure stands.
+			judged := false
+			if !verified.IsZero() {
+				later := inputs.CommandResults[index].CompletedAt.After(verified)
+				judged = !later && result.Outcome == runtime.CommandOutcomeSuccess ||
+					later && result.Outcome != runtime.CommandOutcomeSuccess && !hasReceipt(proofs, result)
+			}
 			inputs.CommandResults[index].Content = &runtime.ContentBinding{Unknown: !judged}
 		}
 	}
 	if !snapshot.StatusOK {
 		return nil
-	}
-	proofs, err := commandproof.LoadWorktreeProofs(root, time.Now())
-	if err != nil {
-		return err
 	}
 	inputs.ContentUnknown = contentLimit(snapshot.Status)
 	if len(proofs) == 0 {
@@ -643,6 +657,18 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 	}
 	sortByCompletion(inputs.CommandResults)
 	return nil
+}
+
+// hasReceipt reports whether a receipt holds a recorded result, or a later one of the
+// same command on the same content.
+func hasReceipt(proofs []commandreceipt.WorktreeProof, result CommandResult) bool {
+	return result.Receipt != "" && slices.ContainsFunc(proofs, func(proof commandreceipt.WorktreeProof) bool {
+		if proof.Command != result.Command {
+			return false
+		}
+		name, err := proof.Identity()
+		return err == nil && name == result.Receipt
+	})
 }
 
 // comparedReceipt is a receipt with the paths that changed since its run.

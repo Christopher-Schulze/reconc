@@ -11,7 +11,9 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/atomicfile"
+	"reconc.dev/reconc/internal/audit"
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/hooks"
 )
 
@@ -67,6 +69,45 @@ func Remove(plan *Plan) (*RemovalReport, error) {
 		report.RepoRoot = plan.RepoRoot
 		report.PlanDigest = plan.PlanDigest
 	}
+	return report, err
+}
+
+// RemoveSetup takes the setup that a repository records out of it. The committed receipt
+// is enough, so a clone needs no plan of its own.
+func RemoveSetup(repoRoot string) (*RemovalReport, error) {
+	root, err := canonicalRepoRoot(repoRoot)
+	if err != nil {
+		return newRemovalReport(), err
+	}
+	report := newRemovalReport()
+	report.RepoRoot = root
+	receipt, err := LoadRepositoryReceipt(root)
+	if errors.Is(err, os.ErrNotExist) {
+		recorded, recordedErr := inspectRecordedInitPlan(root)
+		if recordedErr != nil {
+			return report, recordedErr
+		}
+		if recorded.Plan == nil {
+			return report, fmt.Errorf("%s has no setup of Reconc", root)
+		}
+		return Remove(recorded.Plan)
+	}
+	if err != nil {
+		return report, damagedReceipt(err)
+	}
+	report.PlanDigest = receipt.PlanDigest
+	err = withRepositoryTransactionLock(root, func() error {
+		if err := ensureNoPendingRepositorySync(root); err != nil {
+			return err
+		}
+		receipt, err := LoadRepositoryReceipt(root)
+		if err != nil {
+			return err
+		}
+		// Without the plan file its private records are pruned at the end.
+		report, err = removePortableReceipt(&Plan{RepoRoot: root, PlanDigest: receipt.PlanDigest}, receipt)
+		return err
+	})
 	return report, err
 }
 
@@ -166,8 +207,16 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 	report.RepoRoot = plan.RepoRoot
 	report.PlanDigest = plan.PlanDigest
 	report.ReceiptPath = RepositoryReceiptRelativePath
-	mutations := []removalMutation{}
+	mutations, wrapper := []removalMutation{}, []removalMutation{}
 	candidates := []removalCandidate{}
+	paths := append([]string{}, receipt.UserOwnedPaths...)
+	for _, file := range receipt.ManagedFiles {
+		paths = append(paths, file.Path)
+	}
+	for _, block := range receipt.ManagedBlocks {
+		paths = append(paths, block.Path)
+	}
+	removeInterrupted(plan.RepoRoot, paths)
 
 	hostFiles := map[string]bool{}
 	for _, platform := range hooks.RepositoryAgentPlatforms() {
@@ -176,18 +225,23 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 	owned := map[string]bool{}
 	for _, file := range receipt.ManagedFiles {
 		mutation, preserved, err := planPortableFileRemoval(
-			plan.RepoRoot, file.Path, file.SHA256, file.Mode,
+			plan.RepoRoot, file.Path, file.SHA256, file.Mode, generatedNow(file.Component),
 		)
 		if err == nil && preserved != "" && hostFiles[file.Path] {
 			// The user added settings to the file that the setup created.
 			continue
 		}
 		owned[file.Path] = true
+		if strings.HasPrefix(file.Component, "hook-wrapper") {
+			// It goes after the hooks that call it, because an agent blocks without it.
+			appendPortableRemovalResult(report, &wrapper, file.Path, mutation, preserved, err)
+			continue
+		}
 		appendPortableRemovalResult(report, &mutations, file.Path, mutation, preserved, err)
 	}
 	for _, artifact := range receipt.GeneratedArtifacts {
 		mutation, preserved, err := planPortableFileRemoval(
-			plan.RepoRoot, artifact.Path, artifact.SHA256, 0,
+			plan.RepoRoot, artifact.Path, artifact.SHA256, 0, compiledPolicyLock,
 		)
 		appendPortableRemovalResult(report, &mutations, artifact.Path, mutation, preserved, err)
 	}
@@ -199,7 +253,10 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 		}
 	}
 	appendHostHookRemovals(owned, plan.RepoRoot, report, &mutations)
-	appendPrivateLifecycleRemoval(plan, report, &mutations)
+	mutations = append(mutations, wrapper...)
+	if len(plan.Actions) > 0 {
+		appendPrivateLifecycleRemoval(plan, report, &mutations)
+	}
 
 	receiptPath, err := safeBootstrapTarget(plan.RepoRoot, RepositoryReceiptRelativePath)
 	if err != nil {
@@ -244,12 +301,63 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 	report.Removed = removeString(report.Removed, recordedPlanPath(plan))
 	report.Status = RemovalComplete
 	report.NextAction = "Portable receipt-owned files and managed blocks were removed. User-owned policy, documentation, TASK, and unrelated repository bytes were preserved."
+	dropBootstrapReceipts(plan.RepoRoot)
+	for _, relative := range report.Removed {
+		removeEmptyParents(plan.RepoRoot, relative)
+	}
+	for _, file := range receipt.ManagedFiles {
+		// An interrupted removal may have taken the file and left its directory.
+		removeEmptyParents(plan.RepoRoot, file.Path)
+	}
+	if left := leftoverState(plan.RepoRoot); len(left) > 0 {
+		report.NextAction += " Local records stay in .reconc: " + strings.Join(left, ", ") + ". Delete the directory if you do not need them."
+	}
 	sort.Strings(report.Removed)
 	sort.Strings(report.Updated)
 	return report, nil
 }
 
-func planPortableFileRemoval(root, relative, expectedSHA string, expectedMode uint32) (*removalMutation, string, error) {
+// generatedNow recognizes what this build writes for a component. `reconc hook install`
+// renews a file without a new receipt.
+func generatedNow(component string) func([]byte) bool {
+	artifact := hooks.GenerateWrapper()
+	if kind, isHook := strings.CutPrefix(component, "hook:"); isHook {
+		generated, err := hooks.Generate(kind)
+		if err != nil {
+			return nil
+		}
+		artifact = generated
+	} else if component != "hook-wrapper" {
+		return nil
+	}
+	return func(body []byte) bool { return string(body) == artifact.Content }
+}
+
+// leftoverState removes the locks of a setup that is gone and lists what else is in its
+// record directory.
+func leftoverState(root string) []string {
+	directory := filepath.Join(root, ".reconc")
+	_ = os.Remove(filepath.Join(root, filepath.FromSlash(compiler.CompileLockRelativePath)))
+	if _, err := os.Lstat(filepath.Join(root, audit.AuditFileRelative)); errors.Is(err, os.ErrNotExist) {
+		_ = os.Remove(filepath.Join(root, audit.AuditFileRelative+".lock"))
+	}
+	if os.Remove(directory) == nil {
+		return nil
+	}
+	entries, err := boundedio.ReadDirNoSymlink(directory, maxBootstrapReceiptDirectoryEntries)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+// planPortableFileRemoval plans to remove a file that has the recorded content or one that
+// ownContent recognizes.
+func planPortableFileRemoval(root, relative, expectedSHA string, expectedMode uint32, ownContent func([]byte) bool) (*removalMutation, string, error) {
 	target, err := safeBootstrapTarget(root, relative)
 	if err != nil {
 		return nil, "", err
@@ -261,7 +369,7 @@ func planPortableFileRemoval(root, relative, expectedSHA string, expectedMode ui
 	if err != nil {
 		return nil, "", err
 	}
-	if bytesSHA256(body) != expectedSHA {
+	if bytesSHA256(body) != expectedSHA && contentIdentity("", body) != expectedSHA && (ownContent == nil || !ownContent(body)) {
 		return nil, "content drifted; portable ownership is no longer exact", nil
 	}
 	if expectedMode != 0 && !modeSatisfies(mode, expectedMode) {
@@ -298,11 +406,15 @@ func planPortableBlockRemoval(root string, block ManagedBlock) (*removalMutation
 	if !found {
 		return nil, nil, "", nil
 	}
-	if bytesSHA256(managed) == block.ManagedSHA256 {
-		return &removalMutation{
-			relative: block.Path, path: target, before: body,
-			after: []byte(stripped), mode: mode, identity: info,
-		}, nil, "", nil
+	if contentIdentity(block.Component, managed) == block.ManagedSHA256 {
+		mutation := &removalMutation{relative: block.Path, path: target, before: body, mode: mode, identity: info}
+		if strings.TrimSpace(stripped) == "" && strings.HasPrefix(block.Component, "hook-activation:") {
+			// The host configuration was only there for the hook.
+			mutation.remove = true
+		} else {
+			mutation.after = []byte(stripped)
+		}
+		return mutation, nil, "", nil
 	}
 	candidateBody := []byte(stripped)
 	candidatePath := block.Path + ".reconc-remove-candidate-" + bytesSHA256(candidateBody)[:12]
@@ -470,11 +582,7 @@ func stripReceiptManagedBlock(content, start, end string) (string, bool, error) 
 	if startIndex == -1 || endIndex == -1 || endIndex < startIndex {
 		return "", false, fmt.Errorf("incomplete managed block markers")
 	}
-	endIndex += len(end)
-	if endIndex < len(content) && content[endIndex] == '\n' {
-		endIndex++
-	}
-	return content[:startIndex] + content[endIndex:], true, nil
+	return content[:startIndex] + content[afterLineEnd(content, endIndex+len(end)):], true, nil
 }
 
 func materializeRemovalCandidates(plan *Plan, candidates []removalCandidate) ([]createdRecord, []createdDirectory, error) {

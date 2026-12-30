@@ -23,6 +23,9 @@ func BuildPlan(request Request, productVersion string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := refuseUserHome(root); err != nil {
+		return nil, err
+	}
 	inspection, err := Inspect(root)
 	if err != nil {
 		return nil, err
@@ -40,6 +43,11 @@ func buildPlan(root string, request Request, productVersion string, inspection *
 	profile, err := profileByName(selection.Profile)
 	if err != nil {
 		return nil, err
+	}
+	for _, kind := range selection.Hooks {
+		if settings := hooks.UserSettings(kind, root); settings != "" {
+			return nil, fmt.Errorf("%s here is part of your own settings, which %s reads in every project, and its hook would only work in this one; leave out --hook %s", settings, kind, kind)
+		}
 	}
 	if strings.TrimSpace(productVersion) == "" {
 		return nil, fmt.Errorf("bootstrap product version must be non-empty")

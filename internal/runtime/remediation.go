@@ -382,11 +382,11 @@ func claimRecommendedAction(ctx ClaimRemediationContext, repoRoot string, claims
 	_, mode := resolveClaimRemediation(ctx, repoRoot)
 	switch mode {
 	case ClaimRemediationSession:
-		return "Record one of the required claims in the bound agent session: " + required + "."
+		return claimAction(claims, ctx.SessionID)
 	case ClaimRemediationUnavailable:
 		return "Identify the intended reconc session before recording one of the required claims: " + required + "."
 	default:
-		return "Assert one of the required claims with reconc check --claim: " + required + "."
+		return claimAction(claims, "") + " `--claim` only counts for one run."
 	}
 }
 
@@ -406,7 +406,7 @@ func buildClaimSteps(ctx ClaimRemediationContext, repoRoot string, claims []stri
 		}
 	default:
 		return []string{
-			"Assert one of these claims via --claim flag: " + required,
+			"Record one of these claims in an agent session, or give it to a single run with --claim: " + required,
 			"Claims are typically asserted by CI / harness after a successful gate (e.g. ci-green)",
 		}
 	}
@@ -542,7 +542,7 @@ func buildStepsForKind(v Violation) []string {
 	case policy.KindRequireFreshFile:
 		return []string{
 			"Refresh or create the listed required files: " + joinForHumans(v.RequiredPaths),
-			"Files must be regular files; freshness is checked against MaxAgeHours",
+			"Files must be regular files; freshness is checked against max_age_hours",
 		}
 	case policy.KindRequireEvidence:
 		return []string{
@@ -602,7 +602,7 @@ func RenderFixPlanText(p *FixPlan) string {
 	for i, r := range p.Remediations {
 		fmt.Fprintf(&b, "%d. [%s | %s] %s\n", i+1, r.Priority, r.Kind, r.RuleID)
 		fmt.Fprintf(&b, "   Why:  %s\n", r.Why)
-		fmt.Fprintf(&b, "   Do:   %s\n", r.RecommendedAction)
+		fmt.Fprintf(&b, "   Do:   %s\n", r.Advice())
 		for _, step := range r.Steps {
 			fmt.Fprintf(&b, "    - %s\n", step)
 		}
@@ -688,7 +688,7 @@ func RenderCheckReportMarkdown(r *CheckReport) string {
 	for i, v := range r.Violations {
 		fmt.Fprintf(&b, "### %d. `%s` (%s, %s)\n\n", i+1, v.RuleID, v.Kind, v.Mode)
 		fmt.Fprintf(&b, "%s\n\n", v.Explanation)
-		fmt.Fprintf(&b, "**Action:** %s\n\n", v.RecommendedAction)
+		fmt.Fprintf(&b, "**Action:** %s\n\n", v.Advice())
 		if v.SourcePath != "" {
 			fmt.Fprintf(&b, "_Defined in `%s`_\n\n", v.SourcePath)
 		}

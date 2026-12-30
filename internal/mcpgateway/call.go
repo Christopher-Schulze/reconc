@@ -104,7 +104,9 @@ func (g *Gateway) startCall(
 		return blockedGatewayResult(callID, gatewayReason(err, action.ReasonInvalidRequest))
 	}
 	if err := contract.InputSchema.Validate(value); err != nil {
-		return blockedGatewayResult(callID, action.ReasonSchemaInvalid)
+		return blockedGatewayResultBecause(
+			callID, action.ReasonSchemaInvalid, "The arguments do not match the input schema of the tool.",
+		), nil
 	}
 	progress, err := newCallProgress(wire.params)
 	if err != nil {
@@ -153,7 +155,8 @@ func (g *Gateway) prepareCall(
 	snapshot, err := g.freshSnapshot(ctx)
 	if err != nil {
 		g.diagnostic("current action policy is unusable: " + err.Error())
-		return nil, blockedGatewayResultValue(callID, gatewayReason(err, action.ReasonPolicyStale))
+		reason := gatewayReason(err, action.ReasonPolicyStale)
+		return nil, blockedGatewayResultBecause(callID, reason, g.policyNextStep(reason))
 	}
 	if g.pendingSweepNeeded() {
 		if err := g.reconcileExpiredApprovals(ctx); err != nil {
@@ -281,7 +284,10 @@ func (g *Gateway) requestApproval(
 	}
 	if g.config.ApprovalPolicyID == "" {
 		g.denyCall(ctx, call, false)
-		return nil, blockedGatewayResultValue(call.callID, action.ReasonAuthorityUnavailable)
+		return nil, blockedGatewayResultBecause(
+			call.callID, action.ReasonAuthorityUnavailable,
+			"The policy asks for an approval, and this gateway was started without --approval-authorities and --approval-policy.",
+		)
 	}
 	issued, err := g.state.IssueApproval(ctx, actionstate.ApprovalIssueRequest{
 		Binding: actionstate.ApprovalBinding{

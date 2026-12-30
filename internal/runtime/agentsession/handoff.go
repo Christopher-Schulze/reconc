@@ -168,11 +168,12 @@ func handoffResult(root, session string, v runtime.Violation) (open []string, re
 	if !ok || h.RuleDigest != v.HandoffDigest || h.Command != v.FailedCommand || age < 0 || age >= 24*time.Hour {
 		return nil, ""
 	}
-	start, found := loadSessionBaseline(root, id)
+	baseline, found := loadSessionBaseline(root, id)
+	start := baseline.start()
 	if !found || start.Head == "" || start.Head != state.StartHead {
 		return nil, ""
 	}
-	base, err := start.State.Digest()
+	base, err := start.Digest()
 	if err != nil || base != h.Start {
 		return nil, ""
 	}

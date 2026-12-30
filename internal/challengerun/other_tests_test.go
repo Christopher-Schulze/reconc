@@ -61,9 +61,9 @@ func TestChangedPackagesLeaveTheComparisonOpen(t *testing.T) {
 		name, path, old, now string
 		reason               string
 	}{
-		{"another version", "package.json", manifest, strings.Replace(manifest, "1.0.0", "2.0.0", 1), "package.json asks for other packages, and the earlier run had only the installed ones"},
+		{"another version", "package.json", manifest, strings.Replace(manifest, "1.0.0", "2.0.0", 1), "package.json may ask for other packages now, and the earlier run had only the installed ones"},
 		{"another field", "package.json", manifest, strings.Replace(manifest, "\"version\":\"1\"", "\"version\":\"2\"", 1), ""},
-		{"a lock file", "bun.lock", "{}\n", "{ }\n", "bun.lock asks for other packages, and the earlier run had only the installed ones"},
+		{"a lock file", "bun.lock", "{}\n", "{ }\n", "bun.lock may ask for other packages now, and the earlier run had only the installed ones"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -88,6 +88,11 @@ func TestChangedPackagesLeaveTheComparisonOpen(t *testing.T) {
 		{"pyproject.toml", "[tool.poetry.group.dev.dependencies]\nx = '1'\n", "[tool.poetry.group.dev.dependencies]\nx = '2'\n", true},
 		{"pyproject.toml", "[tool.ruff]\nline-length = 80\n", "[tool.ruff]\nline-length = 90\n", false},
 		{"sub/requirements-dev.txt", "x==1\n", "x==2\n", true},
+		{"requirements/dev.txt", "x==1\n", "x==2\n", true},
+		{"environment-dev.yaml", "dependencies: [x=1]\n", "dependencies: [x=2]\n", true},
+		{"setup.cfg", "[flake8]\nmax-line-length = 80\n\n[options]\ninstall_requires =\n    x\n", "[flake8]\nmax-line-length = 90\n\n[options]\ninstall_requires =\n    x\n", false},
+		{"setup.cfg", "[options.extras_require]\ntest = x\n", "[options.extras_require]\ntest = y\n", true},
+		{"docs/requirements.md", "x\n", "y\n", false},
 		{"notes.txt", "x\n", "y\n", false},
 	} {
 		p := newProject(t, "pytest", files{tc.path: tc.old})

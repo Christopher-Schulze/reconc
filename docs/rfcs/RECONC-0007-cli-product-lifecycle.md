@@ -54,7 +54,7 @@ the migration baseline and does not implement this lifecycle.
 | Recover an interrupted sync | `reconc repo sync recover .` | Verified finalize, exact rollback, or refusal |
 | Verify repository state | `reconc repo sync verify .` | Read-only verification |
 | Uninstall the global CLI | `reconc uninstall` | Owner-authorized removal only |
-| Remove repository wiring | `reconc bootstrap remove --plan PATH` and selected `hook uninstall` commands | Existing receipt-owned removal |
+| Remove repository wiring | `reconc bootstrap remove [repo] [--plan PATH]` and selected `hook uninstall` commands | Existing receipt-owned removal |
 
 ## Command Contract
 

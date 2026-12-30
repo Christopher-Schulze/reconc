@@ -167,6 +167,47 @@ expect "a warning passes" 0 warn "Reconc: passed, 1 rule with a warning" "violat
 action "$lab/warn" RECONC_INPUT_STRICT=true
 expect "strict fails on a warning" 1 warn
 
+# A composite rule that only lacks what the session knows is not checked here.
+repository composite
+composite="$lab/composite"
+cat > "$composite/.reconc.yml" <<'POLICY'
+rules:
+  - id: either
+    kind: any_of
+    mode: block
+    when_paths: ["src/**"]
+    checks:
+      - {kind: require_command_success, commands: ["sh check.sh"]}
+      - {kind: require_evidence, file: report.txt, must_exist: true}
+    message: Test it or write a report.
+  - id: both
+    kind: all_of
+    mode: block
+    when_paths: ["src/**"]
+    checks:
+      - {kind: require_command_success, commands: ["sh check.sh"]}
+      - {kind: require_claim, claims: [reviewed]}
+    message: Test it and have it reviewed.
+  - id: report
+    kind: all_of
+    mode: block
+    when_paths: ["api/**"]
+    checks:
+      - {kind: require_claim, claims: [reviewed]}
+      - {kind: require_evidence, file: report.txt, must_exist: true}
+    message: Write a report.
+POLICY
+(cd "$composite" && "$binary" refresh . > /dev/null && git add -A && git add -f .reconc/policy.lock.json && git commit -qm policy)
+policy_commit="$(commit_of "$composite" HEAD)"
+change "$composite" src/b.txt
+action "$composite" RECONC_EVENT_BEFORE="$policy_commit"
+expect "composite rules are named as not checked" 0 unchecked "2 rules not checked here"
+action "$composite" RECONC_EVENT_BEFORE="$policy_commit" RECONC_INPUT_RUN_TESTS=true
+expect "run-tests answers what it can of them" 0 unchecked "1 rule not checked here" "::group::Reconc runs: sh check.sh"
+change "$composite" api/a.txt
+action "$composite" RECONC_EVENT_BEFORE="$policy_commit"
+expect "a composite rule that a file breaks blocks" 1 block "blocked by 1 rule, 2 rules not checked here"
+
 repository first
 action "$lab/first" RECONC_EVENT_BEFORE="$none"
 expect "the first commit" 0 unchecked

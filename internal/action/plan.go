@@ -211,7 +211,7 @@ func normalizeDefaults(defaults *Defaults) error {
 		defaults.Cache = frozen.Cache
 	}
 	if !defaults.DeclaredTool.Valid() {
-		return fmt.Errorf("actions.defaults.declared_tool is invalid")
+		return fmt.Errorf("actions.defaults.declared_tool is invalid: %q; valid are %s", defaults.DeclaredTool, decisionNames)
 	}
 	if defaults.GatewayUnmatched != DecisionBlock {
 		return fmt.Errorf("actions.defaults.gateway_unmatched must be block in action contract v1")
@@ -228,6 +228,8 @@ func normalizeDefaults(defaults *Defaults) error {
 	return nil
 }
 
+const decisionNames = string(DecisionAllow + ", " + DecisionWarn + ", " + DecisionRequireApproval + ", and " + DecisionBlock)
+
 func normalizeTool(tool *Tool) error {
 	if !SafeLabel(tool.ID) {
 		return fmt.Errorf("id must be a lower-kebab label of 1 to %d bytes", MaxSafeLabelBytes)
@@ -241,7 +243,7 @@ func normalizeTool(tool *Tool) error {
 	switch tool.Transport {
 	case TransportHostMCP:
 		if !ValidPlatform(tool.Platform) {
-			return fmt.Errorf("platform is required and invalid for host_mcp")
+			return fmt.Errorf("platform is required and invalid for host_mcp: %q", tool.Platform)
 		}
 		if tool.ServerLabel != "" {
 			return fmt.Errorf("server_label is forbidden for host_mcp")
@@ -264,7 +266,8 @@ func normalizeTool(tool *Tool) error {
 		return fmt.Errorf("ledger_name_safe is valid only for mcp_stdio")
 	}
 	if !tool.Effect.Kind.Valid() {
-		return fmt.Errorf("effect.kind is invalid")
+		return fmt.Errorf("effect.kind is invalid: %q; valid are %s, %s, %s, and %s", tool.Effect.Kind,
+			EffectRepositoryRead, EffectRepositoryWrite, EffectCommand, EffectExternal)
 	}
 	if tool.CostUnits != nil && *tool.CostUnits > math.MaxInt64 {
 		return fmt.Errorf("cost_units must be between 0 and %d", int64(math.MaxInt64))
@@ -511,7 +514,7 @@ func normalizeRule(rule *Rule, defaults Defaults, toolByID map[string]int) (*Com
 		return nil, 0, fmt.Errorf("id must be a lower-kebab label of 1 to %d bytes", MaxSafeLabelBytes)
 	}
 	if !rule.Decision.Valid() {
-		return nil, 0, fmt.Errorf("decision is invalid")
+		return nil, 0, fmt.Errorf("decision is invalid: %q; valid are %s", rule.Decision, decisionNames)
 	}
 	if rule.OnIndeterminate == "" {
 		rule.OnIndeterminate = DecisionBlock
@@ -618,7 +621,7 @@ func normalizeTransports(values *[]Transport) error {
 	sort.Slice(*values, func(i, j int) bool { return (*values)[i] < (*values)[j] })
 	for index, value := range *values {
 		if !value.Valid() {
-			return fmt.Errorf("selector.transports contains invalid value %q", value)
+			return fmt.Errorf("selector.transports contains invalid value %q; valid are %s and %s", value, TransportHostMCP, TransportMCPStdio)
 		}
 		if index > 0 && (*values)[index-1] == value {
 			return fmt.Errorf("selector.transports contains duplicate value %q", value)
@@ -656,7 +659,8 @@ func normalizePhases(values *[]Phase) error {
 	sort.Slice(*values, func(i, j int) bool { return (*values)[i] < (*values)[j] })
 	for index, value := range *values {
 		if !value.Valid() {
-			return fmt.Errorf("selector.phases contains invalid value %q", value)
+			return fmt.Errorf("selector.phases contains invalid value %q; valid are %s, %s, %s, and %s", value,
+				PhasePreCall, PhasePostResult, PhaseProgress, PhaseObservation)
 		}
 		if index > 0 && (*values)[index-1] == value {
 			return fmt.Errorf("selector.phases contains duplicate value %q", value)

@@ -182,10 +182,8 @@ func testResult(root string, ok bool, policyReport *runtime.CheckReport, checks 
 	add := func(status completiongate.Status, name string) {
 		names[status][sanitizeText(root, name)] = struct{}{}
 	}
-	rejected := map[string]struct{}{}
 	if policyReport != nil {
 		for _, violation := range policyReport.Violations {
-			rejected[violation.RuleID] = struct{}{}
 			status := completiongate.StatusWarn
 			if violation.IsBlocking() {
 				status = completiongate.StatusFail
@@ -196,14 +194,12 @@ func testResult(root string, ok bool, policyReport *runtime.CheckReport, checks 
 		if err != nil {
 			return TestResult{}, fmt.Errorf("read the compiled policy: %w", err)
 		}
-		triggered, err := compiled.TriggeredRuleIDs(root, policyReport.Inputs)
+		met, err := compiled.MetRuleIDs(policyReport)
 		if err != nil {
 			return TestResult{}, fmt.Errorf("find the triggered rules: %w", err)
 		}
-		for _, rule := range triggered {
-			if _, found := rejected[rule]; !found {
-				add(completiongate.StatusPass, rule)
-			}
+		for _, rule := range met {
+			add(completiongate.StatusPass, rule)
 		}
 	}
 	for _, check := range checks {

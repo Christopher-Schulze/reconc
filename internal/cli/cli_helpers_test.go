@@ -27,6 +27,8 @@ func TestNextArgValue(t *testing.T) {
 		{name: "unescaped leading dash", args: []string{"--command", "-version"}, syntax: argValueLeadingDashAfterSeparator, wantIndex: 0},
 		{name: "escaped leading dash", args: []string{"--command", "--", "-version"}, syntax: argValueLeadingDashAfterSeparator, want: "-version", wantOK: true, wantIndex: 2},
 		{name: "missing escaped value", args: []string{"--command", "--"}, syntax: argValueLeadingDashAfterSeparator, wantIndex: 0},
+		{name: "evidence from an unset variable", args: []string{"--write", ""}, syntax: argValueLeadingDashAfterSeparator, wantIndex: 0},
+		{name: "empty ordinary value", args: []string{"--output", ""}, syntax: argValueNoLeadingDash, wantOK: true, wantIndex: 1},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -52,7 +54,7 @@ func TestNextArgValueCallSiteContracts(t *testing.T) {
 		{file: "ci_options_cmd.go", wantOrdinary: 1, wantLeadingDashValue: 1},
 		{file: "compile_cmd.go", wantOrdinary: 1},
 		{file: "evaluate_cmd.go", wantOrdinary: 3, wantLeadingDashValue: 12},
-		{file: "explain_cmd.go", wantOrdinary: 3, wantLeadingDashValue: 4},
+		{file: "explain_cmd.go", wantOrdinary: 3, wantLeadingDashValue: 5},
 		{file: "grok_cmd.go", wantOrdinary: 4},
 		{file: "hook_claim_cmd.go", wantOrdinary: 2},
 		{file: "hook_lifecycle_cmd.go", wantOrdinary: 3},
@@ -80,8 +82,8 @@ func TestNextArgValueCallSiteContracts(t *testing.T) {
 			leadingDashTotal += leadingDash
 		})
 	}
-	if ordinaryTotal != 56 || leadingDashTotal != 19 {
-		t.Fatalf("contract totals = ordinary %d, leading-dash %d; want ordinary 56, leading-dash 19", ordinaryTotal, leadingDashTotal)
+	if ordinaryTotal != 56 || leadingDashTotal != 20 {
+		t.Fatalf("contract totals = ordinary %d, leading-dash %d; want ordinary 56, leading-dash 20", ordinaryTotal, leadingDashTotal)
 	}
 }
 

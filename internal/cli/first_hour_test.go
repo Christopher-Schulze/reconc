@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func runForText(t *testing.T, args ...string) (string, error) {
 func TestHookInstallWarnsWithoutAPolicy(t *testing.T) {
 	repo := gitRepository(t, map[string]string{"AGENTS.md": "# Agents\n"})
 	text, err := runForText(t, "hook", "install", "claude-code", repo)
-	if err != nil || !strings.Contains(text, "no policy exists here yet") || !strings.Contains(text, "reconc init .") {
+	if err != nil || !strings.Contains(text, "no policy exists here yet") || !strings.Contains(text, "`reconc init`") {
 		t.Fatalf("error %v, output:\n%s", err, text)
 	}
 	if _, err := runForText(t, "init", repo, "--profile", "minimal", "--no-tests"); err != nil {
@@ -95,7 +96,7 @@ func TestHookUninstallStaysAfterSync(t *testing.T) {
 
 func TestForbiddenActionShowsTheMessageOfTheRule(t *testing.T) {
 	repo := gitRepository(t, map[string]string{"AGENTS.md": "# Agents\n", ".reconc.yml": `rules:
-  - {id: generated, kind: deny_write, mode: block, paths: ["generated/**"], message: Generated files come from the generator}
+  - {id: generated, kind: deny_write, mode: block, paths: ["generated/**"], message: "Generated files come from the\n generator"}
   - {id: tests, kind: require_command_success, mode: block, when_paths: ["src/**"], commands: ["make test"], message: The tests are the contract}
 `})
 	if text, err := runForText(t, "refresh", repo); err != nil {
@@ -107,9 +108,90 @@ func TestForbiddenActionShowsTheMessageOfTheRule(t *testing.T) {
 	}
 	text, _ = runForText(t, "can", "write", "generated/a", repo, "--json")
 	var answer map[string]any
-	if err := json.Unmarshal([]byte(text), &answer); err != nil || answer["message"] != "Generated files come from the generator" {
+	if err := json.Unmarshal([]byte(text), &answer); err != nil || answer["message"] != "Generated files come from the\n generator" {
 		t.Errorf("can --json: %v %s", err, text)
 	}
+	for _, args := range [][]string{{"next", repo, "--write", "generated/a"}, {"fix", repo, "--write", "generated/a"}, {"check", repo, "--write", "generated/a"}, {"explain", repo, "--write", "generated/a", "--format", "markdown"}} {
+		if text, _ := runForText(t, args...); !strings.Contains(text, "Generated files come from the generator. Avoid writing") {
+			t.Errorf("%s: %s", args[0], text)
+		}
+	}
+}
+
+// In a subdirectory a path means the file beside the caller, as in every shell, and
+// also the path that Reconc prints. A wrong yes would let the write happen.
+func TestCanFromASubdirectory(t *testing.T) {
+	repo := gitRepository(t, map[string]string{"AGENTS.md": "# Agents\n", ".reconc.yml": "rules:\n  - {id: gen, kind: deny_write, mode: block, paths: [\"dist/**\"], message: m}\n"})
+	if text, err := runForText(t, "refresh", repo); err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	for _, directory := range []string{"dist/sub", "src"} {
+		if err := os.MkdirAll(filepath.Join(repo, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range []struct{ from, path, want string }{
+		{".", "dist/a", "no: "}, {".", "a", "yes"}, {"dist", "a", "no: "}, {"dist", "dist/a", "no: "}, {"dist/sub", "../a", "no: "},
+		{"dist", "../src/a", "yes"}, {"src", "a", "yes"}, {"src", "../dist/a", "no: "}, {"src", "dist/a", "no: "},
+	} {
+		t.Chdir(filepath.Join(repo, test.from))
+		if text, _ := runForText(t, "can", "write", test.path); !strings.HasPrefix(text, test.want) {
+			t.Errorf("from %s: can write %s = %q, want %q", test.from, test.path, text, test.want)
+		}
+	}
+}
+
+// A host that skips its hooks is no fault of the repository, but nobody may take
+// the repository for protected.
+func TestHooksThatTheHostSkips(t *testing.T) {
+	home := t.TempDir()
+	for name, folder := range map[string]string{"CLAUDE_CONFIG_DIR": "claude", "PI_CODING_AGENT_DIR": "pi", "CODEX_HOME": "codex", "KIMI_CODE_HOME": "kimi"} {
+		t.Setenv(name, filepath.Join(home, folder))
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(home, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, err := filepath.EvalSymlinks(gitRepository(t, map[string]string{"AGENTS.md": "# Agents\n"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("claude/settings.json", `{"disableAllHooks":true}`)
+	text, err := runForText(t, "init", repo, "--profile", "minimal", "--no-tests", "--hook", "claude-code", "--hook", "codex", "--hook", "pi")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	expect := func(text string, parts ...string) {
+		t.Helper()
+		for _, part := range parts {
+			if !strings.Contains(text, part) {
+				t.Errorf("no %q in:\n%s", part, text)
+			}
+		}
+	}
+	expect(text, "Next: check the hooks of claude-code: ", "disableAllHooks=true", "Next: check the hooks of pi: ", "approve the project-trust prompt", "open /hooks")
+	if strings.Contains(text, "You are done") {
+		t.Errorf("init says that nothing is left:\n%s", text)
+	}
+	if text, err := runForText(t, "repo", "sync", "verify", repo); err != nil {
+		t.Errorf("verify: %v\n%s", err, text)
+	}
+	text, _ = runForText(t, "status", repo)
+	expect(text, "[ISSUE]", "2 issue(s): check the hooks of claude-code: ", "Remove that setting from "+filepath.Join(home, "claude", "settings.json"), "agents: codex")
+
+	write("claude/settings.json", "{}")
+	write("pi/settings.json", `{"defaultProjectTrust":"always"}`)
+	text, _ = runForText(t, "status", repo)
+	expect(text, "[OK]", "agents: claude-code, codex, pi")
+
+	write("codex/config.toml", "[projects."+strconv.Quote(repo)+"]\ntrust_level = \"trusted\"\n")
+	text, _ = runForText(t, "status", repo)
+	expect(text, "[ISSUE]", "check the hooks of codex: ", "approved under /hooks")
 }
 
 func TestExecNamesAMissingProgram(t *testing.T) {

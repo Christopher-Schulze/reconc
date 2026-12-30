@@ -316,6 +316,16 @@ func newStrictTransformingFrameReader(
 	}
 }
 
+// failure is what ended the stream, or nil while it still runs: a read that waits
+// for the peer keeps the lock.
+func (r *strictFrameReader) failure() error {
+	if !r.mu.TryLock() {
+		return nil
+	}
+	defer r.mu.Unlock()
+	return r.failed
+}
+
 func (r *strictFrameReader) Read(output []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

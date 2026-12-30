@@ -69,22 +69,22 @@ func TestParserResourceLimitBoundaries(t *testing.T) {
 
 func TestParserRejectsYAMLAmplificationAndDuplicateKeys(t *testing.T) {
 	aliases := "base: &base\n  value: x\nrules:\n" + strings.Repeat("  - *base\n", maxParserYAMLAliases+1)
-	if _, err := decodeYAMLDocumentBounded(aliases, "aliases.yml"); err == nil || !strings.Contains(err.Error(), "yaml aliases") {
+	if _, err := decodeYAMLDocumentBytesBounded(aliases, "aliases.yml"); err == nil || !strings.Contains(err.Error(), "yaml aliases") {
 		t.Fatalf("alias amplification was accepted: %v", err)
 	}
 	duplicate := "rules:\n  - id: one\n    id: two\n    kind: deny_write\n    paths: ['x']\n    message: m\n"
-	if _, err := decodeYAMLDocumentBounded(duplicate, "duplicate.yml"); err == nil || !strings.Contains(err.Error(), "mapping key") {
+	if _, err := decodeYAMLDocumentBytesBounded(duplicate, "duplicate.yml"); err == nil || !strings.Contains(err.Error(), "mapping key") {
 		t.Fatalf("duplicate YAML key was accepted: %v", err)
 	}
 }
 
 func TestParserDistinguishesEmptyDocumentFromExplicitNull(t *testing.T) {
 	for _, empty := range []string{"", "# comment only\n"} {
-		if _, err := decodeYAMLDocumentBounded(empty, "empty.yml"); err != nil {
+		if _, err := decodeYAMLDocumentBytesBounded(empty, "empty.yml"); err != nil {
 			t.Fatalf("empty policy %q: %v", empty, err)
 		}
 	}
-	if _, err := decodeYAMLDocumentBounded("null\n", "null.yml"); err == nil ||
+	if _, err := decodeYAMLDocumentBytesBounded("null\n", "null.yml"); err == nil ||
 		!strings.Contains(err.Error(), "explicit null is not an empty mapping") {
 		t.Fatalf("explicit null policy error = %v", err)
 	}
@@ -102,6 +102,6 @@ func FuzzDecodeYAMLDocumentBounded(f *testing.F) {
 		if len(raw) > 2*maxParserScalarBytes {
 			t.Skip()
 		}
-		_, _ = decodeYAMLDocumentBounded(raw, "fuzz.yml")
+		_, _ = decodeYAMLDocumentBytesBounded(raw, "fuzz.yml")
 	})
 }

@@ -105,6 +105,11 @@ func CollectGitWritePaths(repoRoot string, staged bool, base, head string) ([]st
 		return nil, GitDiffMetadata{}, &rerrors.GitError{Message: fmt.Sprintf("%s output exceeds %d bytes", commandStr, maxGitDiffOutputBytes)}
 	}
 	if err != nil {
+		if mode == GitModeRange {
+			if problem := rangeProblem(ctx, repoRoot, base, resolvedHead); problem != "" {
+				return nil, GitDiffMetadata{}, &rerrors.GitError{Message: problem, Cause: err}
+			}
+		}
 		stderrText := strings.TrimSpace(stderr.String())
 		msg := commandStr + " failed"
 		if stderrText != "" {
@@ -137,4 +142,61 @@ func CollectGitWritePaths(repoRoot string, staged bool, base, head string) ([]st
 		metadata.Head = ""
 	}
 	return paths, metadata, nil
+}
+
+// rangeProblem says what is missing to compare two revisions, or "". A fresh clone
+// of a CI system usually holds only the newest commit.
+func rangeProblem(ctx context.Context, repoRoot, base, head string) string {
+	answer := func(args ...string) (string, bool) {
+		output, err := boundedexec.Output(gitexec.CommandContext(ctx, repoRoot, nil, args...), maxGitDiffOutputBytes)
+		return strings.TrimSpace(string(output)), err == nil
+	}
+	known := func(revision string) bool {
+		_, found := answer("rev-parse", "--verify", "--quiet", revision+"^{commit}")
+		return found
+	}
+	const deepen = "this clone is shallow and does not hold %s; fetch the whole history first, in GitHub Actions with `fetch-depth: 0` for actions/checkout, elsewhere with `git fetch --unshallow`"
+	shallow, _ := answer("rev-parse", "--is-shallow-repository")
+	for _, revision := range []string{base, head} {
+		switch {
+		case known(revision):
+		case shallow == "true":
+			return fmt.Sprintf(deepen, revision)
+		case known("origin/" + revision):
+			return fmt.Sprintf("there is no revision %s here, but origin/%s; name that one", revision, revision)
+		default:
+			return fmt.Sprintf("there is no revision %s here; fetch it or name another one", revision)
+		}
+	}
+	if _, found := answer("merge-base", base, head); !found {
+		if shallow == "true" {
+			return fmt.Sprintf(deepen, "the common ancestor of "+base+" and "+head)
+		}
+		return fmt.Sprintf("%s and %s have no common ancestor, so there is no change to look at", base, head)
+	}
+	return ""
+}
+
+// SameCommit reports whether two revisions name one commit.
+func SameCommit(repoRoot, one, other string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), gitDiffTimeout)
+	defer cancel()
+	output, err := boundedexec.Output(gitexec.CommandContext(ctx, repoRoot, nil, "rev-parse", "--verify", "--quiet", one+"^{commit}"), maxGitDiffOutputBytes)
+	if err != nil {
+		return false
+	}
+	second, err := boundedexec.Output(gitexec.CommandContext(ctx, repoRoot, nil, "rev-parse", "--verify", "--quiet", other+"^{commit}"), maxGitDiffOutputBytes)
+	return err == nil && string(output) == string(second)
+}
+
+// GitPrefix leads from the root of the Git repository to a directory in it. It is
+// empty at the root and where Git cannot tell.
+func GitPrefix(directory string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), gitDiffTimeout)
+	defer cancel()
+	output, err := boundedexec.Output(gitexec.CommandContext(ctx, directory, nil, "rev-parse", "--show-prefix"), maxGitDiffOutputBytes)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(string(output), "\n")
 }

@@ -668,7 +668,8 @@ callable CLI whose receipt they cannot see, for example because `RECONC_HOME`
 points elsewhere. They install the running build only when no `reconc` exists,
 never replace another build that PATH does not resolve, and never rewrite a
 damaged direct release install: they stop and name the command that changes it.
-They name what they installed or kept, because hooks use that build. A custom
+A build that a shell already finds in another directory, for example after `go install`,
+gets no second copy. They name what they installed or kept, because hooks use that build. A custom
 release base requires an exact version and cannot be mixed with latest
 release discovery. POSIX defaults to `~/.local/bin`; Windows defaults to the
 user-writable `%LOCALAPPDATA%\Programs\Reconc\bin`. Both report the exact PATH
@@ -684,13 +685,14 @@ private backup, atomic publication, checksum verification, and rollback use
 bounded files and fixed 128 KiB buffers; the transaction never retains complete
 old and new binaries as byte slices. Candidate and backup files are private,
 identity-checked, synced, and removed on every resolved path. A failed restore
-retains the only verified backup and reports its exact recovery path. When the
-installed binary is current on PATH, that
+retains the only verified backup and reports its exact recovery path. The
 same locked transaction installs the embedded five-file portable skill in
 `~/.agents/skills/reconc` by default and writes a private, checksum-bound ownership receipt at
-`$RECONC_HOME/install/receipt.json`. An off-PATH invocation can publish the
-verified binary, but exits non-zero with exact PATH remediation and does not
-claim ownership. A binary that a receipt already owns is not replaced from such
+`$RECONC_HOME/install/receipt.json`. The installation is complete also where PATH does not
+name the install directory yet, as on a new Mac: it succeeds and prints the one line for the
+shell profile. If another `reconc` comes first on PATH, the installation would not be
+used. Then it publishes the verified binary without claiming ownership, exits non-zero, and
+names the directory to move. A binary that a receipt already owns is not replaced from such
 an invocation: the install stops before publishing, so the binary and receipt
 stay consistent until PATH resolves the target. Failures before candidate execution leave the previous valid
 binary and receipt untouched. Every non-zero `install-cli` result fails the
@@ -709,8 +711,14 @@ in place without installation-receipt ownership. `--remove-skill` removes it
 only when every file still matches the owned receipt; a modified or foreign
 directory blocks the removal before the binary is removed. The skill is held
 in a same-filesystem backup until binary and receipt removal commit, and an
-in-process failure restores it with the binary. A later install preserves an
-unmanaged retained skill and reports a conflict for manual reconciliation.
+in-process failure restores it with the binary. A later install takes a retained skill
+with the same files over again. It leaves any other directory of that name unchanged, also
+one that the user modified, and from then on that one is theirs. It
+installs the command, and says how to replace the skill.
+
+An installation or update that is killed is finished by `reconc install-cli`, or by the update
+itself, whatever it had published. The next complete one removes the temporary files that are
+left beside the binary, the skill, and the receipt.
 
 The platform contract is one matrix:
 
@@ -722,7 +730,7 @@ The platform contract is one matrix:
 
 Direct installers own the verified binary and, unless opted out, the skill
 through the receipt. An existing foreign or modified skill directory is
-preserved and blocks installation. Releases include the skill archive and
+preserved, and the binary is installed without the skill. Releases include the skill archive and
 manifest as independently verified assets; downloading either asset or a raw
 binary does not install the skill. No path silently edits a shell profile or
 global environment.
@@ -752,20 +760,36 @@ Init installs the running build if no `reconc` is callable, inspects, selects,
 plans, applies, records, and verifies through `internal/bootstrap`. A fresh
 repository defaults to `minimal`; one valid recorded transaction reuses its
 selection. The committed receipt `.reconc/install.lock.json` records a setup for
-everybody: in a fresh clone or linked worktree, and after an upgrade of Reconc,
-init without a selection completes it through the repository sync engine. It
-creates the missing local parts and replaces only bytes the receipt proves to be
+everybody: in a fresh clone or linked worktree, after an upgrade of Reconc, and after
+somebody deleted a part of it, init completes the setup through the repository sync engine. It
+creates the missing parts and replaces only bytes the receipt proves to be
 Reconc's own. If a file was changed by hand, init changes nothing and names
 `reconc repo sync plan`. An older Reconc than the recorded one refuses and asks for
-`reconc update`. A clone of the same version stays equal to its origin. A
-repository with a Reconc policy, lockfile, or receipt that is not valid requires
-an explicit profile and receives no repository write. Ordinary files are no such state: init appends its marked block to an
+`reconc update`. A clone of the same version stays equal to its origin.
+
+A later init with options adds to the setup and extends its receipt: `--hook` connects one
+more agent, `--profile governed` adds the TASK files. An uninstalled hook stays away until
+it is named again, and a document that the user deleted is not brought back. The
+policy belongs to the user. `--tests` adds its rule to a policy without a test rule and leaves
+every other line. A pack or a TASK section that the policy
+lacks is named with the exact lines to add, and init does not write them. If the setup cannot be
+finished, every changed file gets its former content back, because hooks without the
+files they call would block the agent.
+
+A directory with a Reconc policy or lockfile but no receipt requires
+an explicit profile and receives no repository write, and a damaged receipt is refused with
+the command that restores it. The home directory is refused as well, because agents read
+the settings and instructions there in every project. A host whose settings here are the
+user's own ones, as behind a link into a dotfiles repository, is left out and named.
+Settings that are no valid JSON are named with the line. Ordinary files are no such state: init appends its marked block to an
 existing `AGENTS.md`, `.gitignore`, or `.codex/config.toml` and merges its
 entries into existing JSON hook settings exactly as `hook install` does, so
 every existing setting, hook, and file mode stays. It names the changed files.
 Git hooks of another tool, found through `core.hooksPath` or an existing
 `pre-commit`, stay unchanged; init installs the other hooks and names the
-`reconc ci . --staged` line to add there, for Husky in `.husky/pre-commit`. A
+line with `reconc ci . --staged` to add there, for Husky in `.husky/pre-commit`. The line
+does nothing for somebody who has no Reconc, and once it is there, init and
+`hook status` say so instead. A
 linked worktree uses the Git hooks of its repository. When one root entry document
 (`AGENTS.md`, `CLAUDE.md`, `start.md`) is a symlink to another one, the content
 is read once at its target; any other link is refused before a write. Every
@@ -851,9 +875,10 @@ created is reported without failing the installation. `reconc uninstall
 executable mode, and verifies the executable resolved by bare `reconc`. It
 hashes the installed target once and reuses that digest only while an opened,
 metadata-stable PATH candidate proves the same filesystem identity. It never
-edits a shell profile or the parent process environment; when activation
-or ordering is incomplete, it exits non-zero with the exact durable PATH
-remediation.
+edits a shell profile or the parent process environment. A directory that PATH does not name
+yet is an open step that it prints; another `reconc` in front of it is an error with the exact durable PATH
+remediation. Without a named owner the same bytes keep the one they have, a released
+binary belongs to its release, and every other build to its source.
 
 Global installation state is separate from repository bootstrap state.
 `$RECONC_HOME/install/receipt.json` is a strict-decoding, bounded 64 KiB
@@ -864,8 +889,8 @@ binary identity, build target, source digest, provenance state, and canonical
 UTC installation time. Format 2 optionally records the skill directory,
 manifest digest, and sorted file sizes and SHA-256 digests. Format 1 binary-only
 receipts remain readable; they do not prove skill ownership. Native installers and explicit source `install-cli`
-calls publish it only after checksum, executable, version, and PATH identity
-pass. `install-cli` cannot claim an unsupported ownership type.
+calls publish it only after checksum, executable, and version pass and no other `reconc`
+hides the binary. `install-cli` cannot claim an unsupported ownership type.
 Release and installer verification harnesses always bind `RECONC_HOME` and
 `HOME` to isolated temporary roots; running repository tests cannot publish or
 repair the operator's real installation receipt.
@@ -1053,11 +1078,13 @@ and optional `--platform OS/ARCH`. Installed artifacts use the stable
 exactly one compatible versioned fallback per searched directory, and fails on
 ambiguity before trying development binaries or PATH.
 
-`reconc bootstrap remove --plan PATH` treats the portable receipt as the
-maximum ownership authority. It removes exact owned files and generated
+`reconc bootstrap remove [repo]` treats the portable receipt as the
+maximum ownership authority, so it works in every clone; `--plan PATH` names one recorded
+plan instead. It removes exact owned files and generated
 artifacts, strips exact marker-owned blocks while preserving every outside
 byte, and never deletes user-owned policy, docs, TASKs, or unrelated files
-merely because an older private receipt once created them. Drift blocks the
+merely because an older private receipt once created them. It names local records, such as the
+audit log, that stay in `.reconc`. Drift blocks the
 normal mutation set and emits hash-addressed review candidates. The private
 receipt may remove only its own exact lifecycle records. Settings of an agent
 that also hold other entries stay, without the entries of Reconc, and hooks that
@@ -1067,7 +1094,7 @@ retains its validated file identity and bytes through an immediate
 pre-removal recheck; replacement, symlink, type, or content drift fails closed
 and multi-target rollback preserves the replacement.
 `reconc hook uninstall KIND .` removes one separately selected platform with
-the same ownership discipline.
+the same ownership discipline. The hook wrapper goes with the last hook that calls it.
 
 Repository upgrade is a separate explicit transaction:
 
@@ -1083,7 +1110,7 @@ the running binary. It publishes no repository, Git object-database, or
 persistent Reconc state unless `--output` is supplied. Ambient `GIT_*`
 variables are removed, repository
 hooks and filesystem monitors are overridden, optional locks are forbidden,
-and `git write-tree` uses a private temporary object database with the
+and `git write-tree` uses a private copy of the index and a private temporary object database with the
 repository object database as a read-only alternate. Repository-local identity
 config remains available. Two matching snapshots are required. The plan
 reports current and target policy/harness pack identities and classifies every path as `unchanged`,
@@ -1091,7 +1118,11 @@ reports current and target policy/harness pack identities and classifies every p
 `orphaned-legacy`, `incompatible`, or `manual-review`, and performs no
 repository write unless `--output` is supplied. A settings file of an agent that
 also holds entries of the user is no drift: sync renews the entries of Reconc in
-it and records the file as owned by the user.
+it and records the file as owned by the user. Neither is a file that already has the
+content of this build, for example after `reconc hook install --outdated .`: it is
+`unchanged`, and the receipt records it. CRLF line endings of a checkout count for nothing,
+except in the hook wrapper, which `tools/reconc/bin/.gitattributes` keeps with LF because
+`sh` does not run it otherwise.
 
 Every product, hook-inspection, harness-build, and publication-audit Git
 subprocess uses the shared Git execution boundary. It reads the configuration of
@@ -1145,7 +1176,11 @@ or mode is never overwritten and leaves the journal intact. Empty
 transaction-created parent directories are preserved because their identity
 cannot be proven after a crash.
 
-Every non-mutable action has a digest-bound resolution:
+`repo sync verify` accepts a policy lockfile that `reconc refresh` wrote after a change of
+the rules, and names the next command for everything that is not as recorded.
+
+Every non-mutable action has a digest-bound resolution, one file at a time. It is verified
+for the receipt and that file, and the others keep theirs:
 
 ```bash
 reconc repo sync resolve --plan PATH --digest SHA256 --path RELATIVE --strategy keep-current
@@ -1449,7 +1484,8 @@ session can always explain itself: `status`, `next`, `why`, `explain`,
 go on with the configuration, a fragment, an entry document, or a custom runtime
 manifest through the edit tools of the host, so a typing mistake never ends a
 session. The lockfile that was compiled last still judges those edits: a rule
-that protects the file, or one that asks for a signed approval, refuses them.
+that protects the file, or one that asks for a signed approval, refuses them. If a merge
+conflict stands in the lockfile too, the one in HEAD decides.
 What the file says takes effect only with a refresh, which shows in the lockfile.
 
 **Only the stored lockfile is enforced.** It stays valid as long as its sources
@@ -1770,8 +1806,8 @@ A new policy requires the repository's own tests. Init derives the command from
 the manifests (`go.mod`, `Cargo.toml`, a real `test` script in `package.json`
 with the package manager of its lockfile, for a Python project pytest by
 configuration or by its test files, `unittest` or Django, Gradle, Maven, sbt, a
-.NET project, `mix.exs`,
-`build.zig`, `Package.swift` with tests, Dart and Flutter, a Deno `test` task, a
+.NET project, `mix.exs` with tests,
+`build.zig` with a `test` step, `Package.swift` with tests, Dart and Flutter, a Deno `test` task, a
 Composer test script, PHPUnit, Pest, RSpec, Rails, Rake, or as a last resort the
 `test` target of a `Makefile` or the `test` task of `just` or `task`)
 and writes the rule
@@ -1780,7 +1816,8 @@ sources, tests, and dependency manifests, never by documentation. Several
 stacks get one rule each; modules without a root module get rules scoped to
 their directory, unless a [workspace](#tests-of-dependent-packages) joins them.
 Go modules below a root module get their own rules too, because `go test ./...`
-does not reach them; other nested packages with tests are named. Modules in
+does not reach them; other nested packages with tests are named, and so is a nested project
+of Maven, Gradle, .NET, Composer, Ruby, or another build tool, with the command that would test it. Modules in
 `testdata`, `fixtures`, `examples`, and `vendor` are input, not projects, and a
 linked worktree, a submodule, or a nested clone belongs to another checkout. In a
 repository too large to inspect completely, init reads the root and its direct
@@ -1960,7 +1997,9 @@ only its binary: an absent skill produces an explicit `reconc install-cli
 authorization, and an unmanaged skill directory stays unchanged with a warning
 to move it aside before that installation. `update` never installs a skill
 silently. A modified receipt-owned skill is preserved and blocks the update,
-as does a receipt-owned skill whose directory is absent. A selected release
+as does a receipt-owned skill whose directory is absent. The refusal names the commands:
+`reconc install-cli` leaves a modified skill to the user, and
+`reconc install-cli --skill-only` restores one that is gone. A selected release
 without a verified skill bundle cannot repair an owned skill.
 
 Before publication, the updater verifies the selected manifest and archive
@@ -1980,23 +2019,22 @@ candidate, and atomically publish the receipt-owned components. Source,
 unowned, ambiguous, shadowed, read-only, and unsupported installations return
 a non-mutating remediation.
 
-After an update, run:
+A global binary update does not change a repository. In each one, run:
 
 ```bash
-reconc version --json
-reconc status .
-reconc doctor . --deep
-reconc refresh .
-reconc hook install --outdated .
-reconc repo sync verify .
+reconc init
 ```
 
-`refresh` performs registered lockfile migrations and recompiles current policy;
-it never silently rewrites source rules. A global binary update does not update
-repository-owned hooks or harness artifacts. `reconc hook install --outdated .`
-renews every connected hook that another version wrote. For a repository with
-an install receipt, run `reconc repo sync plan .
---output PATH`, review every action and exact digest, then run `reconc repo
+It renews the hooks, the wrapper, the managed blocks, and the policy lockfile, and names what it
+wrote. Commit these files. It never rewrites a rule, and it stops
+at a file that somebody changed by hand. `reconc status .` and `reconc doctor . --deep` show
+the result.
+
+Every step is also available by itself. `refresh` performs registered lockfile migrations and
+recompiles current policy. `reconc hook install --outdated .`
+renews every connected hook that another version wrote, also in a repository without a
+receipt. To review the changes first, run `reconc repo sync plan .
+--output PATH`, read every action and the exact digest, then run `reconc repo
 sync apply --plan PATH --digest SHA256`. Resolve each reviewed blocking action
 with `reconc repo sync resolve --plan PATH --digest SHA256 --path RELATIVE
 --strategy keep-current|use-target|use-binary`, then rebuild and review a fresh
@@ -2013,13 +2051,13 @@ command first so bare `reconc` cannot continue resolving an older build.
 Prefer receipt- and registry-owned removal:
 
 ```bash
-reconc hook uninstall codex . --json
-reconc bootstrap remove --plan .reconc/bootstrap-plan-<digest>.json --json
-reconc uninstall
+reconc bootstrap remove   # the setup of this repository
+reconc uninstall          # the program
 ```
 
-Remove the hooks of every repository before the program: a hook without its
-program blocks edits and commits.
+Remove the setup of every repository before the program: a hook without its
+program blocks edits and commits. `reconc hook uninstall codex .` takes out one agent alone,
+and a Git hook that `--force` replaced comes back with `reconc hook uninstall git-pre-commit .`.
 
 Global uninstall verifies ownership and checksum identity before mutation.
 Direct and source installations remove only their receipt-owned binary and
@@ -2070,7 +2108,9 @@ is active, permanent overview rows,
 and detail-file `State:` fields. `auto` selects a profile only when exactly one
 grammar matches. Paths and the visible Done window are configurable. Unknown,
 mixed, duplicated, unsafe, or structurally inconsistent state fails closed
-with stable issue IDs and exact remediation. An absent `done_visible` uses the
+with stable issue IDs and exact remediation. That includes a TASK row or Sub-Task that is
+almost one, with another bullet, a number, a blank in front, or no icon: it is an error
+and never skipped. An absent `done_visible` uses the
 default of 10; an explicit value must be between 1 and 1000, so zero and
 negative values never silently select the default. Sectioned Done rows must be
 in descending numeric TASK order before the visible window is trimmed, so an
@@ -2377,7 +2417,7 @@ reconc check . --write internal/example.go --command-success 'go test ./...'
 The first command explicitly compiles policy into the local lockfile. The
 second command shows that a protected source write needs test evidence. The
 third command supplies current evidence. Both are what-if questions: only the
-given flags count and nothing is recorded. `reconc check .` without flags judges
+given flags count, and no evidence and no decision is recorded. `reconc check .` without flags judges
 the real changes with the recorded evidence. A recorded success stays valid while
 the content under the rule's paths is unchanged and is stale after any matching
 change. Changes outside the rule's paths do not invalidate it.
@@ -2583,8 +2623,9 @@ claim-only configurations remain readable for completion checks but cannot
 authorize a pre-write.
 
 Format 7 is checkout-independent and byte-identical across equivalent clones
-and worktrees. Source records contain only portable logical paths, SHA-256
-content identities, kinds, and bounded inline locations; raw source bodies and
+and worktrees, also if Git checks one out with CRLF line endings. Source records
+contain only portable logical paths, SHA-256 content identities of the text with
+LF line endings, kinds, and bounded inline locations; raw source bodies and
 physical global-policy paths never enter the committable lock. Source-path
 admission is host-independent: POSIX roots, Windows drive and UNC roots,
 drive-relative prefixes, backslashes, surrounding whitespace, parent segments,
@@ -2739,6 +2780,26 @@ there, `when_paths` on a `deny_write` rule, and `optional` on a check other than
 add or decide nothing. The lockfile an earlier version compiled stays in force
 in any of these cases; the next refresh reports them.
 
+`required_files[].path`, `evidence[].file`, and the path or file of a check name one
+file, so a compile refuses `*` and `?` there. It also refuses a `forbid_command` entry
+that no single command can be, such as a pipe, a chain, or a text with a variable. A
+refresh warns about what is legal and most likely not meant:
+
+- a pattern that names an existing directory, a part such as `[slug]`, which reads as one
+  letter, and `src/**.go`, which stays in one directory;
+- a script that is missing or not executable;
+- a forbidden command without `command_match`, because `npm publish` then lets
+  `npm publish --tag next` pass, and a `*` at its end, which stands for itself;
+- a rule whose commands are the tests and a linter, because one of them is enough;
+- a policy file or a policy block that is not read, because its place, its extension, or
+  its fence is slightly off.
+
+These warnings depend on the files that are there. They are printed and never enter the
+lockfile.
+
+Several `commands`, `claims`, or `before_paths` of one rule are alternatives, and any one
+meets it. What has to hold together is one rule each, or an `all_of`.
+
 `scopes` holds rules for a part of the repository. Each entry has `paths`, its
 own `rules`, and an optional `id`. Such a rule is active when a read or written
 path lies in the scope, and only writes in the scope trigger it or make its
@@ -2870,6 +2931,7 @@ when the repository ignores each `bin` directory. `reconc init` and
 - `!/tools/reconc/bin/`
 - `/tools/reconc/bin/*`
 - `!/tools/reconc/bin/hook`
+- `!/tools/reconc/bin/.gitattributes`
 - `/tools/reconc/dist/`
 - `.reconc/*`
 - `!.reconc/`
@@ -3037,9 +3099,9 @@ records `uncertified_termination` and releases the host. It is never reported as
 clean, the commit gate still evaluates the repository, a later clean Stop clears
 the mark, strict continuation hosts stay held, and with repository run enabled
 the release enters the run log as `unverifiable_released_uncertified`. With an invalid policy source
-every pre-tool check stays blocked, including edits of that file and
-`reconc refresh`; the message tells the agent to ask the operator to fix or
-restore the file and then run `reconc refresh .`.
+every other pre-tool check stays blocked; the message tells the agent to correct the
+file with its edit tool and then run `reconc refresh .`, or to ask the operator if the
+policy protects the file.
 
 **Lost tool results.** When a post-tool hook cannot save its result, for example
 because the session state stays locked or the disk is full, it writes a small
@@ -3246,7 +3308,8 @@ per-session scratchpad, `<temp>/claude-<uid>/<project-key>/<session>/scratchpad/
 is excluded the same way when its project key names the current repository:
 the check runs on the symlink-resolved target, so a link inside the scratchpad
 that points into the repository, a scratchpad of another project, or any other
-path outside the repository stays gated.
+path outside the repository stays gated. The plans of Claude Code's plan mode, the
+Markdown files directly in `~/.claude/plans/`, are excluded as well.
 Host session IDs are validated exactly and mapped to collision-resistant file
 keys. State, reports, active pointers, and locks use bounded reads, private
 permissions, atomic publication, and cross-process locking; legacy sanitized
@@ -3447,8 +3510,8 @@ documentation evidence explicit.
 
 Static command conflict analysis follows evaluator semantics:
 `require_command` and `require_command_success` accept any configured command. A
-`forbid_command` pair is reported only when their exact trigger scopes overlap and that single forbid
-rule blocks every required alternative. A partial overlap is satisfiable and
+`forbid_command` pair is reported only when their exact triggers and scopes overlap and that single forbid
+rule, by its own `command_match`, blocks every required alternative. A partial overlap is satisfiable and
 is not reported as a contradiction. This analysis is deliberately conservative:
 it compares exact top-level rule targets and does not recursively prove
 composite sub-checks conflict-free. Two rules are redundant only when their
@@ -3484,17 +3547,27 @@ does not rewrite quoted or escaped data, argument values, backticks, or
 `$(...)` command substitutions. Session write epochs recorded under
 absolute payload paths are aliased to repo-relative spellings during `ci`, so
 the `require_command_success` write-epoch freshness contract binds instead of
-silently reading zero. The staged gate judges a worktree that equals the index,
-so live content checks evaluate the same contents as the staged candidate, and a
+silently reading zero. The staged gate judges what the commit contains. A
 run that is bound to the present content proves the commit: nobody has to repeat
 the tests to commit. Command history without such a binding never does.
 Violations name `reconc exec <repo> --staged --shell -- '<command>'`, and
 persisted staged decisions retain it in their executable Next action. The gate
-needs a readable Git status. When unstaged or untracked changes remain, it passes
-only if no rule asks anything about the staged paths; otherwise it names the rule
-and the files that are not staged. An unstaged change of the policy itself stops
-the commit, because it would decide about a commit that does not contain it.
-Its write paths are the staged changes, read
+needs a readable Git status.
+
+A commit may leave other changes and untracked files behind. They matter where a rule
+asks about them:
+
+- A run counts only if none of them is a file of the rule, because the run saw it and the
+  commit does not contain it. The refusal names these files. The rest of a file that is
+  staged in part is such a change.
+- A blocking rule that reads files itself, `require_script`, `require_assurance`,
+  `require_fresh_file`, or `require_evidence`, needs a worktree that equals the index, and
+  so does a composite with such a check. If a file is staged in part, that goes for
+  `couple_change` and `require_claim` as well.
+- An unstaged change of the policy itself stops
+  the commit, because it would decide about a commit that does not contain it.
+
+The write paths of the staged gate are the staged changes, read
 from the same status snapshot its fingerprint binds, never from a
 second Git call that could observe another index. Loading index-bound proofs
 lists the receipts first and captures HEAD and the index tree (whose
@@ -3509,19 +3582,27 @@ A `require_command_success` rule accepts the expected command as written, with
 trailing redirects, and with arguments that leave out no test of a known test
 runner: `go test -v -race ./...` satisfies `go test ./...`. Reconc keeps one list
 of such arguments per runner for Go, Cargo, pytest, npm, pnpm, Yarn, Bun, Make,
-Maven, and .NET. Every other argument, for example `-run`, `-short`, `-k`, a
+Maven, Gradle, and .NET. They may stand in front of the target where the runner
+allows it, as in `make -j4 test` or `mvn -q verify`, and another spelling of the same
+call counts too: `npm run test` and `npm t` are `npm test`, `cargo t` is `cargo test`.
+Every other argument, for example `-run`, `-short`, `-k`, a
 package, or a file, makes it a different command. An argument that the rule
 itself names must be in the recorded command. The rules of `reconc init` and
-`reconc adopt` rely on this and set no `command_match`.
+`reconc adopt` rely on this and set no `command_match`. A `require_command` rule
+accepts the same spellings.
 
 A chain joined by `&&` succeeds only when each of its commands did, so
 `go vet ./... && go test ./...` satisfies `go test ./...`, also after a `cd`
-inside the chain when the rule names that directory. A command after `;`, before
+inside the chain when the rule names that directory. Of commands in sequence, on lines
+of their own or behind `;`, the last one counts, because the shell reports its result;
+a `cd` in front of it leaves open where it ran, unless `set -e` stands before that. A command before
 `||`, in the background, or in a pipe never counts this way, and neither does
 one after a shell builtin that can change what runs or what is reported, such
-as `trap`, `set`, `hash`, or `export`. Files that the chain changes count as
-changed during the run. A variable such as `CI` in front of the command and the
-activation of `.venv` or `venv` change nothing about it. A failed chain does not
+as `trap`, `hash`, or `export` of another variable than `CI` and its like. `set -e`
+and its companions change nothing. Neither do comments, a variable such as `CI` in
+front of the command, the activation of `.venv` or `venv`, and programs that only start
+the command and pass its result on, such as `time`, `nice`, and `timeout 300`. Files that
+the chain changes count as changed during the run. A failed chain does not
 tell which command failed, so it ends only an earlier success of the same chain.
 
 The content is observed before and after the whole command line. Tests that ran
@@ -3692,7 +3773,7 @@ settings that ask a runner for its full report are added.
   checkout. The private run leads it into the copy, also for Python processes
   that a test starts. A module that still comes from the original is a gap.
 - **Other packages.** The earlier run has only the installed packages. If the change names other ones
-  in `package.json`, `pyproject.toml`, a requirements file or a lock file, a failure of the earlier
+  in `package.json`, `pyproject.toml`, `setup.cfg`, a requirements file or a lock file, a failure of the earlier
   run can come from them, and the test stays undecided. Go is not concerned, because it takes the
   packages of each revision from its own `go.mod`.
 - **Generated files.** For Go and pytest the earlier run starts without ignored files that are newer than
@@ -3737,7 +3818,13 @@ The marked run must show the same failure as the run without marks, apart from
 line and column numbers. Another text means that the test noticed the marks,
 and the observation is unknown. A text that already varies without marks cannot
 show this.
-Functions that only moved to another file are unchanged. No observed entry
+Moved code is unchanged. In Go that holds for every function, type, constant and variable that
+went to another file of its package with the same text, and for the functions of a file that went to
+another directory. In Python, TypeScript and JavaScript it holds for a file that was renamed, because
+a function alone would leave the names behind that it uses. The same text is not enough where it
+means something else: a Go function counts as changed if a name in it stands for another package, as
+after `text/template` became `html/template`, or if it comes from a file that this system does not
+build. No observed entry
 describes only the measured functions. Changed constants, types, signatures,
 decorators and other statements outside of function bodies are listed as not
 measured. Neither observation establishes
@@ -3762,7 +3849,8 @@ comparison uses the session start and the failed command. The offer appears
 for commands of a known test runner and wherever the host reported test names. A Codex
 child agent gets no offer, because the session start belongs to its parent.
 Every failed test must be accounted for. A later refusal on the same content
-ends an earlier acceptance. A changed failing test disqualifies the request.
+ends an earlier acceptance. A changed failing test disqualifies the request. A Go test that only moved to another file of its
+package is unchanged.
 
 The same earlier failure can remain open if the changed functions were not
 entered or if the execution observation is unavailable. The reason remains
@@ -4128,7 +4216,9 @@ Outputs: `decision`, `violations`, `report-path`, `failures-path`, `statement-pa
 
 - **What CI can know.** An agent session leaves nothing in CI. A rule that needs a
   read, a command, or a claim from the session is reported as "not checked here",
-  never as passed, and the decision is `unchecked`. With `run-tests: true` the
+  never as passed, and the decision is `unchecked`. The same holds for an `all_of` of which only such
+  checks are missing, for an `any_of` with such a check, and for an assurance gate that asks for a
+  command. With `run-tests: true` the
   required commands run in the job, and their result decides. A failed command is
   not run again. If a rule names several spellings of one test, the next one runs
   only if the one before could not start.
@@ -4355,16 +4445,30 @@ to the session.
 **Commits.** A commit does not replace a test. A write the session recorded and
 then committed without a passing Stop still triggers `require_command_success`,
 and so does a change that no tool reported when the reflog shows that it was
-committed in this checkout since the session began.
+committed in this checkout since the session began, also on a branch that is merged,
+checked out, or cherry-picked afterwards, and in a rebase that stopped at a conflict.
 A test of the committed content satisfies it. Other rule kinds do not look at
 committed paths; the commit gate and range CI cover them. Commits pulled or
 merged from elsewhere are not session changes unless a recorded write touches
-the same path. A session whose committed work was never judged keeps its state
-when it ends.
+the same path, or the session wrote the path in another checkout of the project and
+no Stop passed there. A session whose committed work was never judged keeps its state
+when it ends, and `reconc done` and `reconc proof` report that work until another
+session starts.
+
+**Taking work back.** A passing Stop judges one content. A file that is then restored,
+removed, or changed again is new content, also if `git status` names nothing. Once
+everything is as the session found it, or only the commit is left that it started on,
+nothing is asked. A change from before the session belongs to nobody here, so dropping it
+is no work either.
 
 Without a stored starting point, for example outside Git, a session answers for
 its recorded writes. A project that the enclosing Git checkout ignores counts as
-one outside Git, because Git never names a change there. Attribution reads at most 32 other sessions.
+one outside Git, because Git never names a change there. A checkout for which no
+SessionStart arrives, such as a worktree that an agent enters, gets its starting point
+before the first tool call. Attribution reads at most 32 other sessions. A file that
+changed after another session had ended is not its write, and a Codex child
+agent, which has a session of its own, works for its parent: the Stop of the parent
+judges what the child left unproven.
 
 ### Evidence across resume, clear, and fork
 
@@ -4375,14 +4479,14 @@ without naming the session before it, and it may report a SessionEnd first.
 | Source | A state exists for the ID | No state exists |
 | --- | --- | --- |
 | `startup`, `resume`, `compact`, missing, or unknown | It continues | An empty state opens |
-| `clear` | A new state inherits its unverified writes | A new state inherits the unverified writes of the session before it |
+| `clear` | A new state inherits its unverified work | A new state inherits the unverified work of the session before it |
 | `fork` | It continues | As for `clear`; the parent stays unchanged |
 
 - **Continuing** keeps reads, writes, epochs, command results, and claims. Only
   pending tool calls and the loop guards of the ended host process go, so a
   violation blocks again after a resume.
-- **Unverified writes** are the writes of the session since the last Stop that
-  passed whose path still differs from HEAD, whichever program made them. Outside Git, every such write counts.
+- **Unverified work** is what the session changed since the last Stop that
+  passed, whichever program changed it, whether it is committed or not. Outside Git, every recorded write since then counts.
   Verified work is never inherited, so a new conversation is not asked again
   for the reads, commands, or claims of finished work.
 - **The session before** is the one of the same host in the same worktree that
@@ -4467,7 +4571,8 @@ here-document without its marker, one with an earlier line that reads like the m
 one behind a bracket that stays open over the end of its line, a `#` right behind an
 array, text right behind a closed descriptor (`2>&-rm`), a command between backticks in
 the index of an array, and a carriage return inside of a line. The same holds for the first words `!`
-behind a redirect, `repeat`, and `{` without a space. More than 200 here-documents in
+behind a redirect, `repeat`, and `{` without a space. The block says that the text can run and how
+to write it, instead of calling it a syntax error. More than 200 here-documents in
 one command are not analyzed.
 
 An executable word may use a variable that the same command assigned or exported
@@ -4808,7 +4913,8 @@ template rule's `paths` explicitly when a repository owns a different output
 layout.
 
 For literal patterns, any write matching `when_paths` satisfies a triggered
-`couple_change` source write. An owner-aware
+`couple_change` source write. Deleting the companion is no update of it, unless the
+source is deleted as well. An owner-aware
 coupling is opt-in when a `{name}` capture appears in the source or companion
 patterns. Repeating the captured name binds each companion match to that
 source owner, so a test or documentation edit in another package cannot
@@ -5056,6 +5162,10 @@ shared lock before acquiring the exclusive transaction lock, then revalidates
 and recovers the complete snapshot before returning it; cancellation and lock
 timeouts remain bounded.
 
+A budget counts per tool: one that selects three tools gives each of them its whole
+limit, separately for every principal, credential set, and downstream server. A blocked
+call names the exhausted budget and when it has room again.
+
 `max_result_bytes` is optional on a tool declaration. Omission is represented
 as zero only inside the Go `Tool` value; serialized policy and lock values must
 be integers from 1 through 8 MiB, and an explicit zero is invalid. A
@@ -5100,6 +5210,34 @@ authority. MCP `2025-11-25` clients with standard form elicitation can transport
 the same signed receipt in one bounded `elicitation/create` exchange. Clients
 without the required capability or valid response receive a bounded
 approval-required failure.
+
+The registry that `--approval-authorities` names is one JSON object:
+
+```json
+{
+  "schema": "reconc.action-approval-authorities/v1",
+  "format_version": "1",
+  "authorities": [
+    {"id": "alice", "public_key": "<raw Ed25519 public key as unpadded base64url>", "active_from": "2026-01-01T00:00:00Z"}
+  ],
+  "authority_policies": [
+    {"id": "default", "authority_key_ids": ["alice"]}
+  ]
+}
+```
+
+`--approval-policy` selects one entry of `authority_policies`, whose keys may sign. An
+authority may carry `revoked_at`; a receipt counts if it was signed while its key was
+active. Times are UTC. Authorities, policies, and key IDs are sorted by ID, and the file
+holds canonical JSON without a final newline. It lies outside the repository, in a
+directory that only its owner can open:
+
+```bash
+mkdir -m 700 ~/reconc-approvals
+jq -cSj . registry.json > ~/reconc-approvals/authorities.json
+chmod 600 ~/reconc-approvals/authorities.json
+```
+
 Startup, pre-work, and a cancellable 30-second gateway sweep atomically expire
 abandoned pending waits so their pre-dispatch reservations, retained gateway
 buffers, and bounded pending capacity do not remain stranded. Expired gateway
@@ -5921,7 +6059,8 @@ Absent native observations never become `observed` or `enforced` claims.
 `hook status` preserves the public activation enum `absent`, `installed`,
 `configured`, `degraded`, `shadowed`, and `unsupported`. A Git pre-commit hook
 installed at the directory selected by `core.hooksPath` reports `configured`
-with that active path and no install remediation. Its
+with that active path and no install remediation. A Git hook of another tool is `absent` and
+no fault, and the detail names the file through which it calls `reconc ci`. Its
 `surface_events`, `expected_events`, `live_events`, `unseen_events`,
 `last_seen`, and `last_event` fields keep documented surface eligibility,
 complete artifact coverage, and live truth separate. Its `observations` map
@@ -6723,7 +6862,10 @@ mark repeated Stops is released at the first one. The runtime uses the same
 decision documents when it cannot read or validate an event. The wrapper is
 always started through `sh` and never by naming `reconc` in a committed hook
 file: that file is shared, and a machine without Reconc on `PATH` would get a
-host error without an explanation.
+host error without an explanation. `tools/reconc/bin/.gitattributes` beside it keeps its LF
+line endings in a checkout that converts text to CRLF, as Git for Windows does by default.
+Agent settings that belong to the user, in the home directory or behind a link into a
+repository, are refused: a host reads them in every project, and the wrapper exists only here.
 
 Kimi Code is global and therefore
 invokes bare `reconc` through a versioned runtime contract after explicit
@@ -6796,8 +6938,9 @@ Status also honors Codex's deprecated `codex_hooks` alias: Codex applies
 feature keys in sorted order, so `hooks` overrides it, and the alias decides
 only when `hooks` is absent. Direct installation rejects an explicit user-owned
 `hooks = false` before any artifact write unless `--force` is supplied.
-Transactional bootstrap reports the change as managed drift and requires the
-explicit marker-only acceptance path. Forced or accepted activation records
+`reconc init` switches it on and says so, and a direct `bootstrap apply` reports the change
+as managed drift. A file that enables the hooks already stays as it is. The entry is one block
+with its own table header; keys that the user adds below that header keep it when the block goes. Forced or accepted activation records
 the exact original expression inside the managed block; hook uninstall and
 bootstrap removal restore that expression byte-for-byte without reformatting
 unrelated TOML. A root-level `hooks=true` lookalike is invalid. The Codex CLI
@@ -6845,9 +6988,11 @@ hash for every command handler of `.codex/hooks.json`. An untrusted project
 keeps Codex installed, not configured, because Codex then loads none of its
 hooks. A hook that is disabled, unapproved or approved for an older
 definition is skipped by Codex without a message; Codex stays configured,
-because every regenerated definition starts unapproved and install and
-repository sync verification require the configured state, and the status
-detail names each affected hook with the `/hooks` approval step. With every
+because every regenerated definition starts unapproved, and the status
+detail names each affected hook with the `/hooks` approval step. What a person
+decides in an agent, such as trust, approvals, or hooks that are turned off, never fails
+`init`, `bootstrap verify`, or `repo sync verify`. `init` and `status` name the open
+step instead, and `status` counts it as an issue, because nothing is enforced until then. With every
 definition approved it reports the approvals as verified; without a Codex
 configuration or project entry it leaves host trust unverified, and an
 unreadable or invalid configuration leaves Codex configured with the error and
@@ -6986,7 +7131,9 @@ checkout of the project (the project root and each registered linked worktree)
 in which the session recorded a write, a command, a command result, or sealed
 evidence. The first checkout that does not pass decides the Stop. A changed
 worktree whose policy no longer keeps every project rule holds the Stop until
-the project policy is brought into it.
+the project policy is brought into it, once, and only for work there that no Stop judged.
+What a Stop reports about another checkout names it, and its commands work from where the
+agent is.
 Submodules and other repositories are never treated as linked worktrees. The remaining
 events stay unbound on purpose: they carry no decision Reconc can make and no
 evidence it can attribute. `FileChanged` is the closest miss, because it
@@ -7267,7 +7414,8 @@ changes or real tool progress reset that session without a Git dirty scan.
 Material-event identity includes a non-empty tool-use identifier, while legacy
 events without one retain their deterministic identity.
 After six no-progress Stops, repository mode releases one invocation and resets
-only that session without silently changing the durable switch. Strict Grok
+only that session without silently changing the durable switch. The person is told which
+TASK is open and what the work lacks as proof. Strict Grok
 Stops bypass the six-event guard and use the separate 32-delivered-interjection
 cap. Every continuation and material transition is persisted in
 `.reconc/run/decisions.jsonl` with bounded identifiers, branch, and counters,

@@ -69,7 +69,8 @@ func evalAllOf(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inp
 			violation.RequiredCommands = c.Commands
 			violation.RecommendedAction = missingCommandsAction(c.Commands, true)
 			if len(missing) > 1 {
-				violation.RecommendedAction += " Then satisfy the remaining listed sub-checks."
+				// The command stands at the end, where it can be copied.
+				violation.RecommendedAction = "Satisfy the listed sub-checks, first the command. " + violation.RecommendedAction
 			}
 			break
 		}
@@ -110,7 +111,18 @@ func evalAnyOf(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inp
 	if contextFailures.count() == 0 {
 		return nil, nil
 	}
-	return buildCompositeViolation(rule, defaultMode, contexts, "any_of", contextFailures), nil
+	// Each command of a failed check would satisfy the rule.
+	var commands []string
+	for _, check := range checks {
+		if check.Kind == policy.KindRequireCommandSuccess {
+			commands = append(commands, check.Commands...)
+		}
+	}
+	violation := buildCompositeViolation(rule, defaultMode, contexts, "any_of", contextFailures)
+	if len(commands) > 0 {
+		violation.RequiredCommands = dedupePreservingOrder(commands)
+	}
+	return violation, nil
 }
 
 func evalNot(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, inputs ExecutionInputs) (*Violation, error) {
@@ -141,7 +153,7 @@ func evalNot(ctx *evalContext, rule *policy.Rule, defaultMode policy.Mode, input
 		}
 		if ok {
 			// `not` fails when the inner check passes.
-			failures.add(fmt.Sprintf("[%s] inner check passed (must NOT pass)", mc.path))
+			failures.add(fmt.Sprintf("[%s] %s holds, which this rule forbids", mc.path, describeCheck(checks[0])))
 		}
 	}
 	if failures.count() == 0 {
@@ -159,7 +171,9 @@ func compositeSetup(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs)
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx.commandScope = contentScope{matchers: ctx.matchers, patterns: patterns, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
+	if ctx.commandScope, err = ctx.contentScope(rule, inputs); err != nil {
+		return nil, nil, err
+	}
 	checks := checksFromRule(rule)
 	return contexts, checks, nil
 }
@@ -418,10 +432,7 @@ func evalCheckRequireCommand(ctx *evalContext, c policy.Check, inputs ExecutionI
 			}
 		}
 	} else {
-		matched = matchingCommandsWithEvidence(ctx.commandEvidence, ctx.commandCache, inputs.Commands, c.Commands, repoRoot, c.CommandMatch)
-		if len(matched) == 0 {
-			matched = currentReceiptCommands(ctx, inputs, c.Commands, c.CommandMatch)
-		}
+		matched = ranCommands(ctx, inputs, c.Commands, c.CommandMatch)
 	}
 	if len(matched) > 0 {
 		return true, "", nil
@@ -450,13 +461,14 @@ func evalCheckDenyWrite(ctx *evalContext, c policy.Check, captures map[string]st
 	if err != nil {
 		return false, "", &checkEvalError{reason: "deny_write paths: " + err.Error()}
 	}
-	matchers := ctx.matchers
+	var matched []string
 	if substituted {
 		// Captured patterns are concrete per context and not part of the
-		// compiled plan, so they use the uncompiled matcher.
-		matchers = nil
+		// compiled plan. There can be one for every write.
+		matched, err = ctx.writeIndex(inputs.WritePaths).matching(patterns)
+	} else {
+		matched, err = matchingPathsWithMatchers(ctx.matchers, inputs.WritePaths, patterns)
 	}
-	matched, err := matchingPathsWithMatchers(matchers, inputs.WritePaths, patterns)
 	if err != nil {
 		return false, "", err
 	}
@@ -505,6 +517,32 @@ func buildCompositeViolation(rule *policy.Rule, defaultMode policy.Mode, context
 		"Composite rule %s (%s) failed on %d context(s): %s",
 		quote(v.RuleID), op, len(contexts), failures.text(),
 	)
-	v.RecommendedAction = "Satisfy the listed sub-checks for each affected write path."
+	switch op {
+	case "any_of":
+		v.RecommendedAction = "Satisfy one of the listed sub-checks for each affected write path."
+	case "not":
+		v.RecommendedAction = "Take back what makes the listed check hold, or leave the affected paths alone."
+	default:
+		v.RecommendedAction = "Satisfy the listed sub-checks for each affected write path."
+	}
 	return boundViolationText(v)
+}
+
+// describeCheck names a sub-check by its kind and what it looks at.
+func describeCheck(check policy.Check) string {
+	subject := ""
+	for _, value := range []string{check.Path, check.File, check.Script, joinedOrEmpty(check.Paths), joinedOrEmpty(check.Commands), joinedOrEmpty(check.Claims)} {
+		if value != "" {
+			subject = " " + value
+			break
+		}
+	}
+	return "check " + string(check.Kind) + subject
+}
+
+func joinedOrEmpty(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return joinForHumans(values)
 }

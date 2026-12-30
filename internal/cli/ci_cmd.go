@@ -61,8 +61,12 @@ func runCI(args []string, reconcVersion string, stdout, stderr io.Writer) (resul
 		}
 		decisionEvent := "ci"
 		if options.staged {
-			runtime.AttachStagedCommandRemediation(report)
 			decisionEvent = stagedCIDecisionEvent
+			if candidate.WorktreeMatchesIndex {
+				runtime.AttachStagedCommandRemediation(report)
+			} else {
+				runtime.AttachPartialCommitRemediation(report)
+			}
 		}
 		err = persistPolicyDecision(decisionEvent, candidate, report)
 		if errors.Is(err, errCandidateMoved) && attempt < agentsession.ObservationAttempts {
@@ -158,6 +162,9 @@ func writeLegacyCIReport(format policyReportFormat, outputPath string, stdout io
 	} else if gitMeta.Mode == runtime.GitModeStaged && len(report.Violations) == 0 {
 		// The Git hook prints this at every commit.
 		fmt.Fprintf(out, "reconc: commit checked, %d file(s), no open rule.\n", gitMeta.WritePathCount)
+		if note := report.NotChecked(); note != "" {
+			fmt.Fprintln(out, note)
+		}
 	} else {
 		fmt.Fprintf(out, "Git:       %s (%d path(s))\n", gitMeta.GitCommand, gitMeta.WritePathCount)
 		renderCheckText(report, out)

@@ -14,6 +14,7 @@ import (
 const (
 	codexActivationPath          = ".codex/config.toml"
 	codexActivationRestorePrefix = "# reconc-restore-base64: "
+	codexFeaturesHeader          = "[features]"
 )
 
 type codexActivationPlan struct {
@@ -33,6 +34,12 @@ func RenderCodexActivation(existing string, force bool) (string, error) {
 	cleaned, managed, err := RemoveCodexActivation(existing)
 	if err != nil {
 		return "", err
+	}
+	if managed {
+		if current, err := parseTOMLSectionBoolean(existing, "features", "hooks"); err == nil && current.enabled {
+			// Whoever wrote around the block may have built on where it stands.
+			return existing, nil
+		}
 	}
 	activation, err := parseTOMLSectionBoolean(cleaned, "features", "hooks")
 	if err != nil {
@@ -63,12 +70,26 @@ func RenderCodexActivation(existing string, force bool) (string, error) {
 	if strings.TrimSpace(cleaned) != "" {
 		separator += "\n"
 	}
-	return cleaned + separator + "[features]\n" + codexActivationBlock("hooks = true"), nil
+	return cleaned + separator + codexActivationBlock(codexFeaturesHeader+"\nhooks = true"), nil
+}
+
+// CodexHooksSwitchedOff reports whether config.toml turns the hooks off.
+func CodexHooksSwitchedOff(content string) bool {
+	activation, err := parseTOMLSectionBoolean(content, "features", "hooks")
+	return err == nil && activation.present && !activation.enabled
+}
+
+// CodexActivationManaged reports whether config.toml holds an entry of Reconc. Without one
+// the user enabled the hooks, and the file is theirs alone.
+func CodexActivationManaged(content string) (bool, error) {
+	_, managed, err := RemoveCodexActivation(content)
+	return managed, err
 }
 
 // RemoveCodexActivation removes only Reconc's marker-owned activation block.
 // If installation replaced an explicit false or extended an inline table, the
-// exact original expression is restored after strict validation.
+// exact original expression is restored after strict validation. The table header
+// of the block stays if the user added keys below it.
 func RemoveCodexActivation(content string) (string, bool, error) {
 	block, found, err := findCodexActivationBlock([]byte(content))
 	if err != nil {
@@ -87,6 +108,9 @@ func RemoveCodexActivation(content string) (string, bool, error) {
 			return "", false, fmt.Errorf("invalid Codex activation restore record")
 		}
 		replacement = string(decoded)
+	}
+	if block.header && replacement == "" && startsWithTOMLKey([]byte(content[block.span.end:])) {
+		replacement = codexFeaturesHeader + "\n"
 	}
 	return content[:block.span.start] + replacement + content[block.span.end:], true, nil
 }

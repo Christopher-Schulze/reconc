@@ -5,6 +5,7 @@
 package shellcommand
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,9 @@ const (
 	IncompleteTooLarge IncompleteReason = "too_large"
 	// IncompleteUnparsable means the string is not valid Bash syntax.
 	IncompleteUnparsable IncompleteReason = "unparsable"
+	// IncompleteHiddenText means that a shell can run a part of valid Bash syntax
+	// that reads like text, or that shells disagree about its first word.
+	IncompleteHiddenText IncompleteReason = "hidden_text"
 	// IncompleteDynamicCommand means an executable position is produced by
 	// expansion or substitution, so the binary that would run is unknown
 	// without executing untrusted input.
@@ -56,6 +60,9 @@ type Invocation struct {
 	// Forwarded marks a command that `reconc exec` or a package runner starts.
 	// The invocation of that program in front of it stands for the same run.
 	Forwarded bool
+	// Wrappers are the programs in front of this one that only start it, such as
+	// sudo, from the outermost on.
+	Wrappers []string
 	// EnvironmentChanged reports an assignment prefix (`VAR=x cmd`) or an
 	// `env` wrapper: either can redirect what an otherwise read-only program
 	// executes (GIT_EXTERNAL_DIFF, LD_PRELOAD, RIPGREP_CONFIG_PATH, ...).
@@ -118,6 +125,10 @@ type CompiledExpectation struct {
 	// deny direction leaves open: `git push origin main --force`.
 	operands Invocation
 	options  []string
+	// wrapper is the name of a command that only starts others, such as sudo.
+	wrapper string
+	// problem says why no rule can forbid the command as it is written.
+	problem string
 }
 
 // parserState owns one non-concurrent mvdan parser for one bounded analysis.
@@ -219,15 +230,71 @@ func (cache *parseCache) store(parsed parsedCommand) {
 // fail-closed result without reparsing it.
 func CompileExpectation(command string, maxDepth int) CompiledExpectation {
 	invocations, reason := InvocationsWithReason(command, maxDepth)
-	// A rule that names a runner means the runner.
 	invocations = DirectInvocations(invocations)
-	compiled := CompiledExpectation{invocations: invocations, complete: reason == IncompleteNone}
+	compiled := CompiledExpectation{complete: reason == IncompleteNone, problem: expectationProblem(command)}
+	switch {
+	case compiled.problem != "":
+	case len(invocations) == 0 && StartsOthers(command):
+		compiled.wrapper = strings.ToLower(baseName(strings.TrimSpace(command)))
+	case len(invocations) == 0:
+		compiled.problem = "names no program"
+	default:
+		// A rule that names a runner or a shell means that program, which stands in
+		// front of what it starts.
+		invocations, compiled.complete = invocations[:1], true
+	}
+	compiled.invocations = invocations
 	if len(invocations) == 1 {
 		words := invocations[0].Words
 		compiled.gitSubcommand = len(words) > 1 && !strings.HasPrefix(words[1], "-") && baseName(words[0]) == "git"
 		compiled.operands, compiled.options = splitOptions(invocations[0])
 	}
 	return compiled
+}
+
+// StartsOthers reports the name of a program that only starts another one, such as
+// sudo. A rule against it means everything that it starts.
+func StartsOthers(name string) bool {
+	if name = strings.TrimSpace(name); name == "" || strings.ContainsAny(name, " \t\r\n") {
+		return false
+	}
+	name = strings.ToLower(baseName(name))
+	_, wrapper := wrappers[name]
+	_, dispatcher := dispatchers[name]
+	return wrapper || dispatcher
+}
+
+// ForbidProblem says why no rule can forbid the command as it is written, or "".
+// Every invocation of an observed command is looked at on its own, by its words.
+func (e CompiledExpectation) ForbidProblem() string { return e.problem }
+
+// expectationProblem says why a text is not one simple command with fixed words.
+func expectationProblem(command string) string {
+	state := newParserState()
+	file, err := state.parse(command, "expected-command")
+	if err != nil {
+		return "is no valid shell command"
+	}
+	const several = "is not one plain command, and each command is looked for on its own; forbid the one that must not run"
+	if len(file.Stmts) != 1 {
+		return several
+	}
+	inner := file.Stmts[0]
+	if timed, ok := inner.Cmd.(*syntax.TimeClause); ok && timed.Stmt != nil {
+		inner = timed.Stmt
+	}
+	if _, plain := inner.Cmd.(*syntax.CallExpr); !plain {
+		return several
+	}
+	problem := ""
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch node.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst, *syntax.ParamExp, *syntax.ArithmExp:
+			problem = "holds a variable or a substitution, which is known only when it runs; forbid the words in front of it with command_match: prefix"
+		}
+		return problem == ""
+	})
+	return problem
 }
 
 // DirectInvocations leaves out the forwarded commands.
@@ -239,8 +306,16 @@ func DirectInvocations(invocations []Invocation) []Invocation {
 // command. The result is identical to Match/MatchFoldingExecutable, including
 // uncertainty for incomplete or dynamic syntax.
 func (e CompiledExpectation) Match(invocation Invocation, prefix, foldExecutable bool) (matched, uncertain bool) {
+	if e.wrapper != "" {
+		// Whatever it starts, and also alone, as in sudo -l.
+		return slices.Contains(invocation.Wrappers, e.wrapper) || len(invocation.Words) > 0 && strings.EqualFold(baseName(invocation.Words[0]), e.wrapper), false
+	}
 	if !e.complete || len(e.invocations) != 1 {
 		return false, true
+	}
+	if foldExecutable && !containsInOrder(invocation.Wrappers, e.invocations[0].Wrappers) {
+		// A rule against sudo rm says nothing about rm.
+		return false, false
 	}
 	matched, uncertain = matchInvocation(invocation, e.invocations[0], prefix, foldExecutable, e.gitSubcommand, false)
 	if matched || uncertain || !prefix || !foldExecutable || len(e.options) == 0 {
@@ -251,6 +326,15 @@ func (e CompiledExpectation) Match(invocation Invocation, prefix, foldExecutable
 		return false, false
 	}
 	return matched, uncertain
+}
+
+func containsInOrder(all, wanted []string) bool {
+	for _, one := range all {
+		if len(wanted) > 0 && one == wanted[0] {
+			wanted = wanted[1:]
+		}
+	}
+	return len(wanted) == 0
 }
 
 // splitOptions separates the options of an expected command from the rest.
@@ -414,6 +498,9 @@ var subcommandValueOptions = func() map[string][]string {
 		"make gmake":              "-C --directory -f --file --makefile -I --include-dir -o --old-file -W --what-if",
 		"pip pip3":                "--python --log --proxy --retries --timeout --exists-action --trusted-host --cert --client-cert --cache-dir",
 		"cargo":                   "-C -Z --config --color",
+		"xargs":                   "-a --arg-file -d --delimiter -E --eof -I --replace -J -L --max-lines -n --max-args -P --max-procs -R -S -s --max-chars",
+		"npx bunx pnpx":           "-p --package -w --workspace --registry",
+		"uvx pipx":                "--from --with --with-requirements -p --python -i --index-url --spec --pip-args",
 		"go":                      "-C",
 		"systemctl":               "-H --host -M --machine -t --type -p --property -n --lines -o --output -s --signal --state --root",
 		"vercel netlify supabase": "--cwd -t --token --auth --scope -S --workdir --profile",
@@ -685,6 +772,9 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int, oute
 		return nil, IncompleteNestingDepth
 	}
 	file, err := state.parse(command, "hook-command")
+	if errors.Is(err, errHiddenText) {
+		return nil, IncompleteHiddenText
+	}
 	if err != nil {
 		return nil, IncompleteUnparsable
 	}
@@ -707,19 +797,21 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int, oute
 	}
 	// inspect records the command that words start and, within the depth budget,
 	// every command that this one starts in turn.
-	var inspect func(words []commandWord, nesting int, environment bool, input string)
-	inspect = func(words []commandWord, nesting int, environment bool, input string) {
+	var inspect func(words []commandWord, nesting int, environment bool, input string, outer []string)
+	inspect = func(words []commandWord, nesting int, environment bool, input string, outer []string) {
 		if nesting > maxDepth {
 			note(IncompleteNestingDepth)
 			return
 		}
-		effective, wrapped, resolved := effectiveWords(words)
+		effective, through, resolved := effectiveWords(words)
 		if !resolved || len(effective) == 0 || effective[0].dynamic {
 			note(IncompleteDynamicCommand)
 			return
 		}
+		through = slices.Concat(outer, through)
 		invocation := invocationFromWords(effective)
-		if !wrapped {
+		invocation.Wrappers = through
+		if len(through) == len(outer) {
 			invocation.Source = wordsSource(words)
 		}
 		invocation.EnvironmentChanged = environment || changesEnvironment(words[:len(words)-len(effective)])
@@ -733,6 +825,9 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int, oute
 			note(IncompleteDynamicCommand)
 		} else if nestedCommand != "" {
 			nestedInvocations, nestedReason := invocationsAt(state, nestedCommand, maxDepth, nesting+1, known.directories)
+			for index := range nestedInvocations {
+				nestedInvocations[index].Wrappers = slices.Concat(through, nestedInvocations[index].Wrappers)
+			}
 			result = append(result, nestedInvocations...)
 			note(nestedReason)
 		}
@@ -742,14 +837,14 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int, oute
 		}
 		launchedAt := len(result)
 		for _, launched := range launchedCommands {
-			inspect(launched, nesting+1, environment, "")
+			inspect(launched, nesting+1, environment, "", through)
 		}
 		if IsReconcExecutable(strings.ToLower(effective[0].value)) {
 			forwarded(launchedAt)
 		}
 		if command := runnerCommand(effective); len(command) > 0 {
 			reached, started := incomplete, len(result)
-			inspect(command, nesting+1, environment, "")
+			inspect(command, nesting+1, environment, "", through)
 			// The runner itself decides what an unknown command means.
 			incomplete = reached
 			forwarded(started)
@@ -792,10 +887,10 @@ func invocationsAt(state *parserState, command string, maxDepth, depth int, oute
 			return true
 		}
 		if startsSyntax(call.Args[0]) {
-			note(IncompleteDynamicCommand)
+			note(IncompleteHiddenText)
 		}
 		for _, scope := range known.at(call, call.Args, &state.turns) {
-			inspect(commandWords(call.Args, scope), nestingDepth, environmentChanged || len(call.Assigns) > 0, bodies[call])
+			inspect(commandWords(call.Args, scope), nestingDepth, environmentChanged || len(call.Assigns) > 0, bodies[call], nil)
 		}
 		return true
 	})
@@ -851,14 +946,18 @@ func commandWords(words []*syntax.Word, scope wordScope) []commandWord {
 }
 
 // startsSyntax reports a first word that is no command in some shells: `!` behind a
-// redirect, and `repeat 3 rm` and `{rm x}` in zsh. Quotes make it a command.
+// redirect, and `repeat 3 rm` and `{rm x}` in zsh. Quotes make it a command. `{}`
+// alone hides nothing: xargs puts a line there.
 func startsSyntax(word *syntax.Word) bool {
-	expanded, _ := braceWords(word)
-	if len(expanded) == 0 || len(expanded[0].Parts) == 0 {
+	expanded, bounded := braceWords(word)
+	if !bounded || len(expanded) == 0 || len(expanded[0].Parts) == 0 {
 		return false
 	}
 	literal, isLiteral := expanded[0].Parts[0].(*syntax.Lit)
-	return isLiteral && (len(expanded[0].Parts) == 1 && (literal.Value == "!" || literal.Value == "repeat") || strings.HasPrefix(literal.Value, "{"))
+	if !isLiteral || literal.Value == "{}" && len(expanded[0].Parts) == 1 {
+		return false
+	}
+	return len(expanded[0].Parts) == 1 && (literal.Value == "!" || literal.Value == "repeat") || strings.HasPrefix(literal.Value, "{")
 }
 
 // braceWords performs brace expansion, which happens before every other one:
@@ -1193,15 +1292,15 @@ func StripLineContinuations(command string) string {
 }
 
 // effectiveWords strips the supported wrappers and returns the words of the
-// command they launch. A chain that ends in `env` without a command launches no
+// command they launch, and the names of the wrappers. A chain that ends in `env` without a command launches no
 // other program: env then only prints the environment, so it is the complete
 // invocation of that env with its options, as are `sudo -l` and `timeout
 // --help`. Every other wrapper without a command stays unresolved, because
 // several of them start a shell (unshare, chroot, nsenter, pkexec, sudo -i) whose
 // commands could arrive on stdin.
-func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
+func effectiveWords(words []commandWord) ([]commandWord, []string, bool) {
 	index := 0
-	wrapped := false
+	var wrapped []string
 	last := -1
 	for index < len(words) {
 		if words[index].dynamic && words[index].program != "" && words[index].known.Single {
@@ -1226,7 +1325,7 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 		case name == "command":
 			index++
 			if index < len(words) && (words[index].value == "-v" || words[index].value == "-V") {
-				return words[index-1:], false, true
+				return words[index-1:], nil, true
 			}
 			for index < len(words) && (words[index].value == "-p" || words[index].value == "--") {
 				index++
@@ -1236,7 +1335,7 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 		case isWrapper:
 			next, query, resolved := options.skip(words, index+1)
 			if !resolved {
-				return nil, true, false
+				return nil, wrapped, false
 			}
 			if query && next == len(words) {
 				return words[index:], wrapped, true
@@ -1245,18 +1344,18 @@ func effectiveWords(words []commandWord) ([]commandWord, bool, bool) {
 		case isDispatcher:
 			next, resolved := skip(words, index+1)
 			if !resolved {
-				return nil, true, false
+				return nil, wrapped, false
 			}
 			index = next
 		default:
 			return words[index:], wrapped, true
 		}
-		wrapped = true
+		wrapped = append(wrapped, strings.ToLower(name))
 	}
 	if last >= 0 && (baseName(words[last].value) == "env" || last == len(words)-1 && slices.Contains([]string{"exec", "arch", "caffeinate"}, words[last].value)) {
 		// `exec >log` only moves the output of the shell itself, and `arch`
 		// prints the architecture.
-		return words[last:], last > 0, true
+		return words[last:], wrapped[:len(wrapped)-1], true
 	}
 	return nil, wrapped, true
 }
@@ -1825,7 +1924,7 @@ func dedupe(invocations []Invocation) []Invocation {
 				dynamicKey.WriteByte('0')
 			}
 		}
-		key := strconv.FormatBool(invocation.EnvironmentChanged) + strconv.FormatBool(invocation.Forwarded) + invocation.Source + "\x00" + strings.Join(invocation.Words, "\x00") + "\x00" + dynamicKey.String()
+		key := strconv.FormatBool(invocation.EnvironmentChanged) + strconv.FormatBool(invocation.Forwarded) + invocation.Source + "\x00" + strings.Join(invocation.Words, "\x00") + "\x00" + strings.Join(invocation.Wrappers, "\x00") + "\x00" + dynamicKey.String()
 		if _, ok := seen[key]; ok {
 			continue
 		}

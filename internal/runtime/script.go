@@ -295,7 +295,12 @@ func classifyScriptOutcome(outcome ScriptOutcome, runErr error, timeoutSec int) 
 		}
 	}
 	if runErr != nil {
-		return scriptOutcomeEvaluation{disposition: scriptOutcomeError, detail: runErr.Error()}
+		// Most scripts end with 1 and say why.
+		detail := runErr.Error()
+		if strings.TrimSpace(outcome.Stdout+outcome.Stderr) != "" {
+			detail += ": " + scriptBlockDetail(outcome)
+		}
+		return scriptOutcomeEvaluation{disposition: scriptOutcomeError, detail: detail}
 	}
 
 	switch outcome.Status {

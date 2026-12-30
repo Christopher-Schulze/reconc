@@ -295,6 +295,45 @@ func TestLockfileRepairAdmissionRejectsRedirection(t *testing.T) {
 	}
 }
 
+// Plan mode has the agent write its plan before it may touch the repository.
+func TestClaudePlansAreNotRepositoryWrites(t *testing.T) {
+	repo := setupPolicyRepo(t)
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	plans := filepath.Join(config, "plans")
+	for _, exists := range []bool{false, true} {
+		if exists {
+			if err := os.MkdirAll(plans, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(repo, "generated.md"), filepath.Join(plans, "link.md")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for path, allowed := range map[string]bool{
+			filepath.Join(plans, "quiet-river.md"):       true,
+			filepath.Join(plans, "script.sh"):            false,
+			filepath.Join(plans, "other", "plan.md"):     false,
+			filepath.Join(plans, "..", "CLAUDE.md"):      false,
+			filepath.Join(config, "settings.json"):       false,
+			filepath.Join(filepath.Dir(config), "a.md"):  false,
+			filepath.Join(plans, "..", "plans", "p.md"):  true,
+			filepath.Join(plans, "..", "..", "plans.md"): false,
+		} {
+			body, err := json.Marshal(map[string]interface{}{"session_id": "plan", "tool_name": "Write", "tool_input": map[string]string{"file_path": path}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result := RunPreToolUse(repo, body); (result.ExitCode == 0) != allowed {
+				t.Errorf("write of %s, plans exist %t: %d %s, want allowed %t", path, exists, result.ExitCode, result.Stderr, allowed)
+			}
+		}
+	}
+	if withoutAgentMemoryPaths(repo, []string{filepath.Join(plans, "link.md")}) == nil {
+		t.Error("a link into the repository counts as a plan")
+	}
+}
+
 func TestClaudeScratchpadWritesAreNotRepositoryWrites(t *testing.T) {
 	repo := setupPolicyRepo(t)
 	root, err := ResolveRepoRoot(repo)

@@ -158,11 +158,13 @@ func (c *comparison) checkTests(ctx context.Context, space *workspace, versions 
 	if err != nil {
 		return err
 	}
-	for _, pair := range files {
+	pairs, _ := goPairs(files)
+	moves := movesOf(pairs)
+	for _, pair := range pairs {
 		if !strings.HasSuffix(pair.path, "_test.go") {
 			continue
 		}
-		for _, name := range changedGoTests(pair) {
+		for _, name := range changedGoTests(pair, &moves) {
 			for i := range c.report.Tests {
 				row := &c.report.Tests[i]
 				pkg, test, _ := strings.Cut(row.ID, "::")

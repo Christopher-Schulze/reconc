@@ -139,6 +139,9 @@ type CommandResult struct {
 	// ContentBound marks a result whose repository receipt carries the exact
 	// content it ran on. The receipt, not the epoch, proves such a result.
 	ContentBound bool `json:"content_bound,omitempty"`
+	// Receipt names that receipt. A later run of the command on the same content
+	// has the same one.
+	Receipt string `json:"receipt,omitempty"`
 	// Located marks a Command that Reconc spelled from the repository root. The
 	// text the agent ran is in the session's commands.
 	Located bool `json:"located,omitempty"`
@@ -161,6 +164,10 @@ type SessionState struct {
 	RepoRoot  string `json:"repo_root"`
 	SessionID string `json:"session_id"`
 	Runtime   string `json:"runtime,omitempty"`
+	// ParentSession is the session that a child agent with its own identity works for.
+	ParentSession string `json:"parent_session,omitempty"`
+	// EndedAtUnixNano is when the session ended with work that no Stop judged.
+	EndedAtUnixNano int64 `json:"ended_at_unix_nano,omitempty"`
 	// StartHead is the commit the session started on, workstate.Unborn without
 	// one. It never changes, so work committed during the session stays visible.
 	StartHead     string            `json:"start_head,omitempty"`
@@ -247,6 +254,8 @@ type SessionState struct {
 	committedPaths []string
 	// gitPaths are changes no host reported. Git names them.
 	gitPaths []string
+	// judgedAt is when a passing Stop judged exactly the present content, or zero.
+	judgedAt time.Time
 }
 
 type sessionStateSizeError struct {
@@ -1112,13 +1121,23 @@ func ensureSessionStateResolved(root, sessionID string) (SessionState, error) {
 			return err
 		}
 		state = loaded
+		// An event after the end of a session opens it again.
+		reopened := state.EndedAtUnixNano != 0
+		state.EndedAtUnixNano = 0
 		// Persist any default-normalisation done by LoadSessionState unless
 		// the canonical file already holds it, and record this as the active
 		// session.
-		if !persisted.holdsLoaded() {
-			if persisted.info == nil && state.SavedReportHash == "" && state.StopPolicyReportHash == "" {
-				if err := discardEndedReport(root, sessionID); err != nil {
+		if reopened || !persisted.holdsLoaded() {
+			if persisted.info == nil {
+				// No SessionStart arrived for this checkout, as after a change into
+				// another worktree. The session starts here with its first event.
+				if err := beginSessionLocked(root, &state); err != nil {
 					return err
+				}
+				if state.SavedReportHash == "" && state.StopPolicyReportHash == "" {
+					if err := discardEndedReport(root, sessionID); err != nil {
+						return err
+					}
 				}
 			}
 			if err := saveSessionStateLocked(state); err != nil {
@@ -1183,8 +1202,8 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 			return fmt.Errorf("verify evidence chain before cleanup: %w", err)
 		}
 		snapshot := completionPolicyGitSnapshotFor(root)
-		unverified := len(unverifiedWrites(root, complete, snapshot)) > 0 ||
-			len(newSessionScope(root, sessionID).apply(complete, snapshot, nil).committedPaths) > 0
+		writes, committed := unverifiedWork(root, complete, snapshot)
+		unverified := len(writes)+len(committed) > 0
 		taint, err := loadEvidenceTaint(root)
 		if err != nil {
 			return err
@@ -1199,6 +1218,10 @@ func cleanupSessionStateResolved(root, sessionID string) error {
 				return err
 			}
 			if unverified {
+				state.EndedAtUnixNano = time.Now().UnixNano()
+				if err := saveSessionStateLocked(state); err != nil {
+					return err
+				}
 				if activeID != sessionID {
 					return nil
 				}

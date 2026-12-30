@@ -8,11 +8,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bmatcuk/doublestar/v4"
+	"gopkg.in/yaml.v3"
+
 	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/hooks"
 	"reconc.dev/reconc/internal/ingest"
+	"reconc.dev/reconc/internal/presets"
 	"reconc.dev/reconc/internal/repositoryignore"
 )
 
@@ -35,26 +39,63 @@ func withoutForeignGitHook(report *InitReport, kinds []string, explicit bool) ([
 		return nil, fmt.Errorf("%s Then rerun without --hook %s", foreignGitHookAdvice(report.RepoRoot, other), hooks.KindGitPreCommit)
 	}
 	switch {
+	case other != "" && hooks.ForeignGitHookCaller(report.RepoRoot, other) != "":
+		// The user followed the advice.
 	case other != "":
 		report.Notes = append(report.Notes, foreignGitHookAdvice(report.RepoRoot, other))
+	case hooks.GitPreCommitInstalled(report.RepoRoot):
+		// The main checkout has it already, and it checks every worktree.
 	case belongsToMainCheckout(report.RepoRoot, hooks.GitPreCommitPath):
 		report.Notes = append(report.Notes, "Git hooks: this linked worktree uses those of its repository. `reconc hook install git-pre-commit .` adds the commit check there for every worktree.")
 	}
 	return slices.DeleteFunc(slices.Clone(kinds), func(kind string) bool { return kind == hooks.KindGitPreCommit }), nil
 }
 
+// withoutUserSettings leaves out the hosts whose settings in this repository are the
+// user's own ones, as in a dotfiles repository.
+func withoutUserSettings(report *InitReport, kinds []string) []string {
+	return slices.DeleteFunc(slices.Clone(kinds), func(kind string) bool {
+		settings := hooks.UserSettings(kind, report.RepoRoot)
+		if settings != "" {
+			report.Notes = append(report.Notes, fmt.Sprintf("Not connected: %s. %s is part of your own settings, which count in every project, and its hook would only work here.", kind, settings))
+		}
+		return settings != ""
+	})
+}
+
+// testsBeforeFirstCommit returns the test command that the commit hook will ask for,
+// because a file of the setup itself counts as a source.
+func testsBeforeFirstCommit(plan *Plan) string {
+	if !containsString(plan.Selection.Hooks, hooks.KindGitPreCommit) {
+		return ""
+	}
+	for _, rule := range plan.Selection.TestRules {
+		for _, action := range plan.Actions {
+			if action.State == ActionCreate && slices.ContainsFunc(rule.WhenPaths, func(pattern string) bool {
+				matched, err := doublestar.Match(pattern, action.Path)
+				return err == nil && matched
+			}) {
+				return rule.Commands[0]
+			}
+		}
+	}
+	return ""
+}
+
 // foreignGitHookAdvice names the file of the user that keeps the added command.
 // Husky, Lefthook and pre-commit write their Git hooks again on every install.
+// The command does nothing for somebody who does not have Reconc.
 func foreignGitHookAdvice(root, other string) string {
+	const check = "if command -v reconc >/dev/null; then reconc ci . --staged || exit 1; fi"
 	if other == ".husky/_" {
-		return "Git hooks: Husky runs them; add `reconc ci . --staged` to .husky/pre-commit to check commits too."
+		return "Git hooks: Husky runs them; add `" + check + "` to .husky/pre-commit to check commits too."
 	}
 	tools := []struct{ file, name, entry string }{
-		{".pre-commit-config.yaml", "pre-commit", "a hook of a `repo: local` with `entry: reconc ci . --staged`, `language: system`, `always_run: true` and `pass_filenames: false`"},
+		{".pre-commit-config.yaml", "pre-commit", "a hook of a `repo: local` with `entry: sh -c '" + check + "'`, `language: system`, `always_run: true` and `pass_filenames: false`"},
 	}
 	for _, name := range []string{"lefthook", ".lefthook", ".config/lefthook"} {
 		for _, extension := range []string{".yml", ".yaml", ".toml", ".json"} {
-			tools = append(tools, struct{ file, name, entry string }{name + extension, "Lefthook", "a pre-commit command with `run: reconc ci . --staged`"})
+			tools = append(tools, struct{ file, name, entry string }{name + extension, "Lefthook", "a pre-commit command with `run: " + check + "`"})
 		}
 	}
 	for _, tool := range tools {
@@ -62,7 +103,49 @@ func foreignGitHookAdvice(root, other string) string {
 			return "Git hooks: " + tool.name + " runs them; add " + tool.entry + " to " + tool.file + " to check commits too."
 		}
 	}
-	return "Git hooks: " + other + " belongs to another tool and is unchanged; add `reconc ci . --staged` there to check commits too."
+	return "Git hooks: " + other + " belongs to another tool and is unchanged; add `" + check + "` there to check commits too."
+}
+
+const maxTrackedOutputBytes = 4 << 20
+
+// committedOutputNote warns that the default pack protects files which Git tracks. Most
+// such files are written by a build, and then every build looks like a forbidden edit.
+func committedOutputNote(root string, packs []string) (string, error) {
+	const pack = "default"
+	if !slices.Contains(packs, pack) {
+		return "", nil
+	}
+	source, err := presets.Load(pack)
+	if err != nil {
+		return "", err
+	}
+	var document struct {
+		Rules []struct {
+			Paths []string `yaml:"paths"`
+		} `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal([]byte(source), &document); err != nil {
+		return "", fmt.Errorf("read pack %s: %w", pack, err)
+	}
+	arguments := []string{"ls-files", "-z", "--"}
+	for _, rule := range document.Rules {
+		for _, pattern := range rule.Paths {
+			arguments = append(arguments, ":(glob)"+pattern)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), syncGitCommandTimeout)
+	defer cancel()
+	output, err := boundedexec.Output(gitexec.CommandContext(ctx, root, nil, arguments...), maxTrackedOutputBytes)
+	if err != nil {
+		// Nothing is tracked outside of Git.
+		return "", nil
+	}
+	tracked := strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00")
+	if tracked[0] == "" {
+		return "", nil
+	}
+	return fmt.Sprintf("Git tracks %s, which the pack %s protects from edits (files: %d). If your build writes it, delete %s from extends in .reconc.yml, then run `reconc refresh .`.",
+		tracked[0], pack, len(tracked), pack), nil
 }
 
 // linkedDocuments returns the managed documents that are symlinks. Their
@@ -85,7 +168,7 @@ func linkedDocuments(report *InitReport, profile Profile) ([]string, error) {
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			if document.path == "AGENTS.md" && !ingest.EntryDocumentAlias(report.RepoRoot, document.path) {
-				return nil, fmt.Errorf("AGENTS.md is a symlink to a file Reconc does not read; link it to CLAUDE.md or make it a regular file, then rerun `reconc init .`")
+				return nil, fmt.Errorf("AGENTS.md is a symlink to a file Reconc does not read; link it to CLAUDE.md or make it a regular file, then rerun `reconc init`")
 			}
 			linked = append(linked, document.path)
 		}
@@ -154,6 +237,7 @@ func syncSelection(root string, receipt *RepositoryReceipt, productVersion strin
 	recorded := map[string]string{}
 	for _, file := range receipt.ManagedFiles {
 		recorded[file.Path] = file.SHA256
+		selection.ownsWrapper = selection.ownsWrapper || file.Component == "hook-wrapper"
 	}
 	for _, kind := range selection.Hooks {
 		platform, ok := hooks.PlatformForKind(kind)
@@ -164,7 +248,7 @@ func syncSelection(root string, receipt *RepositoryReceipt, productVersion strin
 		if err != nil {
 			return Selection{}, err
 		}
-		if !merged || recorded[platform.TargetPath] == bytesSHA256([]byte(existing)) || !strings.Contains(existing, hooks.WrapperPath) {
+		if !merged || recorded[platform.TargetPath] == contentIdentity("hook:"+kind, []byte(existing)) || !strings.Contains(existing, hooks.WrapperPath) {
 			// Without any entry the user took the hook out; a sync never brings
 			// it back.
 			continue

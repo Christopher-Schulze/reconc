@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -138,17 +139,26 @@ func buildViolation(
 	})
 }
 
-// Advice says what to do about a violation. A rule that forbids something is
-// often written with a hint of its own, which comes first.
+// Advice says on one line what to do about a violation. A rule that forbids
+// something is often written with a hint of its own, which comes first.
 func (violation Violation) Advice() string {
-	hint := strings.TrimSpace(violation.Message)
-	if hint == "" || violation.Kind != policy.KindDenyWrite && violation.Kind != policy.KindForbidCommand {
-		return violation.RecommendedAction
+	return advice(violation.Kind, violation.Message, violation.RecommendedAction)
+}
+
+// Advice is that of the violation.
+func (remediation Remediation) Advice() string {
+	return advice(remediation.Kind, remediation.Message, remediation.RecommendedAction)
+}
+
+func advice(kind policy.Kind, message, action string) string {
+	hint := strings.Join(strings.Fields(message), " ")
+	if hint == "" || !slices.Contains([]policy.Kind{policy.KindDenyWrite, policy.KindForbidCommand, policy.KindRequireClaim}, kind) {
+		return action
 	}
 	if !strings.ContainsAny(hint[len(hint)-1:], ".!?:") {
 		hint += "."
 	}
-	return hint + " " + violation.RecommendedAction
+	return hint + " " + action
 }
 
 func coalesce(s []string) []string {
@@ -165,8 +175,7 @@ func explainViolation(
 	pathList := joinForHumans(matchedPaths)
 	commandList := joinForHumans(matchedCommands)
 	requiredPathList := joinForHumans(requiredPaths)
-	requiredCommandList := joinForHumans(requiredCommands)
-	requiredClaimList := joinForHumans(requiredClaims)
+	requiredCommandList := joinAlternatives(requiredCommands)
 
 	switch kind {
 	case policy.KindDenyWrite:
@@ -195,8 +204,8 @@ func explainViolation(
 		return fmt.Sprintf("Write activity %s triggered couple_change rule %s, but no coupled change matched %s.", pathList, quote(id), requiredPathList),
 			fmt.Sprintf("Update at least one path matching %s alongside %s.", requiredPathList, pathList)
 	case policy.KindRequireClaim:
-		return fmt.Sprintf("Write activity %s triggered require_claim rule %s, but no required claim matched %s.", pathList, quote(id), requiredClaimList),
-			fmt.Sprintf("Record one of the required claims before finishing: %s.", requiredClaimList)
+		return fmt.Sprintf("Write activity %s triggered require_claim rule %s, but no required claim matched %s.", pathList, quote(id), joinAlternatives(requiredClaims)),
+			claimAction(requiredClaims, "")
 	}
 	return fmt.Sprintf("Rule %s triggered for paths %s and commands %s.", quote(id), pathList, commandList),
 		"Inspect the matched rule and input evidence, then rerun the policy check."
@@ -233,6 +242,36 @@ func joinForHumans(values []string) string {
 		collector.add(value)
 	}
 	return collector.text()
+}
+
+// operatorClaim marks a claim that only the user can make.
+const operatorClaim = "operator:"
+
+// claimAction names the command that records a claim, bound to a session if it is known.
+func claimAction(claims []string, sessionID string) string {
+	if len(claims) == 0 {
+		return "Record the claim that the rule names."
+	}
+	argv := []string{"reconc", "hook", "claim", ".", claims[0]}
+	if sessionID != "" {
+		argv = append(argv, "--session", sessionID)
+	}
+	introduction := "Once that is true, record it: "
+	if strings.HasPrefix(claims[0], operatorClaim) {
+		argv = append(argv, "--user-approved", "--for", "1h")
+		introduction = "Only the user can say so. With their approval of this claim and its duration, record it: "
+	} else if len(claims) > 1 {
+		introduction = "Once one of " + joinForHumans(claims) + " is true, record it: "
+	}
+	return introduction + "`" + renderCommandLine(argv) + "`."
+}
+
+// joinAlternatives says of several values that one is enough.
+func joinAlternatives(values []string) string {
+	if len(values) > 1 {
+		return "any one of " + joinForHumans(values)
+	}
+	return joinForHumans(values)
 }
 
 func nextActionForViolations(violations []Violation) string {

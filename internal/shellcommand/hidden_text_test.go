@@ -112,6 +112,8 @@ func TestDocumentsStayReadable(t *testing.T) {
 		"a=(x y) # list\ngit status":                                    "status",
 		"export X=1; git status":                                        "status",
 		"exec {out}>file; git status":                                   "status",
+		"cat jobs | xargs -P 4 -I{} bash -c '{}'; git status":           "status",
+		"find . -name a -exec sh -c '{}' \\;; git status":               "status",
 	} {
 		invocations, complete := Invocations(command, 16)
 		found := false

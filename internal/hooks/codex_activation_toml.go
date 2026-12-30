@@ -18,6 +18,8 @@ type tomlSourceRange struct {
 type codexActivationBlockRange struct {
 	span     tomlSourceRange
 	restores []string
+	// header is true if the block opens the features table itself.
+	header bool
 }
 
 func (r tomlSourceRange) valid() bool {
@@ -270,7 +272,15 @@ func findCodexActivationBlock(data []byte) (codexActivationBlockRange, bool, err
 		}
 		block.restores = append(block.restores, strings.TrimPrefix(comment.text, codexActivationRestorePrefix))
 	}
+	block.header = bytes.HasPrefix(data[starts[0].end:ends[0].start], []byte(codexFeaturesHeader+"\n"))
 	return block, true, nil
+}
+
+// startsWithTOMLKey reports whether the text goes on with a key instead of a table.
+func startsWithTOMLKey(data []byte) bool {
+	parser := unstable.Parser{}
+	parser.Reset(data)
+	return parser.NextExpression() && parser.Expression().Kind == unstable.KeyValue
 }
 
 func parseTOMLComments(data []byte) ([]parsedTOMLComment, error) {

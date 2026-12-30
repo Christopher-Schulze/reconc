@@ -134,13 +134,23 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		worktreeMatchesIndex = gitWorktreeMatchesIndex(gitSnapshot.Status)
 	}
 	capturedAt := time.Now().UTC()
+	// Without an active session the last one still answers for what it committed and
+	// did not prove.
+	answering := state
+	if sessionID == "" {
+		if answering, err = endedSessionState(root, state); err != nil {
+			return CompletionStateSnapshot{}, err
+		}
+	}
+	scope := newSessionScope(root, answering.SessionID)
+	scoped := scope.apply(answering, gitSnapshot, scanCache)
+	state.judgedAt = scope.judgedAt(answering)
 	inputs, err := completionExecutionInputs(
 		root, state, gitAvailable, gitSnapshot, dirtyPaths, worktreeMatchesIndex, capturedAt, scanCache,
 	)
 	if err != nil {
 		return CompletionStateSnapshot{}, err
 	}
-	scoped := newSessionScope(root, sessionID).apply(state, gitSnapshot, scanCache)
 	inputs.CommittedWrites = committedWrites(root, scoped)
 	policyScan := scanCache.get(root, inputs.WritePaths)
 	completionPolicyInputs := stopPolicyInputIdentitiesWithScan(root, policyScan.Paths, scanCache)
@@ -227,6 +237,26 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 	}, nil
 }
 
+// endedSessionState loads the last session if it ended with unverified work, and
+// returns the given state otherwise.
+func endedSessionState(root string, none SessionState) (SessionState, error) {
+	sessionID, err := latestSession(root)
+	if err != nil || sessionID == "" {
+		return none, err
+	}
+	state, err := inspectSessionStateResolved(root, sessionID)
+	if errors.Is(err, os.ErrNotExist) {
+		return none, nil
+	}
+	if err == nil {
+		state, err = loadCompleteSessionEvidence(root, state)
+	}
+	if err != nil {
+		return none, fmt.Errorf("load ended session %q: %w", sessionID, err)
+	}
+	return state, nil
+}
+
 func completionExecutionInputs(
 	root string,
 	state SessionState,
@@ -275,7 +305,7 @@ func completionExecutionInputs(
 			inputs.WriteEpochs[path] = nextEpoch
 		}
 	}
-	if err := bindCommandResults(root, &inputs, state.CommandResults, time.Time{}, gitSnapshot, scanCache); err != nil {
+	if err := bindCommandResults(root, &inputs, state.CommandResults, state.judgedAt, gitSnapshot, scanCache); err != nil {
 		return runtime.ExecutionInputs{}, fmt.Errorf("bind command results to content: %w", err)
 	}
 	if len(inputs.WritePaths) == 0 || !worktreeMatchesIndex {

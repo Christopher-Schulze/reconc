@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path"
 	"sort"
 )
 
@@ -143,21 +144,21 @@ func sarifFindings(model Model) ([]sarifRule, []sarifResult) {
 			ID: ruleID, ShortDescription: sarifMessage{Text: finding.Message},
 			Properties: sarifRuleProperties{Kind: finding.Kind, Mode: finding.Mode},
 		}
-		results = append(results, sarifResultFromFinding(ruleID, finding))
+		results = append(results, sarifResultFromFinding(ruleID, model.PathPrefix, finding))
 	}
 	return sortedSARIFRules(rulesByID), results
 }
 
-func sarifResultFromFinding(ruleID string, finding Finding) sarifResult {
+func sarifResultFromFinding(ruleID, prefix string, finding Finding) sarifResult {
 	locations := make([]sarifLocation, 0, len(finding.Paths))
 	for _, matchedPath := range finding.Paths {
-		uri := (&url.URL{Path: matchedPath}).EscapedPath()
+		uri := (&url.URL{Path: path.Join(prefix, matchedPath)}).EscapedPath()
 		locations = append(locations, sarifLocation{PhysicalLocation: sarifPhysicalLocation{
 			ArtifactLocation: sarifArtifactLocation{URI: uri},
 		}})
 	}
 	return sarifResult{
-		RuleID: ruleID, Level: finding.Level, Message: sarifMessage{Text: finding.Message}, Locations: locations,
+		RuleID: ruleID, Level: finding.Level, Message: sarifMessage{Text: finding.detailed()}, Locations: locations,
 		Properties: sarifResultProperties{
 			Mode: finding.Mode, Remediation: finding.Remediation,
 			SourcePath: finding.SourcePath, MatchedPaths: append([]string{}, finding.Paths...),

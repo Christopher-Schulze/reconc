@@ -11,6 +11,7 @@ package hooks
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -219,6 +220,10 @@ func installWithWrapper(kind, repoRoot string, force bool, ensure ensureWrapperF
 	if err != nil {
 		return nil, err
 	}
+	if settings := UserSettings(kind, root); settings != "" {
+		return nil, fmt.Errorf("%s reads %s for every project, because it is part of your own settings, and this hook would only work here; run the command in the repository of a project",
+			definition.DisplayName, filepath.Join(root, filepath.FromSlash(settings)))
+	}
 	var activationPlan *codexActivationPlan
 	var dshPatchSnapshot managedArtifactSnapshot
 	if definition.Kind == KindCodex {
@@ -361,6 +366,13 @@ func ensureWrapperWithTarget(root string, force bool, ensureTarget ensureWrapper
 	if err != nil {
 		return outcome, err
 	}
+	attributes := GenerateWrapperAttributes()
+	attributesPath := filepath.Join(root, filepath.FromSlash(attributes.TargetPath))
+	if _, err := os.Lstat(attributesPath); errors.Is(err, os.ErrNotExist) {
+		if _, err := atomicfile.WriteNew(attributesPath, []byte(attributes.Content), 0o644); err != nil {
+			return outcome, &rerrors.PolicySourceError{Message: "write " + attributes.TargetPath, Cause: err}
+		}
+	}
 	targetAction, err := ensureTarget(root, force)
 	outcome.targetAction = targetAction
 	if err != nil {
@@ -496,7 +508,7 @@ func installGitPreCommit(repoRoot string, force bool) (*InstallReport, error) {
 	}
 
 	artifact := generateGitPreCommit()
-	action := "created"
+	action, former := "created", ""
 	snapshot, err := readManagedArtifactSnapshot(target)
 	if err != nil {
 		return nil, &rerrors.PolicySourceError{Message: "read " + displayPath, Cause: err}
@@ -508,8 +520,14 @@ func installGitPreCommit(repoRoot string, force bool) (*InstallReport, error) {
 		managed := managedPlatformArtifact(KindGitPreCommit, snapshot.body)
 		if !force && !managed && string(snapshot.body) != artifact.Content {
 			return nil, &rerrors.PolicySourceError{
-				Message: displayPath + " already contains a foreign hook; pass --force to overwrite",
+				Message: displayPath + " already contains a foreign hook; `reconc init` names the line that checks commits there, or pass --force to replace it and keep a copy",
 			}
+		}
+		if !managed && string(snapshot.body) != artifact.Content {
+			if err := keepFormerHook(target, snapshot); err != nil {
+				return nil, &rerrors.PolicySourceError{Message: "replace " + displayPath, Cause: err}
+			}
+			former = displayPath + formerHookSuffix
 		}
 		action = "updated"
 	}
@@ -521,13 +539,17 @@ func installGitPreCommit(repoRoot string, force bool) (*InstallReport, error) {
 		action = writeAction
 	}
 
+	next := "Stage a change and run `git commit` to verify the hook fires; use `git commit --no-verify` to bypass it for a single commit."
+	if former != "" {
+		next = "Your former hook no longer runs. It is kept as " + former + ", and `reconc hook uninstall git-pre-commit` puts it back."
+	}
 	return &InstallReport{
 		Kind:       KindGitPreCommit,
 		RepoRoot:   root,
 		TargetPath: displayPath,
 		Action:     action,
 		Executable: true,
-		NextAction: "Stage a change and run `git commit` to verify the hook fires; use `git commit --no-verify` to bypass it for a single commit.",
+		NextAction: next,
 	}, nil
 }
 
@@ -650,7 +672,7 @@ func installJSONHooks(kind, relPath, repoRoot string, force bool) (*InstallRepor
 			}
 			if len(mergeDiff.Blocked) != 0 {
 				return nil, &rerrors.PolicySourceError{
-					Message: target + " has incompatible hook values: " + strings.Join(mergeDiff.Blocked, "; ") + "; pass --force to replace only those values",
+					Message: target + incompatibleHookValues + strings.Join(mergeDiff.Blocked, "; ") + "; pass --force to replace only those values",
 				}
 			}
 		}

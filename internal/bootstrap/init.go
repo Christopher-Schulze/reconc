@@ -1,13 +1,16 @@
 package bootstrap
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 
+	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/hooks"
 	reconruntime "reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/semver"
@@ -48,15 +51,21 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 		return report, err
 	}
 	report.RepoRoot = root
+	if err := refuseUserHome(root); err != nil {
+		report.NextAction = "cd PROJECT && reconc init"
+		return report, err
+	}
 	if handled, err := resumeRecordedSetup(request, report, productVersion); handled {
 		if err != nil && report.NextAction == "" {
 			report.NextAction = err.Error()
 		}
 		return report, err
 	}
+	completed := report.Changed
 	err = withRepositoryTransactionLock(root, func() error {
 		return initializeLocked(request, report, productVersion)
 	})
+	report.Changed = report.Changed || completed
 	if err != nil && report.NextAction == "" {
 		report.NextAction = err.Error()
 	}
@@ -65,34 +74,33 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 
 // resumeRecordedSetup finishes a setup that the committed receipt describes: in
 // a fresh clone the ignored parts are missing, after an upgrade the generated
-// ones are old. The sync engine replaces only bytes that the receipt proves to
-// be Reconc's own. It reports false when an ordinary init has to decide.
+// ones are old, and somebody may have deleted a file. The sync engine replaces only
+// bytes that the receipt proves to be Reconc's own. It reports false when an ordinary
+// init has to decide: for a new choice, and if nothing is left to finish.
 func resumeRecordedSetup(request InitRequest, report *InitReport, productVersion string) (bool, error) {
-	if request.Profile != "" || len(request.Packs) > 0 || request.HooksExplicit || request.NoHooks || request.Tests != "" || request.NoTests {
-		return false, nil
-	}
 	receipt, err := LoadRepositoryReceipt(report.RepoRoot)
-	if err != nil {
+	if err != nil || policyMissing(report.RepoRoot, receipt) {
 		return false, nil
 	}
-	recorded, err := inspectRecordedInitPlan(report.RepoRoot)
-	if err != nil || recorded.Plan != nil && receipt.ProductVersion == productVersion {
-		return false, nil
-	}
+	chosen := request.Profile != "" || len(request.Packs) > 0 || request.HooksExplicit || request.NoHooks || request.Tests != "" || request.NoTests
+	ordinary := chosen || receipt.ProductVersion == productVersion
 	report.Profile = receipt.Profile
 	report.PolicyPacks, report.Hooks = packNames(receipt.PolicyPacks), append([]string{}, receipt.Hooks...)
 	if olderBuild(productVersion, receipt.ProductVersion) {
 		// Completing it here would turn the files of the whole team back.
 		report.NextAction = "reconc update"
-		return true, fmt.Errorf("this repository is set up with Reconc %s, which is newer than this build %s; run `reconc update`, then `reconc init .` again", receipt.ProductVersion, productVersion)
+		return true, fmt.Errorf("this repository is set up with Reconc %s, which is newer than this build %s; run `reconc update`, then `reconc init` again", receipt.ProductVersion, productVersion)
 	}
 	plan, err := BuildSyncPlan(report.RepoRoot, productVersion)
 	if err != nil {
 		return true, fmt.Errorf("compare the recorded setup with this build: %w", err)
 	}
+	if ordinary && !slices.ContainsFunc(plan.Actions, func(action SyncAction) bool { return action.State != SyncUnchanged }) &&
+		!repositoryReceiptNeedsAdvance(receipt, plan) {
+		return false, nil
+	}
 	if len(plan.BlockingIssues) > 0 {
 		report.Status = InitDrift
-		report.Candidates = append([]string{}, plan.Candidates...)
 		report.Warnings = append(report.Warnings, plan.BlockingIssues...)
 		report.NextAction = "reconc repo sync plan " + quoteBootstrapArgument(report.RepoRoot)
 		return true, nil
@@ -101,6 +109,18 @@ func resumeRecordedSetup(request InitRequest, report *InitReport, productVersion
 	if err != nil {
 		return true, fmt.Errorf("complete the recorded setup: %w", err)
 	}
+	// A restored document can be a source of the policy, whose lockfile then follows.
+	if plan, err = BuildSyncPlan(report.RepoRoot, productVersion); err != nil {
+		return true, fmt.Errorf("compare the completed setup with this build: %w", err)
+	}
+	if len(plan.BlockingIssues) == 0 && slices.ContainsFunc(plan.Actions, func(action SyncAction) bool { return mutableSyncState(action.State) }) {
+		written := applied.Changed
+		if applied, err = ApplySyncPlan(plan, plan.PlanDigest, productVersion); err != nil {
+			return true, fmt.Errorf("complete the recorded setup: %w", err)
+		}
+		applied.Changed = dedupePreservingOrder(append(written, applied.Changed...))
+		sort.Strings(applied.Changed)
+	}
 	report.Status, report.Changed = InitComplete, len(applied.Changed) > 0
 	report.Checks = append(report.Checks, applied.Verification...)
 	report.ReceiptPath = stringPointer(RepositoryReceiptRelativePath)
@@ -108,7 +128,8 @@ func resumeRecordedSetup(request InitRequest, report *InitReport, productVersion
 	if report.Changed {
 		report.Notes = append(report.Notes, "Completed the setup this repository records. Written: "+strings.Join(applied.Changed, ", ")+".")
 	}
-	return true, nil
+	// A new choice comes on top of the finished setup.
+	return !chosen, nil
 }
 
 // olderBuild compares two released versions. A development build has none.
@@ -128,8 +149,24 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 	if err != nil {
 		return fmt.Errorf("inspect repository: %w", err)
 	}
+	receipt, err := LoadRepositoryReceipt(result.RepoRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		receipt = nil
+		if _, policyErr := os.Lstat(filepath.Join(result.RepoRoot, ".reconc.yml")); errors.Is(policyErr, os.ErrNotExist) {
+			// Somebody took the setup back. Git leaves its ignored records behind.
+			result.Warnings = append(result.Warnings, dropBootstrapReceipts(result.RepoRoot)...)
+		}
+	} else if err != nil {
+		result.Status = InitRefused
+		return damagedReceipt(err)
+	} else if policyMissing(result.RepoRoot, receipt) {
+		// A new policy needs a new lockfile, and the compiler wrote the old one.
+		if err := removeCompiledLock(result.RepoRoot); err != nil {
+			return err
+		}
+	}
 	recorded, recordedErr := inspectRecordedInitPlan(result.RepoRoot)
-	if recordedErr != nil {
+	if recordedErr != nil && receipt == nil {
 		result.Status = InitRefused
 		result.Profile = suggestedExplicitProfile(inspection)
 		result.NextAction = recordedInitRemediation(result.RepoRoot, recorded.Path)
@@ -139,7 +176,17 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 	profile := request.Profile
 	packs := append([]string{}, request.Packs...)
 	hookKinds := append([]string{}, request.Hooks...)
-	if profile == "" && recordedPlan != nil {
+	if containsString(hookKinds, "all") {
+		hookKinds = append(removeString(hookKinds, "all"), hooks.BootstrapKinds()...)
+	}
+	if receipt != nil {
+		// Everybody has the committed receipt, and it knows what was removed since.
+		if profile == "" {
+			profile = receipt.Profile
+		}
+		packs = dedupePreservingOrder(append(packNames(receipt.PolicyPacks), packs...))
+		hookKinds = dedupePreservingOrder(append(append([]string{}, receipt.Hooks...), hookKinds...))
+	} else if profile == "" && recordedPlan != nil {
 		profile = recordedPlan.Selection.Profile
 		if len(packs) == 0 {
 			packs = append([]string{}, recordedPlan.Selection.Packs...)
@@ -163,7 +210,9 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		result.NextAction = renderInitCommand(result.RepoRoot, profile, packs, nil, true)
 		return fmt.Errorf("--hook and --no-hooks are mutually exclusive")
 	}
-	if request.NoHooks {
+	if receipt != nil {
+		sort.Strings(hookKinds)
+	} else if request.NoHooks {
 		hookKinds = []string{}
 	} else if !request.HooksExplicit && recordedPlan == nil {
 		hookKinds, err = detectedInitHooks(inspection, request.SkipGitHook, request.SkipAgentHooks)
@@ -172,13 +221,21 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 			result.Profile = profile
 			return err
 		}
+		hookKinds = withoutUserSettings(result, hookKinds)
 	}
 	selectedProfile, err := profileByName(profile)
 	if err != nil {
 		result.Status = InitRefused
 		return err
 	}
-	testRules, keepPaths, err := selectTestRules(request, selectedProfile, packs, inspection, recordedPlan, result)
+	if receipt != nil {
+		if err := extendExistingPolicy(result.RepoRoot, request.Packs, selectedProfile, result); err != nil {
+			result.Status = InitRefused
+			result.Profile = profile
+			return err
+		}
+	}
+	testRules, keepPaths, err := selectTestRules(request, selectedProfile, packs, inspection, recordedPlan, receipt, result)
 	if err != nil {
 		result.Status = InitRefused
 		result.Profile = profile
@@ -198,6 +255,9 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		return err
 	}
 	keepPaths = append(keepPaths, linked...)
+	if receipt != nil && request.Profile == "" {
+		keepPaths = append(keepPaths, deletedUserPaths(result.RepoRoot, receipt)...)
+	}
 	mergeHooks, err := sharedHookSettings(result.RepoRoot, hookKinds)
 	if err != nil {
 		return err
@@ -225,6 +285,11 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		return fmt.Errorf("init plan has blocking issue: %s", plan.BlockingIssues[0])
 	}
 
+	paths := make([]string, len(plan.Actions))
+	for index, action := range plan.Actions {
+		paths[index] = action.Path
+	}
+	removeInterrupted(result.RepoRoot, paths)
 	applyReport, err := apply(plan, productVersion, applyOptions{})
 	if err != nil {
 		result.Status, result.Changed = classifyInitApplyFailure(applyReport, err)
@@ -233,7 +298,12 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		return fmt.Errorf("apply init plan: %w", err)
 	}
 	result.Warnings = append(result.Warnings, applyReport.Summary.InspectionErrors...)
-	result.Changed = len(applyReport.Created) > 0
+	result.Changed = len(applyReport.Created) > 0 || applyReport.receiptExtended
+	if note, err := committedOutputNote(result.RepoRoot, result.PolicyPacks); err != nil {
+		return err
+	} else if note != "" {
+		result.Notes = append(result.Notes, note)
+	}
 	result.Candidates = append([]string{}, applyReport.Candidates...)
 	if applyReport.ReceiptPath != "" {
 		result.ReceiptPath = stringPointer(applyReport.ReceiptPath)
@@ -254,25 +324,31 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 			result.NextAction = initDriftNext(plan, applyReport)
 			return fmt.Errorf("accept managed init candidates: %w", acceptErr)
 		}
-		result.Changed = result.Changed || len(accepted.Updated) > 0
-		if len(accepted.Updated) > 0 {
-			result.Notes = append(result.Notes, "Added the Reconc entries to "+strings.Join(accepted.Updated, ", ")+"; everything else in there is unchanged.")
+		result.Changed = true
+		notes := len(result.Notes)
+		acceptedNote := "Added the Reconc entries to " + strings.Join(accepted.Updated, ", ") + "; everything else in there is unchanged."
+		result.Notes = append(result.Notes, acceptedNote)
+		if slices.ContainsFunc(accepted.applied, func(mutation removalMutation) bool {
+			return mutation.relative == ".codex/config.toml" && hooks.CodexHooksSwitchedOff(string(mutation.before))
+		}) {
+			result.Notes = append(result.Notes, "Codex hooks were turned off in .codex/config.toml. They are on now, and `reconc hook uninstall codex` turns them off again.")
 		}
-		acceptedPlan := plan
 		plan, err = buildPlan(result.RepoRoot, Request{
 			RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
 			TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules,
 			KeepPaths: keepPaths, MergeHooks: mergeHooks,
 		}, productVersion, inspection)
-		if err != nil {
-			result.Status = InitDrift
-			result.NextAction = initVerificationDriftNext(acceptedPlan, err.Error())
-			return fmt.Errorf("rebuild accepted init plan: %w", err)
+		if err == nil {
+			applyReport, err = apply(plan, productVersion, applyOptions{})
 		}
-		applyReport, err = apply(plan, productVersion, applyOptions{})
 		if err != nil {
-			result.Status = InitDrift
-			result.NextAction = initVerificationDriftNext(plan, err.Error())
+			// Hooks without the files they call would block the agent.
+			if undoErr := accepted.undo(result.RepoRoot); undoErr != nil {
+				result.Status = InitDrift
+				return fmt.Errorf("apply accepted init plan: %w", errors.Join(err, undoErr))
+			}
+			result.Status, result.Changed = InitRolledBack, false
+			result.Notes = result.Notes[:notes]
 			return fmt.Errorf("apply accepted init plan: %w", err)
 		}
 		result.Warnings = append(result.Warnings, applyReport.Summary.InspectionErrors...)
@@ -310,6 +386,9 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 	if note := ignoredArtifactsNote(plan); note != "" {
 		result.Notes = append(result.Notes, note)
 	}
+	if command := testsBeforeFirstCommit(plan); command != "" {
+		result.Notes = append(result.Notes, "The new files match the test rule. Run `"+command+"` once before you commit them.")
+	}
 	result.NextAction = "reconc check " + quoteBootstrapArgument(result.RepoRoot)
 	if result.ReceiptPath == nil && recordedPlan != nil {
 		if _, receiptPath, receiptErr := loadInstallReceipt(recordedPlan); receiptErr == nil {
@@ -338,6 +417,7 @@ func inspectRecordedInitPlanWith(root string, load recordedInitPlanLoader) (reco
 		inspection.State = recordedInitInvalid
 		return inspection, fmt.Errorf("inspect recorded init plans: %w", err)
 	}
+	paths = slices.DeleteFunc(paths, func(path string) bool { return recordedElsewhere(path, root) })
 	if len(paths) == 0 {
 		return inspection, nil
 	}
@@ -363,6 +443,59 @@ func inspectRecordedInitPlanWith(root string, load recordedInitPlanLoader) (reco
 	inspection.State = recordedInitValid
 	inspection.Plan = plan
 	return inspection, nil
+}
+
+// recordedElsewhere reports a plan that was made for another directory, as before this one
+// was renamed or copied. It says nothing about this one.
+func recordedElsewhere(planPath, root string) bool {
+	body, err := boundedio.ReadRegularFile(planPath, maxPlanBytes)
+	var recorded struct {
+		RepoRoot string `json:"repo_root"`
+	}
+	if err != nil || json.Unmarshal(body, &recorded) != nil || !filepath.IsAbs(recorded.RepoRoot) {
+		return false
+	}
+	there, err := os.Stat(recorded.RepoRoot)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	here, err := os.Stat(root)
+	return err == nil && !os.SameFile(there, here)
+}
+
+// policyMissing reports a recorded setup whose policy file is gone.
+func policyMissing(root string, receipt *RepositoryReceipt) bool {
+	_, err := os.Lstat(filepath.Join(root, ".reconc.yml"))
+	return errors.Is(err, os.ErrNotExist) && containsString(receipt.PolicySources, ".reconc.yml")
+}
+
+func removeCompiledLock(root string) error {
+	body, err := readRepositoryRegularFile(root, policyLockfilePath)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !compiledPolicyLock(body) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(policyLockfilePath))); err != nil {
+		return fmt.Errorf("remove the lockfile of the missing policy: %w", err)
+	}
+	return nil
+}
+
+// deletedUserPaths lists the files of the setup that belong to the user and are gone. An
+// ordinary init does not bring them back. The policy is no choice.
+func deletedUserPaths(root string, receipt *RepositoryReceipt) []string {
+	return slices.DeleteFunc(slices.Clone(receipt.UserOwnedPaths), func(path string) bool {
+		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+		return path == ".reconc.yml" || !errors.Is(err, os.ErrNotExist)
+	})
+}
+
+// damagedReceipt says how to go on with a committed receipt that cannot be read.
+func damagedReceipt(err error) error {
+	return fmt.Errorf("%s is damaged: %w; restore it with `git checkout -- %s`, or delete it to set up this repository again",
+		RepositoryReceiptRelativePath, err, RepositoryReceiptRelativePath)
 }
 
 func recordedInitRemediation(root, path string) string {
@@ -448,6 +581,19 @@ func detectedInitHooks(inspection *Inspection, skipGit, skipAgents bool) ([]stri
 }
 
 func initDriftNext(plan *Plan, report *Report) string {
+	for _, action := range plan.Actions {
+		kind, isHook := strings.CutPrefix(action.Component, "hook:")
+		if action.State != ActionConflict || !isHook || mergesHookSettings(plan.Selection, action.Component) {
+			continue
+		}
+		body, err := boundedio.ReadRegularFile(filepath.Join(plan.RepoRoot, filepath.FromSlash(action.Path)), maxHookSettingsBytes)
+		if err != nil {
+			continue
+		}
+		if problem := hooks.MergeProblem(kind, body); problem != "" {
+			return action.Path + " " + problem + ". Correct it, then run `reconc init` again"
+		}
+	}
 	if HasManagedCandidates(plan) {
 		return renderInitCommand(plan.RepoRoot, plan.Selection.Profile, plan.Selection.Packs, plan.Selection.Hooks, false) + " --accept-managed-blocks"
 	}

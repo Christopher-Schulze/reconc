@@ -215,7 +215,7 @@ compare_failures() {
 }
 
 [ -f .reconc/policy.lock.json ] \
-  || fail "this checkout has no .reconc/policy.lock.json. Run \`reconc init .\` or \`reconc refresh .\` and commit the file."
+  || fail "this checkout has no .reconc/policy.lock.json. Run \`reconc init\` or \`reconc refresh .\` and commit the file."
 RUN_TESTS=$(flag run-tests "$RECONC_INPUT_RUN_TESTS")
 STRICT=$(flag strict "$RECONC_INPUT_STRICT")
 SUMMARY=$(flag summary "$RECONC_INPUT_SUMMARY")
@@ -243,12 +243,17 @@ if [ "$RUN_TESTS" = true ]; then
 fi
 
 # One rule, one state. Session evidence does not exist in CI, so a rule that
-# only lacks it was not checked here.
+# only lacks it was not checked here. A composite rule names its failed checks.
 jq -c --slurpfile tried "$work/tried" '
+  def needs_session: IN("require_read", "require_command", "require_command_success", "require_claim");
   [.report.violations[]
     | (.required_commands // []) as $commands
     | (.mode == "block" or .mode == "fix") as $blocking
-    | (.kind | IN("require_read", "require_command", "require_command_success", "require_claim")) as $session
+    | [(.explanation // "") | scan("check #[0-9]+ ([a-z_]+)")[0]] as $checks
+    | (if .kind == "all_of" then ($checks | length > 0) and all($checks[]; needs_session)
+       elif .kind == "any_of" then any($checks[]; needs_session)
+       elif .kind == "require_assurance" then $commands | length > 0
+       else .kind | needs_session end) as $session
     | {rule: .rule_id, message, path: (.matched_paths[0] // ""), command: ($commands[0] // ""),
        state: (if $session and ($commands | any(. as $c | $tried[0] | index($c))) then "failed"
                elif $session then "unchecked"

@@ -211,6 +211,10 @@ func findLogs(options Options) ([]logFile, []string, error) {
 	}
 	walk := func(host, root string, depth int) error {
 		searched = append(searched, root)
+		// WalkDir does not follow a link, and the logs often lie on another disk.
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			root = resolved
+		}
 		return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil

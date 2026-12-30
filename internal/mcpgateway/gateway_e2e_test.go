@@ -788,6 +788,13 @@ func TestMCPGatewayFakeProcess(t *testing.T) {
 		_, _ = io.WriteString(os.Stdout, "{malformed}\n")
 		return
 	}
+	if os.Getenv(fakeModeEnvironment) == "log-line" {
+		_, _ = io.WriteString(os.Stdout, "Server listening on stdio\n")
+	}
+	if os.Getenv(fakeModeEnvironment) == "exit-at-start" {
+		_, _ = io.WriteString(os.Stderr, fakePrivateProtocolError)
+		os.Exit(3)
+	}
 	if os.Getenv(fakeModeEnvironment) == "stderr-flood-exit" {
 		_, _ = io.WriteString(
 			os.Stderr,

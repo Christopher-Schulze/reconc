@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,6 +45,10 @@ type Result struct {
 	RepositoryMarkers []string            `json:"repository_markers"`
 	Ambiguities       []string            `json:"ambiguities"`
 	Modules           []Module            `json:"modules"`
+	// managersIn are the package managers of each directory, and buildDirectories the
+	// sorted directories with the manifest of a build tool.
+	managersIn       map[string]map[string]bool
+	buildDirectories []string
 }
 
 // Module identifies one bounded manifest-owned project scope. Root and
@@ -110,6 +116,7 @@ func detect(root string, maxDepth, budget int) (Result, error) {
 	inspectionWarnings := []string{}
 	moduleCandidates := map[string]moduleCandidate{}
 	goWorkRoots := map[string]string{}
+	buildDirectories := map[string]bool{}
 	entries := 0
 	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -153,6 +160,9 @@ func detect(root string, maxDepth, budget int) (Result, error) {
 		for _, stack := range stacks {
 			appendBoundedEvidence(evidence, stack, relative)
 		}
+		if buildManifest(entry.Name()) {
+			buildDirectories[filepath.ToSlash(filepath.Dir(relative))] = true
+		}
 		if manager := packageManagerForFile(path, entry); manager != "" {
 			appendBoundedEvidence(packageManagers, manager, relative)
 			recordPackageManagerMembership(packageManagerMembership, manager, relative)
@@ -189,6 +199,7 @@ func detect(root string, maxDepth, budget int) (Result, error) {
 	return Result{
 		Stacks: stacks, Evidence: evidence, PackageManagers: packageManagers,
 		RepositoryMarkers: repositoryMarkers, Ambiguities: ambiguities, Modules: modules,
+		managersIn: packageManagerMembership, buildDirectories: slices.Sorted(maps.Keys(buildDirectories)),
 	}, nil
 }
 

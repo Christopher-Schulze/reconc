@@ -37,6 +37,7 @@ func ActiveBaseline(root string) (workstate.State, bool, error) {
 	if err != nil || id == "" || state.StartHead == "" {
 		return workstate.State{}, false, err
 	}
-	start, found := loadSessionBaseline(root, id)
-	return start.State, found && start.Head == state.StartHead, nil
+	baseline, found := loadSessionBaseline(root, id)
+	start := baseline.start()
+	return start, found && start.Head == state.StartHead, nil
 }

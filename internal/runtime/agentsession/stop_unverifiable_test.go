@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/runtime"
 )
 
@@ -321,6 +322,20 @@ func TestStopFeedbackStaysBoundedWhateverTheViolationsSay(t *testing.T) {
 		reason := stopReasonForViolations(violations, "", "", repeated, "")
 		if !strings.Contains(reason, "rule-00") || !strings.Contains(reason, "37 more violation(s)") || strings.Contains(reason, "rule-39") {
 			t.Fatalf("repeated=%t: feedback must name a bounded rule list and count the rest: %s", repeated, reason)
+		}
+	}
+}
+
+// A rule that forbids something is often written with the way that is allowed.
+func TestStopFeedbackShowsTheHintOfAForbiddingRule(t *testing.T) {
+	for kind, want := range map[policy.Kind]string{
+		policy.KindDenyWrite:             "- [one] Edit the source. Restore it.",
+		policy.KindForbidCommand:         "- [one] Edit the source. Restore it.",
+		policy.KindRequireCommandSuccess: "- [one] Restore it.",
+	} {
+		reason := stopReasonForViolations([]runtime.Violation{{RuleID: "one", Kind: kind, Message: "Edit the\nsource", RecommendedAction: "Restore it."}}, "", "", false, "")
+		if !strings.HasSuffix(reason, want) {
+			t.Errorf("%s: %q", kind, reason)
 		}
 	}
 }

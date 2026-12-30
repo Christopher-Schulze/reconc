@@ -299,3 +299,23 @@ func TestRemoveCoversHooksInstalledAfterTheSetup(t *testing.T) {
 		return nil
 	})
 }
+
+// The default pack protects build output. Where Git tracks it, a build changes it too.
+func TestInitializeTellsAboutCommittedBuildOutput(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"tracked": {"generated/api.go": "package generated\n", "web/dist/app.js": "x\n", "go.mod": "module x\n"},
+		"none":    {"src/api.go": "package src\n", "scripts/build/run.sh": "x\n"},
+	} {
+		repo := existingRepository(t, files)
+		testGit(t, repo, "add", "-A")
+		testGit(t, repo, "commit", "-qm", "files")
+		report, err := Initialize(InitRequest{RepoRoot: repo, NoTests: true}, "test-version")
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes := strings.Join(report.Notes, "\n")
+		if told := strings.Contains(notes, "Git tracks generated/api.go, which the pack default protects from edits (files: 2)"); told != (name == "tracked") {
+			t.Errorf("%s: notes %q", name, notes)
+		}
+	}
+}

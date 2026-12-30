@@ -62,7 +62,7 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 		}
 		artifacts = append(artifacts, textArtifact("ignore-policy", ".gitignore", 0o644, content))
 	}
-	requiresWrapper := profile.Wrapper
+	requiresWrapper := profile.Wrapper || selection.ownsWrapper
 	for _, kind := range selection.Hooks {
 		platform, ok := hooks.PlatformForKind(kind)
 		if !ok {
@@ -94,13 +94,21 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 			if err != nil {
 				return nil, err
 			}
-			artifacts = append(artifacts, textArtifact("hook-activation:codex", ".codex/config.toml", 0o644, content))
+			managed, err := hooks.CodexActivationManaged(content)
+			if err != nil {
+				return nil, err
+			}
+			if managed {
+				artifacts = append(artifacts, textArtifact("hook-activation:codex", ".codex/config.toml", 0o644, content))
+			}
 		}
 	}
 	ownsWrapper := requiresWrapper && !trustedExistingWrapper(root, selection.TrustExistingWrapper)
 	if ownsWrapper {
 		wrapper := hooks.GenerateWrapper()
-		artifacts = append(artifacts, textArtifact("hook-wrapper", wrapper.TargetPath, 0o755, wrapper.Content))
+		attributes := hooks.GenerateWrapperAttributes()
+		artifacts = append(artifacts, textArtifact("hook-wrapper", wrapper.TargetPath, 0o755, wrapper.Content),
+			textArtifact(attributes.Kind, attributes.TargetPath, 0o644, attributes.Content))
 	}
 	if selection.Binary != nil {
 		name, err := StableBinaryName(selection.Binary.OS, selection.Binary.Arch)
@@ -178,26 +186,28 @@ func renderManagedFile(root, relative, start, end, block string) (string, error)
 	if strings.Count(existing, start) > 1 || strings.Count(existing, end) > 1 {
 		return "", fmt.Errorf("%s has duplicate reconc bootstrap managed block markers", relative)
 	}
+	// The block takes the line endings of its file.
+	newline := "\n"
+	if strings.Contains(existing, "\r\n") {
+		newline = "\r\n"
+	}
+	body := strings.ReplaceAll(managedBlock(start, end, block), "\n", newline)
 	startIndex := strings.Index(existing, start)
 	endIndex := strings.Index(existing, end)
 	if startIndex == -1 && endIndex == -1 {
 		separator := ""
 		if existing != "" && !strings.HasSuffix(existing, "\n") {
-			separator = "\n"
+			separator = newline
 		}
 		if existing != "" {
-			separator += "\n"
+			separator += newline
 		}
-		return existing + separator + managedBlock(start, end, block), nil
+		return existing + separator + body, nil
 	}
 	if startIndex == -1 || endIndex == -1 || endIndex < startIndex {
 		return "", fmt.Errorf("%s has an incomplete reconc bootstrap managed block", relative)
 	}
-	endIndex += len(end)
-	if endIndex < len(existing) && existing[endIndex] == '\n' {
-		endIndex++
-	}
-	return existing[:startIndex] + managedBlock(start, end, block) + existing[endIndex:], nil
+	return existing[:startIndex] + body + existing[afterLineEnd(existing, endIndex+len(end)):], nil
 }
 
 func renderManagedDocument(root, relative, title, start, end, block string) (string, error) {
@@ -230,14 +240,8 @@ func renderPolicy(packs []string, tasks bool, tests []TestRule) string {
 		builder.WriteByte('\n')
 	}
 	if tasks {
-		builder.WriteString("task_lifecycle:\n")
-		builder.WriteString("  profile: sections-v1\n")
-		builder.WriteString("  overview_path: docs/tasks.md\n")
-		builder.WriteString("  detail_dir: docs/tasks\n")
-		builder.WriteString("  done_dir: docs/tasks/done\n")
-		builder.WriteString("  done_visible: 10\n")
-		builder.WriteString("  completion:\n")
-		builder.WriteString("    require_committed: true\n")
+		builder.WriteString(taskSection())
+		builder.WriteByte('\n')
 	}
 	if len(tests) == 0 {
 		builder.WriteString("rules: []\n")
@@ -246,6 +250,19 @@ func renderPolicy(packs []string, tasks bool, tests []TestRule) string {
 	builder.WriteString("rules:\n")
 	builder.WriteString(renderTestRules(tests))
 	return builder.String()
+}
+
+func taskSection() string {
+	return strings.Join([]string{
+		"task_lifecycle:",
+		"  profile: sections-v1",
+		"  overview_path: docs/tasks.md",
+		"  detail_dir: docs/tasks",
+		"  done_dir: docs/tasks/done",
+		"  done_visible: 10",
+		"  completion:",
+		"    require_committed: true",
+	}, "\n")
 }
 
 func renderAgentBlock() string {

@@ -673,6 +673,9 @@ func recoverPendingAppendContext(ctx context.Context, repoRoot string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if noAuditDirectory(repoRoot) {
+		return nil
+	}
 	path := filepath.Join(repoRoot, AuditFileRelative)
 	layout, err := prepareAuditLayout(repoRoot)
 	if err != nil {
@@ -714,6 +717,9 @@ func loadVerifiedSnapshotContext(ctx context.Context, repoRoot string) ([]Entry,
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
+	}
+	if noAuditDirectory(repoRoot) {
+		return nil, nil, nil
 	}
 	path := filepath.Join(repoRoot, AuditFileRelative)
 	layout, err := auditLayoutForRead(repoRoot)
@@ -966,9 +972,19 @@ func writeChainHeadValue(repoRoot string, head chainHead) error {
 	return nil
 }
 
+// noAuditDirectory reports a directory that has no control directory at all. A reader
+// must not create one just to lock an empty log.
+func noAuditDirectory(repoRoot string) bool {
+	_, err := os.Lstat(filepath.Join(repoRoot, filepath.Dir(AuditFileRelative)))
+	return errors.Is(err, os.ErrNotExist)
+}
+
 func withAuditLockContext(ctx context.Context, repoRoot string, fn func() error) error {
 	if ctx == nil {
 		return errors.New("audit: lock context is required")
+	}
+	if noAuditDirectory(repoRoot) {
+		return fn()
 	}
 	layout, err := prepareAuditLayout(repoRoot)
 	if err != nil {

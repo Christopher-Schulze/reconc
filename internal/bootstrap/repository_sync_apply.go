@@ -103,6 +103,11 @@ func applySyncPlanLocked(plan *SyncPlan, report *SyncReport, productVersion stri
 	for _, artifact := range artifacts {
 		artifactByPath[artifact.path] = artifact
 	}
+	paths := make([]string, len(plan.Actions))
+	for index, action := range plan.Actions {
+		paths[index] = action.Path
+	}
+	removeInterrupted(plan.RepoRoot, paths)
 	desiredByPath := map[string][]byte{}
 	mutations := []syncMutation{}
 	for _, action := range plan.Actions {
@@ -250,16 +255,33 @@ func repositoryReceiptNeedsAdvance(receipt *RepositoryReceipt, plan *SyncPlan) b
 	for _, file := range receipt.ManagedFiles {
 		recorded[file.Path] = file.SHA256
 	}
+	blocks := map[string]bool{}
 	for _, block := range receipt.ManagedBlocks {
-		recorded[block.Path] = block.WholeFileSHA256
+		recorded[block.Path], blocks[block.Path] = block.WholeFileSHA256, true
+		action, planned := syncActionByPath(plan.Actions, block.Path)
+		if !planned || action.State != SyncUnchanged {
+			continue
+		}
+		// What the user wrote around the block is no concern of the receipt.
+		body, err := readRepositoryRegularFile(plan.RepoRoot, block.Path)
+		if err != nil {
+			return true
+		}
+		if current, err := extractManagedBlock(body, block.BlockStart, block.BlockEnd); err != nil || contentIdentity(block.Component, current) != block.ManagedSHA256 {
+			return true
+		}
 	}
 	for _, generated := range receipt.GeneratedArtifacts {
 		recorded[generated.Path] = generated.SHA256
 	}
 	changed := slices.ContainsFunc(plan.Actions, func(action SyncAction) bool {
-		return action.State == SyncUpdateManagedBlock || action.State != SyncUnchanged && recorded[action.Path] != action.DesiredSHA256 ||
-			action.State == SyncUnchanged && action.Component == "policy-lock" && recorded[action.Path] != action.DesiredSHA256 ||
-			action.State == SyncUnchanged && strings.HasPrefix(action.Component, "hook:") && recorded[action.Path] != "" && recorded[action.Path] != action.DesiredSHA256
+		if action.State == SyncUnchanged && recorded[action.Path] == "" {
+			return syncOwnsComponent(action.Component) && !containsString(receipt.UserOwnedPaths, action.Path)
+		}
+		if action.State == SyncUnchanged {
+			return !blocks[action.Path] && recorded[action.Path] != action.DesiredSHA256
+		}
+		return action.State == SyncUpdateManagedBlock || recorded[action.Path] != action.DesiredSHA256
 	})
 	if changed || plan.LegacyReceiptImport ||
 		receipt.ProductVersion != plan.TargetProductVersion ||
@@ -267,18 +289,12 @@ func repositoryReceiptNeedsAdvance(receipt *RepositoryReceipt, plan *SyncPlan) b
 		len(receipt.HarnessPacks) != len(plan.TargetHarnessPacks) {
 		return true
 	}
-	for index := range receipt.PolicyPacks {
-		if receipt.PolicyPacks[index] != plan.TargetPolicyPacks[index] {
-			return true
-		}
-	}
-	for index := range receipt.HarnessPacks {
-		if receipt.HarnessPacks[index] != plan.TargetHarnessPacks[index] {
-			return true
-		}
-	}
-	return false
+	return !equalPolicyPackIdentities(receipt.PolicyPacks, plan.TargetPolicyPacks) ||
+		!equalHarnessPackIdentities(receipt.HarnessPacks, plan.TargetHarnessPacks)
 }
+
+// syncPlanAdvice says how to go on with a file that is no longer as recorded.
+const syncPlanAdvice = "; `reconc repo sync plan .` shows the choices"
 
 func VerifyRepository(repoRoot, expectedProductVersion string) (*SyncVerification, error) {
 	return verifyRepository(repoRoot, expectedProductVersion, false)
@@ -309,7 +325,7 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 	verification.ReceiptDigest = receipt.ReceiptDigest
 	verification.add("repository-receipt", true, "portable receipt digest and strict structure verified")
 	if expectedProductVersion != "" && receipt.ProductVersion != expectedProductVersion {
-		verification.add("product-version", false, "receipt records "+receipt.ProductVersion+", running product is "+expectedProductVersion)
+		verification.add("product-version", false, "receipt records "+receipt.ProductVersion+", running product is "+expectedProductVersion+"; `reconc init` renews the setup")
 	} else {
 		verification.add("product-version", true, receipt.ProductVersion)
 	}
@@ -347,11 +363,11 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 		}
 		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(file.Path)))
 		if statErr != nil || !checkoutModeSatisfies(info.Mode(), file.Mode) {
-			verification.add("managed-file:"+file.Path, false, "managed file mode drifted")
+			verification.add("managed-file:"+file.Path, false, "managed file mode drifted"+syncPlanAdvice)
 			continue
 		}
-		if bytesSHA256(body) != file.SHA256 {
-			verification.add("managed-file:"+file.Path, false, "managed file checksum drifted")
+		if bytesSHA256(body) != file.SHA256 && (file.Component == "hook-wrapper" || contentIdentity(file.Component, body) != file.SHA256) {
+			verification.add("managed-file:"+file.Path, false, "managed file checksum drifted"+syncPlanAdvice)
 			continue
 		}
 		verification.add("managed-file:"+file.Path, true, "checksum and mode verified")
@@ -384,23 +400,25 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 			continue
 		}
 		current, blockErr := extractManagedBlock(body, block.BlockStart, block.BlockEnd)
-		if blockErr != nil || bytesSHA256(current) != block.ManagedSHA256 {
-			verification.add("managed-block:"+block.Path, false, "managed block markers or bytes drifted")
+		if blockErr != nil || contentIdentity(block.Component, current) != block.ManagedSHA256 {
+			verification.add("managed-block:"+block.Path, false, "managed block markers or bytes drifted"+syncPlanAdvice)
 			continue
 		}
 		verification.add("managed-block:"+block.Path, true, "managed bytes verified; outside bytes remain user-owned")
 	}
 	for _, generated := range receipt.GeneratedArtifacts {
 		body, readErr := readRepositoryRegularFile(root, generated.Path)
-		if readErr != nil || bytesSHA256(body) != generated.SHA256 {
-			detail := "generated artifact checksum drifted"
-			if readErr != nil {
-				detail = readErr.Error()
-			}
-			verification.add("generated:"+generated.Path, false, detail)
-			continue
+		switch {
+		case readErr != nil:
+			verification.add("generated:"+generated.Path, false, readErr.Error()+"; run `reconc refresh .`")
+		case contentIdentity("policy-lock", body) == generated.SHA256:
+			verification.add("generated:"+generated.Path, true, "generated checksum verified")
+		case compiledPolicyLock(body):
+			// The check of the policy lock tells whether it is fresh.
+			verification.add("generated:"+generated.Path, true, "compiled again after a change of the policy")
+		default:
+			verification.add("generated:"+generated.Path, false, "generated artifact checksum drifted; run `reconc refresh .`")
 		}
-		verification.add("generated:"+generated.Path, true, "generated checksum verified")
 	}
 	if expectedProductVersion == "" {
 		verification.add("policy-lock", true, "runtime freshness check not requested for receipt-only verification")
@@ -428,10 +446,10 @@ func verifyRepository(repoRoot, expectedProductVersion string, allowPendingTrans
 				}
 				status := statusByKind[kind]
 				detail := string(status.State) + ": " + status.Detail
-				if status.State != hooks.StateConfigured {
-					detail += "; run `reconc hook install " + kind + " .`"
+				if !status.InPlace() {
+					detail += "; " + status.Advice()
 				}
-				verification.add("hook:"+kind, status.State == hooks.StateConfigured, detail)
+				verification.add("hook:"+kind, status.InPlace(), detail)
 			}
 		}
 	}
@@ -568,7 +586,7 @@ func advanceRepositoryReceipt(
 			}
 			next.ManagedBlocks = append(next.ManagedBlocks, ManagedBlock{
 				Path: block.Path, BlockStart: block.BlockStart, BlockEnd: block.BlockEnd,
-				ManagedSHA256: bytesSHA256(managed), WholeFileSHA256: bytesSHA256(body),
+				ManagedSHA256: contentIdentity(artifact.component, managed), WholeFileSHA256: contentIdentity(artifact.component, body),
 				Component: artifact.component,
 			})
 			continue
@@ -577,7 +595,7 @@ func advanceRepositoryReceipt(
 			continue
 		}
 		next.ManagedFiles = append(next.ManagedFiles, ManagedFile{
-			Path: artifact.path, Mode: artifact.mode, SHA256: bytesSHA256(body),
+			Path: artifact.path, Mode: artifact.mode, SHA256: contentIdentity(artifact.component, body),
 			Component: artifact.component, Ownership: "file",
 		})
 	}
@@ -610,7 +628,7 @@ func advanceRepositoryReceipt(
 		}
 		next.GeneratedArtifacts = append(next.GeneratedArtifacts, GeneratedArtifact{
 			Path: generated.Path, Generator: generated.Generator,
-			Version: plan.TargetProductVersion, SHA256: bytesSHA256(body),
+			Version: plan.TargetProductVersion, SHA256: contentIdentity("policy-lock", body),
 		})
 	}
 	normalizeRepositoryReceipt(next)

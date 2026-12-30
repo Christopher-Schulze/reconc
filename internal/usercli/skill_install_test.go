@@ -96,6 +96,46 @@ func TestSkillOnlyAddsOwnershipWithoutReplacingBinary(t *testing.T) {
 	}
 }
 
+// An uninstall leaves the skill behind. The next install takes the same files over, and
+// it leaves other ones alone without giving up the command.
+func TestInstallMeetsASkillThatIsAlreadyThere(t *testing.T) {
+	for _, test := range []struct {
+		name, edit string
+		kept       bool
+	}{{name: "the same files"}, {name: "changed", edit: "my own notes\n", kept: true}} {
+		t.Run(test.name, func(t *testing.T) {
+			installDir := t.TempDir()
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("RECONC_HOME", t.TempDir())
+			t.Setenv("RECONC_INSTALL_DIR", installDir)
+			t.Setenv("PATH", installDir)
+			first, err := InstallCurrentWithReceipt("", InstallOptions{Version: "test", SkillMode: SkillInstall})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report, err := Uninstall(t.Context(), "test", UninstallRequest{}); err != nil || report.Status != LifecycleUninstalled {
+				t.Fatalf("uninstall = %+v, %v", report, err)
+			}
+			skill := filepath.Join(first.Skill.Path, "SKILL.md")
+			if test.edit != "" {
+				if err := os.WriteFile(skill, []byte(test.edit), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			again, err := InstallCurrentWithReceipt("", InstallOptions{Version: "test", SkillMode: SkillInstall})
+			if err != nil || again.Receipt == nil || !again.Status.Ready {
+				t.Fatalf("install = %+v, %v", again, err)
+			}
+			if kept := strings.Contains(again.SkillKept, first.Skill.Path); kept != test.kept || (again.Receipt.Skill == nil) != test.kept {
+				t.Fatalf("skill kept %q, receipt %+v", again.SkillKept, again.Receipt.Skill)
+			}
+			if body, err := os.ReadFile(skill); err != nil || test.kept && string(body) != test.edit {
+				t.Fatalf("skill = %q, %v", body, err)
+			}
+		})
+	}
+}
+
 func TestSkillInstallRefusesForeignDirectoryBeforeBinaryChange(t *testing.T) {
 	installDir := t.TempDir()
 	skillDir := filepath.Join(t.TempDir(), "reconc")

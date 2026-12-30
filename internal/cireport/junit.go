@@ -96,7 +96,7 @@ func junitFindingCase(command string, finding Finding) junitCase {
 		{Name: "reviewed", Value: strconv.FormatBool(finding.Reviewed)},
 	}
 	testCase := junitCase{Name: name, ClassName: "reconc." + command, Properties: properties}
-	detail := finding.Message
+	detail := finding.detailed()
 	if finding.Remediation != "" {
 		detail += " Remediation: " + finding.Remediation
 	}

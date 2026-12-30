@@ -99,6 +99,18 @@ func MARK(label string) {
 }
 `
 
+// markName is the name of the function that the marks of a file call.
+func markName(path string) string {
+	return fmt.Sprintf("reconcEntry%x", sha256.Sum256([]byte(path)))[:27]
+}
+
+// withEntryHelper adds what the marks of a file call. packageEnd is the end of its
+// package clause.
+func withEntryHelper(body string, packageEnd int, mark, marker string) string {
+	return body[:packageEnd] + strings.ReplaceAll(entryImports, "MARK", mark) + body[packageEnd:] +
+		strings.NewReplacer("MARK", mark, "PLACE", strconv.Quote(filepath.Dir(marker)), "NAME", strconv.Quote(filepath.Base(marker)+"-*")).Replace(entryHelper)
+}
+
 // goTests knows the tests of a directory. reused ones are named elsewhere as
 // well, for example as the function of a subtest, so they do not say which test runs.
 type goTests struct{ real, reused map[string]bool }
@@ -194,13 +206,15 @@ func (o *observation) instrument(ctx context.Context, space *workspace, v *versi
 		if err != nil {
 			return err
 		}
-		moved, arrived := deletedFunctions(files), addedFunctions(files)
-		for _, pair := range files {
-			if strings.HasSuffix(pair.path, "_test.go") {
-				continue
-			}
-			if err := o.markGo(pair, moved, arrived, marker, replacements); err != nil {
+		pairs, broken := goPairs(files)
+		moves := movesOf(pairs)
+		for _, pair := range pairs {
+			switch {
+			case strings.HasSuffix(pair.path, "_test.go"):
+			case slices.Contains(broken, pair.path):
 				o.unmeasured = append(o.unmeasured, pair.path+": cannot parse")
+			default:
+				o.markGo(pair, moves, marker, replacements)
 			}
 		}
 	}
@@ -217,135 +231,4 @@ func (o *observation) instrument(ctx context.Context, space *workspace, v *versi
 		}
 		return content{}
 	})
-}
-
-// deletedFunctions holds the functions of files that are gone. A moved file
-// keeps its functions, and moving alone changes nothing that a test can enter.
-func deletedFunctions(files []versionPair) map[string]string {
-	return functionsOf(files, func(pair versionPair) ([]byte, bool) { return pair.old, pair.hasOld && !pair.hasNew })
-}
-
-// addedFunctions holds the functions of new files.
-func addedFunctions(files []versionPair) map[string]string {
-	return functionsOf(files, func(pair versionPair) ([]byte, bool) { return pair.new, pair.hasNew && !pair.hasOld })
-}
-
-func functionsOf(files []versionPair, pick func(versionPair) ([]byte, bool)) map[string]string {
-	found := make(map[string]string)
-	for _, pair := range files {
-		body, wanted := pick(pair)
-		if !wanted {
-			continue
-		}
-		file, err := parseGo(pair.path, body)
-		if err != nil {
-			continue
-		}
-		for _, fn := range file.functions {
-			found[file.tree.Name.Name+"."+fn.key] = file.text(fn.node.Pos(), fn.node.End())
-		}
-	}
-	return found
-}
-
-func (o *observation) markGo(pair versionPair, moved, arrived map[string]string, marker string, replacements map[string][]byte) error {
-	old := map[string]string{}
-	declarations := map[string]string{}
-	record := func(file *goFile, previous bool) {
-		observe := func(name, text string, line int) {
-			if previous {
-				declarations[name] = text
-				return
-			}
-			if declarations[name] != text {
-				o.unmeasured = append(o.unmeasured, fmt.Sprintf("%s:%d %s", pair.path, line, name))
-			}
-			delete(declarations, name)
-		}
-		for _, decl := range file.tree.Decls {
-			if d, ok := decl.(*ast.GenDecl); ok {
-				for _, name := range declaredNames(d) {
-					observe(name, file.text(d.Pos(), d.End()), file.set.Position(d.Pos()).Line)
-				}
-			}
-		}
-		for _, group := range file.tree.Comments {
-			for _, comment := range group.List {
-				for _, prefix := range []string{"//go:build ", "// +build ", "//go:embed "} {
-					if strings.HasPrefix(comment.Text, prefix) {
-						observe(strings.TrimSpace(prefix), comment.Text, file.set.Position(comment.Pos()).Line)
-					}
-				}
-			}
-		}
-	}
-	if pair.hasOld {
-		before, err := parseGo(pair.path, pair.old)
-		if err != nil {
-			return err
-		}
-		record(before, true)
-		seen := map[string]int{}
-		for _, fn := range before.functions {
-			text := before.text(fn.node.Pos(), fn.node.End())
-			if !pair.hasNew && arrived[before.tree.Name.Name+"."+fn.key] == text {
-				// It only moved to another file.
-				continue
-			}
-			old[numbered(fn.key, seen)] = text
-		}
-	}
-	if pair.hasNew {
-		file, err := parseGo(pair.path, pair.new)
-		if err != nil {
-			return err
-		}
-		body := string(pair.new)
-		mark := fmt.Sprintf("reconcEntry%x", sha256.Sum256([]byte(pair.path)))[:27]
-		changed := false
-		seen := map[string]int{}
-		keys := make([]string, len(file.functions))
-		for i, fn := range file.functions {
-			keys[i] = numbered(fn.key, seen)
-		}
-		for i, fn := range slices.Backward(file.functions) {
-			prior, known := old[keys[i]]
-			delete(old, keys[i])
-			if !known && !pair.hasOld {
-				prior = moved[file.tree.Name.Name+"."+fn.key]
-			}
-			if fn.node.Body == nil || prior == file.text(fn.node.Pos(), fn.node.End()) {
-				continue
-			}
-			location := fmt.Sprintf("%s %s:%d", fn.key, pair.path, file.set.Position(fn.node.Pos()).Line)
-			code := " " + mark + "(" + strconv.Quote(location) + "); "
-			at := file.offset(fn.node.Body.Lbrace) + 1
-			body = body[:at] + code + body[at:]
-			o.count++
-			changed = true
-		}
-		record(file, false)
-		if changed {
-			at := file.offset(file.tree.Name.End())
-			body = body[:at] + strings.ReplaceAll(entryImports, "MARK", mark) + body[at:] +
-				strings.NewReplacer("MARK", mark, "PLACE", strconv.Quote(filepath.Dir(marker)), "NAME", strconv.Quote(filepath.Base(marker)+"-*")).Replace(entryHelper)
-			replacements[pair.path] = []byte(body)
-		}
-	}
-	for name := range old {
-		o.unmeasured = append(o.unmeasured, pair.path+": deleted "+name)
-	}
-	for name := range declarations {
-		o.unmeasured = append(o.unmeasured, pair.path+": deleted "+name)
-	}
-	return nil
-}
-
-// numbered tells several functions of one name apart, such as init.
-func numbered(key string, seen map[string]int) string {
-	seen[key]++
-	if seen[key] == 1 {
-		return key
-	}
-	return fmt.Sprintf("%s#%d", key, seen[key])
 }

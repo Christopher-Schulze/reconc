@@ -120,9 +120,11 @@ flags ask a what-if question instead: only they count, and nothing is recorded.
 a known CI environment. --output writes SARIF and JUnit atomically.
 ` + evidenceExitCodes,
 	"ci": `Derive write_paths from the Git diff and check the policy.
---staged judges the index and requires a worktree that matches it, without
-unstaged or untracked changes. --staged rejects explicit command outcome flags;
-use ` + "`reconc exec --staged`" + `. --base REF [--head REF] judges a pull request range.
+--staged judges what the commit contains. Other changes and untracked files may
+stay behind, unless a rule asks about them or reads files itself.
+--staged rejects explicit command outcome flags; use ` + "`reconc exec`" + `, or
+` + "`reconc exec --staged`" + ` in a worktree without other changes.
+--base REF [--head REF] judges a pull request range.
 --claim and --auto-claim are acknowledgments, not authenticated CI results.
 verify-evidence authenticates an offline signed CI snapshot for one exact
 candidate; publish only that candidate and only on exit 0.

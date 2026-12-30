@@ -43,7 +43,8 @@ func TestRecordedInitInspectionClassifiesEveryCandidateState(t *testing.T) {
 		}
 	})
 
-	t.Run("foreign repository", func(t *testing.T) {
+	// A renamed or copied directory still has the plan of the former one. It is never used.
+	t.Run("plan of another directory", func(t *testing.T) {
 		bootstrapTestHome(t)
 		repo := t.TempDir()
 		foreign := t.TempDir()
@@ -53,7 +54,7 @@ func TestRecordedInitInspectionClassifiesEveryCandidateState(t *testing.T) {
 		}
 		writeRecordedInitCandidate(t, repo, plan)
 		inspection, err := inspectRecordedInitPlan(repo)
-		if err == nil || !strings.Contains(err.Error(), "belongs to") || inspection.State != recordedInitInvalid {
+		if err != nil || inspection.State != recordedInitAbsent || inspection.Plan != nil {
 			t.Fatalf("foreign inspection = %+v err=%v", inspection, err)
 		}
 	})

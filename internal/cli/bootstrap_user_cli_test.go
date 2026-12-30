@@ -111,6 +111,46 @@ func TestInitInstallsARunningBuildThatPATHAlreadyFinds(t *testing.T) {
 	}
 }
 
+// `go install` and a package put the command elsewhere. A shell finds it there, so a
+// second copy that PATH does not reach would help nobody.
+func TestInitAcceptsTheRunningBuildFromAnotherDirectory(t *testing.T) {
+	running, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	installDir, linkDir := t.TempDir(), t.TempDir()
+	if err := os.Symlink(running, filepath.Join(linkDir, "reconc")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	t.Setenv("RECONC_INSTALL_DIR", installDir)
+	t.Setenv("RECONC_HOME", t.TempDir())
+	for _, path := range []string{linkDir, linkDir + string(os.PathListSeparator) + installDir} {
+		t.Setenv("PATH", path)
+		state, err := ensureCurrentUserCLI("init", "test")
+		if err != nil || state.Notice != "" || !strings.Contains(state.Detail, linkDir) {
+			t.Fatalf("PATH %s: state %+v, %v", path, state, err)
+		}
+		if entries, err := os.ReadDir(installDir); err != nil || len(entries) != 0 {
+			t.Fatalf("PATH %s: installed %v, %v", path, entries, err)
+		}
+	}
+}
+
+// A complete installation that PATH does not find yet needs one line in the shell
+// profile, and nothing else.
+func TestInitNamesTheMissingPATHLine(t *testing.T) {
+	installDir := t.TempDir()
+	t.Setenv("RECONC_INSTALL_DIR", installDir)
+	t.Setenv("RECONC_HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if report, err := usercli.InstallCurrentWithReceipt("", usercli.InstallOptions{Version: "test"}); err != nil || report.Receipt == nil {
+		t.Fatalf("install = %+v, %v", report, err)
+	}
+	if _, err := ensureCurrentUserCLI("init", "test"); err == nil || !strings.Contains(err.Error(), "export PATH=") || strings.Contains(err.Error(), "reconc update") {
+		t.Fatalf("init without PATH = %v", err)
+	}
+}
+
 // A direct release install keeps its owner: bootstrap never replaces it with
 // the running build implicitly and names the explicit commands instead.
 func TestImplicitReplacementOfADirectInstallIsRefused(t *testing.T) {

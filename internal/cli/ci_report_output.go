@@ -81,6 +81,9 @@ func ciGit(metadata runtime.GitDiffMetadata) *cireport.Git {
 
 func writeCINativeDecision(command, version string, format policyReportFormat, outputPath string, output io.Writer, candidate agentsession.CompletionStateSnapshot, git *cireport.Git, report *runtime.CheckReport) error {
 	model := cireport.FromCheck(command, version, ciCandidate(candidate), git, report)
+	if format == reportSARIF && candidate.GitAvailable {
+		model.PathPrefix = runtime.GitPrefix(candidate.RepoRoot)
+	}
 	return writeCINativeModel(command, format, outputPath, output, model)
 }
 

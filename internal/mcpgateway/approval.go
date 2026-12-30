@@ -294,7 +294,9 @@ func (g *Gateway) consumeApproval(
 	); err != nil {
 		result := g.finalizePendingApproval(ctx, pending, actionapproval.StatusUnavailable)
 		g.recordTerminalizedApproval(ctx, call, result, false)
-		return nil, blockedGatewayResultValue(pending.callID, action.ReasonPolicyStale)
+		return nil, blockedGatewayResultBecause(
+			pending.callID, action.ReasonPolicyStale, g.policyNextStep(action.ReasonPolicyStale),
+		)
 	}
 	freshInput, freshDecision, reason := g.refreshPreApprovalEvaluation(ctx, pending)
 	if reason != "" {

@@ -319,6 +319,10 @@ func scanActiveSectionsRows(body []byte, cfg Config) (runSectionsSnapshot, bool)
 			continue
 		}
 		if !bytes.HasPrefix(line, []byte("- [")) {
+			if bytes.Contains(line, []byte("->")) && missedTaskRow(string(line)) {
+				// The full parser names it.
+				return runSectionsSnapshot{}, false
+			}
 			continue
 		}
 		var wantPrefix []byte
@@ -484,6 +488,9 @@ func inspectRunSectionsDetail(root string, cfg Config, task Task, pathGuard *run
 		}
 		trimmed := bytes.TrimSpace(line)
 		if !bytes.HasPrefix(trimmed, []byte("- [")) {
+			if bytes.IndexByte(trimmed, '[') > 0 && missedSubTask(string(trimmed)) {
+				return "", 0, false, nil
+			}
 			continue
 		}
 		if len(trimmed) <= 6 || trimmed[0] != '-' || trimmed[1] != ' ' || trimmed[2] != '[' || trimmed[4] != ']' || trimmed[5] != ' ' || (trimmed[3] != ' ' && trimmed[3] != '~' && trimmed[3] != 'x') {

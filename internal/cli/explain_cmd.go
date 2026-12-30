@@ -83,6 +83,17 @@ func runExplain(args []string, stdout, stderr io.Writer) (resultErr error) {
 				return &CLIError{ExitCode: 1, Message: "reconc explain: --command requires a value"}
 			}
 			inputs.Commands = append(inputs.Commands, val)
+		case "--command-success", "--command-failure":
+			val, ok := nextArgValue(args, &i, a, argValueLeadingDashAfterSeparator)
+			if !ok {
+				return &CLIError{ExitCode: 1, Message: "reconc explain: " + a + " requires a value"}
+			}
+			outcome := runtime.CommandOutcomeSuccess
+			if a == "--command-failure" {
+				outcome = runtime.CommandOutcomeFailure
+			}
+			inputs.Commands = append(inputs.Commands, val)
+			inputs.CommandResults = append(inputs.CommandResults, runtime.CommandResult{Command: val, Outcome: outcome})
 		case "--claim":
 			val, ok := nextArgValue(args, &i, a, argValueLeadingDashAfterSeparator)
 			if !ok {
@@ -288,7 +299,11 @@ func runWhy(args []string, stdout, stderr io.Writer) error {
 					items = append(items, s)
 				}
 			}
-			fmt.Fprintf(stdout, "%-9s %s\n", key+":", strings.Join(items, ", "))
+			enough := ""
+			if len(items) > 1 && (key == "commands" || key == "claims" || key == "paths") && strings.HasPrefix(strOrEmpty(target["kind"]), "require_") {
+				enough = " (one is enough)"
+			}
+			fmt.Fprintf(stdout, "%-9s %s%s\n", key+":", strings.Join(items, ", "), enough)
 		}
 	}
 	if match := strOrEmpty(target["command_match"]); match != "" {

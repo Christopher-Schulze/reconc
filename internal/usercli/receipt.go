@@ -158,7 +158,7 @@ func NewReceipt(input ReceiptInput) (*Receipt, error) {
 }
 
 func sourceReceiptInput(status *Status, version string, installedAt time.Time) (ReceiptInput, error) {
-	if status == nil || !status.Ready {
+	if status == nil || !status.usable() {
 		return ReceiptInput{}, errors.New("ready user CLI status is required for receipt publication")
 	}
 	binaryPath, err := pathidentity.ResolveExisting(status.TargetPath)
@@ -187,7 +187,7 @@ func sourceReceiptInput(status *Status, version string, installedAt time.Time) (
 }
 
 func directReceiptInput(status *Status, version string, channel Channel, artifactName string, releaseTag string, provenanceState ProvenanceState, installedAt time.Time) (ReceiptInput, error) {
-	if status == nil || !status.Ready {
+	if status == nil || !status.usable() {
 		return ReceiptInput{}, errors.New("ready user CLI status is required for direct receipt publication")
 	}
 	provenance, err := buildprovenance.InspectBinary(status.TargetPath)

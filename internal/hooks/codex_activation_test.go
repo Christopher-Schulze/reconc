@@ -116,6 +116,34 @@ func TestCodexActivationQuotedKeysAndInlineTablesRoundTripExactly(t *testing.T) 
 	}
 }
 
+// The whole entry, with its table header, is one block. The file returns to its bytes but
+// for the blank line, and keys that the user put below the header keep their table.
+func TestCodexActivationBringsItsOwnTable(t *testing.T) {
+	for _, input := range []string{"", "model = \"x\"\n", "model = \"x\"", "model = \"x\"\n\n[mcp_servers.a]\ncommand = \"b\"\n"} {
+		installed, err := RenderCodexActivation(input, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, err := parseTOMLSectionBoolean(installed, "features", "hooks")
+		if err != nil || !value.enabled {
+			t.Fatalf("activation of %q = %+v, %v\n%s", input, value, err, installed)
+		}
+		restored, managed, err := RemoveCodexActivation(installed)
+		if err != nil || !managed || strings.TrimRight(restored, "\n") != strings.TrimRight(input, "\n") {
+			t.Fatalf("round trip of %q = %q, managed %t, %v", input, restored, managed, err)
+		}
+
+		extended := installed + "web = true\n\n[other]\nkey = 1\n"
+		if again, err := RenderCodexActivation(extended, false); err != nil || again != extended {
+			t.Fatalf("second activation changed the file:\n%s\n%v", again, err)
+		}
+		left, managed, err := RemoveCodexActivation(extended)
+		if err != nil || !managed || !strings.Contains(left, "[features]\nweb = true\n") || strings.Contains(left, "hooks = true") {
+			t.Fatalf("removal took the table of the user:\n%s\nmanaged %t, %v", left, managed, err)
+		}
+	}
+}
+
 func TestCodexActivationExtendsImplicitFeaturesBeforeTables(t *testing.T) {
 	input := "features.experimental = true\n[other]\nvalue = \"preserved\"\n"
 	installed, err := RenderCodexActivation(input, false)

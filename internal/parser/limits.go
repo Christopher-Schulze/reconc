@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 	rerrors "reconc.dev/reconc/internal/errors"
@@ -37,11 +38,11 @@ func decodeRuleSourceDocumentBounded(source policy.PolicySource) (*parserSourceD
 	if source.Kind == policy.SourceCompilerConfig || impactCandidateSource(source) {
 		return decodeYAMLDocumentBytesBounded(source.Content, sourceLocation(source))
 	}
-	return decodeYAMLDocumentBounded(source.Content, sourceLocation(source))
-}
-
-func decodeYAMLDocumentBounded(raw, context string) (*parserSourceDocument, error) {
-	return decodeYAMLDocumentBytesBounded(strings.TrimSpace(raw), context)
+	// Empty lines stand for what is in front of the content in its file, so every error
+	// names the line of the file.
+	content := strings.TrimLeftFunc(source.Content, unicode.IsSpace)
+	lines := source.LineStart + source.LeadingLines + strings.Count(source.Content[:len(source.Content)-len(content)], "\n")
+	return decodeYAMLDocumentBytesBounded(strings.Repeat("\n", lines)+strings.TrimSpace(content), sourceLocation(source))
 }
 
 func decodeYAMLDocumentBytesBounded(raw, context string) (*parserSourceDocument, error) {

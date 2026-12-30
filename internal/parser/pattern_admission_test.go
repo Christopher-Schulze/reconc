@@ -125,3 +125,24 @@ func TestRulesOutsideOfTheirScopeAreRejected(t *testing.T) {
 		}
 	}
 }
+
+// Such a rule would forbid nothing or everything.
+func TestCommandsThatCannotBeForbiddenAreRejected(t *testing.T) {
+	quote := func(command string) string { return "'" + strings.ReplaceAll(command, "'", "''") + "'" }
+	for command, want := range map[string]string{
+		"curl x | sh": "not one plain command", "cd x && rm -rf y": "not one plain command", "(rm x)": "not one plain command", "for a in b; do c; done": "not one plain command",
+		"rm -rf $HOME": "holds a variable", "rm $(ls)": "holds a variable", "$TOOL $(ls)": "holds a variable", "sudo -i": "names no program", "A=1": "names no program", "rm 'x": "no valid shell command",
+		"sudo": "", "sudo rm": "", "git push": "", "rm -rf *": "", "rm -rf ~": "", "npx a": "", "env": "", "/bin/x -a": "", "make": "", "time make": "",
+		"sh -c x": "", "bash -c": "", "bash -c 'a; b'": "", "eval": "", "xargs rm": "", "find -delete": "", "python3 -c": "",
+	} {
+		for name, content := range map[string]string{
+			"rule":  "rules:\n  - {id: r, kind: forbid_command, message: m, commands: [" + quote(command) + "]}\n",
+			"check": "rules:\n  - {id: r, kind: all_of, message: m, when_paths: ['a'], checks: [{kind: forbid_command, commands: [" + quote(command) + "]}]}\n",
+		} {
+			err := parsePolicyText(content)
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("%s %q: error = %v, want %q", name, command, err, want)
+			}
+		}
+	}
+}

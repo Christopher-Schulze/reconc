@@ -80,8 +80,12 @@ func runCompileCommand(command string, args []string, version string, stdout, st
 		return nil
 	}
 
-	fmt.Fprintf(out, "Compiled %d rules from %d sources into %s for %s\n",
-		compiled.RuleCount, compiled.SourceCount, compiled.LockfilePath, compiled.RepoRoot)
+	content := fmt.Sprintf("%d rules", compiled.RuleCount)
+	if compiled.ActionToolCount+compiled.ActionRuleCount > 0 {
+		content += fmt.Sprintf(", %d action tools and %d action rules", compiled.ActionToolCount, compiled.ActionRuleCount)
+	}
+	fmt.Fprintf(out, "Compiled %s from %d sources into %s for %s\n",
+		content, compiled.SourceCount, compiled.LockfilePath, compiled.RepoRoot)
 	fmt.Fprintf(out, "Default mode:  %s\n", compiled.DefaultMode)
 	fmt.Fprintf(out, "Source digest: %s\n", compiled.SourceDigest)
 	if warnings := ingest.NotableWarnings(compiled.Warnings); len(warnings) > 0 {

@@ -70,11 +70,11 @@ func forbiddenGitInvocationReason(repoRoot string, invocation shellcommand.Invoc
 	switch subcommand {
 	case "clean":
 		if !hasGitCleanDryRun(args) {
-			return "reconc blocked destructive git clean before execution. Use a dry-run (`git clean -nd`) and get explicit user approval before deleting untracked files."
+			return "reconc blocked destructive git clean before execution. Use a dry-run (`git clean -nd`). No approval lifts this block: if the untracked files have to go, ask the user to run the command in their own terminal."
 		}
 	case "reset":
 		if hasGitHardReset(args) || couldBeGitHardReset(invocation, subcommandIndex+1) {
-			return "reconc blocked git reset --hard or dynamically configured git reset before execution. Preserve user work and use literal non-destructive reset arguments, or ask for explicit approval before hard-resetting tracked changes."
+			return "reconc blocked git reset --hard or dynamically configured git reset before execution. Preserve user work and use literal non-destructive reset arguments, such as `git reset --keep`. No approval lifts this block: if tracked changes have to go, ask the user to run the command in their own terminal."
 		}
 	case "config":
 		recordGitConfigAlias(invocation, subcommandIndex, aliases)
@@ -368,6 +368,8 @@ func unanalyzableShellCommandReason(incomplete shellcommand.IncompleteReason) st
 		return fmt.Sprintf("reconc blocked a shell command nested deeper than %d levels of subshells, substitutions, or `sh -c` bodies. Flatten it or run the inner commands as separate calls.", maxShellGuardDepth)
 	case shellcommand.IncompleteTooLarge:
 		return "reconc blocked a shell command larger than the analysis limit. Split it into separate calls, or move the body into a script file and run that file."
+	case shellcommand.IncompleteHiddenText:
+		return "reconc blocked a shell command because a shell can run a part of it that reads like text. End every here-document with its marker alone on a line, remove carriage returns, put a space behind `{`, and write no text right behind `2>&-` or an array. Or write the text to a file first."
 	case shellcommand.IncompleteUnparsable:
 		return "reconc blocked a shell command that is not valid Bash syntax, so its executables cannot be determined. Fix the syntax (unbalanced quotes, parentheses, or heredocs) and retry."
 	default:

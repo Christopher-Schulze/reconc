@@ -75,6 +75,15 @@ func settleStop(root, sessionID, key string) (release bool, err error) {
 	return release, err
 }
 
+// markUncertified records that the session was let go without the proof it lacks.
+func markUncertified(root, sessionID string) error {
+	_, err := mutateSessionStateResolved(root, sessionID, func(state SessionState) SessionState {
+		state.UncertifiedTermination = true
+		return state
+	})
+	return err
+}
+
 // clearStopBlocks forgets every held Stop.
 func clearStopBlocks(state *SessionState) {
 	state.LastStopBlockViolationHash, state.StopBlockKey, state.StopBlocks = "", "", 0

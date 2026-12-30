@@ -24,6 +24,5 @@ func (report PlatformStatus) Outdated() bool {
 }
 
 func (report PlatformStatus) renewable() bool {
-	return report.Installed && report.State == StateDegraded &&
-		(report.remediation.Disposition == remediationInstall || report.remediation.Disposition == remediationForceRepair)
+	return report.Installed && report.State == StateDegraded && report.remediation.installs()
 }

@@ -287,7 +287,7 @@ func MatchTemplateAny(patterns []string, path string) (matched string, captures 
 // left intact and an error is returned (so callers can surface the
 // configuration mistake clearly).
 func SubstituteTemplate(s string, captures map[string]string) (string, error) {
-	return templates.Substitute(s, captures)
+	return templates.SubstituteText(s, captures)
 }
 
 // substituteTemplateGlobLiteral binds captures into a glob while escaping

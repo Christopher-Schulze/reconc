@@ -281,7 +281,7 @@ if [ -x "$target" ]; then
       ;;
   esac
 fi
-set -- "$tmp" install-cli --install-dir "$INSTALL_DIR" --json
+set -- "$tmp" install-cli --install-dir "$INSTALL_DIR"
 if [ "$no_skill" = true ]; then
   set -- "$@" --no-skill
 fi
@@ -298,7 +298,8 @@ else
 fi
 [ "$install_status" -eq 0 ] || {
   if [ -f "$target" ] && [ "$(sha256_file "$target" 2>/dev/null || true)" = "$expected" ]; then
-    die "install transaction failed after publishing the verified binary; ownership receipt may be incomplete, rerun this installer for version ${VERSION}: ${install_output}"
+    die "the verified binary is in place, but the installation is not finished and its ownership receipt may be incomplete. Follow this, then run the installer again:
+${install_output}"
   fi
   die "install transaction failed and retained or restored the previous target: ${install_output}"
 }
@@ -306,6 +307,7 @@ fi
   || die "install failed without publishing the verified binary: ${install_output}"
 
 log "installed ${target}"
+printf '%s\n' "$install_output" | sed -n 's/^\(Portable skill: not installed.*\)/>> \1/p' >&2
 log "version: $("$target" --version)"
 resolved="$(command -v reconc 2>/dev/null || true)"
 resolved_hash=""
@@ -313,9 +315,9 @@ if [ -n "$resolved" ] && [ -f "$resolved" ] && [ "$resolved" -ef "$target" ]; th
   resolved_hash="$(sha256_file "$resolved" 2>/dev/null || true)"
 fi
 if [ "$resolved_hash" = "$expected" ]; then
-  log "next: reconc --help  or  reconc init ."
+  log "next: run \`reconc init\` in the repository of your project"
 else
-  log "PATH: add this line to your shell profile, then open a new terminal:"
+  log "one step is left. Add this line to your shell profile, then open a new terminal:"
   log "export PATH=$(shell_quote "$INSTALL_DIR"):\$PATH"
-  log "until then: ${target} --help"
+  log "then: run \`reconc init\` in the repository of your project"
 fi

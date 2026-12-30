@@ -25,6 +25,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,12 +66,7 @@ func Extract(content string) []adopt.Suggestion {
 		// group 1 for the "don't edit" form, group 2 for "X is read-only".
 		// Whichever matched wins; the other is empty.
 		if m := patternReadOnly().FindStringSubmatch(trimmed); m != nil {
-			target := m[1]
-			if target == "" {
-				target = m[2]
-			}
-			target = strings.Trim(strings.TrimSpace(target), "`'\".,;")
-			if isPlausiblePath(target) {
+			for _, target := range namedPaths(sentence(m[1]) + m[2]) {
 				id := suggestionID("extract-read-only", "deny_write", target)
 				add(adopt.Suggestion{
 					ID:       id,
@@ -79,15 +75,14 @@ func Extract(content string) []adopt.Suggestion {
 					Message:  "Do not edit " + target + " (authored in prose).",
 					Paths:    []string{target},
 					Evidence: []string{quoteLine(i, trimmed)},
-					Reason:   "prose says '" + strings.TrimSpace(m[0]) + "'",
+					Reason:   "prose says '" + strings.TrimSpace(sentence(m[0])) + "'",
 				})
 			}
 		}
 
 		// --- pattern 2: "X is generated" / "autogen" -----------------
 		if m := patternGenerated().FindStringSubmatch(trimmed); m != nil {
-			target := strings.Trim(m[1], "`'\"")
-			if isPlausiblePath(target) {
+			for _, target := range namedPaths(m[1]) {
 				id := suggestionID("extract-generated", "deny_write", target)
 				add(adopt.Suggestion{
 					ID:       id,
@@ -157,13 +152,13 @@ var (
 	// "don't edit X" / "do not modify X" / "X is read-only"
 	patternReadOnly = sync.OnceValue(func() *regexp.Regexp {
 		return regexp.MustCompile(
-			`(?i)\b(?:don['’]t|do not|never)\s+(?:edit|modify|write\s+to|touch)\s+([^,.;\n]+)|([^\s,.;]+)\s+is\s+read-only\b`)
+			`(?i)\b(?:don['’]t|do not|never)\s+(?:edit|modify|write\s+to|touch)\s+(.+)|(\S+)\s+is\s+read-only\b`)
 	})
 
 	// "X is generated" / "X is auto-generated" / "X is autogen"
 	patternGenerated = sync.OnceValue(func() *regexp.Regexp {
 		return regexp.MustCompile(
-			`(?i)\b([^\s,.;]+?)\s+is\s+(?:auto-?)?generated\b`)
+			`(?i)(\S+)\s+is\s+(?:auto-?)?generated\b`)
 	})
 
 	// "run X before committing" / "run X before commit"
@@ -187,6 +182,49 @@ var (
 			`(?i)\b(ci[-\s]green|green[-\s]ci|ci\s+must\s+be\s+green|wait\s+for\s+ci)\b`)
 	})
 )
+
+// sentence cuts the text at the end of its first sentence. A dot inside of a name goes on.
+func sentence(text string) string {
+	if end := sentenceEnd().FindStringIndex(text); end != nil {
+		return text[:end[0]]
+	}
+	return text
+}
+
+var sentenceEnd = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`[.!?](?:\s|$)|;`) })
+
+var backticked = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile("`([^`\n]+)`") })
+
+// namedPaths returns the paths that a text names, as patterns of a rule. What stands in
+// backticks is meant literally, and then nothing else is a path.
+func namedPaths(text string) []string {
+	var words []string
+	for _, match := range backticked().FindAllStringSubmatch(text, -1) {
+		words = append(words, match[1])
+	}
+	quoted := len(words) > 0
+	if !quoted {
+		words = strings.Fields(text)
+	}
+	var paths []string
+	for _, word := range words {
+		word = strings.TrimLeft(strings.TrimRight(word, "`'\".,;:()"), "`'\"(")
+		if !isPlausiblePath(word) || strings.ContainsAny(word, " \t") {
+			continue
+		}
+		if !quoted && !strings.ContainsAny(word, "/*") && !canonicalBareFilenames[word] {
+			// Node.js and e.g. have a dot as well.
+			continue
+		}
+		if strings.HasSuffix(word, "/") {
+			word += "**"
+		}
+		if !slices.Contains(paths, word) {
+			paths = append(paths, word)
+		}
+	}
+	return paths
+}
 
 // isPlausiblePath returns true for strings that look like repo paths
 // or globs. Filters out pronouns / articles that would otherwise

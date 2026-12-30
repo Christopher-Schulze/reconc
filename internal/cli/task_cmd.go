@@ -358,10 +358,22 @@ func writeTaskFailure(subcommand string, err error, jsonOut bool, stdout io.Writ
 			return writeErr
 		}
 	}
-	return &CLIError{ExitCode: exitCode, Message: "reconc task " + subcommand + ": " + err.Error()}
+	message := err.Error()
+	if validationErr != nil && len(validationErr.Issues) > 1 && !jsonOut {
+		message = fmt.Sprintf("%d issues:", len(validationErr.Issues))
+		for index, issue := range validationErr.Issues {
+			if index == taskFailureListedIssues {
+				message += fmt.Sprintf("\n- and %d more; --json lists them", len(validationErr.Issues)-index)
+				break
+			}
+			message += "\n- " + issue.Error()
+		}
+	}
+	return &CLIError{ExitCode: exitCode, Message: "reconc task " + subcommand + ": " + message}
 }
 
 const (
+	taskFailureListedIssues  = 20
 	taskFailureJSONMaxBytes  = 64 << 10
 	taskFailureErrorMaxBytes = 4 << 10
 	taskFailureIssueMaxBytes = 512

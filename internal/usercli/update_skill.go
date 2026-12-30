@@ -184,6 +184,10 @@ func inspectSelectedSkill(ctx context.Context, release selectedRelease, previous
 		return report, nil, ReleaseAsset{}, nil
 	}
 	report.TargetManifestDigest = stringPointer(target.ManifestDigest)
+	if report.State == SkillModifiedOwned && verifySkillTree(path, target.Files) == nil {
+		// An update that was killed before it wrote the receipt published these files.
+		report.State = SkillStaleOwned
+	}
 	if report.State == "" {
 		if sameSkillReceipt(previous.Skill, target) {
 			report.State = SkillCurrent
@@ -223,12 +227,15 @@ func applyOwnedSkillUpdate(ctx context.Context, report *LifecycleReport, release
 	}
 	mutationCommitted := false
 	rollbackFailed := false
+	var updated Receipt
+	var replaced *Receipt
 	err = withReceiptLock(paths, func() (resultErr error) {
 		snapshot, err := loadReceiptSnapshot(paths.receipt)
 		if err != nil {
 			return err
 		}
 		previous := snapshot.receipt
+		replaced = previous
 		if previous.Manager != ManagerDirect || previous.Skill == nil ||
 			previous.ArtifactSHA256 != release.asset.SHA256 ||
 			!samePath(previous.Skill.Path, target.Path) ||
@@ -251,9 +258,6 @@ func applyOwnedSkillUpdate(ctx context.Context, report *LifecycleReport, release
 		if err != nil {
 			return err
 		}
-		if !skill.changed {
-			return errors.New("owned skill changed before skill-only update")
-		}
 		rollback := func(cause error) error {
 			cause = skill.rollback(cause)
 			if err := verifySkillTree(skill.target, skill.previous.Files); err != nil {
@@ -261,7 +265,7 @@ func applyOwnedSkillUpdate(ctx context.Context, report *LifecycleReport, release
 			}
 			return cause
 		}
-		updated := *previous
+		updated = *previous
 		updated.Schema = schema.Resolve(schema.InstallationReceipt)
 		updated.FormatVersion = ReceiptFormatVersion
 		updated.Skill = target
@@ -302,6 +306,7 @@ func applyOwnedSkillUpdate(ctx context.Context, report *LifecycleReport, release
 		report.NextAction = "Inspect the owned skill, receipt, and any retained backup before retrying."
 		return report, nil
 	}
+	removeInterrupted(paths, &updated, replaced)
 	observe.pass(UpdatePhasePublish, "skill and receipt")
 	report.Status = LifecycleUpdated
 	report.Changed = true

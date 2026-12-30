@@ -42,7 +42,9 @@ func TestInitAddsTestsToTheRecordedPolicy(t *testing.T) {
 	}
 	lab.write(".reconc.yml", "# ours\n"+lab.policy())
 	lab.sh("git add -A && git commit -qnm ours")
-	lab.init("--tests", "npm test")
+	if output := lab.init("--tests", "npm test"); !strings.Contains(output, "Tests: `npm test` must pass before an agent may finish.") {
+		t.Fatalf("the output does not name the new rule:\n%s", output)
+	}
 	if policy := lab.policy(); !strings.HasPrefix(policy, "# ours\n") || strings.Count(policy, "require_command_success") != 1 {
 		t.Fatalf("policy:\n%s", policy)
 	}

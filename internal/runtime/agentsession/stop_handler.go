@@ -17,6 +17,7 @@ import (
 const (
 	repositoryRunCheckpointEvents   = 64
 	repositoryRunCheckpointInterval = 30 * time.Minute
+	maxRunStopsWithoutProgress      = 6
 	stopCloseDiagnosticMaxBytes     = 4096
 )
 
@@ -115,6 +116,10 @@ func runStopResolvedClosing(
 	runApplies := repositoryRunEnabled(runState)
 	backgroundWork := pendingBackgroundWork(payload)
 
+	// runReleased is the notice of a run that lets this Stop go because nothing moved.
+	// The policy still tells what the agent leaves without proof.
+	runReleased := ""
+
 	// Repository mode is explicitly autonomous. An executable TASK continues
 	// before the terminal Stop policy and never shells out to Git. Task mutation,
 	// pre-commit, and the eventual terminal Stop still retain their hard gates.
@@ -136,8 +141,10 @@ func runStopResolvedClosing(
 		if !checkpointDue && backgroundWork == 0 {
 			if contResult, contHandled, err := runRepositoryContinuation(root, runFile, payload, runtimeName, taskState.RunState); err != nil {
 				return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc run: %s", err)}
-			} else if contHandled {
+			} else if contHandled && contResult.Notice == "" {
 				return contResult
+			} else if contHandled {
+				runReleased = contResult.Notice
 			}
 		}
 		revision, revisionErr := stopPolicyEvidenceRevision(rawState)
@@ -236,7 +243,13 @@ func runStopResolvedClosing(
 			if keyErr != nil {
 				return resultWithEncodingError(Result{ExitCode: 2}, keyErr)
 			}
-			release, settleErr := settleStop(root, state.SessionID, key)
+			var release bool
+			var settleErr error
+			if runReleased != "" {
+				release, settleErr = true, markUncertified(root, state.SessionID)
+			} else {
+				release, settleErr = settleStop(root, state.SessionID, key)
+			}
 			// Without durable state only the host knows that it already continued.
 			if release || settleErr != nil && payload.StopHookActive {
 				logErr := logRunStopDecision(root, "policy_block_released", payload, runtimeName, currentRun, currentRun, true, len(violations))
@@ -246,6 +259,9 @@ func runStopResolvedClosing(
 				}
 				if len(open) != 0 {
 					notice += " Open: " + openNotice(open)
+				}
+				if runReleased != "" {
+					notice += " " + runReleased
 				}
 				return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice,
 					joinStderr(stopBlockStateDiagnostic(settleErr), bestEffortStopDecisionDiagnostic(logErr)))}
@@ -273,12 +289,17 @@ func runStopResolvedClosing(
 	if backgroundWork > 0 {
 		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (stop): %d background task(s) or wakeup(s) still pending; the session is paused, so repository run waits for the Stop after that work settles", backgroundWork)}
 	}
-	if repositoryRunEnabled(runState) {
+	if repositoryRunEnabled(runState) && runReleased == "" {
 		if contResult, contHandled, err := runRepositoryContinuation(root, runFile, payload, runtimeName, taskState.RunState); err != nil {
 			return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc run: %s", err)}
-		} else if contHandled {
+		} else if contHandled && contResult.Notice == "" {
 			return contResult
+		} else if contHandled {
+			runReleased = contResult.Notice
 		}
+	}
+	if runReleased != "" {
+		return Result{ExitCode: 0, Notice: "Reconc: " + runReleased, Stderr: "Reconc: " + runReleased}
 	}
 
 	notice, err := warningNotice(root, state, report)
@@ -509,7 +530,7 @@ func runRepositoryContinuation(root string, runFile *os.File, payload *HookPaylo
 				state.RepositoryRunNudges = 0
 			}
 			sessionNudges = state.RepositoryRunNudges
-			sessionReleased = !strictContinuation && sessionNudges >= 6
+			sessionReleased = !strictContinuation && sessionNudges >= maxRunStopsWithoutProgress
 			state.RepositoryRunEnabledAt = runEpoch
 			state.RepositoryRunProgressHash = encodedHash
 			state.RepositoryRunAwaiting = !sessionReleased
@@ -551,7 +572,9 @@ func runRepositoryContinuation(root string, runFile *os.File, payload *HookPaylo
 			after.LastProgressHash = progressHash
 			after.AwaitingContinuation = false
 			decisionBranch = "repo_no_progress_release"
-			contResult = Result{ExitCode: 0}
+			contResult = Result{ExitCode: 0, Notice: fmt.Sprintf(
+				"The repository run let the agent stop after %d Stops without progress. TASK %s is still open.",
+				maxRunStopsWithoutProgress, taskState.TaskID)}
 			contHandled = true
 			return after
 		}

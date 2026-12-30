@@ -66,20 +66,37 @@ func startSession(root, sessionID, runtimeName, source string) (string, error) {
 	}
 	snapshot := completionPolicyGitSnapshotFor(root)
 	var writes []string
+	var continued *sessionBaseline
 	if transition == inheritWrites {
-		if writes, err = previousUnverifiedWrites(root, sessionID, runtimeName, exists, snapshot); err != nil {
+		if writes, continued, err = previousUnverifiedWork(root, sessionID, runtimeName, exists, snapshot); err != nil {
 			warning = fmt.Sprintf("reconc hook (session start, warn): unverified writes of the previous session are unreadable: %s", err)
 		}
 	}
 	if _, err := createSessionState(root, sessionID, runtimeName, func(state SessionState) SessionState {
-		if head, headErr := headObjectID(snapshot.Head); headErr == nil && snapshot.StatusOK {
-			state.StartHead = head
-		}
+		state.StartHead = startHead(snapshot)
 		return RecordWriteEvent(state, writes)
 	}); err != nil {
 		return "", err
 	}
-	return warning, saveSessionBaseline(root, sessionID, startedAt, snapshot)
+	return warning, saveSessionBaseline(root, sessionID, startedAt, snapshot, continued)
+}
+
+// startHead is the commit a session starts on, or "" if Git cannot tell.
+func startHead(snapshot stopPolicyGitSnapshot) string {
+	head, err := headObjectID(snapshot.Head)
+	if err != nil || !snapshot.StatusOK {
+		return ""
+	}
+	return head
+}
+
+// beginSessionLocked records where a session starts that no SessionStart opened. The
+// caller holds the lock of the session.
+func beginSessionLocked(root string, state *SessionState) error {
+	startedAt := time.Now()
+	snapshot := completionPolicyGitSnapshotFor(root)
+	state.StartHead = startHead(snapshot)
+	return saveSessionBaseline(root, state.SessionID, startedAt, snapshot, nil)
 }
 
 func sessionStateExists(root, sessionID string) (bool, error) {
@@ -104,6 +121,7 @@ func resumeSession(root, sessionID, runtimeName string) error {
 		if runtimeName != "" {
 			state.Runtime = runtimeName
 		}
+		state.EndedAtUnixNano = 0
 		state.PendingToolCalls = nil
 		state.CursorPendingWriteKey, state.CursorPendingWriteSource = "", ""
 		clearStopBlocks(&state)
@@ -116,31 +134,36 @@ func resumeSession(root, sessionID, runtimeName string) error {
 	})
 }
 
-// previousUnverifiedWrites reads the session a new conversation continues: the
+// previousUnverifiedWork reads the session a new conversation continues: the
 // state under the same ID, or else the last session of the same host that was
-// active or ended in this worktree.
-func previousUnverifiedWrites(root, sessionID, runtimeName string, exists bool, snapshot stopPolicyGitSnapshot) ([]string, error) {
+// active or ended in this worktree. It returns the writes that are not committed, and
+// the baseline of that session if any of its work is unverified.
+func previousUnverifiedWork(root, sessionID, runtimeName string, exists bool, snapshot stopPolicyGitSnapshot) ([]string, *sessionBaseline, error) {
 	previous := sessionID
 	if !exists {
 		var err error
 		if previous, err = latestSession(root); err != nil || previous == "" || previous == sessionID {
-			return nil, err
+			return nil, nil, err
 		}
 		if exists, err = sessionStateExists(root, previous); err != nil || !exists {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	state, err := loadSessionStateWithLockResolved(root, previous)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if state.Runtime != runtimeName {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if state, err = loadCompleteSessionEvidence(root, state); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return unverifiedWrites(root, state, snapshot), nil
+	writes, committed := unverifiedWork(root, state, snapshot)
+	if baseline, known := loadSessionBaseline(root, previous); known && len(writes)+len(committed) > 0 {
+		return writes, &baseline, nil
+	}
+	return writes, nil, nil
 }
 
 // latestSession is the active or the last ended session, whichever changed
@@ -163,18 +186,21 @@ func latestSession(root string) (string, error) {
 	return latest, nil
 }
 
-// unverifiedWrites lists the writes since the last Stop that passed which still
-// differ from HEAD, including those no host reported. When Git cannot tell,
-// every such recorded write counts.
-func unverifiedWrites(root string, state SessionState, snapshot stopPolicyGitSnapshot) []string {
-	state = newSessionScope(root, state.SessionID).apply(state, snapshot, nil)
-	var writes []string
+// unverifiedWork lists the writes since the last Stop that passed, including those no
+// host reported: first the ones that still differ from HEAD, then the ones a commit
+// contains. When Git cannot tell, every such recorded write counts as the first.
+func unverifiedWork(root string, state SessionState, snapshot stopPolicyGitSnapshot) (writes, committed []string) {
+	return newSessionScope(root, state.SessionID).unverified(state, snapshot)
+}
+
+func (scope *sessionScope) unverified(state SessionState, snapshot stopPolicyGitSnapshot) (writes, committed []string) {
+	state = scope.apply(state, snapshot, nil)
 	for _, path := range state.WritePaths {
 		if state.WriteEpochs[path] > state.VerifiedEpoch {
 			writes = append(writes, path)
 		}
 	}
-	return stopScopeWritePathsToUncommitted(root, writes, snapshot)
+	return stopScopeWritePathsToUncommitted(scope.root, writes, snapshot), state.committedPaths
 }
 
 func endedSessionPath(repoRoot string) string {

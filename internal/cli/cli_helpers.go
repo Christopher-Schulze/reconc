@@ -77,6 +77,10 @@ func nextArgValue(args []string, i *int, flag string, syntax argValueSyntax) (st
 		next++
 		value = args[next]
 	}
+	if syntax == argValueLeadingDashAfterSeparator && strings.TrimSpace(value) == "" {
+		// An unset variable names no evidence, and the check would pass without it.
+		return "", false
+	}
 	*i = next
 	return value, true
 }

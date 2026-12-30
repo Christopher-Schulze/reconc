@@ -18,6 +18,7 @@ import (
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime"
+	"reconc.dev/reconc/internal/shellcommand"
 )
 
 // Result is what one handler returns to the CLI wrapper: an exit
@@ -804,9 +805,34 @@ func recordToolUse(state SessionState, payload *HookPayload, outcome string, bin
 		}
 		state = AppendCommand(state, cmd)
 		state = AppendCommandResult(state, commandResultFromPayload(state, payload, outcome, binding))
+		if outcome == runtime.CommandOutcomeSuccess {
+			state = recordShownFiles(state, payload)
+		}
 		return RecordMaterialEvent(state, signature), nil
 	}
 	return state, nil
+}
+
+// maxShownFiles bounds the reads that one command adds.
+const maxShownFiles = 64
+
+// recordShownFiles counts a file that cat or sed -n showed as read. Some hosts have no
+// tool of their own for reading.
+func recordShownFiles(state SessionState, payload *HookPayload) SessionState {
+	files := shellcommand.ReadFiles(payload.Command())
+	if len(files) == 0 {
+		return state
+	}
+	base := commandWorkingDirectory(state.RepoRoot, payload)
+	for _, path := range files[:min(len(files), maxShownFiles)] {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(base, path)
+		}
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && isRepoScopedReadEvidence(state.RepoRoot, path) {
+			state = AppendReadPath(state, path)
+		}
+	}
+	return state
 }
 
 // Cursor emits afterFileEdit and postToolUse for one write, but only the
@@ -916,7 +942,8 @@ func commandResultFromPayload(state SessionState, payload *HookPayload, outcome 
 		ExitCode:      payload.ExitCode(),
 		Error:         payload.Error,
 		IsInterrupt:   payload.IsInterrupt,
-		ContentBound:  binding.bound,
+		ContentBound:  binding.receipt != "",
+		Receipt:       binding.receipt,
 	}
 	if binding.located != "" && binding.located != result.Command {
 		result.Command, result.Located = binding.located, true
@@ -1330,7 +1357,7 @@ func writeViolationLines(b *strings.Builder, violations []runtime.Violation, lin
 	}
 	for i := 0; i < upto; i++ {
 		v := violations[i]
-		action := v.RecommendedAction
+		action := v.Advice()
 		if strings.Contains(action, "Inspect the script output above") {
 			if detail := firstDiagnosticLine(v.Explanation); detail != "" {
 				action = detail

@@ -61,7 +61,7 @@ func DecodeRegistry(body []byte) (*CompiledRegistry, error) {
 		return nil, err
 	}
 	if !bytes.Equal(body, canonical) {
-		return nil, fmt.Errorf("approval authority registry is not canonical JSON")
+		return nil, fmt.Errorf("approval authority registry is not canonical JSON; `jq -cSj . FILE` writes it that way")
 	}
 	var registry Registry
 	decoder := json.NewDecoder(bytes.NewReader(canonical))
@@ -82,7 +82,7 @@ func DecodeRegistry(body []byte) (*CompiledRegistry, error) {
 		return nil, fmt.Errorf("encode canonical approval authority registry: %w", err)
 	}
 	if !bytes.Equal(body, normalized) {
-		return nil, fmt.Errorf("approval authority registry collections are not canonically ordered")
+		return nil, fmt.Errorf("approval authority registry lists its authorities, its policies and their keys sorted by ID")
 	}
 	return compiled, nil
 }
@@ -93,7 +93,10 @@ func CompileRegistry(input Registry) (*CompiledRegistry, error) {
 		registry.Authorities == nil || len(registry.Authorities) == 0 || len(registry.Authorities) > MaxAuthorities ||
 		registry.AuthorityPolicies == nil || len(registry.AuthorityPolicies) == 0 ||
 		len(registry.AuthorityPolicies) > MaxAuthorityPolicies {
-		return nil, fmt.Errorf("approval authority registry metadata or bounds are invalid")
+		return nil, fmt.Errorf(
+			"approval authority registry needs schema %q, format_version %q, 1 to %d authorities and 1 to %d authority_policies",
+			RegistrySchema, FormatVersion, MaxAuthorities, MaxAuthorityPolicies,
+		)
 	}
 	sort.Slice(registry.Authorities, func(i, j int) bool { return registry.Authorities[i].ID < registry.Authorities[j].ID })
 	authorities := make(map[string]compiledAuthority, len(registry.Authorities))

@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/harness"
+	"reconc.dev/reconc/internal/atomicfile"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/presets"
 	"reconc.dev/reconc/internal/schema"
@@ -74,7 +76,7 @@ func BuildRepositoryReceipt(plan *Plan, privateReceipt *InstallReceipt, generati
 			}
 			receipt.ManagedBlocks = append(receipt.ManagedBlocks, ManagedBlock{
 				Path: action.Path, BlockStart: start, BlockEnd: end,
-				ManagedSHA256: bytesSHA256(block), WholeFileSHA256: bytesSHA256(body),
+				ManagedSHA256: contentIdentity(action.Component, block), WholeFileSHA256: contentIdentity(action.Component, body),
 				Component: action.Component,
 			})
 			continue
@@ -85,7 +87,7 @@ func BuildRepositoryReceipt(plan *Plan, privateReceipt *InstallReceipt, generati
 				return nil, readErr
 			}
 			receipt.ManagedFiles = append(receipt.ManagedFiles, ManagedFile{
-				Path: action.Path, Mode: action.Mode, SHA256: bytesSHA256(body),
+				Path: action.Path, Mode: action.Mode, SHA256: contentIdentity(action.Component, body),
 				Component: action.Component, Ownership: "file",
 			})
 			continue
@@ -99,7 +101,7 @@ func BuildRepositoryReceipt(plan *Plan, privateReceipt *InstallReceipt, generati
 		}
 		receipt.GeneratedArtifacts = append(receipt.GeneratedArtifacts, GeneratedArtifact{
 			Path: policyLockfilePath, Generator: "reconc-policy-compiler",
-			Version: plan.ProductVersion, SHA256: bytesSHA256(body),
+			Version: plan.ProductVersion, SHA256: contentIdentity("policy-lock", body),
 		})
 	}
 	normalizeRepositoryReceipt(receipt)
@@ -112,6 +114,129 @@ func BuildRepositoryReceipt(plan *Plan, privateReceipt *InstallReceipt, generati
 		return nil, err
 	}
 	return receipt, nil
+}
+
+// extendRepositoryReceipt describes a repository after a later setup. What the earlier one
+// recorded stays, and what this one created comes on top.
+func extendRepositoryReceipt(plan *Plan, previous *RepositoryReceipt) (*RepositoryReceipt, error) {
+	next := copyRepositoryReceipt(previous)
+	next.Schema, next.FormatVersion = schema.Resolve(schema.RepositoryInstall), RepositoryReceiptFormatVersion
+	next.ProductVersion, next.Profile = plan.ProductVersion, plan.Selection.Profile
+	next.Hooks = dedupePreservingOrder(append(next.Hooks, plan.Selection.Hooks...))
+	policyPacks, err := policyPackIdentities(plan.Selection.Packs)
+	if err != nil {
+		return nil, err
+	}
+	next.PolicyPacks = policyPacks
+	if len(plan.Selection.HarnessPacks) > 0 {
+		if next.HarnessPacks, err = harnessPackIdentitiesForPlan(plan); err != nil {
+			return nil, err
+		}
+	}
+	profile, err := profileByName(plan.Selection.Profile)
+	if err != nil {
+		return nil, err
+	}
+	if profile.Policy && len(next.PolicySources) == 0 {
+		next.PolicySources = []string{".reconc.yml"}
+	}
+	next.ManagedFiles, next.ManagedBlocks, next.GeneratedArtifacts = []ManagedFile{}, []ManagedBlock{}, []GeneratedArtifact{}
+	files, blocks := map[string]ManagedFile{}, map[string]ManagedBlock{}
+	for _, file := range previous.ManagedFiles {
+		files[file.Path] = file
+	}
+	for _, block := range previous.ManagedBlocks {
+		blocks[block.Path] = block
+	}
+	for _, action := range plan.Actions {
+		file, ownsFile := files[action.Path]
+		_, ownsBlock := blocks[action.Path]
+		delete(files, action.Path)
+		delete(blocks, action.Path)
+		created := action.State == ActionCreate
+		start, end := managedMarkersForComponent(action.Component, action.Path)
+		switch {
+		case start != "" && (created || ownsBlock || !containsString(previous.UserOwnedPaths, action.Path)):
+			body, err := readRepositoryRegularFile(plan.RepoRoot, action.Path)
+			if err != nil {
+				return nil, err
+			}
+			managed, err := extractManagedBlock(body, start, end)
+			if err != nil {
+				return nil, fmt.Errorf("capture managed block %s: %w", action.Path, err)
+			}
+			next.ManagedBlocks = append(next.ManagedBlocks, ManagedBlock{
+				Path: action.Path, BlockStart: start, BlockEnd: end, Component: action.Component,
+				ManagedSHA256: contentIdentity(action.Component, managed), WholeFileSHA256: contentIdentity(action.Component, body),
+			})
+		case (created || ownsFile) && syncOwnsComponent(action.Component):
+			body, err := readRepositoryRegularFile(plan.RepoRoot, action.Path)
+			if err != nil {
+				return nil, err
+			}
+			owned := ManagedFile{Path: action.Path, Mode: action.Mode, SHA256: contentIdentity(action.Component, body), Component: action.Component, Ownership: "file"}
+			if ownsFile {
+				owned.Mode, owned.Component = file.Mode, file.Component
+			}
+			next.ManagedFiles = append(next.ManagedFiles, owned)
+		default:
+			next.UserOwnedPaths = append(next.UserOwnedPaths, action.Path)
+			continue
+		}
+		next.UserOwnedPaths = removeString(next.UserOwnedPaths, action.Path)
+	}
+	for _, file := range files {
+		next.ManagedFiles = append(next.ManagedFiles, file)
+	}
+	for _, block := range blocks {
+		next.ManagedBlocks = append(next.ManagedBlocks, block)
+	}
+	if plan.CompileRequired || len(previous.GeneratedArtifacts) > 0 {
+		body, err := readRepositoryRegularFile(plan.RepoRoot, policyLockfilePath)
+		if err != nil {
+			return nil, err
+		}
+		next.GeneratedArtifacts = append(next.GeneratedArtifacts, GeneratedArtifact{
+			Path: policyLockfilePath, Generator: "reconc-policy-compiler", Version: plan.ProductVersion, SHA256: contentIdentity("policy-lock", body),
+		})
+		next.UserOwnedPaths = removeString(next.UserOwnedPaths, policyLockfilePath)
+	}
+	normalizeRepositoryReceipt(next)
+	unchanged := copyRepositoryReceipt(next)
+	unchanged.PlanDigest, unchanged.Generation, unchanged.ReceiptDigest = previous.PlanDigest, previous.Generation, ""
+	digest, err := computeRepositoryReceiptDigest(unchanged)
+	if err != nil {
+		return nil, err
+	}
+	if digest == previous.ReceiptDigest {
+		return previous, nil
+	}
+	next.PlanDigest, next.Generation, next.ReceiptDigest = plan.PlanDigest, previous.Generation+1, ""
+	if next.ReceiptDigest, err = computeRepositoryReceiptDigest(next); err != nil {
+		return nil, err
+	}
+	return next, ValidateRepositoryReceipt(next)
+}
+
+// replaceRepositoryReceipt publishes a later receipt in place of the one it was made from.
+func replaceRepositoryReceipt(root string, previous, next *RepositoryReceipt) error {
+	body, err := encodeRepositoryReceipt(next)
+	if err != nil {
+		return err
+	}
+	current, err := LoadRepositoryReceipt(root)
+	if err != nil {
+		return err
+	}
+	if current.ReceiptDigest != previous.ReceiptDigest {
+		return fmt.Errorf("%s changed during the setup", RepositoryReceiptRelativePath)
+	}
+	target, err := safeRepositorySyncPath(root, RepositoryReceiptRelativePath)
+	if err != nil {
+		return err
+	}
+	_, err = atomicfile.WriteIfChanged(target, body, 0o644)
+	return err
 }
 
 func LoadRepositoryReceipt(repoRoot string) (*RepositoryReceipt, error) {
@@ -388,6 +513,15 @@ func readRepositoryRegularFile(root, relative string) ([]byte, error) {
 	return body, nil
 }
 
+// contentIdentity is the digest of an artifact in the receipt. Git may check out a text
+// with CRLF line endings, and that changes nothing for the others.
+func contentIdentity(component string, body []byte) string {
+	if component != "binary" && !strings.HasPrefix(component, "binary@") {
+		body = bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
+	}
+	return bytesSHA256(body)
+}
+
 func extractManagedBlock(body []byte, start, end string) ([]byte, error) {
 	text := string(body)
 	if strings.Count(text, start) != 1 || strings.Count(text, end) != 1 {
@@ -398,11 +532,17 @@ func extractManagedBlock(body []byte, start, end string) ([]byte, error) {
 	if startIndex < 0 || endIndex < startIndex {
 		return nil, fmt.Errorf("managed block markers are incomplete or out of order")
 	}
-	endIndex += len(end)
-	if endIndex < len(text) && text[endIndex] == '\n' {
-		endIndex++
+	return []byte(text[startIndex:afterLineEnd(text, endIndex+len(end))]), nil
+}
+
+// afterLineEnd skips the line ending at an index, if there is one.
+func afterLineEnd(text string, index int) int {
+	for _, ending := range []string{"\r\n", "\n"} {
+		if strings.HasPrefix(text[index:], ending) {
+			return index + len(ending)
+		}
 	}
-	return []byte(text[startIndex:endIndex]), nil
+	return index
 }
 
 func managedMarkersForComponent(component, relative string) (string, string) {
@@ -410,7 +550,7 @@ func managedMarkersForComponent(component, relative string) (string, string) {
 }
 
 func syncOwnsComponent(component string) bool {
-	return component == "hook-wrapper" || component == "hook-wrapper-target" || component == "binary" ||
+	return strings.HasPrefix(component, "hook-wrapper") || component == "binary" ||
 		component == "hook-activation:dsh" ||
 		strings.HasPrefix(component, "binary@") ||
 		strings.HasPrefix(component, "hook:") ||

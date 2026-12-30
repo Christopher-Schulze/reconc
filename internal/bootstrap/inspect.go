@@ -97,11 +97,37 @@ func canonicalRepoRoot(repoRoot string) (string, error) {
 	return filepath.Clean(resolved), nil
 }
 
+// refuseUserHome keeps a setup out of the home directory. Agents read the settings and
+// instructions there in every project, and the hooks would exist only here.
+func refuseUserHome(root string) error {
+	if !hooks.UserHome(root) {
+		return nil
+	}
+	return fmt.Errorf("%s is your home directory, and agents read the files there in every project; run `reconc init` in the project itself, after `git init` if it has no Git repository of its own", root)
+}
+
 func platformDetectionEvidence(root string, platform hooks.Platform, status hooks.PlatformStatus) []string {
 	evidence := []string{}
 	for _, relative := range platform.Activation.ConfigDirs {
-		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(relative))); err == nil {
-			evidence = append(evidence, relative)
+		directory := filepath.Join(root, filepath.FromSlash(relative))
+		switch platform.Kind {
+		case hooks.KindAntigravity:
+			// Many agents share .agents/skills, so with it only the hook file tells.
+			_, directoryErr := os.Lstat(directory)
+			_, skillsErr := os.Lstat(filepath.Join(directory, "skills"))
+			_, hooksErr := os.Lstat(filepath.Join(root, filepath.FromSlash(platform.TargetPath)))
+			if directoryErr == nil && (skillsErr != nil || hooksErr == nil) {
+				evidence = append(evidence, relative)
+			}
+		case hooks.KindGitHubCopilot:
+			// .github/hooks can hold scripts of its owner.
+			if files, err := filepath.Glob(filepath.Join(directory, "*.json")); err == nil && len(files) > 0 {
+				evidence = append(evidence, relative)
+			}
+		default:
+			if _, err := os.Lstat(directory); err == nil {
+				evidence = append(evidence, relative)
+			}
 		}
 	}
 	if status.State != hooks.StateAbsent && !containsInspectionPath(evidence, status.TargetPath) {

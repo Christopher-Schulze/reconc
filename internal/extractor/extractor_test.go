@@ -1,6 +1,7 @@
 package extractor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,6 +30,35 @@ func TestExtractReadOnlyPattern(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("expected deny_write for generated/**, got: %+v", got)
+	}
+}
+
+// The suggestion has to be a rule that compiles and protects what the sentence names.
+func TestExtractNamesEveryPathAsAPattern(t *testing.T) {
+	for prose, want := range map[string][]string{
+		"Do not edit `vendor/`.":                                   {"vendor/**"},
+		"Do not touch `vendor/` or `third_party/`.":                {"vendor/**", "third_party/**"},
+		"Don't edit files in `generated/`.":                        {"generated/**"},
+		"Never edit vendor/.":                                      {"vendor/**"},
+		"Never modify `go.sum`.":                                   {"go.sum"},
+		"`schema.sql` is read-only.":                               {"schema.sql"},
+		"`docs/api.md` is generated.":                              {"docs/api.md"},
+		"docs/api.md is auto-generated from the code.":             {"docs/api.md"},
+		"Never edit src/gen.go, src/gen_test.go. See docs/gen.md.": {"src/gen.go", "src/gen_test.go"},
+		"Do not modify the tests to make them pass.":               nil,
+		"Never touch Node.js internals, e.g. the loader.":          nil,
+		"Never edit files outside of Makefile.":                    {"Makefile"},
+		"Don't edit this.":                                         nil,
+	} {
+		var got []string
+		for _, suggestion := range Extract(prose) {
+			if suggestion.Kind == "deny_write" {
+				got = append(got, suggestion.Paths...)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q names %q, want %q", prose, got, want)
+		}
 	}
 }
 

@@ -439,6 +439,39 @@ func TestRepoRunNoProgressGuardReleasesOneStopWithoutDisabling(t *testing.T) {
 	}
 }
 
+// A run that gives up tells the person what the agent leaves without proof.
+func TestRepoRunReleaseIsNeverSilent(t *testing.T) {
+	repo := setupPolicyRepo(t)
+	writeTaskFixture(t, repo)
+	if _, err := SetRepositoryRun(repo, true); err != nil {
+		t.Fatal(err)
+	}
+	for session, write := range map[string]bool{"idle": false, "unproven": true} {
+		if write {
+			if _, err := MutateSessionState(repo, session, func(state SessionState) SessionState {
+				return RecordWriteEvent(state, []string{filepath.Join(repo, "main.go")})
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var result Result
+		for stop := 1; stop <= maxRunStopsWithoutProgress+1; stop++ {
+			result = RunStop(repo, []byte(`{"session_id":"`+session+`","runtime":"codex"}`))
+			if held := containsRepositoryRunBlock(result.Stdout); held != (stop <= maxRunStopsWithoutProgress) {
+				t.Fatalf("%s: Stop %d is held = %t: %+v", session, stop, held, result)
+			}
+		}
+		state, err := LoadSessionState(repo, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing := strings.Contains(result.Notice, "finished without proof. Missing: claim ci-green")
+		if !strings.Contains(result.Notice, "TASK 0017 is still open") || missing != write || state.UncertifiedTermination != write {
+			t.Errorf("%s: notice %q, uncertified %t", session, result.Notice, state.UncertifiedTermination)
+		}
+	}
+}
+
 func TestRepoRunExplicitInterruptReleasesCurrentStopWithoutDisabling(t *testing.T) {
 	repo := setupPolicyRepo(t)
 	writeTaskFixture(t, repo)

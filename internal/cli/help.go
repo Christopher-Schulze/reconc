@@ -242,7 +242,7 @@ func withNextStep(argv []string, err error) error {
 	case strings.Contains(message, "rule validation: "):
 		// The message names the file and what is wrong with it.
 		message += "; fix it, then run `reconc refresh`"
-	case command.Name == "exec":
+	case command.Name == "exec" || strings.Contains(message, ": git: ") || strings.Contains(message, "downstream MCP session failed"):
 		return err
 	case slices.Contains([]string{"hook", "policy", "proof"}, command.Name) && !strings.Contains(message, "lockfile"):
 		// The message already names the cause, and doctor cannot add to it.

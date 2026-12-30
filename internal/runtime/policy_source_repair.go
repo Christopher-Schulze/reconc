@@ -5,6 +5,8 @@ import (
 	"path"
 	"slices"
 
+	"reconc.dev/reconc/internal/boundedexec"
+	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/policy"
 )
@@ -22,7 +24,11 @@ func AdmitsPolicySourceWrites(root string, reads, writes []string) bool {
 	}
 	lock, err := decodeLockfile(data)
 	if err != nil {
-		return false
+		// A merge conflict stands in the lockfile as well. HEAD holds the one that
+		// was enforced before the merge.
+		if lock, err = committedLockfile(root); err != nil {
+			return false
+		}
 	}
 	plan, err := compileRuntimePlanFromLockForRoot(lock, root)
 	if err != nil {
@@ -44,6 +50,16 @@ func AdmitsPolicySourceWrites(root string, reads, writes []string) bool {
 	}
 	report, err := evaluateRuntimePlanContext(context.Background(), root, plan, inputs, nil, evaluationPreWrite)
 	return err == nil && !slices.ContainsFunc(report.Violations, func(violation Violation) bool { return violation.Mode.IsBlocking() })
+}
+
+func committedLockfile(root string) (*decodedLockfile, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), gitDiffTimeout)
+	defer cancel()
+	data, err := boundedexec.Output(gitexec.CommandContext(ctx, root, nil, "show", "HEAD:./"+ingest.LockfilePath), int(maxLockfileBytes))
+	if err != nil {
+		return nil, err
+	}
+	return decodeLockfile(data)
 }
 
 // policySourcePath reports a path that a compiled lockfile names as a source of

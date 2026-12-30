@@ -329,11 +329,14 @@ func Load(repoRoot string) (*Board, error) {
 		return nil, &ValidationError{Issues: []Issue{{
 			ID: "task/overview/missing", Path: defaultOverviewPath,
 			Message:     "no enabled TASK control plane was found",
-			Remediation: "configure task_lifecycle in .reconc.yml or create docs/tasks.md",
+			Remediation: "configure task_lifecycle in .reconc.yml, or create docs/tasks.md with the sections " + sectionHeadings,
 		}}}
 	}
 	return board, nil
 }
+
+// sectionHeadings are what the overview of the sections-v1 profile consists of.
+const sectionHeadings = "`## Active`, `## Queue`, `## Blocked` and `## Done`"
 
 func detectProfile(configured Profile, content string) (Profile, error) {
 	if configured != ProfileAuto {
@@ -360,7 +363,7 @@ func detectProfile(configured Profile, content string) (Profile, error) {
 		return "", &ValidationError{Issues: []Issue{{
 			ID: "task/profile/unknown", Path: defaultOverviewPath,
 			Message:     "overview does not match sections-v1 or logbook-v1",
-			Remediation: "set task_lifecycle.profile and use its exact overview grammar",
+			Remediation: "write the sections " + sectionHeadings + " into it, or set task_lifecycle.profile in .reconc.yml",
 		}}}
 	}
 }
@@ -384,6 +387,9 @@ func (board *Board) parseSectionsOverview() []Issue {
 			continue
 		}
 		if !strings.HasPrefix(line, "- [") {
+			if current != "" && missedTaskRow(line) {
+				issues = append(issues, issue("task/overview/invalid-row", board.Config.OverviewPath, lineNo, "this TASK row is not read", "start it with `- [icon] `, without a blank in front"))
+			}
 			continue
 		}
 		match := sectionsRowRE().FindStringSubmatch(line)
@@ -414,6 +420,38 @@ func (board *Board) parseSectionsOverview() []Issue {
 		}
 	}
 	return issues
+}
+
+// missedTaskRow reports a list item that points to a TASK file and does not start
+// as a row does. Without a word about it an open TASK would look finished.
+func missedTaskRow(line string) bool {
+	item := strings.TrimLeft(line, " \t")
+	marker := strings.TrimLeft(item, "0123456789")
+	switch {
+	case item == "" || strings.HasPrefix(line, "- ["):
+		return false
+	case len(marker) < len(item):
+		if !strings.HasPrefix(marker, ".") && !strings.HasPrefix(marker, ")") {
+			return false
+		}
+	case !strings.ContainsAny(item[:1], "-*+"):
+		return false
+	}
+	_, target, found := strings.Cut(item, "->")
+	target = strings.TrimSpace(target)
+	return found && strings.HasSuffix(target, ".md") && !strings.ContainsAny(target, " \t")
+}
+
+// missedSubTask reports a checklist item that does not start with `- [`.
+func missedSubTask(item string) bool {
+	marker := strings.TrimLeft(item, "0123456789")
+	if len(marker) == len(item) {
+		marker = strings.TrimLeft(item, "-*+")
+	} else {
+		marker = strings.TrimLeft(marker, ".)")
+	}
+	box := strings.TrimLeft(marker, " \t")
+	return len(marker) < len(item) && len(box) > 3 && box[0] == '[' && box[2] == ']' && strings.IndexByte(" ~x!X", box[1]) >= 0
 }
 
 func (board *Board) parseLogbookOverview() []Issue {
@@ -470,6 +508,9 @@ func (board *Board) scanLogbookOverview() logbookOverviewScan {
 			continue
 		}
 		if !strings.HasPrefix(line, "- [") {
+			if missedTaskRow(line) {
+				scan.issues = append(scan.issues, issue("task/overview/invalid-row", board.Config.OverviewPath, lineNo, "this TASK row is not read", "start it with `- [icon] `, without a blank in front"))
+			}
 			continue
 		}
 		if strings.HasPrefix(line, "- [x] ") {
@@ -801,7 +842,10 @@ func parseH2Sections(lines []string) (map[string][]string, map[string]int, []str
 func parseSubTasks(path string, lines []string, sectionLine int, issues []Issue) ([]SubTask, []Issue) {
 	var out []SubTask
 	for index, line := range lines {
-		if !strings.HasPrefix(strings.TrimSpace(line), "- [") {
+		if item := strings.TrimSpace(line); !strings.HasPrefix(item, "- [") {
+			if missedSubTask(item) {
+				issues = append(issues, issue("task/detail/invalid-subtask", path, sectionLine+index+2, "this Sub-Task is not read", "start it with - [ ], - [~], or - [x]"))
+			}
 			continue
 		}
 		match := subTaskRE().FindStringSubmatch(strings.TrimSpace(line))

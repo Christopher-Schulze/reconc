@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -256,6 +257,45 @@ func (e *CompiledPolicyEvaluator) TriggeredRuleIDs(repoRoot string, inputs Execu
 	return matchedRuleIDs(repoRoot, e.planForRoot(repoRoot), inputs, inputs)
 }
 
+// NeedWorktree returns those of the rules that can stop a commit and need a worktree that
+// holds what is committed, because they read files there themselves, as a script does. If a
+// file of the commit is staged in part, that includes the rules that look whether a
+// companion is still there, and those whose claim speaks for the file. All others judge
+// paths and recorded evidence. A composite needs what its checks need.
+func (e *CompiledPolicyEvaluator) NeedWorktree(ids []string, stagedInPart bool) []string {
+	needs := func(kind policy.Kind) bool {
+		switch kind {
+		case policy.KindRequireFreshFile, policy.KindRequireEvidence, policy.KindRequireScript, policy.KindRequireAssurance:
+			return true
+		case policy.KindCoupleChange, policy.KindRequireClaim:
+			return stagedInPart
+		}
+		return false
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		return !slices.ContainsFunc(e.plan.rules, func(rule policy.Rule) bool {
+			mode := rule.Mode
+			if mode == "" {
+				mode = e.plan.defaultMode
+			}
+			return rule.ID == id && mode.IsBlocking() &&
+				(needs(rule.Kind) || slices.ContainsFunc(rule.Checks, func(check policy.Check) bool { return needs(check.Kind) }))
+		})
+	})
+}
+
+// MetRuleIDs returns the rules that the inputs of a report triggered and that it
+// does not reject.
+func (e *CompiledPolicyEvaluator) MetRuleIDs(report *CheckReport) ([]string, error) {
+	triggered, err := e.TriggeredRuleIDs(report.RepoRoot, report.Inputs)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(triggered, func(id string) bool {
+		return slices.ContainsFunc(report.Violations, func(violation Violation) bool { return violation.RuleID == id })
+	}), nil
+}
+
 // RuleIDs returns every compiled candidate rule in stable lexical order.
 func (e *CompiledPolicyEvaluator) RuleIDs() []string {
 	if e == nil || e.plan == nil {
@@ -441,7 +481,7 @@ func finishInputNormalization(inputs ExecutionInputs, reads, writes []string, ep
 			ReadPaths: reads, WritePaths: writes, WriteEpochs: epochs,
 			Commands: dedupePreservingOrder(normalizeCommands(commands)),
 			Claims:   normalizeCommands(inputs.Claims), CommandResults: results,
-			UnfinishedCommands: inputs.UnfinishedCommands, ContentUnknown: inputs.ContentUnknown, UnboundPath: inputs.UnboundPath, CommittedWrites: inputs.CommittedWrites, GitPaths: inputs.GitPaths, Challenges: inputs.Challenges,
+			UnfinishedCommands: inputs.UnfinishedCommands, ContentUnknown: inputs.ContentUnknown, UnboundPath: inputs.UnboundPath, CommittedWrites: inputs.CommittedWrites, GitPaths: inputs.GitPaths, OtherRevision: inputs.OtherRevision, Unstaged: inputs.Unstaged, ReadsUnknown: inputs.ReadsUnknown, Challenges: inputs.Challenges,
 		},
 		rawCommands:     rawCommandsPreservingSyntax(inputs.Commands, inputs.CommandResults),
 		currentCommands: rawCommandsPreservingSyntax(inputs.Commands, nil),

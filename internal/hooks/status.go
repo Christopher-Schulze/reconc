@@ -58,6 +58,7 @@ type PlatformStatus struct {
 	MCP              *MCPStatus                       `json:"mcp,omitempty"`
 	RuntimeBinary    *WrapperBinaryStatus             `json:"runtime_binary,omitempty"`
 	remediation      remediationPlan
+	hint             string
 	targetExecutable bool
 	// outdated marks a managed artifact that another Reconc version wrote.
 	outdated bool
@@ -193,8 +194,7 @@ func finalizePlatformStatus(root string, platform Platform, wrapper statusWrappe
 	if report.Configured && report.TargetPath == platform.TargetPath && report.remediation.Disposition == remediationInstall {
 		report.remediation = noRemediation()
 	}
-	if (report.remediation.Disposition == remediationInstall || report.remediation.Disposition == remediationForceRepair) &&
-		platform.Activation.RequiresWrapper && !wrapper.safe {
+	if report.remediation.installs() && platform.Activation.RequiresWrapper && !wrapper.safe {
 		report.remediation = manualRemediation("Repair or move the user-owned tools/reconc/bin/hook file before reinstalling; Reconc will not recommend overwriting it.")
 	}
 	applyRemediation(report, report.remediation)
@@ -318,6 +318,12 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 			report.Detail = platform.TargetPath + " has no Reconc hook"
 			return report
 		}
+	}
+	if platform.Kind == KindGitPreCommit && !managedPlatformArtifact(platform.Kind, data) {
+		report.State, report.Installed = StateAbsent, false
+		report.Detail = foreignGitHookDetail(root, report.TargetPath)
+		report.remediation = noRemediation()
+		return report
 	}
 	if platform.Executable && !report.targetExecutable {
 		report.State = StateDegraded
@@ -497,6 +503,8 @@ func inspectPlatform(root string, platform Platform) PlatformStatus {
 			report.Detail = "repository configuration is complete; Codex project trust, exact hook-definition trust, and managed-only restrictions are unverified; inspect /hooks before claiming hooks are loaded"
 			if codexTrust.Verified {
 				report.Detail = "repository configuration is complete, the project is trusted and every Reconc hook definition is approved under /hooks; managed-only restrictions are unverified; live execution is reported separately"
+			} else {
+				report.hint = "Codex skips new hooks without a word until you trust the project and approve them: start it here and open /hooks."
 			}
 		}
 		report.remediation = noRemediation()

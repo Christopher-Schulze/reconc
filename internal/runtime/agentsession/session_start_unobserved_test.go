@@ -105,7 +105,7 @@ func TestStopWithUnknownStartContentLeavesEarlierChangesAlone(t *testing.T) {
 	if _, err := InitializeSessionState(repo, "s"); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeSessionBaseline(root, "s", workstate.State{}, fileChangeTime(info).Add(2_000_000_000), nil); err != nil {
+	if err := writeSessionBaseline(root, "s", sessionBaseline{ObservedAtUnixNano: fileChangeTime(info).Add(2_000_000_000).UnixNano()}); err != nil {
 		t.Fatal(err)
 	}
 	if stop := RunStop(repo, stopPayload(t, "s", nil)); stop.ExitCode != 0 || stop.Stdout != "" {
@@ -113,6 +113,27 @@ func TestStopWithUnknownStartContentLeavesEarlierChangesAlone(t *testing.T) {
 	}
 	if baseline, known := loadSessionBaseline(root, "s"); !known || baseline.Head == "" {
 		t.Fatalf("the passing Stop did not record the content: %+v", baseline)
+	}
+}
+
+// In a container Git often refuses a repository of another user, and it says what helps.
+func TestStopPassesOnWhatGitRecommends(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("a shell script stands in for Git")
+	}
+	repo := claimStopRepo(t)
+	const advice = "git config --global --add safe.directory /work"
+	startAndEdit(t, repo, func() {
+		directory := t.TempDir()
+		script := "#!/bin/sh\nprintf 'fatal: detected dubious ownership in repository\\nTo add an exception for this directory, call:\\n\\n\\t" + advice + "\\n' >&2\nexit 128\n"
+		if err := os.WriteFile(filepath.Join(directory, "git"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+	})
+	stop := RunStop(repo, stopPayload(t, "s", nil))
+	if stop.ExitCode != 2 || !strings.Contains(stop.Stderr, "dubious ownership") || !strings.Contains(stop.Stderr, advice) || strings.Contains(stop.Stderr, ".gitignore") {
+		t.Fatalf("stop: %+v", stop)
 	}
 }
 

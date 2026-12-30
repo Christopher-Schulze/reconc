@@ -8,18 +8,29 @@ import (
 
 // AttachStagedCommandRemediation keeps guidance and executable actions bound
 // to the staged candidate. It changes no policy decision or evidence inputs.
-func AttachStagedCommandRemediation(report *CheckReport) {
+func AttachStagedCommandRemediation(report *CheckReport) { attachCommitRemediation(report, true) }
+
+// AttachPartialCommitRemediation does the same for a commit that leaves changes behind. A
+// run with --staged needs a worktree without them, and another run counts unless the
+// rule asks about one of them.
+func AttachPartialCommitRemediation(report *CheckReport) { attachCommitRemediation(report, false) }
+
+func attachCommitRemediation(report *CheckReport, everythingStaged bool) {
 	if report == nil {
 		return
 	}
-	report.stagedCommandRemediation = true
+	report.stagedCommandRemediation = everythingStaged
 	for index := range report.Violations {
 		violation := &report.Violations[index]
 		if violation.Kind != policy.KindRequireCommandSuccess {
 			continue
 		}
 		previous := violation.RecommendedAction
-		violation.RecommendedAction = commandRecommendedAction(violation.RequiredCommands, report.RepoRoot, true)
+		violation.RecommendedAction = commandRecommendedAction(violation.RequiredCommands, report.RepoRoot, everythingStaged)
+		if violation.leavesChanges {
+			violation.RecommendedAction = "Stage these changes, or put them aside with `git stash push --keep-index --include-untracked`. Then " +
+				strings.ToLower(violation.RecommendedAction[:1]) + violation.RecommendedAction[1:]
+		}
 		boundViolationText(violation)
 		if report.NextAction == previous {
 			report.NextAction = violation.RecommendedAction

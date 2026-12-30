@@ -3,14 +3,17 @@ package mcpgateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"reconc.dev/reconc/internal/action"
@@ -54,9 +57,10 @@ func newSDKDownstream(
 	)
 	session, err := client.Connect(ctx, &mcp.IOTransport{Reader: reader, Writer: writer}, nil)
 	if err != nil {
+		problem := startProblem(ctx, process, reader, err)
 		_ = reader.Close()
 		_ = writer.Close()
-		return nil, wrapBoundaryError("initialize downstream MCP session", err)
+		return nil, fmt.Errorf("%w: %s", wrapBoundaryError("initialize downstream MCP session", err), problem)
 	}
 	initialize := session.InitializeResult()
 	if initialize == nil || initialize.ProtocolVersion == "" {
@@ -66,6 +70,32 @@ func newSDKDownstream(
 	downstream.session = session
 	downstream.protocol = initialize.ProtocolVersion
 	return downstream, nil
+}
+
+// startProblem says how the server program failed to start, without a word of what
+// it wrote, which can hold private values.
+func startProblem(ctx context.Context, process *ownedProcess, reader *strictFrameReader, cause error) string {
+	const byHand = "; start it by hand to see what it says"
+	var refused *jsonrpc.Error
+	failure := reader.failure()
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "the server program did not answer in time" + byHand
+	case errors.As(cause, &refused):
+		return fmt.Sprintf("the server program refused the session with error %d", refused.Code) + byHand
+	case failure != nil && !errors.Is(failure, io.EOF) && !errors.Is(failure, os.ErrClosed):
+		return "the server program wrote something to stdout that is no MCP message; its log belongs on stderr"
+	}
+	select {
+	case <-process.done:
+		if err := process.processError(); err != nil {
+			return "the server program ended before it answered (" + err.Error() + ")" + byHand
+		}
+		return "the server program ended before it answered" + byHand
+	case <-ctx.Done():
+	case <-time.After(ChildKillGrace):
+	}
+	return "the server program did not complete the MCP handshake" + byHand
 }
 
 func (d *sdkDownstream) ProtocolVersion() string {

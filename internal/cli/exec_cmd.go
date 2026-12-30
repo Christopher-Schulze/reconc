@@ -75,7 +75,7 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 		return &CLIError{ExitCode: 1, Message: "reconc exec: " + err.Error()}
 	}
 	if !discovery.Discovered {
-		return &CLIError{ExitCode: 1, Message: "reconc exec: no policy markers found; run `reconc init .`"}
+		return &CLIError{ExitCode: 1, Message: "reconc exec: no policy markers found; run `reconc init`"}
 	}
 
 	executionMode := "direct"
@@ -97,7 +97,7 @@ func runExec(args []string, stdout, stderr io.Writer) error {
 	if staged {
 		snapshot, err = commandproof.CaptureStagedClean(discovery.RepoRoot)
 		if err != nil {
-			return &CLIError{ExitCode: 1, Message: "reconc exec: staged precondition: " + err.Error()}
+			return &CLIError{ExitCode: 1, Message: "reconc exec: staged precondition: " + err.Error() + ". A run without --staged counts for the commit too, unless a rule asks about such a file"}
 		}
 	}
 	command.Dir = discovery.RepoRoot

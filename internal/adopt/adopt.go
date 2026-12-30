@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -360,10 +361,16 @@ func Enforce(r Report) Report {
 }
 
 // AddTestRule adds the blocking rule for a named test command to .reconc.yml. It
-// reports false when the policy already asks for a command.
+// reports false when the policy already has a test rule or asks for this command.
 func AddTestRule(repoRoot, command string) (bool, error) {
 	config, err := boundedio.ReadRegularFile(filepath.Join(repoRoot, ".reconc.yml"), maxAdoptConfigBytes)
-	if err != nil || strings.Contains(string(config), "require_command_success") {
+	if err != nil {
+		return false, nil
+	}
+	rules, err := parseAdoptConfig(string(config))
+	if err != nil || slices.ContainsFunc(rules, func(rule policy.Rule) bool {
+		return isTestRule(rule.ID) || rule.Kind == policy.KindRequireCommandSuccess && slices.Contains(rule.Commands, command)
+	}) {
 		return false, nil
 	}
 	report := Enforce(Report{RepoRoot: repoRoot, tests: []stackdetect.TestCommand{stackdetect.ExplicitTests(command)}})
@@ -503,7 +510,7 @@ func applyLocked(repoRoot string, r Report) (added []string, err error) {
 
 	enforced := false
 	for id := range existingIDs {
-		enforced = enforced || id == bootstrap.TestRuleID || strings.HasPrefix(id, bootstrap.TestRuleID+"-")
+		enforced = enforced || isTestRule(id)
 	}
 	var items strings.Builder
 	for _, s := range r.Suggestions {
@@ -558,12 +565,16 @@ func renderConfigWithRules(existing, items string) (string, error) {
 		if !strings.HasPrefix(line, "rules:") {
 			continue
 		}
-		remainder := strings.TrimSpace(strings.TrimPrefix(line, "rules:"))
+		remainder, comment, _ := strings.Cut(strings.TrimPrefix(line, "rules:"), "#")
+		if comment != "" {
+			comment = " #" + comment
+		}
+		remainder = strings.TrimSpace(remainder)
 		switch remainder {
 		case "":
 			// Block form; append into it.
 		case "[]":
-			lines[i] = "rules:"
+			lines[i] = "rules:" + comment
 		default:
 			return "", fmt.Errorf(".reconc.yml declares an inline rules list (`rules: %s`); convert it to block form before running `reconc adopt --apply`", remainder)
 		}
@@ -581,14 +592,46 @@ func renderConfigWithRules(existing, items string) (string, error) {
 			break
 		}
 	}
+	indentation := generatedIndentation
+	for _, line := range lines[rulesIdx+1 : insertAt] {
+		if entry := strings.TrimLeft(line, " "); strings.HasPrefix(entry, "- ") {
+			indentation = line[:len(line)-len(entry)]
+			break
+		}
+	}
 	out := make([]string, 0, len(lines)+8)
 	out = append(out, lines[:insertAt]...)
-	out = append(out, strings.Split(strings.TrimRight(items, "\n"), "\n")...)
+	for line := range strings.SplitSeq(strings.TrimRight(items, "\n"), "\n") {
+		if line != "" {
+			line = indentation + strings.TrimPrefix(line, generatedIndentation)
+		}
+		out = append(out, line)
+	}
 	out = append(out, lines[insertAt:]...)
 	return strings.Join(out, "\n") + "\n", nil
 }
 
+// generatedIndentation stands before the entries that writeRule renders. A list takes
+// the one it already has.
+const generatedIndentation = "  "
+
+func isTestRule(id string) bool {
+	return id == bootstrap.TestRuleID || strings.HasPrefix(id, bootstrap.TestRuleID+"-")
+}
+
 func validateAdoptConfig(content string) (map[string]struct{}, error) {
+	rules, err := parseAdoptConfig(content)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]struct{}, len(rules))
+	for _, rule := range rules {
+		ids[rule.ID] = struct{}{}
+	}
+	return ids, nil
+}
+
+func parseAdoptConfig(content string) ([]policy.Rule, error) {
 	if strings.TrimSpace(content) == "" {
 		content = "rules: []\n"
 	}
@@ -601,11 +644,7 @@ func validateAdoptConfig(content string) (map[string]struct{}, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := make(map[string]struct{}, len(parsed.Rules))
-	for _, rule := range parsed.Rules {
-		ids[rule.ID] = struct{}{}
-	}
-	return ids, nil
+	return parsed.Rules, nil
 }
 
 // ToJSON serialises a Report for machine consumption.

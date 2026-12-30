@@ -48,7 +48,7 @@ func FuzzAnalysesNeverPanic(f *testing.F) {
 				t.Fatalf("%q: empty target in %+v", command, targets)
 			}
 		}
-		if reason == IncompleteUnparsable && (targets.Complete || len(targets.Paths) > 0) {
+		if (reason == IncompleteUnparsable || reason == IncompleteHiddenText && len(invocations) == 0) && (targets.Complete || len(targets.Paths) > 0) {
 			t.Fatalf("%q: targets of an unparsable command: %+v", command, targets)
 		}
 		SuccessfulCalls(command)

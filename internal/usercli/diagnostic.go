@@ -386,7 +386,7 @@ func diagnosticRemediation(report *GlobalDiagnostic) (string, []DiagnosticAction
 		return "Global Reconc installation is healthy.", []DiagnosticAction{}
 	case DiagnosticUnowned:
 		command := quote(report.RunningPath) + " install-cli"
-		return "Run `" + command + "` to publish verified source ownership.", []DiagnosticAction{{
+		return "Run `" + command + "` to record this installation.", []DiagnosticAction{{
 			Kind: "record-ownership", Command: command, Detail: "No valid installation receipt exists.",
 		}}
 	case DiagnosticShadowed:

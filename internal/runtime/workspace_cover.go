@@ -59,7 +59,7 @@ func (ctx *evalContext) ruleWorkspace(commands []string) (stackdetect.Workspace,
 
 // coverDependents decides a rule with cover: dependents. It reports false when
 // the repository has no workspace, so that the rule works like any other.
-func coverDependents(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs, triggered []string) (workspaceCover, bool, error) {
+func coverDependents(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs, triggered []string, scope contentScope) (workspaceCover, bool, error) {
 	graph, err := ctx.ruleWorkspace(rule.Commands)
 	if err != nil {
 		return workspaceCover{note: fmt.Sprintf("The workspace cannot be read (%v), so only the command of the rule counts.", err)}, true, nil
@@ -68,7 +68,6 @@ func coverDependents(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs
 		return workspaceCover{}, false, nil
 	}
 	affected, outside := graph.Affected(triggered)
-	scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
 	runs, err := coveredPackages(ctx, rule, inputs, graph, scope, latestWriteEpoch(triggered, inputs.WriteEpochs))
 	if err != nil {
 		return workspaceCover{}, true, err
@@ -145,7 +144,7 @@ func coveredPackages(ctx *evalContext, rule *policy.Rule, inputs ExecutionInputs
 				return runs, err
 			}
 			var outside []string
-			stale, outside = graph.Affected(changed)
+			stale, outside = graph.Affected(append(changed, scope.unstaged...))
 			if len(outside) > 0 {
 				continue
 			}

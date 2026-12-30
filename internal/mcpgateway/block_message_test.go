@@ -46,3 +46,28 @@ func TestBlockedCallNamesTheRuleAndItsMessage(t *testing.T) {
 		t.Fatalf("blocked call says %q", text)
 	}
 }
+
+// A block names what ends it: without that the caller only tries again.
+func TestBlockedCallsNameTheNextStep(t *testing.T) {
+	budget := func(reset action.BudgetReset, window uint32, start int64) action.EvaluationResult {
+		return action.EvaluationResult{Reason: action.ReasonBudgetExhausted, BudgetCandidates: []action.BudgetCandidate{{
+			BudgetID: "calls", Reset: reset, WindowSeconds: window, Scope: action.BudgetScope{WindowStartUnix: start},
+		}}}
+	}
+	for _, test := range []struct {
+		name     string
+		decision action.EvaluationResult
+		want     string
+	}{
+		{"undeclared tool", action.EvaluationResult{Reason: action.ReasonToolUnclassified}, "adds it to actions.tools"},
+		{"window", budget(action.BudgetResetFixedWindow, 3600, 7200), "Budget calls is exhausted for this tool; it has room again from 1970-01-01T03:00:00Z."},
+		{"run", budget(action.BudgetResetOperatorRun, 0, 0), "until the operator starts the gateway with another --run."},
+		{"session", budget(action.BudgetResetOperatorSession, 0, 0), "until the operator starts the gateway with another --session."},
+		{"never", budget(action.BudgetResetNever, 0, 0), "for good, because it never resets."},
+	} {
+		result := blockedDecisionResult("act_aaaaaaaaaaaaaaaaaaaaaaaaaa", nil, test.decision)
+		if text := result.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, test.want) {
+			t.Errorf("%s: %q, want %q", test.name, text, test.want)
+		}
+	}
+}

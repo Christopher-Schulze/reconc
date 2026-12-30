@@ -236,6 +236,9 @@ type Rule struct {
 	// command rule kinds (require_command, require_command_success,
 	// forbid_command). Ignored by other kinds.
 	CommandMatch CommandMatch `json:"command_match,omitempty" yaml:"command_match,omitempty"`
+	// CommandMatchGiven is true if the source of a forbidding rule names a
+	// comparison itself. Exact is the default and leaves no other trace.
+	CommandMatchGiven bool `json:"-" yaml:"-"`
 
 	// Challenge asks that a challenge found the tests to depend on the change.
 	// It is valid only for require_command_success.
@@ -523,6 +526,8 @@ type Check struct {
 	Claims   []string `json:"claims,omitempty" yaml:"claims,omitempty"`
 	// CommandMatch mirrors Rule.CommandMatch for command sub-checks.
 	CommandMatch CommandMatch `json:"command_match,omitempty" yaml:"command_match,omitempty"`
+	// CommandMatchGiven mirrors Rule.CommandMatchGiven.
+	CommandMatchGiven bool `json:"-" yaml:"-"`
 
 	// Optional skips the check on a soft failure (e.g. file missing
 	// when it's a source-of-information lookup, not an assertion).
@@ -600,4 +605,6 @@ type PolicySource struct {
 	Content   string     `json:"-"`
 	BlockID   string     `json:"block_id,omitempty"`
 	LineStart int        `json:"line_start,omitempty"`
+	// LeadingLines counts the blank lines behind LineStart that Content leaves out.
+	LeadingLines int `json:"-"`
 }

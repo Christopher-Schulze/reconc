@@ -2,6 +2,7 @@ package agentsession
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -78,6 +79,55 @@ func TestAProtectedPolicyStaysProtectedWhileItIsBroken(t *testing.T) {
 			result := RunPreToolUse(repo, preToolUsePayload(t, "Edit", map[string]interface{}{"file_path": policy}))
 			if result.ExitCode != 2 || !strings.Contains(result.Stderr, "ask the operator") {
 				t.Fatalf("a protected policy source is writable while it is broken: %d %s", result.ExitCode, result.Stderr)
+			}
+		})
+	}
+}
+
+// A merge conflict stands in the policy and in its lockfile. The policy of HEAD, which
+// was enforced before the merge, then says who may resolve it.
+func TestAPolicyInAMergeConflictCanBeResolved(t *testing.T) {
+	const conflict = "<<<<<<< HEAD\nrules: []\n=======\nrules:\n>>>>>>> other\n"
+	for name, test := range map[string]struct {
+		rule      string
+		committed bool
+		admitted  bool
+	}{
+		"committed policy": {"  - id: other\n    kind: deny_write\n    paths: ['generated/**']\n    mode: block\n    message: m\n", true, true},
+		"protected policy": {"  - id: guard\n    kind: deny_write\n    paths: ['policies/**']\n    mode: block\n    message: protected\n", true, false},
+		"no commit":        {"  - id: other\n    kind: deny_write\n    paths: ['generated/**']\n    mode: block\n    message: m\n", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := setupPolicyRepo(t)
+			policy := filepath.Join(repo, "policies", "rules.yml")
+			if err := os.WriteFile(policy, []byte("rules:\n"+test.rule), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := compiler.CompileRepoPolicy(repo, "test"); err != nil {
+				t.Fatal(err)
+			}
+			git := func(arguments ...string) {
+				command := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, arguments...)...)
+				if output, err := command.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", arguments, err, output)
+				}
+			}
+			git("init", "-q")
+			if test.committed {
+				git("add", "-A", "-f")
+				git("commit", "-qm", "policy")
+			}
+			for _, path := range []string{policy, filepath.Join(repo, ".reconc", "policy.lock.json")} {
+				if err := os.WriteFile(path, []byte(conflict), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result := RunPreToolUse(repo, preToolUsePayload(t, "Edit", map[string]interface{}{"file_path": policy}))
+			if admitted := result.ExitCode == 0; admitted != test.admitted {
+				t.Errorf("the edit of the policy is admitted = %t, want %t: %s", admitted, test.admitted, result.Stderr)
+			}
+			if result := RunPreToolUse(repo, preToolUsePayload(t, "Edit", map[string]interface{}{"file_path": filepath.Join(repo, "main.go")})); result.ExitCode != 2 {
+				t.Error("another file is writable without a policy")
 			}
 		})
 	}

@@ -218,10 +218,10 @@ func resolveRepositorySyncLocked(
 		report.Changed = append(report.Changed, mutation.Path)
 	}
 	verification, err := verifyRepository(root, "", true)
-	if err != nil || !verification.Valid {
-		if err == nil {
-			err = fmt.Errorf("repository sync resolution verification failed: %s", verification.NextAction)
-		}
+	if err == nil {
+		err = resolutionFailure(verification, action.Path)
+	}
+	if err != nil {
 		rolledBack, rollbackErr := rollbackRepositorySyncTransaction(root, transaction)
 		report.RolledBack = append(report.RolledBack, rolledBack...)
 		report.Status = SyncRolledBack
@@ -235,6 +235,17 @@ func resolveRepositorySyncLocked(
 	report.Status = SyncComplete
 	sort.Strings(report.Changed)
 	report.NextAction = "reconc repo sync plan " + quoteBootstrapArgument(root)
+	return nil
+}
+
+// resolutionFailure judges the receipt and the resolved file. Every other open file has a
+// resolution of its own.
+func resolutionFailure(verification *SyncVerification, path string) error {
+	for _, check := range verification.Checks {
+		if check.Status == "FAIL" && (check.Name == "repository-receipt" || strings.HasSuffix(check.Name, ":"+path)) {
+			return fmt.Errorf("repository sync resolution verification failed: %s", check.Detail)
+		}
+	}
 	return nil
 }
 
@@ -383,7 +394,7 @@ func assignRepositoryOwnership(
 	if action.Component == "policy-lock" {
 		receipt.GeneratedArtifacts = append(receipt.GeneratedArtifacts, GeneratedArtifact{
 			Path: action.Path, Generator: "reconc-policy-compiler",
-			Version: productVersion, SHA256: bytesSHA256(body),
+			Version: productVersion, SHA256: contentIdentity(action.Component, body),
 		})
 		return nil
 	}
@@ -394,7 +405,7 @@ func assignRepositoryOwnership(
 		}
 		receipt.ManagedBlocks = append(receipt.ManagedBlocks, ManagedBlock{
 			Path: action.Path, BlockStart: existingBlock.BlockStart, BlockEnd: existingBlock.BlockEnd,
-			ManagedSHA256: bytesSHA256(managed), WholeFileSHA256: bytesSHA256(body),
+			ManagedSHA256: contentIdentity(action.Component, managed), WholeFileSHA256: contentIdentity(action.Component, body),
 			Component: action.Component,
 		})
 		return nil
@@ -404,7 +415,7 @@ func assignRepositoryOwnership(
 		component = "binary@" + productVersion
 	}
 	receipt.ManagedFiles = append(receipt.ManagedFiles, ManagedFile{
-		Path: action.Path, Mode: action.Mode, SHA256: bytesSHA256(body),
+		Path: action.Path, Mode: action.Mode, SHA256: contentIdentity(component, body),
 		Component: component, Ownership: "file",
 	})
 	return nil

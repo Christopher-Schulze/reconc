@@ -2,6 +2,8 @@ package stackdetect
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -44,6 +46,11 @@ func TestDetectTestsFindsTheUsualCommandOfEachStack(t *testing.T) {
 		{"phpunit", map[string]string{"composer.json": "{}", "phpunit.xml": ""}, []string{"vendor/bin/phpunit", "./vendor/bin/phpunit"}},
 		{"rspec", map[string]string{"Gemfile": "", ".rspec": ""}, []string{"bundle exec rspec", "rspec", "bin/rspec"}},
 		{"rails", map[string]string{"Gemfile": "", "bin/rails": "", "test/a_test.rb": ""}, []string{"bin/rails test", "rails test", "bundle exec rails test"}},
+		{"zig", map[string]string{"build.zig": "const test_step = b.step(\"test\", \"Run the tests\");\n"}, []string{"zig build test"}},
+		{"zig without a test step", map[string]string{"build.zig": "b.installArtifact(exe);\n"}, nil},
+		{"elixir", map[string]string{"mix.exs": "", "test/a_test.exs": ""}, []string{"mix test"}},
+		{"elixir without tests", map[string]string{"mix.exs": ""}, nil},
+		{"many lockfiles before the one of the root", manyLockfiles(12), []string{"npm test", "npm run test"}},
 		{"swift", map[string]string{"Package.swift": "", "Tests/ATests/a.swift": ""}, []string{"swift test"}},
 		{"flutter", map[string]string{"pubspec.yaml": "dev_dependencies:\n  flutter_test:\n", "test/a_test.dart": ""}, []string{"flutter test"}},
 		{"deno", map[string]string{"deno.json": `{"tasks":{"test":"deno test"}}`}, []string{"deno task test"}},
@@ -76,6 +83,43 @@ func TestDetectTestsFindsTheUsualCommandOfEachStack(t *testing.T) {
 				t.Fatalf("plan: %+v, want %q", plan, test.want)
 			}
 		})
+	}
+}
+
+func manyLockfiles(count int) map[string]string {
+	files := map[string]string{"package.json": `{"scripts":{"test":"tsc && jest"}}`, "package-lock.json": "{}"}
+	for index := range count {
+		files[fmt.Sprintf("examples/e%02d/package.json", index)] = "{}"
+		files[fmt.Sprintf("examples/e%02d/package-lock.json", index)] = "{}"
+	}
+	return files
+}
+
+// A project below the root whose tests no rule asks for is named with its command.
+func TestDetectTestsNamesUncoveredProjects(t *testing.T) {
+	frontend := map[string]string{"web/package.json": `{"scripts":{"test":"tsc && jest"}}`, "web/package-lock.json": "{}"}
+	for _, test := range []struct {
+		name     string
+		files    map[string]string
+		commands int
+		notes    []string
+		example  string
+	}{
+		{name: "maven beside a frontend", files: map[string]string{"api/pom.xml": "", "api/core/pom.xml": ""}, commands: 1, notes: []string{"api/pom.xml (`cd api && mvn test` needs a rule of its own in .reconc.yml)"}},
+		{name: "dotnet beside a frontend", files: map[string]string{"api/Api.csproj": ""}, commands: 1, notes: []string{"api/Api.csproj (`cd api && dotnet test` needs a rule of its own in .reconc.yml)"}},
+		{name: "modules of a root project", files: map[string]string{"pom.xml": "", "core/pom.xml": ""}, commands: 2},
+		{name: "examples", files: map[string]string{"examples/a/pom.xml": ""}, commands: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			maps.Copy(test.files, frontend)
+			if plan := detectTestsIn(t, test.files); len(plan.Commands) != test.commands || !slices.Equal(plan.Notes, test.notes) {
+				t.Fatalf("plan: %+v", plan)
+			}
+		})
+	}
+	plan := detectTestsIn(t, map[string]string{"backend/pom.xml": ""})
+	if len(plan.Commands) != 0 || plan.Example != "cd backend && mvn test" || len(plan.Notes) != 1 || !strings.Contains(plan.Notes[0], "only in backend/pom.xml") {
+		t.Fatalf("a project only below the root: %+v", plan)
 	}
 }
 

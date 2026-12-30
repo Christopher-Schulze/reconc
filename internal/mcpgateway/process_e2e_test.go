@@ -107,8 +107,13 @@ func TestOwnedProcessEnvironmentProbe(t *testing.T) {
 }
 
 func TestGatewayRejectsInvalidChildStartupWithoutLeakingProtocolErrors(t *testing.T) {
-	for _, mode := range []string{
-		"malformed-json", "stdout-flood", "private-initialize-error", "private-list-error",
+	for mode, problem := range map[string]string{
+		"malformed-json":           "initialize downstream MCP session failed: the server program ",
+		"log-line":                 "wrote something to stdout that is no MCP message; its log belongs on stderr",
+		"stdout-flood":             "wrote something to stdout that is no MCP message; its log belongs on stderr",
+		"private-initialize-error": "refused the session with error -32002; start it by hand to see what it says",
+		"private-list-error":       "list downstream tools failed",
+		"exit-at-start":            "ended before it answered (downstream MCP server exited with code 3); start it by hand",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			repository, err := pathidentity.ResolveExisting(t.TempDir())
@@ -148,6 +153,9 @@ func TestGatewayRejectsInvalidChildStartupWithoutLeakingProtocolErrors(t *testin
 			}
 			if strings.Contains(err.Error(), fakePrivateProtocolError) {
 				t.Fatalf("startup error leaked downstream protocol content: %v", err)
+			}
+			if !strings.Contains(err.Error(), problem) {
+				t.Errorf("startup error = %v, want %q", err, problem)
 			}
 		})
 	}

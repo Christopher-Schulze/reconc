@@ -5,14 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"reconc.dev/reconc/buildprovenance"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/schema"
+	"reconc.dev/reconc/internal/semver"
 )
 
 const (
@@ -38,6 +41,12 @@ type Status struct {
 	targetDigest string
 }
 
+// usable reports a verified binary that no other `reconc` on PATH hides. Its
+// directory can still be missing from PATH, as on a new Mac.
+func (status *Status) usable() bool {
+	return status.Ready || status.Installed && status.Executable && status.Current && !status.PathVisible
+}
+
 // BareStatus reports whether the command resolved by bare `reconc` has the
 // exact bytes of the currently running executable. Global host integrations
 // need this narrower invariant because they cannot use a repository-local
@@ -56,7 +65,10 @@ type InstallReport struct {
 	Receipt     *Receipt            `json:"receipt,omitempty"`
 	ReceiptPath string              `json:"receipt_path,omitempty"`
 	Skill       *SkillInstallReport `json:"skill,omitempty"`
-	Changed     bool                `json:"changed"`
+	// SkillKept says why a skill directory of somebody else stays in place of the
+	// portable skill.
+	SkillKept string `json:"skill_kept,omitempty"`
+	Changed   bool   `json:"changed"`
 }
 
 type SkillInstallMode string
@@ -208,6 +220,7 @@ func installCurrent(installDir string, options InstallOptions, publishReceipt bo
 		return nil, err
 	}
 	var report *InstallReport
+	var before *Receipt
 	err = withReceiptLock(paths, func() (resultErr error) {
 		status, inspectErr := InspectCurrent(installDir)
 		if inspectErr != nil {
@@ -215,18 +228,19 @@ func installCurrent(installDir string, options InstallOptions, publishReceipt bo
 		}
 		changed := !status.Installed || !status.Executable || !status.Current
 		previous, loadErr := loadReceiptFile(paths.receipt)
+		before = previous
 		if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) && options.SkillMode != SkillSkip && options.SkillMode != "" {
 			return fmt.Errorf("inspect existing skill ownership: %w", loadErr)
 		}
 		if publishReceipt && changed && previous != nil && samePath(previous.BinaryPath, status.TargetPath) &&
-			(!status.PathVisible || !samePath(status.ResolvedPath, status.TargetPath)) {
-			// The receipt is published only for a PATH-callable binary, so
+			status.PathVisible && !samePath(status.ResolvedPath, status.TargetPath) {
+			// No receipt is published for a binary that another one hides, so
 			// replacing the owned bytes now would leave that receipt describing
 			// bytes that no longer exist.
 			return fmt.Errorf("refusing to replace the receipt-owned binary %s because bare `reconc` does not resolve to it; the binary and its receipt are unchanged. %s",
 				status.TargetPath, pathPrecedenceRemediation(status))
 		}
-		if options.SkillMode == SkillOnly && (changed || !status.Ready || previous == nil ||
+		if options.SkillMode == SkillOnly && (changed || !status.usable() || previous == nil ||
 			!samePath(previous.BinaryPath, status.TargetPath) || previous.ArtifactSHA256 != status.ExpectedSHA256) {
 			return errors.New("skill-only installation requires the running binary to match a ready owned installation")
 		}
@@ -234,13 +248,18 @@ func installCurrent(installDir string, options InstallOptions, publishReceipt bo
 			return err
 		}
 		var skill *skillInstallation
+		skillKept := ""
 		if options.SkillMode == SkillInstall || options.SkillMode == SkillOnly {
 			var prepareErr error
 			skill, prepareErr = prepareSkillInstallation(options.SkillDir, previous)
 			if skill != nil {
 				defer func() { resultErr = errors.Join(resultErr, skill.cleanup()) }()
 			}
-			if prepareErr != nil {
+			var foreign *foreignSkillError
+			if options.SkillMode == SkillInstall && options.SkillDir == "" && errors.As(prepareErr, &foreign) {
+				// The command does not depend on the skill.
+				skill, skillKept = nil, foreign.Error()
+			} else if prepareErr != nil {
 				return prepareErr
 			}
 		}
@@ -258,8 +277,8 @@ func installCurrent(installDir string, options InstallOptions, publishReceipt bo
 				verificationErr := fmt.Errorf("installed user CLI failed checksum or executable verification: %s", verified.TargetPath)
 				return rollbackInstall(status.TargetPath, backup, changed, verificationErr)
 			}
-			report = &InstallReport{Status: verified, Changed: changed}
-			if !publishReceipt || !verified.Ready {
+			report = &InstallReport{Status: verified, SkillKept: skillKept, Changed: changed}
+			if !publishReceipt || !verified.usable() {
 				return nil
 			}
 			var receipt *Receipt
@@ -277,13 +296,13 @@ func installCurrent(installDir string, options InstallOptions, publishReceipt bo
 				}
 				receipt = &copyOfPrevious
 			} else {
-				input, inputErr := installReceiptInput(verified, options)
+				input, inputErr := installReceiptInput(verified, options, previous)
 				if inputErr != nil {
 					return rollbackInstall(status.TargetPath, backup, changed, inputErr)
 				}
 				if skill != nil {
 					input.Skill = skill.desired
-				} else if previous != nil {
+				} else if previous != nil && skillKept == "" {
 					input.Skill = previous.Skill
 				}
 				if previous != nil && !changed && options.InstalledAt.IsZero() {
@@ -344,17 +363,37 @@ func installCurrent(installDir string, options InstallOptions, publishReceipt bo
 	if err != nil {
 		return nil, err
 	}
+	if report.Receipt != nil {
+		removeInterrupted(paths, report.Receipt, before)
+	}
 	return report, nil
 }
 
-func installReceiptInput(status *Status, options InstallOptions) (ReceiptInput, error) {
+// installReceiptInput describes the installed binary. Without a named owner the same bytes
+// keep the one they have, a released binary belongs to its release, and every other one
+// to its source.
+func installReceiptInput(status *Status, options InstallOptions, previous *Receipt) (ReceiptInput, error) {
 	version := strings.TrimSpace(options.Version)
 	if version == "" {
 		return ReceiptInput{}, fmt.Errorf("installation version is required for receipt publication")
 	}
 	manager := options.Manager
+	released := manager == "" && releasedBinary(status.TargetPath, version)
+	if manager == "" && previous != nil && previous.Version == version && previous.ArtifactSHA256 == status.ExpectedSHA256 &&
+		samePath(previous.BinaryPath, status.TargetPath) && (previous.Manager == ManagerDirect || !released) {
+		return ReceiptInput{
+			Manager: previous.Manager, Channel: previous.Channel, Version: previous.Version,
+			SourceRepository: previous.SourceRepository, ReleaseTag: previous.ReleaseTag,
+			ArtifactName: previous.ArtifactName, ArtifactSHA256: previous.ArtifactSHA256, BinaryPath: previous.BinaryPath,
+			GOOS: previous.GOOS, GOARCH: previous.GOARCH, SourceDigest: previous.SourceDigest,
+			ProvenanceState: previous.ProvenanceState, InstalledAt: options.InstalledAt,
+		}, nil
+	}
 	if manager == "" {
 		manager = ManagerSource
+		if released {
+			manager = ManagerDirect
+		}
 	}
 	switch manager {
 	case ManagerSource:
@@ -379,6 +418,16 @@ func installReceiptInput(status *Status, options InstallOptions) (ReceiptInput, 
 	default:
 		return ReceiptInput{}, fmt.Errorf("unsupported installation owner %q", manager)
 	}
+}
+
+// releasedBinary reports a binary that carries the verified identity of a stable release.
+// Builds from source name their commit instead of a version.
+func releasedBinary(path, version string) bool {
+	if parsed, err := semver.Parse(version); err != nil || len(parsed.Prerelease) > 0 || strings.Contains(version, "+") {
+		return false
+	}
+	provenance, err := buildprovenance.InspectBinary(path)
+	return err == nil && provenance.Version == version
 }
 
 func currentExecutable() (string, error) {
@@ -444,9 +493,18 @@ func nextAction(status *Status, directory string) string {
 		return pathRemediation(directory)
 	}
 	if !status.Ready {
-		return "Move " + quote(directory) + " before " + quote(filepath.Dir(status.ResolvedPath)) + " on PATH, then open a new terminal."
+		return "Move " + quote(directory) + " before " + quote(precedingDirectory(status)) + " on PATH, then open a new terminal."
 	}
 	return "User CLI is current and directly callable as `reconc`."
+}
+
+// precedingDirectory is the PATH entry with the command that a shell finds, as the user
+// wrote it. The command itself is often a link into another directory.
+func precedingDirectory(status *Status) string {
+	if found, err := exec.LookPath("reconc"); err == nil {
+		return filepath.Dir(found)
+	}
+	return filepath.Dir(status.ResolvedPath)
 }
 
 // pathPrecedenceRemediation names the PATH change that makes bare `reconc`
@@ -456,7 +514,7 @@ func pathPrecedenceRemediation(status *Status) string {
 	if !status.PathVisible {
 		return pathRemediation(directory)
 	}
-	return "Move " + quote(directory) + " before " + quote(filepath.Dir(status.ResolvedPath)) + " on PATH, then open a new terminal."
+	return "Move " + quote(directory) + " before " + quote(precedingDirectory(status)) + " on PATH, then open a new terminal."
 }
 
 func defaultInstallDirectory() string {

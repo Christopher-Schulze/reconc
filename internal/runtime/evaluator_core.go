@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"reconc.dev/reconc/internal/assurance"
@@ -12,6 +13,7 @@ import (
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/shellcommand"
+	"reconc.dev/reconc/internal/templates"
 )
 
 // evalContext owns the root-bound path state and evaluation-local matcher,
@@ -31,11 +33,14 @@ type evalContext struct {
 	evidenceCache       *evidenceSnapshotCache
 	evidenceMemo        *evidenceMatchMemo
 	contextMemo         *matchContextMemo
+	writePaths          *pathIndex
 	assuranceEvaluation *assurance.Evaluation
 	operationalFailure  bool
 	challenges          []ChallengeOutcome
-	workspaces          map[workspaceKey]loadedWorkspace
-	submodules          *submoduleFinder
+	// unread names the rules about reading that nobody can judge.
+	unread     []string
+	workspaces map[workspaceKey]loadedWorkspace
+	submodules *submoduleFinder
 	// commandScope is the content scope of the composite rule being evaluated.
 	commandScope contentScope
 }
@@ -59,6 +64,13 @@ func (ctx *evalContext) collectMatchContexts(writes, patterns []string) ([]match
 		ctx.contextMemo = newMatchContextMemo(writes)
 	}
 	return ctx.contextMemo.collect(ctx.templateMatchers, patterns)
+}
+
+func (ctx *evalContext) writeIndex(writes []string) *pathIndex {
+	if ctx.writePaths == nil || !slices.Equal(ctx.writePaths.paths, writes) {
+		ctx.writePaths = newPathIndex(writes)
+	}
+	return ctx.writePaths
 }
 
 type observedCommandInvocations struct {
@@ -303,21 +315,21 @@ func (e *Evaluator) AssertRuleByIDContext(lifecycle context.Context, startPath, 
 	}
 	target := &plan.rules[targetIndex]
 
-	// Synthesize write_paths from when_paths with vars substituted.
-	whenPatterns := stringListField(target, "when_paths")
+	// Synthesize writes that trigger the rule, with vars substituted.
 	synthesized := []string{}
-	for _, pat := range whenPatterns {
-		if !HasTemplateVars(pat) {
-			synthesized = append(synthesized, pat) // literal pattern doubles as a path
-			continue
-		}
-		concrete, err := SubstituteTemplate(pat, vars)
-		if err != nil {
-			return nil, &rerrors.RuleValidationError{
-				Message: "rule '" + ruleID + "' when_paths substitution: " + err.Error() + " (provide via --var)",
+	for _, pat := range triggerPatterns(target) {
+		if HasTemplateVars(pat) {
+			concrete, err := templates.Substitute(pat, vars)
+			if err != nil {
+				return nil, &rerrors.RuleValidationError{
+					Message: "rule '" + ruleID + "' path substitution: " + err.Error() + " (provide via --var)",
+				}
 			}
+			pat = concrete
 		}
-		synthesized = append(synthesized, concrete)
+		if sample := samplePath(pat); sample != "" {
+			synthesized = append(synthesized, sample)
+		}
 	}
 
 	// Merge: explicit inputs first, then synthesized (preserves
@@ -359,12 +371,27 @@ func (e *Evaluator) AssertRuleByIDContext(lifecycle context.Context, startPath, 
 	}
 	if v != nil {
 		report.Violations = append(report.Violations, *v)
+	} else if len(triggerPatterns(target)) > 0 {
+		// A rule that nothing triggered has not passed.
+		triggered, err := ruleTriggerMatches(ctx, target, normalized.inputs)
+		if err != nil {
+			return nil, err
+		}
+		if !triggered && !forbidsAlone(target) {
+			return nil, fmt.Errorf("rule '%s' was not triggered, so it has no answer; name a path that it concerns with --write", ruleID)
+		}
 	}
 	report.Finalize()
 	report.NextAction = nextActionForViolations(report.Violations)
 	report.cacheableDecision = !ctx.operationalFailure
 	report.challenges = ctx.challenges
+	report.noteUnread(ctx.unread)
 	return &report, nil
+}
+
+// forbidsAlone reports a rule that passes as long as nobody does what it forbids.
+func forbidsAlone(rule *policy.Rule) bool {
+	return rule.Kind == policy.KindDenyWrite || rule.Kind == policy.KindForbidCommand || runtimeRuleContainsForbidCommand(rule)
 }
 
 // CheckRepoPolicy is the pure-function judge.
@@ -563,6 +590,7 @@ func evaluateRuntimePlanWithRootResolverContext(lifecycle context.Context, root 
 	// A rule that was left out cannot turn a block into a pass.
 	report.cacheableDecision = !ctx.operationalFailure && (len(unjudged) == 0 || report.Decision == DecisionBlock)
 	report.challenges = ctx.challenges
+	report.noteUnread(ctx.unread)
 	return &report, nil
 }
 

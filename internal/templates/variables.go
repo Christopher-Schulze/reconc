@@ -158,21 +158,47 @@ func MaskVariables(input, replacement string) (string, error) {
 	return builder.String(), nil
 }
 
-// Substitute replaces every validated variable with its bound value. Missing
-// bindings are reported in stable lexical order and leave their tokens intact.
+// Substitute replaces every validated variable of a pattern with its bound value.
+// Missing bindings are reported in stable lexical order and leave their tokens
+// intact.
 func Substitute(input string, bindings map[string]string) (string, error) {
+	return substitute(input, bindings, func(literal string) string { return literal })
+}
+
+// SubstituteText does the same for a text, where an escaped brace is a brace. In a
+// pattern the backslash has to stay.
+func SubstituteText(input string, bindings map[string]string) (string, error) {
+	return substitute(input, bindings, func(literal string) string {
+		if !strings.Contains(literal, `\`) {
+			return literal
+		}
+		var plain strings.Builder
+		for index := 0; index < len(literal); index++ {
+			if literal[index] == '\\' && index+1 < len(literal) {
+				if next := literal[index+1]; next != '{' && next != '}' {
+					plain.WriteByte(literal[index])
+				}
+				index++
+			}
+			plain.WriteByte(literal[index])
+		}
+		return plain.String()
+	})
+}
+
+func substitute(input string, bindings map[string]string, plain func(string) string) (string, error) {
 	variables, err := Variables(input)
 	if err != nil {
 		return "", err
 	}
 	if len(variables) == 0 {
-		return input, nil
+		return plain(input), nil
 	}
 	missingSet := make(map[string]struct{})
 	var builder strings.Builder
 	last := 0
 	for _, variable := range variables {
-		builder.WriteString(input[last:variable.Start])
+		builder.WriteString(plain(input[last:variable.Start]))
 		value, ok := bindings[variable.Name]
 		if !ok {
 			builder.WriteString(input[variable.Start:variable.End])
@@ -182,7 +208,7 @@ func Substitute(input string, bindings map[string]string) (string, error) {
 		}
 		last = variable.End
 	}
-	builder.WriteString(input[last:])
+	builder.WriteString(plain(input[last:]))
 	if len(missingSet) == 0 {
 		return builder.String(), nil
 	}

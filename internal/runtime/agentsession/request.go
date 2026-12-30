@@ -52,13 +52,18 @@ type HookRequest struct {
 	Handler      HookHandler
 	RuntimeEvent string
 	Payload      []byte
-	Evaluator    *runtime.Evaluator
-	StopCache    *StopDecisionCache
+	// ParentSession is the session a child agent with its own identity works for.
+	ParentSession string
+	Evaluator     *runtime.Evaluator
+	StopCache     *StopDecisionCache
 }
 
 // Run executes the request.
 func (request HookRequest) Run() Result {
 	result := request.dispatch()
+	if request.ParentSession != "" {
+		linkParentSession(request.Root.path, request.Payload, request.ParentSession)
+	}
 	if result.ExitCode != 0 && hookRequestBudgetElapsed() && !strings.Contains(result.Stderr, hostLimitHint) {
 		result.Stderr = joinStderr(result.Stderr, "Reconc stopped this hook when its host time budget ran out: "+
 			"a session lock held by another Reconc process, Git, or a policy script did not finish in time. Retry the action.")

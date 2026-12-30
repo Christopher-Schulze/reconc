@@ -123,7 +123,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 			sub("inspect", "reconc bootstrap inspect [repo] [--json]", "inspect repository bootstrap inputs without mutation", flags(f("--json", "")), nil, modes(OutputText, OutputJSON)),
 			sub("plan", "reconc bootstrap plan [repo] --profile PROFILE [selection flags]", "build a deterministic bootstrap manifest", bootstrapSelectionFlags(true), nil, modes(OutputText, OutputJSON, OutputFile)),
 			sub("apply", "reconc bootstrap apply --plan PATH | [repo] --profile PROFILE [selection flags]", "apply an exact plan or explicit selection transaction", append(flags(f("--plan", "PATH")), bootstrapSelectionFlags(false)...), nil, modes(OutputText, OutputJSON)),
-			sub("remove", "reconc bootstrap remove --plan PATH [--json]", "reverse one receipt-owned bootstrap transaction", flags(f("--plan", "PATH"), f("--json", "")), nil, modes(OutputText, OutputJSON)),
+			sub("remove", "reconc bootstrap remove [repo] [--plan PATH] [--json]", "take the setup of Reconc out of a repository", flags(f("--plan", "PATH"), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 			sub("verify", "reconc bootstrap verify --plan PATH [--json]", "verify an applied bootstrap manifest read-only", flags(f("--plan", "PATH"), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		}, modes(OutputText, OutputJSON, OutputFile)),
 		command("repo", CategoryBootstrap, "reconc repo sync <plan|apply|resolve|verify|recover>", "plan, apply, resolve, verify, or recover receipt-owned repository upgrades", nil, []Subcommand{
@@ -159,7 +159,7 @@ var commandCatalog = sync.OnceValue(func() []Command {
 		command("can", CategoryCompile, "reconc can write <path> [repo] [--why] [--json]", "return an ultra-terse yes/no policy decision", flags(f("--why", ""), f("--json", "")), nil, modes(OutputText, OutputJSON)),
 		command("diff", CategoryCompile, "reconc diff <lockfile-a> <lockfile-b> [--json]", "compare two compiled lockfiles", flags(f("--json", "")), nil, modes(OutputText, OutputJSON)),
 
-		command("explain", CategoryExplain, "reconc explain [repo] [evidence flags] | reconc explain --report-file PATH", "render a check report as text or Markdown", flags(f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--claim", "NAME"), f("--format", "FORMAT", "text", "markdown"), f("--report-file", "PATH"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputMarkdown, OutputJSON, OutputFile)),
+		command("explain", CategoryExplain, "reconc explain [repo] [evidence flags] | reconc explain --report-file PATH", "render a check report as text or Markdown", flags(f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--format", "FORMAT", "text", "markdown"), f("--report-file", "PATH"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputMarkdown, OutputJSON, OutputFile)),
 		command("fix", CategoryExplain, "reconc fix [repo] [evidence flags]", "build a structured remediation plan", flags(f("--read", "PATH"), f("--write", "PATH"), f("--command", "CMD"), f("--command-success", "CMD"), f("--command-failure", "CMD"), f("--claim", "NAME"), f("--json", ""), f("--output", "PATH")), nil, modes(OutputText, OutputJSON, OutputFile)),
 		command("why", CategoryExplain, "reconc why <rule-id|action|mcp> [repo] [--terse] [--json]", "print one compiled rule, the canonical action plan, or its MCP compatibility view", flags(f("--json", ""), f("--terse", "")), nil, modes(OutputText, OutputJSON)),
 

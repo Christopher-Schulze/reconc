@@ -3,6 +3,7 @@ package agentsession
 import (
 	stderrors "errors"
 	"fmt"
+	"strings"
 
 	rerrors "reconc.dev/reconc/internal/errors"
 	"reconc.dev/reconc/internal/filelock"
@@ -29,6 +30,10 @@ const (
 	movingInputsHint = "A concurrent process or a check that rewrites its own inputs can cause this. Wait until other work finishes, or ask the operator to fix the check, then stop again."
 
 	gitUnverifiedHint = "Changes would pass unseen. Make `git status` answer without a warning, for example by adding a directory it cannot read to .gitignore, then stop again."
+
+	// gitOwnerHint follows the command that Git itself names for a repository of another
+	// user, as in a container.
+	gitOwnerHint = "Changes would pass unseen. That command changes the Git configuration of the user, so ask them to run it, then stop again."
 
 	hostLimitHint = "Reconc stopped it when its host time budget ran out: a policy script, Git, or a session lock needed longer. `reconc done .` checks without that limit; if a policy script is too slow, ask the operator to shorten it."
 
@@ -118,7 +123,11 @@ func stopCheckFailureResult(root string, payload *HookPayload, runtimeName strin
 	case isPolicySourceError(err):
 		return unverifiableStopResult(root, payload, runtimeName, policySourceBlockMessage("stop", err))
 	case stderrors.Is(err, errStopGitUnverified):
-		return unverifiableStopResult(root, payload, runtimeName, "reconc hook (stop): "+detail+". "+gitUnverifiedHint)
+		hint := gitUnverifiedHint
+		if strings.Contains(detail, "safe.directory") {
+			hint = gitOwnerHint
+		}
+		return unverifiableStopResult(root, payload, runtimeName, "reconc hook (stop): "+detail+". "+hint)
 	case stopInputsMoving(err) && backgroundWork > 0:
 		// Such a Stop pauses the session; the host fires another Stop after that
 		// work settles, and that Stop evaluates the settled repository.

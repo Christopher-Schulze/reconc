@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,7 @@ import (
 	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/schema"
+	"reconc.dev/reconc/internal/shellcommand"
 	"reconc.dev/reconc/internal/templates"
 )
 
@@ -185,17 +187,21 @@ func RenderRepoPolicy(repoStartPath, compilerVersion string) (*CompiledPolicy, [
 func renderPolicyBundle(bundle *ingest.SourceBundle, compilerVersion string) (*CompiledPolicy, []byte, error) {
 	parsed, err := parser.ParseRuleDocuments(bundle)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, parser.AtActionEntry(bundle.Sources, err)
 	}
 	if missing := bundle.MissingIncludes(); len(missing) > 0 {
-		return nil, nil, &rerrors.PolicySourceError{Message: "included policy file " + missing[0] + " does not exist; restore it or remove it from include"}
+		problem := " does not exist; restore it or remove it from include"
+		if info, err := os.Stat(filepath.Join(bundle.RepoRoot, filepath.FromSlash(missing[0]))); err == nil && info.IsDir() {
+			problem = " is a directory; include the files in it, as in " + path.Join(missing[0], "*.yml")
+		}
+		return nil, nil, &rerrors.PolicySourceError{Message: "included policy file " + missing[0] + problem}
 	}
 	if err := parser.AdmitRules(parsed.Rules); err != nil {
 		return nil, nil, err
 	}
 	actions, err := compileCanonicalActions(parsed)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, parser.AtActionEntry(bundle.Sources, err)
 	}
 	actionPlan := actions.Plan()
 	customRuntimes, err := compileCustomRuntimes(bundle, actionPlan)
@@ -274,9 +280,11 @@ func renderPolicyBundle(bundle *ingest.SourceBundle, compilerVersion string) (*C
 		SourceCount:     len(bundle.Sources),
 		SourcePaths:     sourcePathsOf(bundle.Sources),
 		CustomRuntimes:  customRuntimes,
-		Warnings:        compiledDiscovery.Warnings,
-		Conflicts:       conflicts,
-		Discovery:       compiledDiscovery,
+		// Files that are no source stay out of the lockfile, whose bytes depend on
+		// the sources alone.
+		Warnings:  slices.Concat(compiledDiscovery.Warnings, bundle.UnreadPolicy(), misleadingPathWarnings(root, parsed.Rules), looseAlternativeWarnings(parsed.Rules)),
+		Conflicts: conflicts,
+		Discovery: compiledDiscovery,
 	}, body, nil
 }
 
@@ -1008,7 +1016,8 @@ func checkToMap(c policy.Check) map[string]interface{} {
 
 // sourceToMap converts private source input into public provenance.
 func sourceToMap(s policy.PolicySource) map[string]interface{} {
-	contentDigest := sha256.Sum256([]byte(s.Content))
+	// Git for Windows checks text out with CRLF, and that is the same policy.
+	contentDigest := sha256.Sum256([]byte(strings.ReplaceAll(s.Content, "\r\n", "\n")))
 	m := map[string]interface{}{
 		"kind":           string(s.Kind),
 		"path":           s.Path,
@@ -1295,6 +1304,7 @@ var templateCaptureKinds = map[policy.Kind]struct{}{
 	policy.KindAllOf:            {},
 	policy.KindAnyOf:            {},
 	policy.KindNot:              {},
+	policy.KindCoupleChange:     {},
 }
 
 // braceVariableWarnings flags {identifier} brace groups in glob fields
@@ -1343,6 +1353,7 @@ func braceVariableWarnings(rules []policy.Rule) []string {
 func ineffectiveFieldWarnings(rules []policy.Rule) []string {
 	warnings := []string{}
 	for _, r := range rules {
+		warnings = append(warnings, narrowForbidWarnings(r)...)
 		if r.Kind == policy.KindDenyWrite && len(r.WhenPaths) > 0 {
 			warnings = append(warnings, fmt.Sprintf(
 				"rule '%s': when_paths has no effect on deny_write, which always denies its paths; remove it, or use kind all_of with these when_paths and a deny_write check",
@@ -1354,6 +1365,36 @@ func ineffectiveFieldWarnings(rules []policy.Rule) []string {
 					"rule '%s': check %d %s is not optional; optional applies only to require_fresh_file and require_evidence",
 					r.ID, index+1, check.Kind))
 			}
+		}
+	}
+	return warnings
+}
+
+// narrowForbidWarnings flags forbidden commands that let through what their author
+// most likely meant. An explicit command_match says that the narrow reading is meant.
+func narrowForbidWarnings(r policy.Rule) []string {
+	warnings := []string{}
+	flag := func(commands []string, given bool) {
+		for _, command := range commands {
+			words := strings.Fields(command)
+			switch {
+			case len(words) > 1 && words[len(words)-1] == "*":
+				warnings = append(warnings, fmt.Sprintf(
+					"rule '%s': the * in %q stands for itself; write %q with command_match: prefix to forbid it with every argument",
+					r.ID, command, strings.Join(words[:len(words)-1], " ")))
+			case !given && !shellcommand.StartsOthers(command):
+				warnings = append(warnings, fmt.Sprintf(
+					"rule '%s': forbids only exactly %q, so %q passes; add command_match: prefix to forbid it with every argument, or command_match: exact to keep it",
+					r.ID, command, command+" ..."))
+			}
+		}
+	}
+	if r.Kind == policy.KindForbidCommand {
+		flag(r.Commands, r.CommandMatchGiven)
+	}
+	for _, check := range r.Checks {
+		if check.Kind == policy.KindForbidCommand {
+			flag(check.Commands, check.CommandMatchGiven)
 		}
 	}
 	return warnings

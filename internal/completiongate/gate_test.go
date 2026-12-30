@@ -147,6 +147,7 @@ func TestCurrentBlockRequiresExplicitCorrectedPass(t *testing.T) {
 	if !report.OK {
 		t.Fatalf("corrected explicit pass did not supersede the block: %#v", report.Checks)
 	}
+	assertCheckDetailContains(t, report, "policy/current", "no rule asks for anything here")
 }
 
 func TestEvaluateFailsClosedOnTamperedDecisionProof(t *testing.T) {
@@ -266,6 +267,8 @@ func TestCommandProofMustMatchCurrentStagedCandidate(t *testing.T) {
 	if !report.OK {
 		t.Fatalf("current staged command proof was rejected: %#v", report.Checks)
 	}
+	// A reviewer sees what was asked, not only that nothing is open.
+	assertCheckDetailContains(t, report, "policy/current", "the work meets the rules tests-must-pass")
 
 	writeCompletionFile(t, repo, "src/main.go", "package main\n\nconst version = 2\n")
 	gitCompletion(t, repo, "add", "src/main.go")
@@ -607,3 +610,23 @@ func taskDetail(subTask, evidence string) string {
 const denyGeneratedPolicy = "rules:\n  - id: deny-generated\n    kind: deny_write\n    paths: ['gen/**']\n    mode: block\n    message: generated output is blocked\n"
 
 const requireGoTestPolicy = "rules:\n  - id: tests-must-pass\n    kind: require_command_success\n    when_paths: ['src/**']\n    commands: ['go test']\n    mode: block\n    message: tests must pass\n"
+
+// A rule that only observes neither blocks nor warns, also not under --strict.
+func TestObservingRulesNeverChangeTheAnswer(t *testing.T) {
+	repo := completionRepo(t, "rules:\n  - id: watch\n    kind: deny_write\n    mode: observe\n    paths: ['gen/**']\n    message: seen\n  - id: hint\n    kind: deny_write\n    mode: warn\n    paths: ['hint/**']\n    message: hint\n", map[string]string{"a": "a\n"})
+	initCompletionGit(t, repo)
+	writeCompletionFile(t, repo, "gen/output.go", "package gen\n")
+	report := evaluateCompletion(t, repo, completiongate.Options{Strict: true})
+	if !report.OK {
+		t.Fatalf("an observing rule blocked: %#v", report.Checks)
+	}
+	for _, check := range report.Checks {
+		if strings.HasSuffix(check.ID, "/watch") {
+			t.Errorf("an observing rule is listed: %#v", check)
+		}
+	}
+	writeCompletionFile(t, repo, "hint/output.go", "package hint\n")
+	if report := evaluateCompletion(t, repo, completiongate.Options{Strict: true}); report.OK {
+		t.Error("a warning passed --strict")
+	}
+}

@@ -309,10 +309,10 @@ func runBootstrapVerify(args []string, stdout io.Writer) error {
 }
 
 func runBootstrapRemove(args []string, stdout io.Writer) error {
-	planPath := ""
+	planPath, repo := "", ""
 	jsonOut := false
 	for index := 0; index < len(args); index++ {
-		switch args[index] {
+		switch arg := args[index]; arg {
 		case "--plan":
 			if planPath != "" {
 				return bootstrapCLIError("remove", "--plan may be specified only once")
@@ -325,17 +325,29 @@ func runBootstrapRemove(args []string, stdout io.Writer) error {
 		case "--json":
 			jsonOut = true
 		default:
-			return bootstrapCLIError("remove", fmt.Sprintf("unknown argument %q", args[index]))
+			if strings.HasPrefix(arg, "-") || repo != "" {
+				return bootstrapCLIError("remove", fmt.Sprintf("unknown argument %q", arg))
+			}
+			repo = arg
 		}
 	}
+	if planPath != "" && repo != "" {
+		return bootstrapCLIError("remove", "--plan names its repository; leave out the path")
+	}
+	var report *reconbootstrap.RemovalReport
+	var removeErr error
 	if planPath == "" {
-		return bootstrapCLIError("remove", "--plan is required")
+		if repo == "" {
+			repo = "."
+		}
+		report, removeErr = reconbootstrap.RemoveSetup(repositoryRoot(repo))
+	} else {
+		plan, err := reconbootstrap.LoadPlan(planPath)
+		if err != nil {
+			return bootstrapCLIError("remove", err.Error())
+		}
+		report, removeErr = reconbootstrap.Remove(plan)
 	}
-	plan, err := reconbootstrap.LoadPlan(planPath)
-	if err != nil {
-		return bootstrapCLIError("remove", err.Error())
-	}
-	report, removeErr := reconbootstrap.Remove(plan)
 	if jsonOut {
 		if err := writeBootstrapJSON("remove", stdout, report); err != nil {
 			return err

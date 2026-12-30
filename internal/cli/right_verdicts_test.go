@@ -170,9 +170,12 @@ func TestCommitGateAsksOnlyForTriggeredRules(t *testing.T) {
 		t.Errorf("a commit no rule asks about: %d %s", code, stderr)
 	}
 	lab.sh("git add src/a.txt")
-	err := Run([]string{"ci", lab.repo, "--staged"}, "test", io.Discard, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "scratch.txt") || !strings.Contains(err.Error(), "checked") {
-		t.Errorf("a commit in the scope of a rule: %v", err)
+	if output, passed := lab.commitCheck(); passed || !strings.Contains(output, "checked") || strings.Contains(output, "scratch.txt") {
+		t.Errorf("a commit in the scope of a rule, passed %t:\n%s", passed, output)
+	}
+	lab.exec()
+	if output, passed := lab.commitCheck(); !passed {
+		t.Errorf("a commit after the run of its rule:\n%s", output)
 	}
 }
 

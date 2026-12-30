@@ -24,6 +24,7 @@ func Body() string {
 	return fmt.Sprintf(`!/tools/reconc/bin/
 /tools/reconc/bin/*
 !/tools/reconc/bin/hook
+!/tools/reconc/bin/.gitattributes
 /tools/reconc/dist/
 .reconc/*
 !.reconc/

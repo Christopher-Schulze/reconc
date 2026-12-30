@@ -145,7 +145,7 @@ func FuzzEvalStaticBodyMatchesDirectParse(f *testing.F) {
 			// Some valid UTF-8 control characters are outside mvdan's shell
 			// grammar even inside a quoted word. There is no direct/eval
 			// equivalence to assert for a body the reference parser rejects.
-			if directReason == IncompleteUnparsable {
+			if directReason == IncompleteUnparsable || directReason == IncompleteHiddenText {
 				return
 			}
 			t.Fatalf("direct reference parse failed: reason=%q invocations=%#v", directReason, direct)

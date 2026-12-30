@@ -177,7 +177,7 @@ func TestParseEmptyRuleSourcesPreservesYAMLContract(t *testing.T) {
 }
 
 func independentTwoPassSourceDocumentDecoder(source policy.PolicySource) (*parserSourceDocument, error) {
-	document, err := decodeYAMLDocumentBounded(source.Content, source.Path)
+	document, err := decodeYAMLDocumentBytesBounded(strings.TrimSpace(source.Content), source.Path)
 	if err != nil {
 		return nil, err
 	}

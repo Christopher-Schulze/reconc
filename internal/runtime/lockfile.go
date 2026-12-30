@@ -60,7 +60,7 @@ type PolicyLockfileSummary struct {
 
 // ErrNotSetUp means that a repository has neither a policy nor a lockfile, so a
 // refresh has nothing to compile.
-var ErrNotSetUp = stderrors.New("this repository is not set up for Reconc; run `reconc init .`")
+var ErrNotSetUp = stderrors.New("this repository is not set up for Reconc; run `reconc init`")
 
 func lockfileRefreshRequired(err error) error {
 	if stderrors.Is(err, ErrNotSetUp) || stderrors.Is(err, compiler.ErrNewerLockfile) {
