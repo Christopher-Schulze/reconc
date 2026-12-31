@@ -4374,6 +4374,21 @@ reconc scan --days 7 --host claude --project .
 
 The numbers describe evidence. A task without a passing test can still be correct.
 
+Two more lines look at failing tests in every task that changed source code:
+
+- **An excuse for a failing test.** In how many tasks the final message calls a failing test
+  older or unrelated, and whether the agent had looked: a test failed before the first
+  change of the task or on an earlier state (a stash, another checkout, another commit),
+  or `reconc failures` ran. If the message names a test and the output shows another one,
+  the log does not say. An excuse can be right without a look. JSON counts every kind of
+  reason under `red_tests`: older, unrelated, flaky, environment, tests that could not run,
+  and a contradiction to the task.
+- **A red test that nobody mentions.** In how many tasks the last test run ended with a named
+  failure and the final message does not say that anything fails.
+
+The rules are fixed phrases, English and German. A plan, a question, a condition, a quotation,
+or a failure that is repaired is no excuse.
+
 ### Tests of dependent packages
 
 In a workspace, a change in one package can break another one whose tests nobody

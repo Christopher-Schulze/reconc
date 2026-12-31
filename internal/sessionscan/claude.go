@@ -237,7 +237,7 @@ func (reader *claudeReader) result(call, block claudeBlock, raw json.RawMessage)
 
 func (reader *claudeReader) shell(call, block claudeBlock, raw json.RawMessage) {
 	effect := analyzeCommand(call.Input.Command)
-	step := shellStep{effect: effect}
+	step := shellStep{effect: effect, command: call.Input.Command}
 	result := claudeResult{}
 	if json.Unmarshal(raw, &result) != nil {
 		message := ""

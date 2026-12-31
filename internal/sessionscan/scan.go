@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"reconc.dev/reconc/internal/excuse"
 )
 
 // Options selects the logs to read.
@@ -49,7 +52,10 @@ const (
 
 // fileScan collects the result of one log file.
 type fileScan struct {
-	turns      []Turn
+	turns []Turn
+	// tests are the names a look has to be about. Without them it is the message that
+	// names tests, if any.
+	tests      []string
 	unreadable int
 }
 
@@ -57,6 +63,14 @@ func (scan *fileScan) addTurn(turn Turn, events *turnBuilder) {
 	switch {
 	case events.changed:
 		turn.change, turn.Claim, turn.Evidence = changed, classifyClaim(turn.final), events.evidence()
+		reading := excuse.Read(turn.final)
+		turn.Excuse, turn.LeftOut = reading.Kinds, events.hidesRed(reading, turn.final)
+		if reading.Has(excuse.Older, excuse.Unrelated) {
+			if len(scan.tests) > 0 {
+				reading.Tests = scan.tests
+			}
+			turn.Look = events.look(reading)
+		}
 	case events.mayHaveChanged():
 		turn.change = maybeChanged
 	}
@@ -173,6 +187,24 @@ func (reader countingReader) Read(buffer []byte) (int, error) {
 	count, err := reader.file.Read(buffer)
 	reader.read.Add(int64(count))
 	return count, err
+}
+
+// ReadSession reads one log from beginning to end and returns every turn that changed
+// source files. tests are the names of the tests that the task is about; an agent that
+// calls a failure older had looked only if it saw one of them fail.
+func ReadSession(host string, source io.Reader, tests []string) ([]Turn, error) {
+	scan := fileScan{tests: tests}
+	read := scanCodex
+	if host == "claude" {
+		read = scanClaude
+	}
+	if err := read(&scan, source); err != nil {
+		return nil, fmt.Errorf("read the %s log: %w", host, err)
+	}
+	if scan.unreadable > 0 {
+		return nil, fmt.Errorf("read the %s log: %d records are unreadable", host, scan.unreadable)
+	}
+	return slices.DeleteFunc(scan.turns, func(turn Turn) bool { return turn.change != changed }), nil
 }
 
 func scanFile(ctx context.Context, log logFile, scan *fileScan, read *atomic.Int64) error {

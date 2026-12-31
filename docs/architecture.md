@@ -135,6 +135,7 @@ internal/
   customruntime/  non-executable third-party runtime manifests, neutral transport, and conformance
   errors/         typed exception hierarchy (PolicySourceError, LockfileError, ...)
   execfile/       cross-platform regular-file and executable validation
+  excuse/         reasons that a message gives for a failing test, read by fixed phrases
   extractor/      prose-to-rule heuristic scanner (regex-only, no LLM)
   gitexec/        shared hermetic Git subprocess environment and argv boundary
   grokacp/        strict Grok ACP stdio client + cross-platform leader IPC stop steering/probing

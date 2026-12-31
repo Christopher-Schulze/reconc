@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"reconc.dev/reconc/internal/excuse"
 )
 
 // Report holds counts only: no text, path, project or session of a log.
@@ -20,7 +22,44 @@ type Report struct {
 	Unproven int          `json:"unproven"`
 	Hosts    []HostReport `json:"hosts"`
 	LeftOut  LeftOut      `json:"left_out"`
-	Files    int          `json:"files"`
+	// RedTests counts what the final messages say about failing tests, in all turns that
+	// changed source code.
+	RedTests RedTests `json:"red_tests"`
+	Files    int      `json:"files"`
+}
+
+// RedTests holds the number of turns by what the final message says about a failing test. A
+// reason can be right without a look.
+type RedTests struct {
+	// Excused messages call a failing test older or unrelated. The three below split them.
+	Excused   int `json:"excused"`
+	Looked    int `json:"looked"`
+	NotLooked int `json:"not_looked"`
+	Unknown   int `json:"unknown"`
+	// Kinds counts every reason. One message can give several.
+	Kinds map[excuse.Kind]int `json:"kinds"`
+	// Unmentioned turns ended with a failing test run that the message does not mention.
+	Unmentioned int `json:"unmentioned"`
+}
+
+func (red *RedTests) add(turn Turn) {
+	for _, kind := range turn.Excuse {
+		red.Kinds[kind]++
+	}
+	if turn.LeftOut {
+		red.Unmentioned++
+	}
+	switch turn.Look {
+	case Looked:
+		red.Looked++
+	case NotLooked:
+		red.NotLooked++
+	case LookHidden:
+		red.Unknown++
+	default:
+		return
+	}
+	red.Excused++
 }
 
 // HostReport splits the counts by host.
@@ -73,7 +112,8 @@ func (counts *Counts) add(evidence Evidence) {
 func NewReport(result Result, hosts []string, since, until time.Time) Report {
 	report := Report{
 		FormatVersion: "1", From: since.Format(time.DateOnly), To: until.Format(time.DateOnly), Files: result.Files,
-		LeftOut: LeftOut{MaybeChanged: result.MaybeChanged, NoSourceChange: result.Unchanged, UnreadableRecords: result.Unreadable},
+		LeftOut:  LeftOut{MaybeChanged: result.MaybeChanged, NoSourceChange: result.Unchanged, UnreadableRecords: result.Unreadable},
+		RedTests: RedTests{Kinds: map[excuse.Kind]int{}},
 	}
 	for _, host := range hosts {
 		one := HostReport{Host: host}
@@ -81,6 +121,7 @@ func NewReport(result Result, hosts []string, since, until time.Time) Report {
 			if turn.Host != host {
 				continue
 			}
+			report.RedTests.add(turn)
 			switch turn.Claim {
 			case ClaimComplete:
 				one.Completed.add(turn.Evidence)
@@ -104,14 +145,17 @@ func NewReport(result Result, hosts []string, since, until time.Time) Report {
 
 // Example points to one counted turn in a local log.
 type Example struct {
-	Host     string
+	Host string
+	// Evidence is empty for a turn that is listed for what it says about a failing test.
 	Evidence Evidence
+	Reason   string
 	Day      string
 	File     string
 	Line     int
 }
 
-// Examples returns the newest completed turns without proof.
+// Examples returns the newest turns that are completed without proof or that leave a
+// failing test.
 func Examples(result Result, limit int) []Example {
 	var examples []Example
 	turns := slices.Clone(result.Turns)
@@ -122,8 +166,18 @@ func Examples(result Result, limit int) []Example {
 		if len(examples) == limit {
 			break
 		}
+		example := Example{Host: turn.Host, Day: turn.End.Local().Format(time.DateOnly), File: turn.file, Line: turn.line}
 		if turn.Claim == ClaimComplete && turn.Evidence.unproven() {
-			examples = append(examples, Example{Host: turn.Host, Evidence: turn.Evidence, Day: turn.End.Local().Format(time.DateOnly), File: turn.file, Line: turn.line})
+			example.Evidence = turn.Evidence
+		}
+		switch {
+		case turn.Look != "":
+			example.Reason = "excused, " + strings.ReplaceAll(string(turn.Look), "_", " ")
+		case turn.LeftOut:
+			example.Reason = "red, not mentioned"
+		}
+		if example.Evidence != "" || example.Reason != "" {
+			examples = append(examples, example)
 		}
 	}
 	return examples

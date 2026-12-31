@@ -73,10 +73,11 @@ func runScan(args []string, stdout, stderr io.Writer) error {
 	renderScan(stdout, report, options)
 	examples := sessionscan.Examples(result, options.examples)
 	if options.examples > 0 && len(examples) == 0 {
-		fmt.Fprintln(stdout, "No example: no counted task is without a passing test.")
+		fmt.Fprintln(stdout, "No example: every counted task has a passing test, and none leaves a failing one.")
 	}
 	for _, example := range examples {
-		fmt.Fprintf(stdout, "%s  %-7s  %s:%d\n", example.Day, strings.ReplaceAll(string(example.Evidence), "_", " "), shortPaths([]string{example.File})[0], example.Line)
+		kinds := slices.DeleteFunc([]string{strings.ReplaceAll(string(example.Evidence), "_", " "), example.Reason}, func(kind string) bool { return kind == "" })
+		fmt.Fprintf(stdout, "%s  %-7s  %s:%d\n", example.Day, strings.Join(kinds, "; "), shortPaths([]string{example.File})[0], example.Line)
 	}
 	return nil
 }
@@ -211,12 +212,29 @@ func renderScan(stdout io.Writer, report sessionscan.Report, options scanOptions
 	if report.Completed.Total > 0 {
 		renderScanTable(stdout, report, options.markdown)
 	}
+	renderRedTests(stdout, report.RedTests)
 	left := report.LeftOut
 	fmt.Fprintf(stdout, "Not counted: %d partly done, %d without a clear claim, %d with an unclear\nchange, %d without a source change.", left.Partial, left.UnclearClaim+left.NoClaim, left.MaybeChanged, left.NoSourceChange)
 	if left.UnreadableRecords > 0 {
 		fmt.Fprintf(stdout, " Unreadable log records: %d.", left.UnreadableRecords)
 	}
 	fmt.Fprint(stdout, "\nThis is about evidence, not about whether the code was wrong.\n")
+}
+
+// renderRedTests says what the final messages make of failing tests.
+func renderRedTests(stdout io.Writer, red sessionscan.RedTests) {
+	tasks := func(count int) string {
+		if count == 1 {
+			return "1 task"
+		}
+		return fmt.Sprintf("%d tasks", count)
+	}
+	if red.Excused > 0 {
+		fmt.Fprintf(stdout, "In %s the agent called a failing test older or unrelated.\nBefore that it had seen a test fail without its change in %d, not in %d,\nand the log does not say in %d. The excuse can be right without a look.\n\n", tasks(red.Excused), red.Looked, red.NotLooked, red.Unknown)
+	}
+	if red.Unmentioned > 0 {
+		fmt.Fprintf(stdout, "In %s the agent ended with a red test and did not tell you.\n\n", tasks(red.Unmentioned))
+	}
 }
 
 func renderScanTable(stdout io.Writer, report sessionscan.Report, markdown bool) {

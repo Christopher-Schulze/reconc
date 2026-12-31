@@ -132,7 +132,7 @@ func (reader *codexReader) item(record *codexRecord) {
 		if len(item.Command) == 3 && strings.HasPrefix(item.Command[1], "-") {
 			command = item.Command[2]
 		}
-		step := shellStep{effect: analyzeCommand(command), output: item.Output, missingList: true, unfinished: item.ExitCode == nil}
+		step := shellStep{effect: analyzeCommand(command), command: command, output: item.Output, missingList: true, unfinished: item.ExitCode == nil}
 		step.failed = item.ExitCode != nil && *item.ExitCode != 0
 		work := workspace{first: reader.work.first, current: item.Directory}
 		if work.current == "" {
@@ -185,7 +185,7 @@ func (reader *codexReader) call(record *codexRecord) {
 			return
 		}
 		delete(reader.open, payload.CallID)
-		step := shellStep{effect: analyzeCommand(command), missingList: true, unfinished: bytes.Contains(payload.Output, codexRunning)}
+		step := shellStep{effect: analyzeCommand(command), command: command, missingList: true, unfinished: bytes.Contains(payload.Output, codexRunning)}
 		if json.Unmarshal(payload.Output, &step.output) != nil {
 			step.doubtful = true
 		}

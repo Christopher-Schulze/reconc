@@ -1,9 +1,17 @@
 package sessionscan
 
+import (
+	"regexp"
+	"strings"
+
+	"reconc.dev/reconc/internal/testresult"
+)
+
 // shellStep is one finished shell call as a host logged it.
 type shellStep struct {
-	effect commandEffect
-	output string
+	effect  commandEffect
+	command string
+	output  string
 	// changed is true when the host lists a changed source file. listed means
 	// that the host's list is complete, missingList that there is none.
 	changed, listed, missingList bool
@@ -35,6 +43,18 @@ func (step *shellStep) outcome() testOutcome {
 	return testUnclear
 }
 
+// maxNamedOutput bounds the output that is searched for names.
+const maxNamedOutput = 64 << 10
+
+// lastMatch returns where the last match starts, or -1.
+func lastMatch(pattern *regexp.Regexp, text string) int {
+	all := pattern.FindAllStringIndex(text, -1)
+	if len(all) == 0 {
+		return -1
+	}
+	return all[len(all)-1][0]
+}
+
 // addShell records a call as a change followed by a test, or the other way
 // round when something that writes comes after the tests. It returns the
 // position of the test.
@@ -54,6 +74,14 @@ func (builder *turnBuilder) addShell(step shellStep, work *workspace) int {
 	if test.test == noTest && step.effect.mayChange {
 		// A script can run tests of its own; then its output looks like it.
 		test.mayTest = test.mayTest || step.unfinished || passedOutput().MatchString(step.output) || failedOutput().MatchString(step.output)
+	}
+	test.earlier = builder.state.before(step.command)
+	test.compared = strings.Contains(step.command, "reconc") && compares().MatchString(step.command)
+	if test.test == testFailed {
+		// The summary stands at the end.
+		output := step.output[max(0, len(step.output)-maxNamedOutput):]
+		test.failures = testresult.Names(testresult.TextFailures(output))
+		test.ends = !test.earlier && !strings.Contains(step.command, "-overlay") && lastMatch(failedOutput(), output) > lastMatch(passedOutput(), output)
 	}
 	if step.effect.writesAfterTest && !step.effect.writesBeforeTest {
 		index := builder.add(test)

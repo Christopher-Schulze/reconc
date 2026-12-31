@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"reconc.dev/reconc/internal/excuse"
 )
 
 // Evidence says what the log shows about tests after the last source change.
@@ -45,6 +47,13 @@ type event struct {
 	mayTest   bool
 	// unlisted marks a shell call without a list of changed files.
 	unlisted bool
+	// earlier marks a run on a state without the change, and compared one of Reconc that
+	// compares both states.
+	earlier, compared bool
+	// failures are the names of the failing tests, as far as the output has them.
+	failures []string
+	// ends marks a run whose output ends with a failure, on the content of the worktree.
+	ends bool
 }
 
 // Turn is one completed answer of an agent that changed source files.
@@ -53,6 +62,12 @@ type Turn struct {
 	Claim    Claim
 	Evidence Evidence
 	End      time.Time
+	// Excuse holds the reasons that the final message gives for a failing test, and Look
+	// whether the agent had looked. LeftOut is true if the last test failed and the message
+	// does not say so.
+	Excuse  []excuse.Kind
+	Look    Look
+	LeftOut bool
 
 	change  sourceChange
 	key     string
@@ -68,6 +83,7 @@ type turnBuilder struct {
 	changed bool
 	// version is the version of the host that wrote the turn.
 	version string
+	state   oldState
 }
 
 // trustLists drops doubts about shell calls without a list of changed files:
@@ -82,7 +98,7 @@ func (builder *turnBuilder) trustLists() {
 }
 
 func (builder *turnBuilder) add(one event) int {
-	if !one.change && one.test == noTest && !one.mayChange && !one.mayTest {
+	if !one.change && one.test == noTest && !one.mayChange && !one.mayTest && !one.compared {
 		return -1
 	}
 	builder.changed = builder.changed || one.change
