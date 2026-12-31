@@ -281,7 +281,7 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 	if err == nil && o.Since && ctx.Err() == nil {
 		err = c.findBeginnings(ctx)
 	}
-	if parent.Err() != nil {
+	if errors.Is(parent.Err(), context.Canceled) {
 		return report, errors.New("interrupted, nothing was changed")
 	}
 	if ctx.Err() != nil {

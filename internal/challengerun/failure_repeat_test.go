@@ -1,11 +1,13 @@
 package challengerun
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,5 +170,20 @@ func TestACommandThatStopsBeforeTheFirstTest(t *testing.T) {
 	}
 	if row := (FailureRow{Match: testresult.CannotTell}); row.old() {
 		t.Error("an uncertain failure counts as old")
+	}
+}
+
+// The end of a turn hands its own deadline in. Reaching it is a matter of time and no
+// interruption by a person.
+func TestADeadlineOfTheCallerIsATimeLimit(t *testing.T) {
+	const command = "go test ./..."
+	p := newProject(t, command, files{"go.mod": "module m.test\n\ngo 1.27\n", "a.go": "package a\n",
+		"a_test.go": "package a\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestA(t *testing.T) { time.Sleep(time.Minute) }\n"})
+	p.write(files{"a.go": "package a\n\nfunc A() {}\n"})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	report, err := Failures(ctx, FailureOptions{Repo: p.root, Base: "HEAD", Command: command, Budget: 3 * time.Second})
+	if err != nil || !slices.Contains(report.Gaps, timeLimitReached) {
+		t.Errorf("%+v %v", report.Gaps, err)
 	}
 }
