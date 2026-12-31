@@ -99,12 +99,15 @@ func runUserPromptResolved(root string, payloadBytes []byte) Result {
 		return result
 	}
 	var windows []string
+	text := ""
 	if acceptsConflictQuotes(root) {
-		windows = quoteDigests(payload.Prompt)
+		text = userText(payload.Prompt)
+		windows = quoteDigests(text)
 	}
-	if !state.UserPromptSeen || state.StopBlocks != 0 || len(windows) != 0 {
+	if !state.UserPromptSeen || state.StopBlocks != 0 || text != "" {
 		_, err = mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
 			state.UserPromptSeen, state.StopBlocks = true, 0
+			state.rememberNames(text)
 			state.PromptDigests = rememberPrompt(state.PromptDigests, windows)
 			return state
 		})

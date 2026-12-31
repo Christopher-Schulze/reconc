@@ -207,8 +207,12 @@ type SessionState struct {
 	StopBlockKey string `json:"stop_block_key,omitempty"`
 	StopBlocks   int    `json:"stop_blocks,omitempty"`
 	// UserPromptSeen reports whether the host sends user prompts.
-	UserPromptSeen      bool                       `json:"user_prompt_seen,omitempty"`
-	PromptDigests       []string                   `json:"prompt_digests,omitempty"`
+	UserPromptSeen bool     `json:"user_prompt_seen,omitempty"`
+	PromptDigests  []string `json:"prompt_digests,omitempty"`
+	// NamedTests are hashes of the names in user prompts, and SparedTests of those that a
+	// prompt only names to leave them alone.
+	NamedTests          []string                   `json:"named_tests,omitempty"`
+	SparedTests         []string                   `json:"spared_tests,omitempty"`
 	Handoffs            map[string]Handoff         `json:"handoffs,omitempty"`
 	PendingToolCalls    map[string]PendingToolCall `json:"pending_tool_calls,omitempty"`
 	RetiredToolCallKeys map[string]int64           `json:"retired_tool_call_keys,omitempty"`

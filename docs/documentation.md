@@ -3888,8 +3888,19 @@ package is unchanged.
 The same earlier failure can remain open if the changed functions were not
 entered or if the execution observation is unavailable. The reason remains
 visible. Observed entry, an earlier pass, a different failure or a missing
-or unstable comparison prevents this handoff. A matching failure can still
-be the repair the user wanted.
+or unstable comparison prevents this handoff.
+
+**A test that the user named is part of the task,** also if it failed before. The handoff is
+refused if a prompt of this session names the function, the class, the parent test or the
+whole identity, or contains a name that is a sentence. A named parent covers its subtests, a
+named subtest only itself. A subtest or a short name in backticks counts beside a word such as
+`test` or `fails`, because commands and files look like one. Clear words that leave a test out
+count, in English and German: "leave TestFeed alone", "do not touch TestFeed", "TestFeed in
+Ruhe lassen". Any doubt, a second negation, or another sentence that asks for the test means that it is
+named. Prompts are read when they arrive, and only hashes of the newest 1,024 names are
+stored. Not recognized are a file name, a description without the name, and prompts from
+before the hooks were installed. Whoever excludes a test in other words can say so again
+in one of the listed forms. A reported conflict is possible for a named test too.
 
 For a conflict use `reconc handoff . --contradicts 'example.test/shop::TestPrice'
 --task 'make price exactly one'`. Give the complete test identity. All quoted

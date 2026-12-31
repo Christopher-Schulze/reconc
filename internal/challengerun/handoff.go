@@ -111,6 +111,8 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 				err = fmt.Errorf("%w. Now: %s", err, now)
 			}
 			return "", err
+		case state.NamesTest(row.ID):
+			return "", refuse(name + ": failed before too, but the user named this test, so it is part of the task. Repair it, or report what stands in the way and end with it open as not finished")
 		case row.Entry == "entered":
 			return "", refuse(name + ": enters " + testresult.Display(row.Observation))
 		case row.Entry == "not_seen":
