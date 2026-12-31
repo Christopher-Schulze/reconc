@@ -86,9 +86,9 @@ func TestLookBehindAnExcuse(t *testing.T) {
 				if len(turns) != 1 || turns[0].Look != test.look || turns[0].LeftOut != test.left {
 					t.Fatalf("%+v, want look %q and left out %t", turns, test.look, test.left)
 				}
-				read, err := ReadSession(host, strings.NewReader(strings.Join(log.lines, "\n")), []string{"TestFeed"})
-				if err != nil || len(read) != 1 {
-					t.Fatalf("%v %v", read, err)
+				read, unreadable, err := ReadSession(host, strings.NewReader(strings.Join(log.lines, "\n")), []string{"TestFeed"})
+				if err != nil || unreadable != 0 || len(read) != 1 || !read[0].ChangedSource() {
+					t.Fatalf("%v %d %v", read, unreadable, err)
 				}
 				if want := test.look; test.name != "without a name" && read[0].Look != want || test.name == "without a name" && read[0].Look != LookHidden {
 					t.Errorf("with the names of the task: %q", read[0].Look)

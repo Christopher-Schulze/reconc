@@ -103,8 +103,8 @@ func followLines(before, now [][]byte, hunks []hunk) *movedFile {
 	for old := 1; old <= len(before)+1; old++ {
 		here := len(now) + 1
 		if old <= len(before) {
-			text := string(before[old-1])
-			if here = places[old]; here == 0 || allBefore[text] != 1 || allNow[text] != 1 {
+			text := before[old-1]
+			if here = places[old]; here == 0 || allBefore[string(text)] != 1 || allNow[string(text)] != 1 {
 				continue
 			}
 		}

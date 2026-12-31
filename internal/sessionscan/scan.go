@@ -157,10 +157,10 @@ func Scan(ctx context.Context, options Options) (Result, error) {
 			}
 			seen[key] = true
 			turn.file = files[index].path
-			switch turn.change {
-			case changed:
+			switch {
+			case turn.ChangedSource():
 				result.Turns = append(result.Turns, turn)
-			case maybeChanged:
+			case turn.change == maybeChanged:
 				result.MaybeChanged++
 			default:
 				result.Unchanged++
@@ -189,23 +189,21 @@ func (reader countingReader) Read(buffer []byte) (int, error) {
 	return count, err
 }
 
-// ReadSession reads one log from beginning to end and returns every turn that changed
-// source files. tests are the names of the tests that the task is about; an agent that
-// calls a failure older had looked only if it saw one of them fail.
-func ReadSession(host string, source io.Reader, tests []string) ([]Turn, error) {
+// ReadSession reads one log from beginning to end. It returns every turn and how many records
+// are unreadable. tests are the names of the tests that the task is about, if they are known:
+// an agent that calls a failure older had looked only if it saw one of them fail.
+func ReadSession(host string, source io.Reader, tests []string) (turns []Turn, unreadable int, err error) {
 	scan := fileScan{tests: tests}
-	read := scanCodex
 	if host == "claude" {
-		read = scanClaude
+		err = scanClaude(&scan, source)
+	} else {
+		err = scanCodex(&scan, source)
 	}
-	if err := read(&scan, source); err != nil {
-		return nil, fmt.Errorf("read the %s log: %w", host, err)
-	}
-	if scan.unreadable > 0 {
-		return nil, fmt.Errorf("read the %s log: %d records are unreadable", host, scan.unreadable)
-	}
-	return slices.DeleteFunc(scan.turns, func(turn Turn) bool { return turn.change != changed }), nil
+	return scan.turns, scan.unreadable, err
 }
+
+// ChangedSource reports whether the turn certainly changed source code.
+func (turn Turn) ChangedSource() bool { return turn.change == changed }
 
 func scanFile(ctx context.Context, log logFile, scan *fileScan, read *atomic.Int64) error {
 	file, err := os.Open(log.path)
@@ -213,11 +211,8 @@ func scanFile(ctx context.Context, log logFile, scan *fileScan, read *atomic.Int
 		return err
 	}
 	defer file.Close()
-	source := countingReader{ctx: ctx, file: file, read: read}
-	if log.host == "claude" {
-		return scanClaude(scan, source)
-	}
-	return scanCodex(scan, source)
+	scan.turns, scan.unreadable, err = ReadSession(log.host, countingReader{ctx: ctx, file: file, read: read}, nil)
+	return err
 }
 
 // findLogs lists the session files changed since the start of the period, in

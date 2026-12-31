@@ -443,7 +443,8 @@ func readFrame(reader *bufio.Reader, frame []byte) ([]byte, error) {
 			return frame, nil
 		}
 		if err != bufio.ErrBufferFull {
-			if err == io.EOF && len(frame) > 0 {
+			// Waiting for a program that ended closes its pipe, also while the rest is read.
+			if (err == io.EOF || errors.Is(err, os.ErrClosed)) && len(frame) > 0 {
 				return nil, fmt.Errorf("MCP frame is not newline terminated")
 			}
 			return nil, err

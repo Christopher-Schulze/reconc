@@ -1313,13 +1313,9 @@ func stopBlockJSONOutputWith(repoRoot, sessionID string, gaps []EvidenceGap, vio
 	return string(body), record.err
 }
 
-// stopReasonForViolations renders the Stop feedback within its encoded budget:
+// stopReasonWithin renders the Stop feedback within an encoded budget:
 // it shortens the violation lines first and, when a report path alone cannot
 // fit, says so instead of showing a shortened path that names no file.
-func stopReasonForViolations(violations []runtime.Violation, reportPath, feedbackID string, repeated bool, repositoryRunStatus string) string {
-	return stopReasonWithin(violations, reportPath, feedbackID, repeated, repositoryRunStatus, stopFeedbackReasonMaxBytes)
-}
-
 func stopReasonWithin(violations []runtime.Violation, reportPath, feedbackID string, repeated bool, repositoryRunStatus string, limit int) string {
 	reason := ""
 	for _, lineLimit := range stopFeedbackLineLimits {

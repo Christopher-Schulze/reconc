@@ -180,7 +180,7 @@ func newNoteView(root string) (*noteView, error) {
 	}
 	snapshot := completionPolicyGitSnapshotFor(root)
 	if !snapshot.StatusOK {
-		return nil, errors.New("Git status is unreadable")
+		return nil, errors.New("cannot read the Git status")
 	}
 	head, err := headObjectID(snapshot.Head)
 	if err != nil {

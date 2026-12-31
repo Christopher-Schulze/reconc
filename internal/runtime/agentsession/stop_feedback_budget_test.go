@@ -48,7 +48,7 @@ func TestStopResponseEncodedSizeStaysWithinItsBudget(t *testing.T) {
 	for name, test := range tests {
 		for _, repeated := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/repeated=%t", name, repeated), func(t *testing.T) {
-				reason := stopReasonForViolations(test.violations, test.reportPath, "RB-123456789abc", repeated, "Repository run: disabled")
+				reason := stopReasonWithin(test.violations, test.reportPath, "RB-123456789abc", repeated, "Repository run: disabled", stopFeedbackReasonMaxBytes)
 				if !utf8.ValidString(reason) {
 					t.Fatalf("reason is not valid UTF-8: %q", reason)
 				}
@@ -78,7 +78,7 @@ func TestStopResponseEncodedSizeStaysWithinItsBudget(t *testing.T) {
 }
 
 func TestStopFeedbackCountsOmittedViolationsAfterShrinking(t *testing.T) {
-	reason := stopReasonForViolations(violationsOf(40, strings.Repeat("<", 240), strings.Repeat("<", 240)), "/tmp/report.json", "", false, "")
+	reason := stopReasonWithin(violationsOf(40, strings.Repeat("<", 240), strings.Repeat("<", 240)), "/tmp/report.json", "", false, "", stopFeedbackReasonMaxBytes)
 	if !strings.Contains(reason, "37 more violation(s)") {
 		t.Fatalf("feedback must count what it omits: %s", reason)
 	}
@@ -111,7 +111,7 @@ func TestStopBlockOutputOnTheRealPathStaysWithinBudget(t *testing.T) {
 }
 
 func TestStopFeedbackLeadsWithIdentifiersForHostsThatShortenIt(t *testing.T) {
-	reason := stopReasonForViolations(violationsOf(3, "rule", strings.Repeat("action ", 100)), "/tmp/report.json", "RB-123456789abc", false, "Repository run: disabled")
+	reason := stopReasonWithin(violationsOf(3, "rule", strings.Repeat("action ", 100)), "/tmp/report.json", "RB-123456789abc", false, "Repository run: disabled", stopFeedbackReasonMaxBytes)
 	bounded := boundHostReason(reason)
 	if len(bounded) > maxHostReasonBytes {
 		t.Fatalf("host reason has %d bytes", len(bounded))
@@ -218,7 +218,7 @@ func TestStopFeedbackNeverShowsAPartOfACommand(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			reason := stopReasonForViolations(violationsOf(test.count, "rule", test.action), "/tmp/report.json", "RB-123456789abc", false, "Repository run: disabled")
+			reason := stopReasonWithin(violationsOf(test.count, "rule", test.action), "/tmp/report.json", "RB-123456789abc", false, "Repository run: disabled", stopFeedbackReasonMaxBytes)
 			if strings.Count(reason, test.want) != test.count {
 				t.Fatalf("want %d times %q in:\n%s", test.count, test.want, reason)
 			}

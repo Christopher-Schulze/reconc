@@ -802,8 +802,8 @@ func TestRunStopHookActiveCleanCacheInvalidatesOnEvidenceChange(t *testing.T) {
 
 func TestRepeatedStopReasonKeepsTheAction(t *testing.T) {
 	violations := []runtime.Violation{{RuleID: "gate-one", RecommendedAction: "run the exact gate"}}
-	first := stopReasonForViolations(violations, "/tmp/report.json", "RB-123456789abc", false, "")
-	repeated := stopReasonForViolations(violations, "/tmp/report.json", "RB-123456789abc", true, "")
+	first := stopReasonWithin(violations, "/tmp/report.json", "RB-123456789abc", false, "", stopFeedbackReasonMaxBytes)
+	repeated := stopReasonWithin(violations, "/tmp/report.json", "RB-123456789abc", true, "", stopFeedbackReasonMaxBytes)
 	for _, output := range []string{first, repeated} {
 		if !strings.Contains(output, "Feedback: RB-123456789abc") || !strings.Contains(output, "Report: /tmp/report.json") {
 			t.Fatalf("feedback is not stable and report-backed: %q", output)

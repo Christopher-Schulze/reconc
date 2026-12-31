@@ -305,7 +305,7 @@ func TestStopFeedbackStaysBoundedWhateverTheViolationsSay(t *testing.T) {
 		})
 	}
 	for name, repeated := range map[string]bool{"first": false, "repeated": true} {
-		reason := stopReasonForViolations(violations, "/tmp/report.json", "RB-123456789abc", repeated, "Repository run: enabled")
+		reason := stopReasonWithin(violations, "/tmp/report.json", "RB-123456789abc", repeated, "Repository run: enabled", stopFeedbackReasonMaxBytes)
 		if len(reason) > stopFeedbackMaxBytes {
 			t.Fatalf("%s: feedback has %d bytes, limit %d", name, len(reason), stopFeedbackMaxBytes)
 		}
@@ -319,7 +319,7 @@ func TestStopFeedbackStaysBoundedWhateverTheViolationsSay(t *testing.T) {
 		}
 	}
 	for _, repeated := range []bool{false, true} {
-		reason := stopReasonForViolations(violations, "", "", repeated, "")
+		reason := stopReasonWithin(violations, "", "", repeated, "", stopFeedbackReasonMaxBytes)
 		if !strings.Contains(reason, "rule-00") || !strings.Contains(reason, "37 more violation(s)") || strings.Contains(reason, "rule-39") {
 			t.Fatalf("repeated=%t: feedback must name a bounded rule list and count the rest: %s", repeated, reason)
 		}
@@ -333,7 +333,7 @@ func TestStopFeedbackShowsTheHintOfAForbiddingRule(t *testing.T) {
 		policy.KindForbidCommand:         "- [one] Edit the source. Restore it.",
 		policy.KindRequireCommandSuccess: "- [one] Restore it.",
 	} {
-		reason := stopReasonForViolations([]runtime.Violation{{RuleID: "one", Kind: kind, Message: "Edit the\nsource", RecommendedAction: "Restore it."}}, "", "", false, "")
+		reason := stopReasonWithin([]runtime.Violation{{RuleID: "one", Kind: kind, Message: "Edit the\nsource", RecommendedAction: "Restore it."}}, "", "", false, "", stopFeedbackReasonMaxBytes)
 		if !strings.HasSuffix(reason, want) {
 			t.Errorf("%s: %q", kind, reason)
 		}
@@ -341,7 +341,7 @@ func TestStopFeedbackShowsTheHintOfAForbiddingRule(t *testing.T) {
 }
 
 func TestStopFeedbackKeepsShortActionsIntact(t *testing.T) {
-	reason := stopReasonForViolations([]runtime.Violation{{RuleID: "gate-one", RecommendedAction: "run the exact gate"}}, "", "", false, "")
+	reason := stopReasonWithin([]runtime.Violation{{RuleID: "gate-one", RecommendedAction: "run the exact gate"}}, "", "", false, "", stopFeedbackReasonMaxBytes)
 	if !strings.Contains(reason, "[gate-one] run the exact gate") {
 		t.Fatalf("a short action must reach the agent unchanged: %s", reason)
 	}

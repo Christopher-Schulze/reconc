@@ -72,12 +72,25 @@ func newSDKDownstream(
 	return downstream, nil
 }
 
+func (p *ownedProcess) ended() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
 // startProblem says how the server program failed to start, without a word of what
 // it wrote, which can hold private values.
 func startProblem(ctx context.Context, process *ownedProcess, reader *strictFrameReader, cause error) string {
 	const byHand = "; start it by hand to see what it says"
 	var refused *jsonrpc.Error
 	failure := reader.failure()
+	for wait := time.Now().Add(ChildKillGrace); failure == nil && process.ended() && ctx.Err() == nil && time.Now().Before(wait); failure = reader.failure() {
+		// The program has ended, and the reader still works on the rest of its output.
+		time.Sleep(time.Millisecond)
+	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return "the server program did not answer in time" + byHand
