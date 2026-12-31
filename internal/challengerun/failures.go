@@ -42,8 +42,11 @@ type FailureRow struct {
 	// and without control characters.
 	PreviousLine string `json:"previous_line,omitempty"`
 	Line         string `json:"line,omitempty"`
-	Entry        string `json:"entry"`
-	Observation  string `json:"observation"`
+	// MovedLines counts the places of the earlier message that stand on another line now,
+	// although the change left them alone. The messages show them as they were written.
+	MovedLines  int    `json:"moved_lines,omitempty"`
+	Entry       string `json:"entry"`
+	Observation string `json:"observation"`
 }
 
 type FailureReport struct {
@@ -89,6 +92,8 @@ type comparison struct {
 	starts map[startingState]keptState
 	// space is the workspace of every run before its first command.
 	space *workspace
+	// moved leads the places of an earlier run to their present lines.
+	moved *movedLines
 }
 
 func failureTarget(ctx context.Context, o FailureOptions) (root string, report FailureReport, err error) {
@@ -725,7 +730,7 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 		return state == testresult.Failed || state == testresult.Crashed
 	}
 	row.Before = cases[0].State
-	row.PreviousMessage, row.Message = cases[0].Diagnostic, cases[2].Diagnostic
+	row.show(cases[0], cases[2])
 	row.Match = testresult.Compare(cases)
 	row.varies = cases[2].Diagnostic != cases[3].Diagnostic
 	switch {
@@ -757,6 +762,11 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 			}
 		}
 	}
+}
+
+// show takes over what the runner wrote before and now.
+func (row *FailureRow) show(earlier, present testresult.Case) {
+	row.PreviousMessage, row.Message, row.MovedLines = earlier.Shown(), present.Diagnostic, earlier.Moved
 }
 
 // wholeRun is the run of all tests on the earlier revision.
@@ -840,7 +850,7 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 		case present.Diagnostic == "" || earlier.Diagnostic == "":
 			row.Reason = "missing complete diagnostic" + together
 		case !present.Equal(earlier):
-			row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
+			row.show(earlier, present)
 			if row.Match == testresult.Different {
 				// Alone and together it fails for another reason than before.
 				row.Before = earlier.State
@@ -849,12 +859,12 @@ func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, befo
 			row.Before, row.Reason = earlier.State, "another failure"+together
 		case row.Match == testresult.Different:
 			row.Before, row.Reason = earlier.State, "the same failure"+together+", another one when it runs alone"
-			row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
+			row.show(earlier, present)
 		default:
 			// A test can fail for another reason when it runs alone. What the
 			// command of the user shows is what counts and what is shown.
-			if row.PreviousMessage != earlier.Diagnostic || row.Message != present.Diagnostic {
-				row.PreviousMessage, row.Message = earlier.Diagnostic, present.Diagnostic
+			if row.PreviousMessage != earlier.Shown() || row.Message != present.Diagnostic {
+				row.show(earlier, present)
 				row.Reason = "fails with another message when it runs alone"
 			}
 			continue

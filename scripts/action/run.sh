@@ -311,7 +311,8 @@ if [ "$SUMMARY" = true ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       def cell: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("[[:cntrl:]]+"; " ")
         | gsub("\\|"; "&#124;") | gsub("`"; "&#96;") | gsub("\\["; "&#91;") | gsub("\\*"; "&#42;") | gsub("_"; "&#95;") | gsub("@"; "&#64;") | gsub("~"; "&#126;") | gsub("://"; "&#58;//") | gsub("\\\\"; "&#92;");
       def code: if . == "" then "" else "<code>" + cell + "</code>" end;
-      def answer: if .match == "same" then "failed before too, same message"
+      def answer: if .match == "same" and (.moved_lines // 0) > 0 then "same failure, \(.moved_lines) line\(if .moved_lines == 1 then "" else "s" end) moved"
+        elif .match == "same" then "failed before too, same message"
         elif .before == "passed" then "**new**, passed before"
         elif .before == "not_failed" then "**new**, did not fail before"
         elif .match == "different" then "failed before, with another message"

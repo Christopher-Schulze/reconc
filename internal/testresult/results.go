@@ -31,6 +31,18 @@ type Case struct {
 	// Log is what the test prints beside its errors, and Around what its process
 	// prints outside of all tests.
 	Log, Around string
+	// Written is the diagnostic of an earlier run as the runner wrote it, if Diagnostic
+	// names lines by their present place. Moved counts those lines.
+	Written string
+	Moved   int
+}
+
+// Shown is the diagnostic as the runner wrote it.
+func (c Case) Shown() string {
+	if c.Written != "" {
+		return c.Written
+	}
+	return c.Diagnostic
 }
 
 // Equal compares what counts as the result.

@@ -3752,8 +3752,8 @@ settings that ask a runner for its full report are added.
   tests still did not run, several test commands follow each other there, or a
   setting stops the tests at the first failure, the answer names that gap.
 - **Go diagnostics** require error marks or an attributable panic. A failure
-  reported before a panic belongs to it, as do the first frame in the
-  project and the line of the test that led there. If the message is equal but the test, a
+  reported before a panic belongs to it, as do the frames in the project from the first
+  one to the line of the test that led there. If the message is equal but the test, a
   test above it, or its process prints something else in every run of the present
   content, the test stays undecided. Output that differs from run to run, such as times, is
   not compared. A test that ends in different ways within one run, for example with
@@ -3786,6 +3786,15 @@ settings that ask a runner for its full report are added.
   cannot be narrowed to single tests from outside, so each run is a whole one.
   Ignored build results such as `dist/` come from the present code, so the
   earlier run starts without them; a test that needs them is a gap.
+- **Moved lines.** A failure stays the same if it only stands on another line now, because
+  something was added, removed or changed above it. Every place in the earlier message is
+  led through the change of its file; the message, the values, the columns and the number
+  of places still have to be equal. The answer says `same failure, 2 lines moved`, counts
+  them as `moved_lines` in JSON, and shows both messages as they were written. A place is
+  followed only if it is certain. It keeps its number, and the failure is another one if it
+  then stands elsewhere, if the change edited the line itself, if equal lines beside a
+  change leave open which one it is, if its file is not certain, for example a short name
+  that two directories have, or if the file was renamed.
 - **Interchangeable** are only the private checkout, the private temporary
   directory, the program counter in the signal line of the Go runtime, and an
   address in a pytest failure that is the identity of an object in reach of

@@ -242,19 +242,26 @@ func (pkg *goPackage) crash(name string, r *Report) {
 	}
 	test.state = Crashed
 	// A failure reported before the crash belongs to the same diagnostic.
-	place := location(stack, frame[0], owner)
-	test.message.WriteString(withoutProgramCounter(panicText) + "\n" + place)
-	// The same helper can panic for another line of the test.
-	if _, file, found := strings.Cut(stack[frame[0]:], "\n"); found && withoutOffset(file) != place {
-		test.message.WriteString("\n" + withoutOffset(file))
+	places := projectFrames(stack[:frame[0]])
+	if len(places) == 0 {
+		places = []string{location(stack, frame[0], owner)}
 	}
+	// The same helper can panic for another line of the test.
+	if _, file, found := strings.Cut(stack[frame[0]:], "\n"); found && withoutOffset(file) != places[len(places)-1] {
+		places = append(places, withoutOffset(file))
+	}
+	test.message.WriteString(withoutProgramCounter(panicText) + "\n" + strings.Join(places, "\n"))
 }
 
-// location is the first frame outside of the standard library and of
-// downloaded modules. Without one it is the frame that calls into the project.
-func location(stack string, fallback int, owner string) string {
+// maxFrames bounds the frames of one diagnostic, as in an endless recursion.
+const maxFrames = 32
+
+// projectFrames lists the places of a stack outside of the standard library and of
+// downloaded modules.
+func projectFrames(stack string) []string {
+	var places []string
 	lines := strings.Split(stack, "\n")
-	for i := 0; i+1 < len(lines); i += 2 {
+	for i := 0; len(places) < maxFrames && i+1 < len(lines); i += 2 {
 		name, file := strings.TrimPrefix(lines[i], "created by "), lines[i+1]
 		if !strings.HasPrefix(file, "\t") {
 			break
@@ -265,7 +272,15 @@ func location(stack string, fallback int, owner string) string {
 			strings.Contains(file, "@v") || strings.Contains(file, "/vendor/") {
 			continue
 		}
-		return withoutOffset(file)
+		places = append(places, withoutOffset(file))
+	}
+	return places
+}
+
+// location is the frame from which the test calls into the project.
+func location(stack string, fallback int, owner string) string {
+	if places := projectFrames(stack); len(places) > 0 {
+		return places[0]
 	}
 	site := fallback
 	if prefix, _, ok := strings.Cut(stack[site:], "."+owner); ok {

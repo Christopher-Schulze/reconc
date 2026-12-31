@@ -273,8 +273,7 @@ func (c *comparison) judgeGenerated(ctx context.Context) error {
 			continue
 		}
 		seen := bare[row.ID].report
-		before := testresult.Case{ID: row.ID, State: row.Before, Diagnostic: row.PreviousMessage}
-		if gapFor(seen.Gaps, row.ID) != "" || !before.Equal(seen.Cases[row.ID]) {
+		if again := seen.Cases[row.ID]; gapFor(seen.Gaps, row.ID) != "" || again.State != row.Before || again.Shown() != row.PreviousMessage {
 			row.Match = testresult.CannotTell
 			row.Reason = "needs ignored files that can come from the change, such as " + testresult.Display(filepath.ToSlash(generated.possible[0]))
 		}

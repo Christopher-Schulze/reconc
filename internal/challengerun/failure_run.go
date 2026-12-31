@@ -209,6 +209,14 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 	for id, text := range out.report.Parents {
 		out.report.Parents[id] = tree.Replace(text)
 	}
+	if plan.old {
+		if c.moved == nil {
+			if c.moved, err = c.findMovedLines(ctx, versions); err != nil {
+				return out, err
+			}
+		}
+		c.moved.followReport(&out.report)
+	}
 	return out, nil
 }
 

@@ -103,6 +103,12 @@ func renderFailures(w io.Writer, r challengerun.FailureReport, markdown bool) {
 		reason := row.Reason
 		if row.Match == testresult.Same {
 			reason = "failed before too, same message"
+			if row.MovedLines > 0 {
+				reason = fmt.Sprintf("same failure, %d lines moved", row.MovedLines)
+				if row.MovedLines == 1 {
+					reason = "same failure, 1 line moved"
+				}
+			}
 			if row.Reason != "" {
 				reason += "; " + row.Reason
 			}

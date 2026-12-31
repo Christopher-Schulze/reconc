@@ -341,6 +341,9 @@ jq -e '.[0].tests | length == 3' "$(sed -n 's/^failures-path=//p' "$run/output")
 git clone -q --depth 1 "file://$shop" "$lab/shallow"
 action "$lab/shallow" RECONC_INPUT_RUN_TESTS=true RECONC_EVENT_BEFORE="$(commit_of "$shop" HEAD^)"
 expect "a shallow push gets the same table" 1 block "**new**, passed before" "failed before too"
+(cd "$shop" && { printf '// Package shop has tests.\n'; cat shop_test.go; } > moved && mv moved shop_test.go && git commit -qam moved)
+action "$shop" RECONC_INPUT_RUN_TESTS=true
+expect "an old failure on another line" 1 block "| <code>m.test/shop::TestOld</code> | same failure, 1 line moved |"
 action "$shop" RECONC_INPUT_RUN_TESTS=true RECONC_INPUT_FAILURE_MINUTES=0
 expect "the comparison can be turned off" 1 block
 grep -q 'Failing tests of' "$run/summary" && problem "a comparison without time"
