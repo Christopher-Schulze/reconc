@@ -187,7 +187,8 @@ run_required() {
 compare_failures() {
   local command code left item token event=() end=$((SECONDS + FAILURE_MINUTES * 60))
   # The binary reads the description from the event file. An older release has no such flag.
-  if [ -n "$RECONC_EVENT_PR_BASE" ] && [ -f "${GITHUB_EVENT_PATH:-}" ] && "$reconc" failures --help 2>/dev/null | grep -q -- --event; then
+  # Read all help lines. With pipefail, an early grep exit can make a supported flag look absent.
+  if [ -n "$RECONC_EVENT_PR_BASE" ] && [ -f "${GITHUB_EVENT_PATH:-}" ] && "$reconc" failures --help 2>/dev/null | grep -F -- --event > /dev/null; then
     event=(--event "$GITHUB_EVENT_PATH")
   fi
   failures="$work/failures.json"
