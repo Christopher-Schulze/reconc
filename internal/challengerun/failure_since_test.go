@@ -118,12 +118,54 @@ func TestSinceWhenATestFails(t *testing.T) {
 }
 
 func TestAgentOf(t *testing.T) {
-	for message, want := range map[string]string{
-		"x\n\nCo-Authored-By: Claude Opus <a@b.c>": "Claude", "x\n\nco-authored-by: Codex <a@b.c>": "Codex", "x\n\nEntire-Checkpoint: 12": "an agent",
-		"x\n\nCo-authored-by: Claudia Codexa <a@b.c>": "", "Claude wrote this": "", "x": "",
+	for _, test := range []struct{ author, message, want string }{
+		{"P", "x\n\nCo-Authored-By: Claude Opus <a@b.c>", "Claude"},
+		{"P", "x\n\nCo-Authored-By: Claude Sonnet 5.6 (1M context) <a@b.c>", "Claude"},
+		{"P", "x\n\nCo-Authored-By: Claude <a@b.c>", "Claude"},
+		{"P", "x\n\nco-authored-by: Codex <a@b.c>", "Codex"},
+		{"P", "x\n\nCo-authored-by: Cursor Agent <a@b.c>", "Cursor"},
+		{"P", "x\n\nCo-authored-by: copilot-swe-agent[bot] <1+Copilot@users.noreply.github.com>", "Copilot"},
+		{"P", "x\n\nEntire-Checkpoint: 12", "an agent"},
+		{"copilot-swe-agent[bot]", "x", "Copilot"},
+		{"devin-ai-integration[bot]", "x", "Devin"},
+		{"google-labs-jules[bot]", "x", "Jules"},
+		{"dependabot[bot]", "x", ""},
+		{"P", "x\n\nCo-authored-by: Claudia Codexa <a@b.c>", ""},
+		// People can have these names.
+		{"P", "x\n\nCo-authored-by: Claude Dupont <claude@b.c>", ""},
+		{"P", "x\n\nCo-authored-by: Devin Smith <a@b.c>", ""},
+		{"P", "x\n\nCo-authored-by: A Person <claude@b.c>", ""},
+		{"Claude Dupont", "x", ""},
+		{"Jules", "x", ""},
+		{"P", "Claude wrote this", ""},
+		{"P", "x", ""},
 	} {
-		if got := agentOf(message); got != want {
-			t.Errorf("agentOf(%q) = %q, want %q", message, got, want)
+		if got := agentOf(test.author, test.message); got != test.want {
+			t.Errorf("agentOf(%q, %q) = %q, want %q", test.author, test.message, got, test.want)
 		}
+	}
+}
+
+// The first parent of a merged branch is the merge itself, and its message names no agent. The
+// commits that it brings do.
+func TestAgentBehindAMerge(t *testing.T) {
+	const command = "go test ./..."
+	shop := func(price string) string { return "package shop\n\nfunc Price() int { return " + price + " }\n" }
+	p := newProject(t, command, files{"go.mod": "module m.test\n\ngo 1.27\n", "shop.go": shop("2"),
+		"shop_test.go": "package shop\n\nimport \"testing\"\n\nfunc TestPrice(t *testing.T) {\n\tif Price() != 2 {\n\t\tt.Fatal(\"wrong price\")\n\t}\n}\n"})
+	main := p.sh("git branch --show-current")
+	p.sh("git checkout -q -b work")
+	p.write(files{"notes.md": "one\n"})
+	p.commit("notes")
+	p.write(files{"shop.go": shop("3")})
+	p.commit("Change the price\n\nCo-Authored-By: Claude <noreply@example.com>")
+	p.sh("git checkout -q " + main + " && git merge -q --no-ff -m 'Merge the work' work")
+	report, err := Failures(t.Context(), FailureOptions{Repo: p.root, Base: "HEAD", Command: command, Since: true})
+	if err != nil || len(report.Tests) != 1 || report.Tests[0].Since == nil {
+		t.Fatalf("%+v %v", report, err)
+	}
+	since := report.Tests[0].Since
+	if since.Kind != BeganHere || since.Subject != "Merge the work" || since.Agent != "Claude" || since.Merged != 2 || since.MergedByAgent != 1 || !strings.Contains(since.Text(), "1 of its 2 merged commits made with Claude") {
+		t.Errorf("%+v: %s", since, since.Text())
 	}
 }

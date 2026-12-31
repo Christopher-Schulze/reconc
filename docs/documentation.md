@@ -3820,7 +3820,8 @@ settings that ask a runner for its full report are added.
   eight of them, with the package tools told to stay offline. The commit it names and the one before it then run once more. Commits in which the test cannot start are
   skipped and named; if they or the limits hide the exact one, the answer gives the range. If the
   failure came more than once, it names the latest beginning it found. Moved lines are followed, a renamed test is not. An agent is named if the commit
-  message has a co-author line or a trailer of one. No person is named. The search takes time of its
+  has a co-author line or a trailer of one, or if its author is the account of a bot. A merge says how many
+  of the commits it brings carry such a mark. Without a mark nobody is named, and a person never is. The search takes time of its
   own, so give `--budget` if the tests are slow.
 - **Interchangeable** are only the private checkout, the private temporary
   directory, the program counter in the signal line of the Go runtime, and an

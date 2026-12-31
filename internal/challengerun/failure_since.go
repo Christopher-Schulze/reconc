@@ -44,6 +44,10 @@ type Beginning struct {
 	// Agent is the agent that a mark in the message of the commit names. Without a mark it
 	// is unknown who made it.
 	Agent string `json:"agent,omitempty"`
+	// Merged is the number of commits that a merge brings, and MergedByAgent how many of them
+	// carry the mark of an agent.
+	Merged        int `json:"merged,omitempty"`
+	MergedByAgent int `json:"merged_by_agent,omitempty"`
 	// Before is the newest commit that did not fail in this way, if one was seen.
 	Before string `json:"before,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -60,23 +64,75 @@ type SkippedCommit struct {
 	Reason string `json:"reason"`
 }
 
-type pastCommit struct{ id, date, subject, agent string }
+type pastCommit struct{ id, date, subject string }
 
-// agentMark finds the co-author line of a known agent, or a mark that only agents leave. A
-// name or an address of a person is never read out of it.
+const agentNames = `claude|codex|copilot|cursor|devin|gemini|aider|opencode|amp|windsurf|jules|openhands|droid|grok|kilo|cline|roo`
+
+// The marks of an agent: a co-author line that holds its name and nothing but words of its
+// version, an account of a bot, or a trailer that only agents leave. People can have the same
+// first names, so another word behind it makes it a person. No name of a person is kept.
 var (
-	coAuthor   = lazyregexp.New(`(?im)^co-authored-by:[^\n]*\b(claude|codex|copilot|cursor|devin|gemini|aider|opencode|amp|windsurf|jules|openhands|droid|grok|kilo|cline|roo)\b`)
+	coAuthor   = lazyregexp.New(`(?im)^co-authored-by:[ \t]*(` + agentNames + `)(?:[ \-](?:code|agent|ai|cli|bot|opus|sonnet|haiku|fable|gpt|pro|flash|max|mini|v?\d[\w.\-]*|\([^)\n]*\)))*[ \t]*<`)
+	coBot      = lazyregexp.New(`(?im)^co-authored-by:[^\n<]*\b(` + agentNames + `)\b[^\n<]*\[bot\][ \t]*<`)
+	botAccount = lazyregexp.New(`(?i)\b(` + agentNames + `)\b.*\[bot\]$`)
 	checkpoint = lazyregexp.New(`(?im)^entire-checkpoint:`)
 )
 
-func agentOf(message string) string {
-	if match := coAuthor.FindStringSubmatch(message); match != nil {
-		return strings.ToUpper(match[1][:1]) + strings.ToLower(match[1][1:])
+func agentOf(author, message string) string {
+	for _, match := range [][]string{coAuthor.FindStringSubmatch(message), coBot.FindStringSubmatch(message), botAccount.FindStringSubmatch(author)} {
+		if match != nil {
+			return strings.ToUpper(match[1][:1]) + strings.ToLower(match[1][1:])
+		}
 	}
 	if checkpoint.MatchString(message) {
 		return "an agent"
 	}
 	return ""
+}
+
+// AgentMark says whether a commit carries the mark of an agent. A merge has none of its own, so
+// it counts how many of the commits that it brings have one.
+type AgentMark struct {
+	// Agent is the first one that was found, or empty.
+	Agent string
+	// Merged is the number of commits that a merge brings, and ByAgent how many are marked.
+	Merged, ByAgent int
+}
+
+// maxMergedCommits bounds what is read of one merge.
+const maxMergedCommits = 500
+
+// ReadAgentMark reads the mark of one commit.
+func ReadAgentMark(ctx context.Context, root, commit string) (AgentMark, error) {
+	read := func(arguments ...string) ([]string, error) {
+		output, err := git(ctx, root, append([]string{"log", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "--format=%P%x00%an%x00%B%x00"}, arguments...)...)
+		if err != nil {
+			return nil, fmt.Errorf("read the author of a commit: %w", err)
+		}
+		return strings.Split(output, "\x00"), nil
+	}
+	own, err := read("-n", "1", commit, "--")
+	if err != nil || len(own) < 3 {
+		return AgentMark{}, err
+	}
+	mark := AgentMark{Agent: agentOf(own[1], own[2])}
+	if len(strings.Fields(own[0])) < 2 {
+		return mark, nil
+	}
+	brought, err := read("-n", strconv.Itoa(maxMergedCommits), "--no-merges", commit+"^1.."+commit, "--")
+	if err != nil {
+		return AgentMark{}, err
+	}
+	for at := 0; at+2 < len(brought); at += 3 {
+		mark.Merged++
+		if agent := agentOf(brought[at+1], brought[at+2]); agent != "" {
+			mark.ByAgent++
+			if mark.Agent == "" {
+				mark.Agent = agent
+			}
+		}
+	}
+	return mark, nil
 }
 
 func firstParents(ctx context.Context, root, base string) ([]pastCommit, error) {
@@ -90,7 +146,7 @@ func firstParents(ctx context.Context, root, base string) ([]pastCommit, error) 
 	for at := 0; at+2 < len(fields); at += 3 {
 		message := strings.TrimSpace(fields[at+2])
 		subject, _, _ := strings.Cut(message, "\n")
-		commits = append(commits, pastCommit{id: strings.TrimSpace(fields[at]), date: fields[at+1], subject: testresult.Display(subject), agent: agentOf(message)})
+		commits = append(commits, pastCommit{id: strings.TrimSpace(fields[at]), date: fields[at+1], subject: testresult.Display(subject)})
 	}
 	return commits, nil
 }
@@ -175,9 +231,21 @@ func (c *comparison) findBeginnings(ctx context.Context) error {
 			searches = append(searches, newSinceSearch(row, len(commits)))
 		}
 	}
-	return searchBeginnings(ctx, commits, searches, func(at int, searches []*sinceSearch) error {
+	if err := searchBeginnings(ctx, commits, searches, func(at int, searches []*sinceSearch) error {
 		return c.tryCommit(ctx, commits[at].id, at, searches)
-	})
+	}); err != nil {
+		return err
+	}
+	for _, search := range searches {
+		if since := search.row.Since; since.Kind == BeganHere {
+			mark, err := ReadAgentMark(ctx, c.checkout, since.Commit)
+			if err != nil {
+				return err
+			}
+			since.Agent, since.Merged, since.MergedByAgent = mark.Agent, mark.Merged, mark.ByAgent
+		}
+	}
+	return nil
 }
 
 // searchBeginnings tries at most maxSinceStates commits and then both sides of every found
@@ -246,7 +314,7 @@ func (search *sinceSearch) answer(commits []pastCommit) *Beginning {
 	case search.states[otherwise] == pastOther:
 		answer.Before, answer.Reason = commits[otherwise].id, "before that it failed in another way"
 	case otherwise == same+1:
-		answer.Kind, answer.Before, answer.Agent = BeganHere, commits[otherwise].id, found.agent
+		answer.Kind, answer.Before = BeganHere, commits[otherwise].id
 	default:
 		answer.Before, answer.Reason = commits[otherwise].id, "the commits between could not all be tried"
 	}
@@ -319,7 +387,10 @@ func (b Beginning) Text() string {
 	switch b.Kind {
 	case BeganHere:
 		text = "fails since " + commit
-		if b.Agent != "" {
+		switch {
+		case b.MergedByAgent > 0:
+			text += fmt.Sprintf(", %d of its %d merged commits made with %s", b.MergedByAgent, b.Merged, b.Agent)
+		case b.Agent != "":
 			text += ", made with " + b.Agent
 		}
 	case BeganEarlier:
