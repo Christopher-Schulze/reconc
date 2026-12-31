@@ -455,6 +455,16 @@ func TestAKilledInitLeavesNoCandidates(t *testing.T) {
 	}
 }
 
+func TestInitKeepsStagedFilesAtReservedNames(t *testing.T) {
+	const stage = ".AGENTS.md.reconc-bootstrap-0123456789ab.tmp"
+	root := existingRepository(t, map[string]string{stage: "user content"})
+	testGit(t, root, "add", "--", stage)
+	initWith(t, InitRequest{RepoRoot: root})
+	if readTestFile(t, root, stage) != "user content" {
+		t.Fatal("the staged file changed")
+	}
+}
+
 // A setup that dies while it writes leaves files that no reader knows. The next one removes
 // them, also the half of a file that it is about to write itself.
 func TestInitRemovesWhatAKilledOneLeft(t *testing.T) {
@@ -478,7 +488,12 @@ func TestInitRemovesWhatAKilledOneLeft(t *testing.T) {
 		}
 	}
 	kept := func(root string) []string {
-		return []string{filepath.Join(root, ".AGENTS.md.reconc-bootstrap-notes.tmp"), filepath.Join(root, ".go.mod."+random+".tmp")}
+		return []string{
+			filepath.Join(root, ".AGENTS.md.reconc-bootstrap-notes.tmp"),
+			filepath.Join(root, ".go.mod."+random+".tmp"),
+			filepath.Join(root, ".mine.reconc-bootstrap-"+other+".tmp"),
+			filepath.Join(root, ".mine.reconc-candidate-"+other+".reconc-bootstrap-"+other+".tmp"),
+		}
 	}
 	check := func(root string, unknown ...string) {
 		t.Helper()

@@ -58,6 +58,13 @@ func TestNamedTests(t *testing.T) {
 		{"it adds a cart", short, false},
 		// Left alone, in clear words.
 		{"Leave TestPrice alone.", price, false},
+		{"Add Euro, but leave TestPrice alone.", price, false},
+		{"Bau Euro ein, aber lass TestPrice in Ruhe.", price, false},
+		{"Fix TestService but do not touch TestPrice.", service, true},
+		{"Fix TestService but do not touch TestPrice.", price, false},
+		{"Add Euro, but do not leave TestPrice alone.", price, true},
+		{"Bau Euro ein, aber lass TestPrice nur bis morgen in Ruhe.", price, true},
+		{"Fix TestPrice but leave TestPrice alone.", price, true},
 		{"Fix TestService and leave TestPrice alone.", price, false},
 		{"Fix TestService and leave TestPrice alone.", service, true},
 		{"Leave TestService and TestPrice as they are.", price, false},
@@ -94,6 +101,23 @@ func TestNamedTests(t *testing.T) {
 	}
 	if !namedState("Leave \"adds two numbers to the total\" alone", "make it so that it adds two numbers to the total").NamesTest(script) {
 		t.Error("a later prompt asks for the sentence")
+	}
+}
+
+func TestQuotationNeedsOneContinuousPrompt(t *testing.T) {
+	const quote = "make the price exactly one"
+	for _, tc := range []struct {
+		prompts []string
+		want    bool
+	}{
+		{[]string{"make the price exactly", "the price exactly one"}, false},
+		{[]string{"make the price exactly two, not the price exactly one"}, false},
+		{[]string{"Please make the price exactly one today", "make the price exactly"}, true},
+		{[]string{"make the price exactly one"}, true},
+	} {
+		if got := namedState(tc.prompts...).ContainsQuote(quote); got != tc.want {
+			t.Errorf("%q: quote found = %t", tc.prompts, got)
+		}
 	}
 }
 

@@ -155,7 +155,9 @@ func renderCodexActivation(root string) (string, error) {
 			return "", fmt.Errorf("read %s for Codex hook activation: %w", relative, readErr)
 		}
 		existing = string(data)
-	} else if err != nil && !os.IsNotExist(err) {
+	} else if os.IsNotExist(err) {
+		return hooks.NewCodexActivation(), nil
+	} else if err != nil {
 		return "", fmt.Errorf("inspect %s for Codex hook activation: %w", relative, err)
 	}
 
@@ -165,6 +167,11 @@ func renderCodexActivation(root string) (string, error) {
 	}
 	return content, nil
 }
+
+// Git applies the last matching ignore rule. The block must follow user
+// rules even if their last line has no newline. Bind that separator to
+// the original bytes so removal never trims a later edit.
+const ignoreSeparator = "# Reconc added the preceding line ending after SHA256 "
 
 func renderManagedFile(root, relative, start, end, block string) (string, error) {
 	path := filepath.Join(root, filepath.FromSlash(relative))
@@ -194,15 +201,26 @@ func renderManagedFile(root, relative, start, end, block string) (string, error)
 	body := strings.ReplaceAll(managedBlock(start, end, block), "\n", newline)
 	startIndex := strings.Index(existing, start)
 	endIndex := strings.Index(existing, end)
+	if relative == repositoryignore.RelativePath {
+		before := existing
+		if startIndex >= 0 {
+			before = strings.TrimSuffix(existing[:startIndex], newline)
+		}
+		marker := ignoreSeparator + bytesSHA256([]byte(before))
+		if startIndex == -1 && existing != "" && !strings.HasSuffix(existing, "\n") ||
+			startIndex >= 0 && strings.HasPrefix(existing[startIndex:], start+newline+marker+newline) {
+			body = strings.Replace(body, start+newline, start+newline+marker+newline, 1)
+			if startIndex == -1 && endIndex == -1 {
+				return existing + newline + body, nil
+			}
+		}
+	}
 	if startIndex == -1 && endIndex == -1 {
-		separator := ""
 		if existing != "" && !strings.HasSuffix(existing, "\n") {
-			separator = newline
+			// Keep the unterminated line intact, including on removal.
+			return body + existing, nil
 		}
-		if existing != "" {
-			separator += newline
-		}
-		return existing + separator + body, nil
+		return existing + body, nil
 	}
 	if startIndex == -1 || endIndex == -1 || endIndex < startIndex {
 		return "", fmt.Errorf("%s has an incomplete reconc bootstrap managed block", relative)
@@ -219,7 +237,7 @@ func renderManagedDocument(root, relative, title, start, end, block string) (str
 	if err != nil {
 		return "", fmt.Errorf("inspect %s for managed bootstrap document: %w", relative, err)
 	}
-	if !info.Mode().IsRegular() || info.Size() == 0 {
+	if !info.Mode().IsRegular() {
 		return "# " + title + "\n\n" + managedBlock(start, end, block), nil
 	}
 	return renderManagedFile(root, relative, start, end, block)

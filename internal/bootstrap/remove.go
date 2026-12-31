@@ -15,6 +15,7 @@ import (
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/hooks"
+	"reconc.dev/reconc/internal/repositoryignore"
 )
 
 type removalMutation struct {
@@ -51,7 +52,7 @@ func Remove(plan *Plan) (*RemovalReport, error) {
 		portable, portableErr := LoadRepositoryReceipt(plan.RepoRoot)
 		switch {
 		case portableErr == nil:
-			report, portableErr = removePortableReceipt(plan, portable)
+			report, portableErr = removePortableReceipt(plan, portable, nil)
 			return portableErr
 		case !errors.Is(portableErr, os.ErrNotExist):
 			report = newRemovalReport()
@@ -104,8 +105,17 @@ func RemoveSetup(repoRoot string) (*RemovalReport, error) {
 		if err != nil {
 			return err
 		}
-		// Without the plan file its private records are pruned at the end.
-		report, err = removePortableReceipt(&Plan{RepoRoot: root, PlanDigest: receipt.PlanDigest}, receipt)
+		// Only the matching local transaction can distinguish a new file
+		// from an empty file that already belonged to the user.
+		created := make(map[string]string)
+		if recorded, err := inspectRecordedInitPlan(root); err == nil && recorded.Plan != nil && recorded.Plan.PlanDigest == receipt.PlanDigest {
+			for _, action := range recorded.Plan.Actions {
+				if action.State == ActionCreate {
+					created[action.Path] = action.DesiredSHA256
+				}
+			}
+		}
+		report, err = removePortableReceipt(&Plan{RepoRoot: root, PlanDigest: receipt.PlanDigest}, receipt, created)
 		return err
 	})
 	return report, err
@@ -203,7 +213,7 @@ func removeLegacyReceipt(plan *Plan) (*RemovalReport, error) {
 	return report, nil
 }
 
-func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalReport, error) {
+func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt, created map[string]string) (*RemovalReport, error) {
 	report := newRemovalReport()
 	report.RepoRoot = plan.RepoRoot
 	report.PlanDigest = plan.PlanDigest
@@ -248,6 +258,11 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 	}
 	for _, block := range receipt.ManagedBlocks {
 		mutation, candidate, preserved, err := planPortableBlockRemoval(plan.RepoRoot, block)
+		if digest := created[block.Path]; mutation != nil && digest != "" &&
+			(block.Component == "ignore-policy" || block.Component == "agent-doc" || block.Component == "documentation") &&
+			bytesSHA256(mutation.before) == digest && contentIdentity(block.Component, mutation.before) == block.WholeFileSHA256 {
+			mutation.remove = true
+		}
 		appendPortableRemovalResult(report, &mutations, block.Path, mutation, preserved, err)
 		if candidate != nil {
 			candidates = append(candidates, *candidate)
@@ -410,7 +425,7 @@ func planPortableBlockRemoval(root string, block ManagedBlock) (*removalMutation
 	}
 	if contentIdentity(block.Component, managed) == block.ManagedSHA256 {
 		mutation := &removalMutation{relative: block.Path, path: target, before: body, mode: mode, identity: info}
-		if strings.TrimSpace(stripped) == "" && strings.HasPrefix(block.Component, "hook-activation:") {
+		if stripped == "" && strings.HasPrefix(block.Component, "hook-activation:") && strings.ReplaceAll(string(body), "\r\n", "\n") == hooks.NewCodexActivation() {
 			// The host configuration was only there for the hook.
 			mutation.remove = true
 		} else {
@@ -604,7 +619,17 @@ func stripReceiptManagedBlock(content, start, end string) (string, bool, error) 
 	if startIndex == -1 || endIndex == -1 || endIndex < startIndex {
 		return "", false, fmt.Errorf("incomplete managed block markers")
 	}
-	return content[:startIndex] + content[afterLineEnd(content, endIndex+len(end)):], true, nil
+	before := content[:startIndex]
+	if start == repositoryignore.BlockStart {
+		for _, ending := range []string{"\r\n", "\n"} {
+			if original, added := strings.CutSuffix(before, ending); added &&
+				strings.HasPrefix(content[startIndex:], start+ending+ignoreSeparator+bytesSHA256([]byte(original))+ending) {
+				before = original
+				break
+			}
+		}
+	}
+	return before + content[afterLineEnd(content, endIndex+len(end)):], true, nil
 }
 
 func materializeRemovalCandidates(plan *Plan, candidates []removalCandidate) ([]createdRecord, []createdDirectory, error) {

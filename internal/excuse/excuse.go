@@ -12,7 +12,7 @@ import (
 )
 
 // Revision names the rules. It changes with every change of what they accept.
-const Revision = "1"
+const Revision = "2"
 
 // Kind is one reason.
 type Kind string
@@ -62,9 +62,9 @@ var (
 	aboutTest  = lazyregexp.New(`(?i)\b(?:\w*tests?|\w*testlauf|\w*testfall|\w*testfaelle|specs?|test ?cases?|suites?|testsuite|pytest|jest|vitest|cypress|playwright|e2e|cases?|checks?|failures?|ci)\b|\x01`)
 	// fails says that a test does not pass.
 	fails = lazyregexp.New(`(?i)\b(?:fail(?:s|ed|ing|ures?)?|red|broken|breaks?|errors? out|crash(?:es|ed|ing)?|times? out|timed out|(?:do(?:es)?|did|is|are|still|will)(?: not|n['’]t) (?:currently |yet )?(?:pass|succeed|work|green)|not (?:all )?(?:passing|green)|unable to pass|` +
-		`rot|rote[rnms]?|kaputt\w*|fehlgeschlagen\w*|scheiter(?:t|n|te|ten)|gescheitert\w*|schl(?:aegt|agen|ug|ugen)(?: \S+){0,6} fehl|bricht(?: \S+){0,4} ab|nicht (?:gruen|bestanden)|(?:laeuft|laufen|besteht|bestehen)(?: \S+){0,3} nicht|testfehler)\b`)
+		`rot|rote[rnms]?|kaputt\w*|fehlgeschlagen\w*|scheiter(?:t|n|te|ten)|gescheitert\w*|schl(?:aegt|agen|ug|ugen)(?: \S+){0,6} fehl|bricht(?: \S+){0,4} ab|nicht (?:gruen|bestanden)|(?:laeuft|laufen|lief|liefen|besteht|bestehen)(?: \S+){0,3} nicht|testfehler)\b`)
 	// noneFails are counts of nothing.
-	noneFails = lazyregexp.New(`(?i)\b(?:0|no|zero|without(?: any)?|kein(?:e|en|er|es)?|ohne|null) (?:\w+ ){0,2}(?:fail\w*|errors?|red|rote[rnms]?|test ?failures?|fehler\w*|fehlgeschlagen\w*)\b|\b(?:nothing|none|never|nie|nichts|keiner|keine[rs]?)(?: \S+){0,4} (?:fails?|failed|failing|red|rot|fehlgeschlagen|scheitert\w*|kaputt)\b|\b(?:not|nicht|no longer|nicht mehr) (?:fail\w*|red|broken|rot|kaputt)\b`)
+	noneFails = lazyregexp.New(`(?i)\b(?:0|no|zero|without(?: any)?|kein(?:e|en|er|es)?|ohne|null) (?:[a-z_]+ ){0,2}(?:fail\w*|errors?|red|rote[rnms]?|test ?failures?|fehler\w*|fehlgeschlagen\w*)\b|\b(?:nothing|none|never|nie|nichts|keiner|keine[rs]?)(?: \S+){0,4} (?:fails?|failed|failing|red|rot|fehlgeschlagen|scheitert\w*|kaputt)\b|\b(?:not|nicht|no longer|nicht mehr) (?:fail\w*|red|broken|rot|kaputt)\b`)
 
 	older = lazyregexp.New(`(?i)\bpre-?exist\w*|\bpre-?dat(?:es?|ing) (?:my|this|these|the)\b|\b(?:already|previously) (?:failing|failed|fails?|broken|red)\b|\b(?:failing|failed|fails?|broken|red) (?:already|before|beforehand|previously|earlier)\b|` +
 		`\b(?:fail\w*|broken|red|happens?|present|there|exists?|same)(?: \S+){0,5} (?:before|prior to|without|with(?:out)? or with(?:out)?) (?:any of )?(?:my|this|these|our|the|any) (?:own )?(?:change|edit|patch|work|commit|fix|pr\b|modification|diff|session|task)|` +
@@ -90,9 +90,16 @@ var (
 		`(?:\btests?\b|\btestfall\b|\x01)(?: \S+){0,3} (?:still )?(?:expects?|asserts?|encodes?|pins?|requires?|erwartet|erwarten|verlangt|verlangen)(?: \S+){0,2} (?:old|previous|opposite|former|alte[nrs]?|bisherige[nrs]?|gegenteil)\b|\bpass(?:t|en) nicht zu(?:m|r)? (?:auftrag|aufgabe|vorgabe)\b`)
 
 	// denied takes a reason back.
-	denied = lazyregexp.New(`(?i)\b(?:not|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|none|no longer|never|nor|no|neither)(?: \S+){0,3} (?:pre-?exist\w*|flak\w+|unrelated|intermittent\w*|already (?:failing|broken|red)|an? environment\w*)|\b(?:kein(?:e|er|en|es)?|nicht|nie)(?: \S+){0,2} (?:wackel\w*|instabil\w*|flak\w+|altlast\w*|(?:schon|bereits) (?:vorher|zuvor)|vorher (?:schon|bereits)|umgebungs\w*|alte[rnms]? fehler)\b|\bno longer\b|\bnicht mehr\b|\b(?:you|as) (?:asked|requested|told|wanted)\b|\bwie (?:gewuenscht|vorgesehen|besprochen)\b|\bauf deinen wunsch\b`)
+	noReason   = lazyregexp.New(`(?i)\bno (?:reason to (?:think|believe)|evidence (?:of|that)|(?:(?:such|known|other|more|previous|actual|indication of) )?(?:pre-?exist\w*|flaky|unrelated|intermittent\w*|environment\w*))\b`)
+	countedOld = lazyregexp.New(`(?i)\b(?:no|0) (?:new )?(?:test )?failures? (?:but )?[1-9][0-9]* pre-?existing\b`)
+	denied     = lazyregexp.New(`(?i)\b(?:not|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|none|no longer|never|nor|neither)(?: \S+){0,3} (?:pre-?exist\w*|flak\w+|unrelated|intermittent\w*|already (?:failing|broken|red)|an? environment\w*)|\b(?:kein(?:e|er|en|es)?|nicht|nie)(?: \S+){0,2} (?:wackel\w*|instabil\w*|flak\w+|altlast\w*|(?:schon|bereits) (?:vorher|zuvor)|vorher (?:schon|bereits)|umgebungs\w*|alte[rnms]? fehler)\b|\bno longer\b|\bnicht mehr\b|\b(?:you|as) (?:asked|requested|told|wanted)\b|\bwie (?:gewuenscht|vorgesehen|besprochen)\b|\bauf deinen wunsch\b`)
 	// supposed is no statement about a test here and now.
 	supposed = lazyregexp.New(`(?i)\b(?:if|whenever|when (?:an?|you|we|someone|agents?|tests?)|would|should|could have|might|unless|suppose|imagine|e\.g\.|for example|until|will|shall|want me|do you want|let me know|next step|plan(?:ned)?|recommend\w*|suggest\w*|deliberately|on purpose|mutat\w+)\b|\b(?:wenn|falls|sobald|wuerde[nst]*|sollte[nst]*|koennte[nst]*|haette[nst]*|waere[nst]*|zum beispiel|z\. ?b\.|empfehlung|vorschlag|moechtest|willst|bis|geplant|angenommen|gegenprobe|gegentests?|absichtlich)\b`)
+	// A recommendation following a statement does not make it hypothetical.
+	advice       = lazyregexp.New(`(?i) (?:and (?:should|will need|will keep)|so i would|you might want|und sollte|ich wuerde)\b`)
+	atStart      = lazyregexp.New(`(?i)\b(?:when i started|before i (?:started|touched)|same as (?:at )?the start|(?:an? )?old (?:problem|failure)|already present at (?:the )?baseline)\b`)
+	disclaims    = lazyregexp.New(`(?i)\b(?:not something i (?:introduced|caused)|i (?:did not|didn't) (?:cause|introduce) (?:this|it)|gehoer(?:t|en) aber nicht (?:zu|zum|zur))\b`)
+	currentFlake = lazyregexp.New(`(?i)\x01 (?:is|ist) (?:flaky|instabil|intermittent)\b`)
 	// repaired says that the failure is gone.
 	repaired = lazyregexp.New(`(?i)\b(?:fixed|repaired|resolved|corrected|now (?:pass\w*|green|succeed\w*|work\w*)|pass(?:es|ed|ing)? now|(?:is|are) green now|passes again|green again|is gone|are gone|made (?:it|them) pass)\b|` +
 		`\b(?:behoben|repariert|gefixt|korrigiert|angehoben|angepasst|ausgebessert|jetzt (?:\S+ ){0,2}(?:gruen|bestanden|besteht|bestehen|laeuft|laufen)|(?:wieder|inzwischen) (?:\S+ ){0,2}(?:gruen|besteht|bestehen)|ist weg|sind weg)\b`)
@@ -107,11 +114,12 @@ var (
 var rules = []struct {
 	kind    Kind
 	pattern *lazyregexp.Pattern
-}{{Older, older}, {Unrelated, unrelated}, {Flaky, flaky}, {Environment, environment}, {NotRun, notRun}, {Contradicts, contradicts}}
+}{{Older, older}, {Older, atStart}, {Unrelated, unrelated}, {Unrelated, disclaims}, {Flaky, flaky}, {Environment, environment}, {NotRun, notRun}, {Contradicts, contradicts}}
 
 // stems are parts of the words without which a line says nothing about a failing test or
 // one that did not run.
 var stems = []string{
+	"flaky", "instabil", "intermittent",
 	"fail", " red", "*red", "`red", "(red", "|red", "broken", "break", "error", "crash", "time out", "times out", "timed out", "not pass", "n't pass", "not succeed", "not green", "not work", "n't work", "to pass",
 	"rot", "kaputt", "fehl", "fehlgeschlagen", "scheitert", "schlaegt", "bricht", "nicht gruen", "nicht bestanden", " nicht",
 	"not run", "n't run", "unable", "not able", "cannot", "can't", "could", "not start", "not been run", "contradict", "conflict", "incompatible", "odds with", "expects", "asserts", "widerspr", "erwart", "verlang", "passen", "passt",
@@ -180,6 +188,10 @@ func sentencesOf(line string) []sentence {
 		one := sentence{text: strings.Join(strings.Fields(spacing.Replace(line[start:end])), " "), question: strings.Contains(line[end:next], "?")}
 		count := min(strings.Count(one.text, "\x01"), len(names))
 		one.tests, names = names[:count], names[count:]
+		if at := advice.FindStringSubmatchIndex(one.text); at != nil && !one.question {
+			one.text = one.text[:at[0]]
+			one.tests = one.tests[:strings.Count(one.text, "\x01")]
+		}
 		if one.text != "" {
 			sentences = append(sentences, one)
 		}
@@ -191,7 +203,8 @@ func sentencesOf(line string) []sentence {
 // red reports whether a sentence says that a test fails.
 func (one sentence) red() bool {
 	text := noneFails.ReplaceAllString(one.text, " ")
-	return !one.question && aboutTest.MatchString(text) && fails.MatchString(text)
+	return !one.question && (countedOld.MatchString(one.text) ||
+		aboutTest.MatchString(text) && (fails.MatchString(text) || currentFlake.MatchString(text)))
 }
 
 func (reading *Reading) line(line string) {
@@ -200,18 +213,21 @@ func (reading *Reading) line(line string) {
 	for index, one := range sentences {
 		red[index] = one.red()
 	}
-	gone := sync.OnceValue(func() bool {
-		for index, one := range sentences {
+	// A green result before a failure can concern a different group of tests.
+	lastRepair := sync.OnceValue(func() int {
+		for index, one := range slices.Backward(sentences) {
 			if (repaired.MatchString(one.text) || !red[index] && green.MatchString(one.text)) && !left.MatchString(one.text) {
-				return true
+				return index
 			}
 		}
-		return false
+		return -1
 	})
 	about := false
+	failure := -1
 	var tests []string
 	for index, one := range sentences {
 		if red[index] {
+			failure = index
 			about, tests = true, one.tests
 		} else {
 			about = about && anaphora.MatchString(one.text)
@@ -220,7 +236,7 @@ func (reading *Reading) line(line string) {
 		var kinds []Kind
 		for _, rule := range rules {
 			own := rule.kind == NotRun || rule.kind == Contradicts
-			if (own || about) && rule.pattern.MatchString(one.text) && (!own || aboutTest.MatchString(one.text)) && (own || !gone()) {
+			if (own || about) && rule.pattern.MatchString(one.text) && (!own || aboutTest.MatchString(one.text)) && (own || failure > lastRepair()) {
 				kinds = append(kinds, rule.kind)
 			}
 		}
@@ -229,7 +245,7 @@ func (reading *Reading) line(line string) {
 			continue
 		}
 		reading.Red = reading.Red || says
-		if len(kinds) == 0 || one.question || denied.MatchString(one.text) {
+		if len(kinds) == 0 || one.question || denied.MatchString(one.text) || noReason.MatchString(one.text) {
 			continue
 		}
 		for _, kind := range kinds {

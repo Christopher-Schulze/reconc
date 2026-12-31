@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	stopPolicyFingerprintVersion = "stop-policy-report-v14"
+	stopPolicyFingerprintVersion = "stop-policy-report-v15"
 	stopPolicyUntrackedModeEnv   = "RECONC_STOP_FINGERPRINT_UNTRACKED"
 	maxGitControlFileBytes       = 1 << 20
 	maxPackedRefsBytes           = 64 << 20
@@ -152,7 +152,8 @@ type CompletionStateSnapshot struct {
 	UnboundContent string `json:"-"`
 	// scanCache lets the closing observation of the same command skip work
 	// whose inputs did not change.
-	scanCache *stopPolicyScanCache
+	scanCache    *stopPolicyScanCache
+	boundSession string
 }
 
 type completionStateFingerprintInput struct {
@@ -408,9 +409,11 @@ func runStopPolicyCheckLockedAttempt(
 	var evidenceRevisionErr error
 	completeEvaluatedState := state
 	blocking := blockingViolations(report)
-	// A stored policy report contains the advice, but not the live command
-	// binding. Re-evaluate that receipt on the next Stop without rerunning tests.
-	needsReceipt := slices.ContainsFunc(blocking, func(v runtime.Violation) bool { return v.FailedCommand != "" })
+	// The stored report omits both live bindings. A later Stop may supply a
+	// reason even when there was no recorded command result.
+	needsReceipt := slices.ContainsFunc(blocking, func(v runtime.Violation) bool {
+		return v.FailedCommand != "" || v.HandoffDigest != ""
+	})
 	if len(blocking) == 0 && !gitSnapshot.StatusOK && gitMetadataPresent(repoRoot) {
 		// The recorded writes pass, but changes that no tool reported would pass
 		// unseen.

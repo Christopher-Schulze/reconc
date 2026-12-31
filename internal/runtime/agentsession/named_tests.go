@@ -68,6 +68,7 @@ var (
 	negation = lazyregexp.New(`(?i)\b(?:not|never|no|none|nothing|without|cannot|nicht|nie|niemals|kein|keine|keinen|ohne)\b|n['’]t\b`)
 	// doubt are words that turn or bound what the sentence says.
 	doubt    = lazyregexp.New(`(?i)\b(?:but|until|unless|except|only|if|when|once|aber|bis|außer|nur|falls|wenn|sobald|sondern)\b`)
+	contrast = lazyregexp.New(`(?i)\b(?:but|aber)\s+`)
 	nameMark = lazyregexp.New(`\x00(\d+)\x00`)
 )
 
@@ -172,6 +173,11 @@ func markNames(sentence string, names *[]string) string {
 // sparedNames returns the numbers of the names that the sentence takes out of the task.
 func sparedNames(sentence string) map[int]bool {
 	left := map[int]bool{}
+	// A final instruction can exclude a test. Keep earlier mentions and
+	// conditional or subsequently qualified instructions in the task.
+	if at := contrast.FindStringSubmatchIndex(sentence); at != nil && !doubt.MatchString(sentence[:at[0]]) {
+		sentence = sentence[at[1]:]
+	}
 	negations := len(negation.FindAllString(sentence, -1))
 	if doubt.MatchString(sentence) {
 		return left

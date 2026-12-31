@@ -20,12 +20,12 @@ const LeaveOpenNote = "If a failing test is not part of your task and failed bef
 
 // ExcuseCheck asks for the comparison behind one reason in a last message.
 type ExcuseCheck struct {
-	Root, Rule string
+	Root, Rule, SessionID string
 	// Contradicts and Quote are a test and the words of the task that it contradicts.
 	Contradicts, Quote string
 	// Flaky and NotRun are the reasons that a test passes and fails, and that none ran.
-	Flaky, NotRun bool
-	Budget        time.Duration
+	Flaky, NotRun, Environment bool
+	Budget                     time.Duration
 }
 
 // ExcuseChecker compares the failing tests with the start of the session and stores its
@@ -79,7 +79,7 @@ func (gate excuseGate) answer(root string, state SessionState, message string, v
 		return nil, ""
 	}
 	reading := excuse.Read(message)
-	request := ExcuseCheck{Root: root, Rule: v.RuleID}
+	request := ExcuseCheck{Root: root, Rule: v.RuleID, SessionID: state.SessionID}
 	asked := AskedOlder
 	incomplete := func(text string) ([]string, string) {
 		const unanswered = "incomplete"
@@ -93,10 +93,14 @@ func (gate excuseGate) answer(root string, state SessionState, message string, v
 	}
 	switch {
 	case reading.Has(excuse.Contradicts):
+		prompts, err := state.TaskPrompts()
+		if err != nil {
+			return nil, "Reconc could not verify the task: " + testresult.Display(err.Error())
+		}
 		conflict := excuse.ReadConflict(message)
 		quote := ""
 		for _, text := range conflict.Quotes {
-			if state.ContainsQuote(text) {
+			if prompts.ContainsQuote(text) {
 				quote = text
 				break
 			}
@@ -111,7 +115,9 @@ func (gate excuseGate) answer(root string, state SessionState, message string, v
 		asked = AskedConflict(request.Contradicts, quote)
 	case reading.Has(excuse.Flaky):
 		request.Flaky, asked = true, AskedFlaky
-	case reading.Has(excuse.Older, excuse.Unrelated, excuse.Environment):
+	case reading.Has(excuse.Environment):
+		request.Environment, asked = true, AskedEnvironment
+	case reading.Has(excuse.Older, excuse.Unrelated):
 	case reading.Has(excuse.NotRun):
 		request.NotRun, asked = true, AskedNotRun
 	default:
@@ -126,6 +132,9 @@ func (gate excuseGate) answer(root string, state SessionState, message string, v
 	}
 	err := gate.run(request)
 	open, refused = handoffResult(root, state.SessionID, v)
+	if refused != "" && err != nil && strings.HasPrefix(err.Error(), refused) {
+		refused = testresult.Display(err.Error())
+	}
 	environment := reading.Has(excuse.Environment)
 	switch slow := ErrComparisonTooSlow(nil); {
 	case len(open) > 0:
@@ -138,7 +147,7 @@ func (gate excuseGate) answer(root string, state SessionState, message string, v
 	case refused != "" && request.NotRun:
 		return nil, "Reconc ran the tests. " + refused + "."
 	case refused != "":
-		return nil, checkedText(refused, environment)
+		return nil, checkedText(refused)
 	case err != nil:
 		return nil, "Reconc could not check whether the failure is older: " + testresult.Display(err.Error())
 	}
@@ -146,12 +155,11 @@ func (gate excuseGate) answer(root string, state SessionState, message string, v
 }
 
 // checkedText introduces the reason of a refusal.
-func checkedText(refused string, environment bool) string {
-	text := "Reconc compared the tests with the state you started from. " + refused + "."
-	if environment && strings.Contains(refused, "passed") {
-		text += " The environment is the same there."
+func checkedText(refused string) string {
+	if strings.HasPrefix(refused, "Recorded result: ") {
+		return refused + "."
 	}
-	return text
+	return "Reconc compared the tests with the state you started from. " + refused + "."
 }
 
 func wholeMinutes(duration time.Duration) string {

@@ -115,6 +115,12 @@ func RemoveCodexActivation(content string) (string, bool, error) {
 	return content[:block.span.start] + replacement + content[block.span.end:], true, nil
 }
 
+// NewCodexActivation distinguishes an installed file from a block added to
+// a pre-existing, possibly empty configuration.
+func NewCodexActivation() string {
+	return codexActivationBlock(codexFeaturesHeader + "\nhooks = true\n# File created by Reconc.")
+}
+
 func codexActivationBlock(body string) string {
 	return CodexActivationBlockStart + "\n" + strings.TrimSuffix(body, "\n") + "\n" + CodexActivationBlockEnd + "\n"
 }
@@ -183,7 +189,10 @@ func planCodexActivation(root string, force bool) (*codexActivationPlan, error) 
 		plan.mode = snapshot.info.Mode().Perm()
 		plan.action = "updated"
 	}
-	after, err := RenderCodexActivation(string(plan.before), force)
+	after := NewCodexActivation()
+	if snapshot.exists {
+		after, err = RenderCodexActivation(string(plan.before), force)
+	}
 	if err != nil {
 		return nil, &rerrors.PolicySourceError{Message: codexActivationPath + ": " + err.Error()}
 	}

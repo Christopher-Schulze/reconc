@@ -16,6 +16,7 @@ func TestForbiddenShellCommandReasonAllowsAnalyzableCommands(t *testing.T) {
 		"git status",
 		"git status --short --branch -uall",
 		"git clean -nd",
+		"time ! sh check.sh",
 		"git reset --soft HEAD~1",
 		`git commit -m "$MESSAGE"`,
 		"go test ./... -race -count=1",
@@ -39,6 +40,11 @@ func TestForbiddenShellCommandReasonKeepsDestructiveBlocks(t *testing.T) {
 		{
 			name:        "git clean without dry run",
 			command:     "git clean -fd",
+			wantPhrases: []string{"git clean", "git clean -nd", "approval"},
+		},
+		{
+			name:        "timed negation still runs git clean",
+			command:     "time ! git clean -fd",
 			wantPhrases: []string{"git clean", "git clean -nd", "approval"},
 		},
 		{

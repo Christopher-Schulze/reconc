@@ -2,7 +2,6 @@ package agentsession
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -38,10 +37,14 @@ func acceptsConflictQuotes(root string) bool {
 }
 
 // A prompt contributes complete four-word windows. No window crosses a turn.
-func quoteDigests(text string) []string {
-	words := strings.FieldsFunc(strings.ToLower(text), func(c rune) bool {
+func quoteWords(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(c rune) bool {
 		return !unicode.IsLetter(c) && !unicode.IsNumber(c)
 	})
+}
+
+func quoteDigests(text string) []string {
+	words := quoteWords(text)
 	var result []string
 	for i := 3; i < len(words) && len(result) < maxPromptDigests; i++ {
 		result = append(result, hashBytes([]byte(strings.Join(words[i-3:i+1], " ")))[:promptDigestLength])
@@ -54,26 +57,78 @@ const (
 	promptDigestLength = 16
 )
 
-// rememberPrompt keeps the newest prompts, so a long first one leaves room.
+// Keep the order and duplicates. An empty entry separates prompts so that
+// overlapping windows from different turns cannot make a new quotation.
 func rememberPrompt(known, added []string) []string {
-	seen := make(map[string]struct{}, len(added))
-	for _, digest := range added {
-		seen[digest] = struct{}{}
+	if len(added) == 0 {
+		return known
 	}
-	kept := slices.DeleteFunc(slices.Clone(known), func(digest string) bool {
-		_, again := seen[digest]
-		return again
-	})
+	kept := append(slices.Clone(known), "")
 	kept = append(kept, added...)
-	return kept[max(0, len(kept)-maxPromptDigests):]
+	if len(kept) > maxPromptDigests+1 {
+		kept = kept[len(kept)-maxPromptDigests-1:]
+		kept[0] = ""
+	}
+	return kept
 }
 
 // ContainsQuote reports whether a user prompt holds all of these words together.
 func (s SessionState) ContainsQuote(text string) bool {
 	digests := quoteDigests(text)
-	return len(digests) > 0 && !slices.ContainsFunc(digests, func(digest string) bool {
-		return !slices.ContainsFunc(s.PromptDigests, func(known string) bool { return strings.HasPrefix(known, digest) })
-	})
+	if len(digests) == 0 {
+		return false
+	}
+	if len(digests) == 1 {
+		return slices.ContainsFunc(s.PromptDigests, func(known string) bool { return strings.HasPrefix(known, digests[0]) })
+	}
+	// Older records have no boundaries and can verify only one window.
+	first := slices.Index(s.PromptDigests, "")
+	if first < 0 || len(digests) == maxPromptDigests && len(quoteWords(text)) > maxPromptDigests+3 {
+		return false
+	}
+	return strings.Contains(strings.Join(s.PromptDigests[first:], " "), strings.Join(digests, " "))
+}
+
+// TaskPrompts keeps each checkout's hashes separate. A prompt in the main
+// checkout can assign work in a linked one and vice versa.
+type TaskPrompts []SessionState
+
+func (s SessionState) TaskPrompts() (TaskPrompts, error) {
+	prompts := TaskPrompts{s}
+	if !HasLinkedWorktrees(s.RepoRoot) {
+		return prompts, nil
+	}
+	roots, err := linkedWorktreeCheckouts(s.RepoRoot)
+	if err != nil {
+		return nil, err
+	}
+	common, err := checkoutCommonDir(s.RepoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Base(common) == ".git" && filepath.Dir(common) != s.RepoRoot {
+		roots = append(roots, filepath.Dir(common))
+	}
+	for _, root := range roots {
+		other, err := readSessionStateResolved(root, s.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if len(other.NamedTests)+len(other.PromptDigests) != 0 {
+			prompts = append(prompts, SessionState{
+				NamedTests: other.NamedTests, SparedTests: other.SparedTests, PromptDigests: other.PromptDigests,
+			})
+		}
+	}
+	return prompts, nil
+}
+
+func (p TaskPrompts) NamesTest(test string) bool {
+	return slices.ContainsFunc(p, func(s SessionState) bool { return s.NamesTest(test) })
+}
+
+func (p TaskPrompts) ContainsQuote(quote string) bool {
+	return slices.ContainsFunc(p, func(s SessionState) bool { return s.ContainsQuote(quote) })
 }
 
 // A handoff is session-local. Only names and observations survive the run.
@@ -104,21 +159,17 @@ func SaveHandoff(root, session, rule string, receipt Handoff) error {
 	if err != nil {
 		return err
 	}
-	id, err := ResolveActiveSessionID(root)
-	if err != nil {
+	if err := validateSessionID(session); err != nil {
 		return err
 	}
-	if id == "" || id != session {
-		return errors.New("active session changed")
-	}
-	_, err = mutateSessionStateResolved(root, session, func(state SessionState) SessionState {
+	_, err = mutateSessionStateResolvedMode(root, session, func(state SessionState) SessionState {
 		if state.Handoffs == nil {
 			state.Handoffs = make(map[string]Handoff)
 		}
 		state.Handoffs[rule] = receipt
 		clearStopPolicyCacheMetadata(&state)
 		return state
-	})
+	}, false)
 	return err
 }
 
@@ -173,13 +224,15 @@ func openNotice(points []string) string {
 	return text
 }
 
-// AskedOlder is the question whether a failure is older, AskedFlaky whether the test passes
+// AskedOlder asks whether a failure is older. AskedEnvironment requests a fresh
+// comparison even after a recorded pass. AskedFlaky asks whether the test passes
 // and fails, AskedNotRun why no test ran, and AskedConflict the one about a test that
 // contradicts the task.
 const (
-	AskedOlder  = "older"
-	AskedFlaky  = "flaky"
-	AskedNotRun = "not_run"
+	AskedOlder       = "older"
+	AskedEnvironment = "environment"
+	AskedFlaky       = "flaky"
+	AskedNotRun      = "not_run"
 )
 
 func AskedConflict(test, quote string) string {
@@ -256,8 +309,15 @@ func handoffResult(root, session string, v runtime.Violation) (open []string, re
 	if v.HandoffDigest == "" {
 		return nil, ""
 	}
-	id, state, err := HandoffSession(root)
-	if err != nil || id == "" || session != "" && id != session {
+	id := session
+	var state SessionState
+	var err error
+	if id == "" {
+		id, state, err = HandoffSession(root)
+	} else {
+		state, err = LoadSessionState(root, id)
+	}
+	if err != nil || id == "" {
 		return nil, ""
 	}
 	h, ok := state.Handoffs[v.RuleID]
@@ -265,9 +325,8 @@ func handoffResult(root, session string, v runtime.Violation) (open []string, re
 	if !ok || h.RuleDigest != v.HandoffDigest || !answersCommand(h.Command, v) || age < 0 || age >= 24*time.Hour {
 		return nil, ""
 	}
-	baseline, found := loadSessionBaseline(root, id)
-	start := baseline.start()
-	if !found || start.Head == "" || start.Head != state.StartHead {
+	start, found := state.Baseline()
+	if !found {
 		return nil, ""
 	}
 	base, err := start.Digest()
@@ -293,12 +352,16 @@ func handoffResult(root, session string, v runtime.Violation) (open []string, re
 			return nil, ""
 		}
 	}
+	prompts, err := state.TaskPrompts()
+	if err != nil {
+		return nil, ""
+	}
 	var points []string
 	for _, p := range h.Points {
 		if p.Test == "" || !p.Conflict && p.Observation == "" {
 			return nil, ""
 		}
-		if !p.Conflict && state.NamesTest(p.Test) {
+		if !p.Conflict && prompts.NamesTest(p.Test) {
 			// A prompt after the check made the test part of the task.
 			return nil, ""
 		}

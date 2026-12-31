@@ -22,31 +22,33 @@ var ErrNoHandoff = errors.New("which does not allow a handoff")
 // asks for something else than the task.
 type HandoffOptions struct {
 	Repo, Rule, Contradicts, Quote string
+	SessionID                      string
 	// Flaky repeats a test that can pass and fail. NotRun asks why the tests did not run.
-	Flaky, NotRun bool
-	Budget        time.Duration
+	Flaky, NotRun, Environment bool
+	Budget                     time.Duration
 }
 
 // Handoff checks one outstanding rule. No agent-supplied command or
 // alternative revision can become the source of the decision.
 func Handoff(ctx context.Context, o HandoffOptions) (string, error) {
-	before, err := agentsession.CaptureCompletionState(o.Repo)
+	before, state, err := agentsession.CaptureHandoffState(o.Repo, o.SessionID)
 	if err != nil {
 		return "", err
 	}
 	root := before.RepoRoot
-	id, state, err := agentsession.InspectActiveSessionState(root)
-	if err != nil {
-		return "", err
-	}
-	if id == "" || id != before.SessionID || before.EvidenceOverflow || !before.WorktreeTrusted || !before.SessionReportTrusted {
+	id := before.SessionID
+	if id == "" || id != state.SessionID || before.EvidenceOverflow || !before.WorktreeTrusted || !before.SessionReportTrusted {
 		return "", errors.New("need an active session with verified evidence and content")
 	}
 	selected, command, err := outstandingRule(root, before.Inputs, o.Rule)
 	if err != nil {
 		return "", err
 	}
-	if o.Contradicts != "" && !state.ContainsQuote(o.Quote) {
+	prompts, err := state.TaskPrompts()
+	if err != nil {
+		return "", err
+	}
+	if o.Contradicts != "" && !prompts.ContainsQuote(o.Quote) {
 		return "", fmt.Errorf("%s: quotation unverified, quote only words that stand together in one user prompt, at least four", testresult.Display(o.Contradicts))
 	}
 	work, err := agentsession.CaptureWorkContent(root)
@@ -64,11 +66,10 @@ func Handoff(ctx context.Context, o HandoffOptions) (string, error) {
 		h.Asked = agentsession.AskedFlaky
 	} else if o.NotRun {
 		h.Asked = agentsession.AskedNotRun
+	} else if o.Environment {
+		h.Asked = agentsession.AskedEnvironment
 	}
-	start, known, err := agentsession.ActiveBaseline(root)
-	if err != nil {
-		return "", err
-	}
+	start, known := state.Baseline()
 	if known {
 		if h.Start, err = start.Digest(); err != nil {
 			return "", err
@@ -82,23 +83,25 @@ func Handoff(ctx context.Context, o HandoffOptions) (string, error) {
 		failure.Completed, failure.Refusal = time.Now().UTC(), reason
 		return agentsession.SaveHandoff(root, id, selected.RuleID, failure)
 	}
-	refuse := func(reason string) error {
+	// Runner output belongs only in the live answer. A diagnostic can
+	// contain credentials, so the session stores just the finding.
+	refuse := func(reason string, live ...string) error {
 		if err := save(reason); err != nil {
 			return fmt.Errorf("%s (save refusal: %w)", reason, err)
 		}
-		return errors.New(reason)
+		return errors.New(reason + strings.Join(live, ""))
 	}
-	if o.Contradicts == "" && !o.Flaky && !o.NotRun && known {
+	if h.Asked == agentsession.AskedOlder && known {
 		// A record of the same run costs nothing. It can only refute.
 		passed, found, err := agentsession.PassedAt(root, start, command)
 		if err != nil {
 			return "", err
 		}
 		if found {
-			return "", refuse(fmt.Sprintf("`%s` passed at %s on the state you started from, so your change broke it", testresult.Display(command), passed.Local().Format("15:04")))
+			return "", refuse(fmt.Sprintf("Recorded result: `%s` passed at %s on the state you started from. The cause of the current failure is unknown", testresult.Display(command), passed.Local().Format("15:04")))
 		}
 	}
-	r, err := Failures(ctx, FailureOptions{Repo: root, Command: runtime.RunnableCommand(root, command), checkEdits: true, conflict: o.Contradicts, decide: true, Flaky: o.Flaky, onlyNow: o.NotRun, Budget: o.Budget})
+	r, err := Failures(ctx, FailureOptions{Repo: root, Command: runtime.RunnableCommand(root, command), sessionStart: &start, checkEdits: true, conflict: o.Contradicts, decide: true, Flaky: o.Flaky, onlyNow: o.NotRun, Budget: o.Budget})
 	if slow := (*TimeError)(nil); errors.As(err, &slow) || err == nil && slices.Contains(r.Gaps, timeLimitReached) {
 		if slow == nil {
 			slow = &TimeError{Needed: neededBudget(2 * cmp.Or(o.Budget, DefaultBudget))}
@@ -112,15 +115,15 @@ func Handoff(ctx context.Context, o HandoffOptions) (string, error) {
 		return "", err
 	}
 	if r.Stopped != "" {
-		return "", refuse(fmt.Sprintf("`%s` stops before the first test: %s", testresult.Display(command), r.Stopped))
+		return "", refuse(fmt.Sprintf("`%s` stops before the first test", testresult.Display(command)), ": "+r.Stopped)
 	}
 	if o.NotRun {
 		return "", refuse(ranHere(r, command, selected.FailedCommand != ""))
 	}
 	if len(r.Gaps) > 0 {
-		return "", refuse("incomplete evidence: " + testresult.Display(r.Gaps[0]))
+		return "", refuse("incomplete evidence", ": "+testresult.Display(r.Gaps[0]))
 	}
-	if h.Start == "" || r.BaseDigest == "" {
+	if h.Start == "" || r.BaseDigest != h.Start {
 		return "", errors.New("no reproducible failure with a verified session baseline")
 	}
 	if len(r.Tests) == 0 {
@@ -151,15 +154,15 @@ func Handoff(ctx context.Context, o HandoffOptions) (string, error) {
 			found, p.Conflict = true, true
 		case !row.old():
 			earlier, now := testresult.Headlines(row.PreviousMessage, row.Message)
-			reason := name + ": " + row.Reason
+			detail := ""
 			if earlier != "" {
-				reason += ". Earlier: " + earlier
+				detail += ". Earlier: " + earlier
 			}
 			if now != "" {
-				reason += ". Now: " + now
+				detail += ". Now: " + now
 			}
-			return "", refuse(reason)
-		case state.NamesTest(row.ID):
+			return "", refuse(name+": "+row.Reason, detail)
+		case prompts.NamesTest(row.ID):
 			return "", refuse(name + ": failed before too, but the user named this test, so it is part of the task. Repair it, or report what stands in the way and end with it open as not finished")
 		case row.Entry == "entered":
 			return "", refuse(name + ": enters " + testresult.Display(row.Observation))

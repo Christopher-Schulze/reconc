@@ -154,6 +154,24 @@ var parseShellCommand = func(state *parserState, command, name string) (*syntax.
 		state.parser = syntax.NewParser(syntax.Variant(syntax.LangBash))
 	}
 	file, err := state.parser.Parse(strings.NewReader(command), name)
+	// Bash allows a negated pipeline after time. Only reorder the keywords
+	// where the parser stops at a bare !, never inside words or quotations.
+	// Keep all operand offsets and bound the cost of parsing malformed input.
+	source := command
+	for attempts := 0; err != nil && attempts < 4; attempts++ {
+		fault, ok := err.(syntax.ParseError)
+		at := int(fault.Pos.Offset())
+		if !ok || at >= len(source) || source[at] != '!' {
+			break
+		}
+		before := strings.TrimRight(source[:at], " \t")
+		start, timed := strings.CutSuffix(before, "time")
+		if !timed || len(before) == at || len(start) > 0 && !strings.ContainsRune(" \t\n;|&(", rune(start[len(start)-1])) {
+			break
+		}
+		source = start + "!" + source[len(before):at] + "time" + source[at+1:]
+		file, err = state.parser.Parse(strings.NewReader(source), name)
+	}
 	if err == nil {
 		err = hiddenText(file, command)
 	}

@@ -37,7 +37,13 @@ func ActiveBaseline(root string) (workstate.State, bool, error) {
 	if err != nil || id == "" || state.StartHead == "" {
 		return workstate.State{}, false, err
 	}
-	baseline, found := loadSessionBaseline(root, id)
+	start, found := state.Baseline()
+	return start, found, nil
+}
+
+// Baseline verifies the snapshot of this session, even while another is active.
+func (s SessionState) Baseline() (workstate.State, bool) {
+	baseline, found := loadSessionBaseline(s.RepoRoot, s.SessionID)
 	start := baseline.start()
-	return start, found && start.Head == state.StartHead, nil
+	return start, found && start.Head != "" && start.Head == s.StartHead
 }

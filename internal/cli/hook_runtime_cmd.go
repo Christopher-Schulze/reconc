@@ -374,7 +374,7 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 	}
 	result := request.Run()
 	if route.PlatformKind == hooks.KindClaudeCode && route.Event == hooks.EventStop {
-		result = coverClaudeSessionCheckouts(project, root, handler, event, payload, resolveRoot, evaluator, stopCache, result)
+		result = coverClaudeSessionCheckouts(project, request, resolveRoot, result)
 	}
 	if route.Event == hooks.EventConfigChange && result.ExitCode == 0 && result.Err == nil {
 		result = decideConfigChange(repo, payload, result)
@@ -487,7 +487,8 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 // does.
 func checkExcuse(ctx context.Context, asked agentsession.ExcuseCheck) error {
 	_, err := challengerun.Handoff(ctx, challengerun.HandoffOptions{
-		Repo: asked.Root, Rule: asked.Rule, Contradicts: asked.Contradicts, Quote: asked.Quote, Flaky: asked.Flaky, NotRun: asked.NotRun, Budget: asked.Budget,
+		Repo: asked.Root, SessionID: asked.SessionID, Rule: asked.Rule, Contradicts: asked.Contradicts, Quote: asked.Quote,
+		Flaky: asked.Flaky, NotRun: asked.NotRun, Environment: asked.Environment, Budget: asked.Budget,
 	})
 	return err
 }
@@ -497,19 +498,15 @@ func checkExcuse(ctx context.Context, asked agentsession.ExcuseCheck) error {
 // `cd` between the project and its linked worktrees never drops a Stop gate.
 // The first checkout that does not pass decides the Stop.
 func coverClaudeSessionCheckouts(
-	project, evaluated agentsession.ResolvedRepoRoot,
-	handler agentsession.HookHandler,
-	event string,
-	payload []byte,
+	project agentsession.ResolvedRepoRoot,
+	request agentsession.HookRequest,
 	resolveRoot func(string) (agentsession.ResolvedRepoRoot, error),
-	evaluator *runtime.Evaluator,
-	stopCache *agentsession.StopDecisionCache,
 	result agentsession.Result,
 ) agentsession.Result {
 	if result.ExitCode != 0 || result.Stdout != "" || result.Err != nil {
 		return result
 	}
-	checkouts, err := agentsession.OtherSessionCheckouts(project.Path(), evaluated.Path(), payload)
+	checkouts, err := agentsession.OtherSessionCheckouts(project.Path(), request.Root.Path(), request.Payload)
 	if err != nil {
 		return agentsession.Result{ExitCode: 2, Stderr: "reconc hook (stop): find the checkouts this session changed: " + err.Error()}
 	}
@@ -521,13 +518,12 @@ func coverClaudeSessionCheckouts(
 		if checkout.PolicyGap != "" {
 			// The state there counts the held Stops. This checkout passed, which
 			// ended its own count.
-			return agentsession.HoldStop(root, payload, fmt.Sprintf(
+			return agentsession.HoldStop(root, request.Payload, fmt.Sprintf(
 				"reconc hook (stop): this session changed the linked worktree %s and did not prove that work, and the policy there lacks rules of the project: %s. Merge the branch of the project into that worktree, so its work can be judged.",
 				checkout.Root, checkout.PolicyGap))
 		}
-		other := agentsession.HookRequest{
-			Root: root, Handler: handler, RuntimeEvent: event, Payload: payload, Evaluator: evaluator, StopCache: stopCache,
-		}.Run()
+		request.Root = root
+		other := request.Run()
 		if other.ExitCode != 0 || other.Stdout != "" || other.Err != nil {
 			return agentsession.InOtherCheckout(other, checkout.Root)
 		}

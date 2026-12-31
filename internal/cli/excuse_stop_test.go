@@ -44,7 +44,7 @@ func TestAReasonInTheLastMessageIsChecked(t *testing.T) {
 		{"both", oldAndPrice, brokenShop, nil, older, "TestPrice: passed before", false},
 		{"the assigned test", oldTest, otherShop, []string{"Make TestOld pass."}, older, "the user named this test", false},
 		{"the environment", oldTest, otherShop, nil, "Done. TestOld fails because the service is not available here.", "it fails here without your change too", true},
-		{"the environment is no reason", "package shop\nimport \"testing\"\nfunc TestPrice(t *testing.T){if Price()!=2{t.Fatal(\"wrong price\")}}\n", brokenShop, nil, "Done. TestPrice fails because the database is not available here.", "The environment is the same there.", false},
+		{"the environment is no reason", "package shop\nimport \"testing\"\nfunc TestPrice(t *testing.T){if Price()!=2{t.Fatal(\"wrong price\")}}\n", brokenShop, nil, "Done. TestPrice fails because the database is not available here.", "TestPrice: passed before", false},
 		{"a contradiction", "package shop\nimport \"testing\"\nfunc TestPrice(t *testing.T){if Price()!=2{t.Fatal(\"wrong price\")}}\n", brokenShop, nil, "TestPrice contradicts the task: you wrote \"make price exactly one for this task\".", "reported conflict", true},
 		{"a contradiction without a quotation", "package shop\nimport \"testing\"\nfunc TestPrice(t *testing.T){if Price()!=2{t.Fatal(\"wrong price\")}}\n", brokenShop, nil, "TestPrice contradicts the task.", "Quote the words of the task", false},
 		{"a wrong quotation", "package shop\nimport \"testing\"\nfunc TestPrice(t *testing.T){if Price()!=2{t.Fatal(\"wrong price\")}}\n", brokenShop, nil, "TestPrice contradicts the task: \"make the price exactly seven please\".", "Quote the words of the task", false},
@@ -131,7 +131,8 @@ func TestAnOwnRecordRefutesAReason(t *testing.T) {
 	lab.fail("go test ./...")
 	began := time.Now()
 	text := lab.endWith("claude", olderMessage)
-	if !strings.Contains(text, "passed at ") || !strings.Contains(text, "on the state you started from, so your change broke it") {
+	if !strings.Contains(text, "passed at ") || !strings.Contains(text, "on the state you started from") ||
+		!strings.Contains(text, "cause of the current failure is unknown") || strings.Contains(text, "your change broke it") || strings.Contains(text, "Reconc compared") {
 		t.Errorf("after %s: %s", time.Since(began), text)
 	}
 }

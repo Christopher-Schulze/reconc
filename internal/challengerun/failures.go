@@ -18,12 +18,14 @@ import (
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
 	"reconc.dev/reconc/internal/testresult"
+	"reconc.dev/reconc/internal/workstate"
 )
 
 // FailureOptions chooses one test command and a complete earlier revision.
 type FailureOptions struct {
-	checkEdits bool
-	conflict   string
+	sessionStart *workstate.State
+	checkEdits   bool
+	conflict     string
 	// decide ends the comparison as soon as one failure is certainly not an old one, or as
 	// soon as the remaining runs do not fit into the time that is left.
 	decide bool
@@ -172,7 +174,11 @@ func failureTarget(ctx context.Context, o FailureOptions) (root string, report F
 	report.Source = o.Base
 	if o.Base == "" {
 		report.Source = challenge.SessionStart
-		o.Base, err = agentsession.ActiveSessionStartHead(root)
+		if o.sessionStart != nil {
+			o.Base = o.sessionStart.Head
+		} else {
+			o.Base, err = agentsession.ActiveSessionStartHead(root)
+		}
 		if err != nil || o.Base == "" {
 			return "", report, errors.New("no session baseline, supply --base REV")
 		}
@@ -241,9 +247,15 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 		return report, err
 	}
 	if o.Base == "" && report.Source == challenge.SessionStart {
-		start, ok, err := agentsession.ActiveBaseline(root)
-		if err != nil {
-			return report, err
+		var start workstate.State
+		ok := o.sessionStart != nil
+		if ok {
+			start = *o.sessionStart
+		} else {
+			start, ok, err = agentsession.ActiveBaseline(root)
+			if err != nil {
+				return report, err
+			}
 		}
 		if !ok || start.Head != report.Base || root != c.checkout {
 			report.Gaps = append(report.Gaps, "session baseline cannot be verified")

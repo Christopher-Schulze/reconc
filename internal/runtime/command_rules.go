@@ -67,7 +67,7 @@ func (e *CompiledPolicyEvaluator) RuleTestPaths(rule policy.Rule, paths []string
 
 // handoffRevision separates handoffs that were checked by different rules. An
 // earlier one does not count, because it may have accepted what is refused now.
-const handoffRevision = "handoff 2\n"
+const handoffRevision = "handoff 3\n"
 
 // handoffDigest binds a handoff to the rule and to the way it is checked.
 func handoffDigest(rule policy.Rule) (string, error) {

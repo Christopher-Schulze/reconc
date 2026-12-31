@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +13,10 @@ import (
 	"strings"
 
 	"reconc.dev/reconc/internal/atomicfile"
+	"reconc.dev/reconc/internal/boundedexec"
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/gitexec"
 	"reconc.dev/reconc/internal/hooks"
 	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -748,15 +751,12 @@ func publishArtifactWithHooks(root string, artifact desiredArtifact, relative, e
 	return record, createdDirs, nil
 }
 
-// openBootstrapStage is called only below the repository transaction lock. A
-// deterministic stage left by a crashed transaction is recoverable only when
-// its exact path, regular-file identity, and content digest match the current
-// publication. Ambiguous residue is preserved for manual inspection.
 // maxSetupDirectoryEntries bounds the directories in which a setup looks for what an
 // interrupted one left behind.
 const maxSetupDirectoryEntries = 1 << 14
 
-var stageEnding = lazyregexp.New(`^\..+\.reconc-bootstrap-[0-9a-f]{12}\.tmp$`)
+var stageEnding = lazyregexp.New(`^\.(.+?)(?:\.reconc-candidate-[0-9a-f]{12})?\.reconc-bootstrap-[0-9a-f]{12}\.tmp$`)
+var privateStage = lazyregexp.New(`^bootstrap-(?:install-[0-9a-f]{12}|plan-[0-9a-f]{64})\.json$`)
 
 // removeInterrupted removes what a killed setup wrote beside these files and did not
 // publish. The caller holds the repository lock, under which no other setup writes there.
@@ -774,16 +774,39 @@ func removeInterrupted(root string, paths []string) {
 			continue
 		}
 		for _, entry := range entries {
-			if entry.Type().IsRegular() && (stageEnding.MatchString(entry.Name()) || slices.ContainsFunc(names, func(target string) bool {
+			if !entry.Type().IsRegular() {
+				continue
+			}
+			stage := stageEnding.FindStringSubmatch(entry.Name())
+			knownStage := len(stage) > 0 && (slices.Contains(names, stage[1]) ||
+				directory == filepath.Join(root, ".reconc") && privateStage.MatchString(stage[1]))
+			if knownStage || slices.ContainsFunc(names, func(target string) bool {
 				return atomicfile.IsTemporaryName(target, entry.Name())
-			})) {
-				// One that stays is named if it is in the way.
-				_ = os.Remove(filepath.Join(directory, entry.Name()))
+			}) {
+				path := filepath.Join(directory, entry.Name())
+				relative, err := filepath.Rel(root, path)
+				if err != nil {
+					continue
+				}
+				// Even a reserved staging name may be somebody's tracked
+				// file. If the index cannot answer, preserve it.
+				ctx, cancel := context.WithTimeout(context.Background(), syncGitCommandTimeout)
+				tracked, err := boundedexec.Output(gitexec.CommandContext(ctx, root, nil,
+					"ls-files", "-z", "--", ":(literal)"+filepath.ToSlash(relative)), maxTrackedOutputBytes)
+				cancel()
+				if err == nil && len(tracked) == 0 {
+					// One that stays is named if it is in the way.
+					_ = os.Remove(path)
+				}
 			}
 		}
 	}
 }
 
+// openBootstrapStage is called only below the repository transaction lock. A
+// deterministic stage left by a crashed transaction is recoverable only when
+// its exact path, regular-file identity, and content digest match the current
+// publication. Ambiguous residue is preserved for manual inspection.
 func openBootstrapStage(
 	parent *os.Root,
 	parentInfo os.FileInfo,

@@ -351,8 +351,7 @@ func planCodexActivationRemoval(root string) (*uninstallMutation, string, error)
 		return nil, "", err
 	}
 	mutation := &uninstallMutation{path: path, display: relative, before: data, mode: info.Mode().Perm()}
-	if strings.TrimSpace(updated) == "" {
-		// Nothing else is in the file.
+	if updated == "" && strings.ReplaceAll(string(data), "\r\n", "\n") == NewCodexActivation() {
 		mutation.remove = true
 	} else {
 		mutation.after = []byte(updated)

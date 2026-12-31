@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"fmt"
 	"sort"
-	"strings"
 )
 
 // ManagedAcceptanceReport is the bounded result of explicitly promoting pure
@@ -107,8 +106,7 @@ func acceptManagedCandidatesLocked(plan *Plan, report *Report) (*ManagedAcceptan
 			if err != nil {
 				return result, fmt.Errorf("inspect managed candidate %s: %w", action.CandidatePath, err)
 			}
-			// The block brings its own blank line and ends a last line without one.
-			if !found || strings.TrimRight(stripped, "\r\n") != strings.TrimRight(string(current), "\r\n") {
+			if !found || stripped != string(current) {
 				return result, fmt.Errorf("candidate %s changes content outside its Reconc managed block", action.CandidatePath)
 			}
 		}

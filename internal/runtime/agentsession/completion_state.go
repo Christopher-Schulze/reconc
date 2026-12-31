@@ -27,14 +27,30 @@ import (
 // dirty index/worktree entries, policy bytes, active-session evidence, and the
 // saved session report.
 func CaptureCompletionState(repoRoot string) (CompletionStateSnapshot, error) {
-	return captureCompletionState(repoRoot, &stopPolicyScanCache{})
+	return captureCompletionState(repoRoot, "", &stopPolicyScanCache{})
+}
+
+// CaptureHandoffState follows the host session across both observations.
+// A manual handoff still follows the active session and detects a switch.
+func CaptureHandoffState(repoRoot, sessionID string) (CompletionStateSnapshot, SessionState, error) {
+	if sessionID != "" {
+		if err := validateSessionID(sessionID); err != nil {
+			return CompletionStateSnapshot{}, SessionState{}, err
+		}
+	}
+	before, err := captureCompletionState(repoRoot, sessionID, &stopPolicyScanCache{})
+	if err != nil || before.SessionID == "" {
+		return before, SessionState{}, err
+	}
+	state, err := inspectSessionStateResolved(before.RepoRoot, before.SessionID)
+	return before, state, err
 }
 
 // RecaptureCompletionState observes the repository of an earlier snapshot of
 // the same command again. It reads everything the fingerprint covers and only
 // skips work whose inputs are proven unchanged since that snapshot.
 func RecaptureCompletionState(before CompletionStateSnapshot) (CompletionStateSnapshot, error) {
-	return captureCompletionState(before.RepoRoot, before.scanCache.next())
+	return captureCompletionState(before.RepoRoot, before.boundSession, before.scanCache.next())
 }
 
 // ObservationAttempts bounds how often one command judges a repository that
@@ -69,7 +85,7 @@ func (before CompletionStateSnapshot) Moved(after CompletionStateSnapshot) strin
 	return strings.Join(parts, ", ")
 }
 
-func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (CompletionStateSnapshot, error) {
+func captureCompletionState(repoRoot, boundSession string, scanCache *stopPolicyScanCache) (CompletionStateSnapshot, error) {
 	root, err := ResolveRepoRoot(repoRoot)
 	if err != nil {
 		return CompletionStateSnapshot{}, err
@@ -79,9 +95,12 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		WriteEpochs: map[string]uint64{}, Commands: []string{}, Claims: []string{},
 		CommandResults: []CommandResult{},
 	}
-	sessionID, err := resolveActiveSessionIDResolved(root)
-	if err != nil {
-		return CompletionStateSnapshot{}, err
+	sessionID := boundSession
+	if sessionID == "" {
+		sessionID, err = resolveActiveSessionIDResolved(root)
+		if err != nil {
+			return CompletionStateSnapshot{}, err
+		}
 	}
 	if sessionID != "" {
 		state, err = loadSessionStateWithLockResolved(root, sessionID)
@@ -233,7 +252,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 		WorktreeHash: worktreeHash, WorktreeTrusted: worktreeTrusted, UnboundContent: unboundContent(dirtyFiles),
 		WorktreeMatchesIndex: worktreeMatchesIndex,
 		DirtyPaths:           dirtyPaths, Inputs: inputs,
-		scanCache: scanCache,
+		scanCache: scanCache, boundSession: boundSession,
 	}, nil
 }
 

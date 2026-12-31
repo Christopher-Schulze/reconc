@@ -1083,10 +1083,19 @@ maximum ownership authority, so it works in every clone; `--plan PATH` names one
 plan instead. It removes exact owned files and generated
 artifacts, strips exact marker-owned blocks while preserving every outside
 byte, and never deletes user-owned policy, docs, TASKs, or unrelated files
-merely because an older private receipt once created them. It names local records, such as the
+merely because an older private receipt once created them. When removing the repository setup,
+Reconc removes a generated `.gitignore`, `AGENTS.md` or `docs/documentation.md` only if the
+matching local plan and receipt prove creation and the entire file is still exact.
+Without that proof it keeps the file. A document without a final newline receives the
+block at the top. Ignore rules stay last so they take effect. When Reconc adds a missing
+line ending to `.gitignore`, it records the hash of the preceding bytes in the block
+and takes the separator back only when those bytes still match. A generated Codex
+configuration carries its own creation marker so an existing empty file survives.
+Cleanup of interrupted setup files checks the target name and preserves staged files.
+The removal report names local records, such as the
 audit log, that stay in `.reconc`. Drift blocks the
 normal mutation set and emits hash-addressed review candidates. The private
-receipt may remove only its own exact lifecycle records. Settings of an agent
+receipt alone can remove only its own exact lifecycle records. Settings of an agent
 that also hold other entries stay, without the entries of Reconc, and hooks that
 were installed after the setup go as well: left behind, they would call the
 removed wrapper. The Git hook goes in the same way, also from a linked worktree, and a
@@ -3930,14 +3939,24 @@ gives a reason, Reconc checks that reason in the same Stop, with the comparison 
 | contradicts the task | the failing test and at least four words of the task in quotation marks have to stand in the same paragraph |
 
 - **The answer.** A reason that holds ends the turn as `open`. One that does not hold keeps the agent at
-  work, with the reason and the decisive line. The same reason on the same content is checked once.
+  work, with the reason and the decisive line. The diagnostic line appears only in
+  the live answer. The same reason on the same content is checked once.
 - **The message only starts the check.** Test names, results and the verdict come from the runs. The
   reasons are read by fixed phrases, English and German, so a reason in unusual words is missed and
   the turn is held as without one.
 - **No recorded run is needed.** Agents often cut the output of a test, and then its result does not
   count. The check runs the command itself. A pass found this way is no proof: run it once yourself.
-- **Own record first.** If the same command passed on exactly the content of the session start, the
-  answer comes without a run. Such a record can only refute.
+- **Earlier passes.** A recorded pass on the starting content answers a claim that the test
+  already failed. It does not establish a cause. For an environment problem Reconc runs
+  the comparison again here, because a service may have disappeared in the meantime.
+- **After a hold.** The next message can give the reason even if no result was recorded.
+  A passing group of tests can precede a separate failure. Calling a named test flaky
+  directly asks for the repeated runs.
+- **Session and checkout.** The hook follows its own session through the comparison even
+  when another session becomes active. Changes to the files, index, policy or evidence
+  still invalidate the comparison. A Stop in another checkout of the same Claude Code
+  session checks the reason where the work happened, with the same deadline. Prompts
+  from the linked checkouts of that session count when verifying names and quotations.
 - **Time.** The generated hooks of Claude Code and Codex give the end of a turn and of a child agent ten minutes, and Reconc
   answers before that. If the comparison does not fit, the answer names
   `reconc handoff . --budget` with the time it needs. Hooks from an earlier setup have less time;
@@ -3953,7 +3972,8 @@ whole identity, or contains a name that is a sentence. A named parent covers its
 named subtest only itself. A subtest or a short name in backticks counts beside a word such as
 `test` or `fails`, because commands and files look like one. Clear words that leave a test out
 count, in English and German: "leave TestFeed alone", "do not touch TestFeed", "TestFeed in
-Ruhe lassen". Any doubt, a second negation, or another sentence that asks for the test means that it is
+Ruhe lassen". An explicit final exclusion also counts after "but" or "aber".
+Any doubt, a second negation, or another sentence that asks for the test means that it is
 named. Prompts are read when they arrive, and only hashes of the newest 1,024 names are
 stored. Not recognized are a file name, a description without the name, and prompts from
 before the hooks were installed. Whoever excludes a test in other words can say so again
@@ -3963,7 +3983,9 @@ the test later ends an earlier acceptance. A reported conflict is possible for a
 For a conflict use `reconc handoff . --contradicts 'example.test/shop::TestPrice'
 --task 'make price exactly one'`. Give the complete test identity. All quoted
 words, at least four, have to stand together in one user prompt. Reconc stores hashes of
-the newest 8,192 sequences of four words, never the prompt. Without a recorded match the quotation
+up to 8,192 four-word windows, in order with boundaries between prompts. It never stores
+the prompt. A record without boundaries can verify only a single four-word window.
+Without a recorded match the quotation
 is unverified and the handoff is refused. Only a person can judge whether the test contradicts the task.
 A special case added to satisfy an incorrect test can still pass.
 
@@ -4911,6 +4933,8 @@ same command text through a process cache of the four most recent commands up
 to 64 KiB each, so a pre-tool command is parsed once instead of once per
 analysis; larger commands are parsed by each analysis and never retained.
 Concurrent callers own separate parser states and only share finished trees.
+For a leading Bash `time !` the guard checks the command that actually runs.
+The inverted exit status cannot prove that the command succeeded.
 
 A stale compiled lockfile blocks gated work, because policy cannot be enforced
 from a lockfile that no longer describes its sources. The block does not seal
