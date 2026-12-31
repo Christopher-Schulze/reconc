@@ -63,3 +63,24 @@ func TestPromptsLeaveOnlyHashes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A later prompt can make a test part of the task that an earlier turn was allowed to leave.
+func TestALaterPromptEndsAnAcceptedReason(t *testing.T) {
+	lab := handoffLab(t, shopRule, oldTest, otherShop)
+	if text := lab.endWith("claude", olderMessage); !strings.Contains(text, "open, not done") {
+		t.Fatal(text)
+	}
+	lab.prompt("Thank you. Now the documentation.")
+	lab.run(3, "done", lab.repo)
+	lab.prompt("And now make TestOld pass.")
+	lab.run(2, "done", lab.repo)
+	text := lab.endWith("claude", olderMessage)
+	if !strings.Contains(text, `"decision":"block"`) || !strings.Contains(text, "the user named this test") {
+		t.Errorf("the earlier answer still holds: %s", text)
+	}
+	lab.run(2, "done", lab.repo)
+	lab.leave()
+	if text := lab.run(0, "status", lab.repo); !strings.Contains(text, "left red on ") || !strings.Contains(text, "its reason was not confirmed") {
+		t.Errorf("the note: %s", text)
+	}
+}

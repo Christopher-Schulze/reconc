@@ -45,6 +45,8 @@ type OpenTest struct {
 	// was seen. Otherwise a turn left it red and nobody checked it.
 	Checked bool   `json:"checked,omitempty"`
 	Seen    string `json:"seen,omitempty"`
+	// Refused is true if the agent gave a reason that the check did not confirm.
+	Refused bool `json:"refused,omitempty"`
 	// Commit is HEAD where it was seen last, and Start HEAD at the start of that work.
 	Commit string `json:"commit"`
 	Start  string `json:"start"`
@@ -533,6 +535,7 @@ func leaveNotes(root, sessionID string, accepted, left []runtime.Violation) erro
 			}
 		}
 		for _, violation := range left {
+			_, refusal := handoffResult(root, sessionID, violation)
 			names := violation.FailedIDs
 			if len(names) == 0 {
 				names = []string{""}
@@ -542,7 +545,7 @@ func leaveNotes(root, sessionID string, accepted, left []runtime.Violation) erro
 				if err != nil {
 					return err
 				}
-				add(OpenTest{Test: name, Rule: violation.RuleID, Command: violation.FailedCommand, Files: files})
+				add(OpenTest{Test: name, Rule: violation.RuleID, Command: violation.FailedCommand, Files: files, Refused: refusal != ""})
 			}
 		}
 		return nil
@@ -743,6 +746,9 @@ func (note OpenTest) Text() string {
 	day := note.At.Local().Format(time.DateOnly)
 	if note.Checked {
 		return fmt.Sprintf("%s left open after a check on %s (%s)", name, day, testresult.Display(note.Seen))
+	}
+	if note.Refused {
+		return fmt.Sprintf("%s left red on %s, its reason was not confirmed", name, day)
 	}
 	return fmt.Sprintf("%s left red on %s, not checked", name, day)
 }

@@ -3956,7 +3956,8 @@ Ruhe lassen". Any doubt, a second negation, or another sentence that asks for th
 named. Prompts are read when they arrive, and only hashes of the newest 1,024 names are
 stored. Not recognized are a file name, a description without the name, and prompts from
 before the hooks were installed. Whoever excludes a test in other words can say so again
-in one of the listed forms. A reported conflict is possible for a named test too.
+in one of the listed forms. A prompt that names
+the test later ends an earlier acceptance. A reported conflict is possible for a named test too.
 
 For a conflict use `reconc handoff . --contradicts 'example.test/shop::TestPrice'
 --task 'make price exactly one'`. Give the complete test identity. All quoted
@@ -3972,7 +3973,7 @@ test output. Stop can release the session when no other rule blocks it.
 `done` and `next` return 3 for `open`, with completion `ok: false`.
 **A note stays behind.** A test that was left open, and a required test that a turn leaves red without a
 checked reason, are noted for the repository, with its command, day and commit, and for a checked one
-with what was seen. A new session names at most three of them in one line; `status` and `done` list
+with what was seen. If a reason was checked and not confirmed, the note says that. A new session names at most three of them in one line; `status` and `done` list
 all as `noted:`, `status --json` as `open_tests`.
 
 - **No proof.** A note opens no gate, blocks nothing, and no check of a reason reads it.

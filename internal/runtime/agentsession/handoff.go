@@ -298,6 +298,10 @@ func handoffResult(root, session string, v runtime.Violation) (open []string, re
 		if p.Test == "" || !p.Conflict && p.Observation == "" {
 			return nil, ""
 		}
+		if !p.Conflict && state.NamesTest(p.Test) {
+			// A prompt after the check made the test part of the task.
+			return nil, ""
+		}
 		reason := "reported conflict, quotation found in the task, meaning unchecked"
 		if !p.Conflict {
 			reason = fmt.Sprintf(sameAtStart+" (%s), %s", start.Head, testresult.Display(p.Observation))
