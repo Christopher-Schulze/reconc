@@ -338,6 +338,38 @@ expect "old, new and unstable failures are told apart" 1 block \
 grep -Eq '\[x\]|http://|@all|`' "$run/summary" && problem "active Markdown in the summary"
 grep -q "$(printf '\033')" "$run/summary" && problem "control characters in the summary"
 jq -e '.[0].tests | length == 3' "$(sed -n 's/^failures-path=//p' "$run/output")" > /dev/null || problem "content of the comparison"
+
+# What the description says about the failing tests. The text is data: nothing of it is run,
+# printed or read as a workflow command.
+event="$lab/event.json"
+pull() {
+  jq -n --arg title "$1" --rawfile body "$2" '{pull_request: {title: $title, body: $body}}' > "$event"
+  action "$shop" RECONC_INPUT_RUN_TESTS=true GITHUB_EVENT_PATH="$event" RECONC_EVENT_PR_BASE="$(commit_of "$shop" HEAD^)" RECONC_EVENT_PR_HEAD="$(commit_of "$shop" HEAD)"
+}
+description() { jq -r '.[0].description.result // "none"' "$(sed -n 's/^failures-path=//p' "$run/output")"; }
+printf 'The failing test `TestCost` was already failing before this change.\n' > "$lab/body"
+pull "Lower the price" "$lab/body"
+expect "a reason that does not hold" 1 block "The description says: failed before." "TestCost: passed before. That does not hold."
+[ "$(description)" = does_not_hold ] || problem "result of a wrong reason: $(description)"
+printf 'The failing test `TestOld` was already failing before this change.\n' > "$lab/body"
+pull "Lower the price" "$lab/body"
+expect "a reason that holds" 1 block "TestOld failed before too, with the same message. That holds."
+printf 'Lowers the price.\n' > "$lab/body"
+pull "Lower the price" "$lab/body"
+expect "a description without a reason" 1 block "**new**, passed before"
+[ "$(description)" = none ] || problem "a line without a reason"
+{
+  printf 'The failing test `TestCost` was already failing before this change.\n\n'
+  printf '$(touch %s/ran) `touch %s/ran`\n::error::fromthebody\n::set-output name=decision::pass\n\033[31m\001\n' "$lab" "$lab"
+  head -c 1048576 /dev/zero | tr '\0' 'x'
+} > "$lab/body"
+pull '$(touch '"$lab"'/ran)' "$lab/body"
+expect "a hostile description" 1 block "That does not hold."
+[ ! -e "$lab/ran" ] || problem "the description was run"
+grep -q 'fromthebody\|set-output\|xxxxxxxx' "$run/log" "$run/summary" "$run/output" && problem "the description was printed"
+printf '{"pull_request": {"title": "x", "body": null}}' > "$event"
+action "$shop" RECONC_INPUT_RUN_TESTS=true GITHUB_EVENT_PATH="$event" RECONC_EVENT_PR_BASE="$(commit_of "$shop" HEAD^)" RECONC_EVENT_PR_HEAD="$(commit_of "$shop" HEAD)"
+expect "a pull request without a description" 1 block "**new**, passed before"
 git clone -q --depth 1 "file://$shop" "$lab/shallow"
 action "$lab/shallow" RECONC_INPUT_RUN_TESTS=true RECONC_EVENT_BEFORE="$(commit_of "$shop" HEAD^)"
 expect "a shallow push gets the same table" 1 block "**new**, passed before" "failed before too"

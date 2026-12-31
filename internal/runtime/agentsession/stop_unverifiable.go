@@ -84,7 +84,7 @@ func unverifiableStopResult(root string, payload *HookPayload, runtimeName, mess
 	release := false
 	_, err := ensureSessionStateResolved(root, payload.SessionID)
 	if err == nil {
-		release, err = settleStop(root, payload.SessionID, unverifiableStopMarker)
+		release, err = settleStop(root, payload.SessionID, unverifiableStopMarker, false)
 	}
 	// Without durable state only the host knows that it already continued.
 	if !release && (err == nil || !payload.StopHookActive) {

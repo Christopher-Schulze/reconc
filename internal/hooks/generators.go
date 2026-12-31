@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -88,6 +89,10 @@ func generateClaudeCode() (*Artifact, error) {
 				"${CLAUDE_PROJECT_DIR}",
 			},
 			"timeout": timeouts[lifecycle],
+		}
+		if timeouts[lifecycle] == CheckedStopSeconds {
+			entry["args"] = append(entry["args"].([]interface{}), strconv.Itoa(CheckedStopSeconds))
+			entry["statusMessage"] = stopStatusMessage
 		}
 		if blocksOnFailure[lifecycle] && lifecycle != EventStop {
 			entry["onFailure"] = "block"
@@ -253,6 +258,10 @@ func generateCodex() (*Artifact, error) {
 			"type":    "command",
 			"command": shellRuntimeCommand(".", event),
 			"timeout": timeouts[lifecycle],
+		}
+		if timeouts[lifecycle] == CheckedStopSeconds {
+			entry["command"] = shellRuntimeCommand(".", event, strconv.Itoa(CheckedStopSeconds))
+			statusMessage = stopStatusMessage
 		}
 		if statusMessage != "" {
 			entry["statusMessage"] = statusMessage
@@ -519,6 +528,10 @@ func runtimeCommand(repoExpr, event string) string {
 	return fmt.Sprintf(`sh -c '%s'`, shellRuntimeCommand(repoExpr, event))
 }
 
-func shellRuntimeCommand(repoExpr, event string) string {
-	return fmt.Sprintf(`repo="%s"; hook="$repo/tools/reconc/bin/hook"; if [ -x "$hook" ]; then exec "$hook" %s "$repo"; fi; repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || printf "%%s" "$repo")"; RECONC_HOOK_REPO_RESOLVED=1 exec "$repo/tools/reconc/bin/hook" %s "$repo"`, repoExpr, event, event)
+func shellRuntimeCommand(repoExpr, event string, more ...string) string {
+	rest := strings.Join(append([]string{`"$repo"`}, more...), " ")
+	return fmt.Sprintf(`repo="%s"; hook="$repo/tools/reconc/bin/hook"; if [ -x "$hook" ]; then exec "$hook" %s %s; fi; repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || printf "%%s" "$repo")"; RECONC_HOOK_REPO_RESOLVED=1 exec "$repo/tools/reconc/bin/hook" %s %s`, repoExpr, event, rest, event, rest)
 }
+
+// stopStatusMessage is what a person reads while the end of a turn is checked.
+const stopStatusMessage = "reconc: checking the work"

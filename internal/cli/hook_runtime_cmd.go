@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
+	"reconc.dev/reconc/internal/challengerun"
 	"reconc.dev/reconc/internal/grokacp"
 	"reconc.dev/reconc/internal/hooks"
 	"reconc.dev/reconc/internal/ingest"
@@ -148,11 +151,29 @@ func beginHookRequestBudget(event string) (end func()) {
 	if !ok {
 		return func() {}
 	}
+	// Only the comparison behind a reason takes longer, and it has a bound of its own.
+	budget = min(budget, hooks.StopSeconds*time.Second)
 	return agentsession.BeginHookRequest(time.Now().Add(hookWaitBudget(budget)))
 }
 
 // hookWaitBudget keeps a tenth of the host budget, at least half a second, for
 // Reconc to report an exhausted wait before the host kills the hook.
+// takeHookLimit returns when the host needs the answer to a Stop: the limit that the installed
+// hook names, or the one that hooks of an earlier version have. The variable does not reach
+// the tests that a comparison runs.
+func takeHookLimit(started time.Time) (time.Time, error) {
+	seconds := hooks.StopSeconds
+	if given := os.Getenv(hooks.HookSecondsEnv); given != "" {
+		if number, err := strconv.Atoi(given); err == nil && number > 0 && number <= hooks.CheckedStopSeconds {
+			seconds = number
+		}
+		if err := os.Unsetenv(hooks.HookSecondsEnv); err != nil {
+			return time.Time{}, fmt.Errorf("take the limit of the hook: %w", err)
+		}
+	}
+	return started.Add(hookWaitBudget(time.Duration(seconds) * time.Second)), nil
+}
+
 func hookWaitBudget(budget time.Duration) time.Duration {
 	return budget - max(budget/10, 500*time.Millisecond)
 }
@@ -206,6 +227,7 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 	if len(args) < 2 {
 		return &CLIError{ExitCode: 1, Message: "reconc hook runtime: expected <event> <repo>"}
 	}
+	started := time.Now()
 	event := args[0]
 	repo := args[1]
 	route, knownEvent := hooks.RuntimeEvent(event)
@@ -339,9 +361,18 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 		exitCode = 1
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook runtime: event %q is not executable", event)}
 	}
-	result := agentsession.HookRequest{
+	request := agentsession.HookRequest{
 		Root: root, Handler: handler, RuntimeEvent: event, Payload: payload, ParentSession: parentSession, Evaluator: evaluator, StopCache: stopCache,
-	}.Run()
+	}
+	if handler == agentsession.HookHandlerStop || handler == agentsession.HookHandlerClaudeSubagentStop {
+		if route.PlatformKind == hooks.KindClaudeCode || route.PlatformKind == hooks.KindCodex {
+			request.CheckExcuse = checkExcuse
+			if request.AnswerBy, err = takeHookLimit(started); err != nil {
+				return err
+			}
+		}
+	}
+	result := request.Run()
 	if route.PlatformKind == hooks.KindClaudeCode && route.Event == hooks.EventStop {
 		result = coverClaudeSessionCheckouts(project, root, handler, event, payload, resolveRoot, evaluator, stopCache, result)
 	}
@@ -450,6 +481,15 @@ func runHookRuntimeWithResolverEvaluatorAndStopCache(
 		return &CLIError{ExitCode: result.ExitCode, Message: ""}
 	}
 	return nil
+}
+
+// checkExcuse compares the failing tests with the start of the session, as reconc handoff
+// does.
+func checkExcuse(ctx context.Context, asked agentsession.ExcuseCheck) error {
+	_, err := challengerun.Handoff(ctx, challengerun.HandoffOptions{
+		Repo: asked.Root, Rule: asked.Rule, Contradicts: asked.Contradicts, Quote: asked.Quote, Flaky: asked.Flaky, NotRun: asked.NotRun, Budget: asked.Budget,
+	})
+	return err
 }
 
 // coverClaudeSessionCheckouts extends a passing Claude Code Stop to every
@@ -679,10 +719,16 @@ func hookHandlerForRoute(event string, route hooks.RuntimeRoute) (agentsession.H
 		if route.PlatformKind == hooks.KindCursor && route.Event == hooks.EventSubagentStart {
 			return agentsession.HookHandlerSessionStart, true
 		}
+		if route.PlatformKind == hooks.KindClaudeCode && route.Event == hooks.EventSubagentStart {
+			return agentsession.HookHandlerClaudeSubagentStart, true
+		}
 		return agentsession.HookHandlerPassive, true
 	case hooks.EventWorkspaceOpen:
 		return agentsession.HookHandlerWorkspaceOpen, true
 	case hooks.EventSubagentStop:
+		if route.PlatformKind == hooks.KindClaudeCode {
+			return agentsession.HookHandlerClaudeSubagentStop, true
+		}
 		if route.PlatformKind == hooks.KindCodex {
 			return agentsession.HookHandlerCodexSubagentStop, true
 		}

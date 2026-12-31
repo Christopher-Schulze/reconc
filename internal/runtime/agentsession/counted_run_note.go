@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/shellcommand"
 )
@@ -35,6 +36,27 @@ func countedRunNote(root, runtimeName string, evaluator *runtime.Evaluator) stri
 			command + " 2>&1 | tail -20`."
 	}
 	return ""
+}
+
+// startNotes are the lines that an agent reads at the start of a session and after its
+// context was compacted.
+func startNotes(root, runtimeName string, evaluator *runtime.Evaluator) string {
+	notes := slices.DeleteFunc([]string{countedRunNote(root, runtimeName, evaluator), handoffNote(root, runtimeName, evaluator), openNotesLine(root, runtimeName)},
+		func(note string) bool { return note == "" })
+	return strings.Join(notes, "\n")
+}
+
+// handoffNote says how work ends with a failing test that is not part of it, if a blocking
+// rule allows that and the host sends the last message.
+func handoffNote(root, runtimeName string, evaluator *runtime.Evaluator) string {
+	if runtimeName != "claude" && runtimeName != "codex" {
+		return ""
+	}
+	compiled, _, err := evaluator.CurrentCompiledPolicyEvaluator(root)
+	if err != nil || !slices.ContainsFunc(compiled.CommandSuccessRules(), func(rule policy.Rule) bool { return rule.Mode.IsBlocking() && rule.Handoff }) {
+		return ""
+	}
+	return LeaveOpenNote
 }
 
 func plainCommand(command string) bool {

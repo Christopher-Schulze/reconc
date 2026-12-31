@@ -47,8 +47,9 @@ rule stay unstaged; otherwise use `reconc exec . -- <command>`, and check with
 `reconc proof . --format markdown` when a portable reviewer record is needed.
 After green tests, `reconc challenge . --detail` names unnoticed lines.
 Add a test or explain a refactoring. Never weaken tests. Only the user may
-accept findings. If offered, `reconc handoff .` checks earlier failures.
-Use `--contradicts TEST --task "four consecutive task words"` for conflicts.
+accept findings. With `handoff: true`, leave a failing test that is not yours
+and say why in your last message; for a conflict quote the task. Reconc checks
+it. Other hosts: `reconc handoff .`.
 Exit `0` passes or warns, `1` means error, `2` blocks. Exit `3` from `done`
 means open. Report the failing tests.
 

@@ -52,7 +52,7 @@ func runStopResolved(
 	evaluator *runtime.Evaluator,
 	stopCache *StopDecisionCache,
 ) (result Result) {
-	return runStopResolvedClosing(root, payloadBytes, runtimeName, evaluator, stopCache, (*os.File).Close)
+	return runStopResolvedClosing(root, payloadBytes, runtimeName, evaluator, stopCache, excuseGate{}, (*os.File).Close)
 }
 
 func runStopResolvedClosing(
@@ -61,6 +61,7 @@ func runStopResolvedClosing(
 	runtimeName string,
 	evaluator *runtime.Evaluator,
 	stopCache *StopDecisionCache,
+	excuses excuseGate,
 	closeRunFile func(*os.File) error,
 ) (result Result) {
 	defer func() { result = boundStopResult(result) }()
@@ -209,20 +210,36 @@ func runStopResolvedClosing(
 	}
 	report := policyResult.Report
 	violations := blockingViolations(report)
-	var open, refused []string
-	var pending []runtime.Violation
+	message, sendsMessage := lastMessage(payload)
+	var open, refused, answers []string
+	note, answered := "", false
+	var pending, accepted []runtime.Violation
 	for _, v := range violations {
-		if points, rejection := handoffResult(root, state.SessionID, v); len(points) != 0 {
-			open = append(open, points...)
-		} else {
-			if rejection != "" {
-				refused = append(refused, rejection)
+		offered := sendsMessage && takeOffer(&v)
+		points, rejection := handoffResult(root, state.SessionID, v)
+		if len(points) == 0 && sendsMessage && backgroundWork == 0 {
+			// The same reason on the same content is checked once: the answer is stored.
+			var held string
+			if points, held = excuses.answer(root, state, message, v, rejection); held != "" {
+				answered = true
+				answers = append(answers, held)
 			}
-			pending = append(pending, v)
 		}
+		if len(points) != 0 {
+			open = append(open, points...)
+			accepted = append(accepted, v)
+			continue
+		}
+		if rejection != "" {
+			refused = append(refused, rejection)
+		}
+		if offered && !answered && rejection == "" {
+			note = LeaveOpenNote
+		}
+		pending = append(pending, v)
 	}
+	violations = pending
 	if len(open) > 0 {
-		violations = pending
 		if len(violations) == 0 {
 			if runApplies && backgroundWork == 0 {
 				blocked := tasklifecycle.RunState{Disposition: tasklifecycle.RunBlocked}
@@ -233,6 +250,8 @@ func runStopResolvedClosing(
 			currentRun, _ := loadRepositoryRunStateResolved(root)
 			logErr := logRunStopDecision(root, "policy_block_released", payload, runtimeName, currentRun, currentRun, true, len(open))
 			notice := "Reconc: open, not done. " + openNotice(open)
+			notice += SinceHint(notice)
+			notice += openNotesDiagnostic(leaveNotes(root, state.SessionID, accepted, nil))
 			return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice, bestEffortStopDecisionDiagnostic(logErr))}
 		}
 	}
@@ -248,7 +267,7 @@ func runStopResolvedClosing(
 			if runReleased != "" {
 				release, settleErr = true, markUncertified(root, state.SessionID)
 			} else {
-				release, settleErr = settleStop(root, state.SessionID, key)
+				release, settleErr = settleStop(root, state.SessionID, key, answered)
 			}
 			// Without durable state only the host knows that it already continued.
 			if release || settleErr != nil && payload.StopHookActive {
@@ -263,12 +282,13 @@ func runStopResolvedClosing(
 				if runReleased != "" {
 					notice += " " + runReleased
 				}
+				notice += openNotesDiagnostic(leaveNotes(root, state.SessionID, accepted, violations))
 				return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice,
 					joinStderr(stopBlockStateDiagnostic(settleErr), bestEffortStopDecisionDiagnostic(logErr)))}
 			}
 		}
 		logErr := logRunStopDecision(root, "policy_block", payload, runtimeName, currentRun, currentRun, true, len(violations))
-		blockOutput, stateErr := stopBlockJSONOutput(root, state.SessionID, state.EvidenceGaps, report, violations)
+		blockOutput, stateErr := stopBlockJSONOutputWith(root, state.SessionID, state.EvidenceGaps, violations, answers, note)
 		if blockOutput == "" && stateErr != nil {
 			return resultWithEncodingError(Result{ExitCode: 2, Stderr: bestEffortStopDecisionDiagnostic(logErr)}, stateErr)
 		}
@@ -302,11 +322,12 @@ func runStopResolvedClosing(
 		return Result{ExitCode: 0, Notice: "Reconc: " + runReleased, Stderr: "Reconc: " + runReleased}
 	}
 
+	noteErr := leaveNotes(root, state.SessionID, nil, nil)
 	notice, err := warningNotice(root, state, report)
 	if err != nil {
 		return Result{ExitCode: 0, Stderr: "reconc hook (stop, warn): " + err.Error()}
 	}
-	return Result{ExitCode: 0, Notice: notice, Stderr: notice}
+	return Result{ExitCode: 0, Notice: notice, Stderr: joinStderr(notice, strings.TrimSpace(openNotesDiagnostic(noteErr)))}
 }
 
 // pendingBackgroundWork counts Claude Code's in-flight background tasks and

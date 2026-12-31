@@ -64,6 +64,8 @@ type Report struct {
 	Gaps  []string
 	// Failing is true for a runner that names only its failing tests.
 	Failing bool
+	// Stopped is the decisive line of a run that ended before its first test.
+	Stopped string
 	// Parents holds what a failing parent prints beside its failing subtest. It
 	// is no case of its own, because nothing says that it failed by itself.
 	Parents map[string]string

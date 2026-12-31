@@ -256,7 +256,11 @@ func runStatus(args []string, version string, stdout, stderr io.Writer) (resultE
 	}
 
 	olderBinary := ""
+	var noted []string
 	if discovery.Discovered {
+		if lockfileFresh {
+			noted = openTestLines(discovery.RepoRoot, openPoints...)
+		}
 		olderBinary = olderHookBinary(discovery.RepoRoot, version)
 	}
 	pausedUntil := ""
@@ -286,6 +290,9 @@ func runStatus(args []string, version string, stdout, stderr io.Writer) (resultE
 		}
 		if len(openPoints) > 0 {
 			payload["open"] = openPoints
+		}
+		if len(noted) > 0 {
+			payload["open_tests"] = noted
 		}
 		if olderBinary != "" {
 			payload["hook_binary"] = olderBinary
@@ -332,6 +339,7 @@ func runStatus(args []string, version string, stdout, stderr io.Writer) (resultE
 	for _, point := range openPoints {
 		fmt.Fprintln(out, "open:", point)
 	}
+	writeOpenTests(out, noted)
 	return nil
 }
 

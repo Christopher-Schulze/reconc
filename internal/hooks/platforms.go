@@ -210,12 +210,12 @@ var platformRegistry = []platformDefinition{
 			capability(EventPostToolUseFailure, "PostToolUseFailure", SupportNative, FailureAllow, FailureAllow, 5, "claude-post-tool-use-failure"),
 			capability(EventMCPBefore, "PreToolUse", SupportAdapted, FailureBlock, FailureBlock, 10, "claude-mcp-before"),
 			capability(EventMCPAfter, "PostToolUse", SupportAdapted, FailureAllow, FailureAllow, 5, "claude-mcp-after"),
-			capability(EventStop, "Stop", SupportNative, FailureBlock, FailureAllow, 30, "claude-stop"),
+			capability(EventStop, "Stop", SupportNative, FailureBlock, FailureAllow, CheckedStopSeconds, "claude-stop"),
 			capability(EventStopFailure, "StopFailure", SupportNative, FailureAllow, FailureAllow, 5, "claude-stop-failure"),
 			capability(EventSessionEnd, "SessionEnd", SupportNative, FailureAllow, FailureAllow, 5, "claude-session-end"),
 			capability(EventNotification, "Notification", SupportNative, FailureAllow, FailureAllow, 5, "claude-notification"),
 			capability(EventSubagentStart, "SubagentStart", SupportNative, FailureAllow, FailureAllow, 5, "claude-subagent-start"),
-			capability(EventSubagentStop, "SubagentStop", SupportNative, FailureAllow, FailureAllow, 5, "claude-subagent-stop"),
+			capability(EventSubagentStop, "SubagentStop", SupportNative, FailureAllow, FailureAllow, CheckedStopSeconds, "claude-subagent-stop"),
 			capability(EventPreCompaction, "PreCompact", SupportNative, FailureAllow, FailureAllow, 5, "claude-pre-compaction"),
 			claudePostCompactionCapability(),
 			capability(EventConfigChange, "ConfigChange", SupportNative, FailureBlock, FailureBlock, 10, "claude-config-change"),
@@ -232,7 +232,7 @@ var platformRegistry = []platformDefinition{
 			capability(EventMCPBefore, "PreToolUse", SupportAdapted, FailureBlock, FailureBlock, 10, "codex-mcp-before"),
 			capability(EventMCPAfter, "PostToolUse", SupportAdapted, FailureAllow, FailureAllow, 5, "codex-mcp-after"),
 			adaptedFallback(EventPostToolUseFailure, EventPostToolUse, FailureAllow, FailureAllow, 5),
-			capability(EventStop, "Stop", SupportNative, FailureBlock, FailureAllow, 30, "codex-stop"),
+			capability(EventStop, "Stop", SupportNative, FailureBlock, FailureAllow, CheckedStopSeconds, "codex-stop"),
 			capability(EventInterrupt, "Interrupt", SupportNative, FailureAllow, FailureAllow, 3, "codex-interrupt"),
 			capability(EventSessionEnd, "SessionEnd", SupportNative, FailureAllow, FailureAllow, 3, "codex-session-end"),
 			capability(EventSubagentStart, "SubagentStart", SupportNative, FailureAllow, FailureAllow, 5, "codex-subagent-start"),
@@ -703,6 +703,17 @@ func BootstrapKinds() []string {
 	}
 	return kinds
 }
+
+const (
+	// CheckedStopSeconds is what a host gives the end of a turn. The comparison behind a
+	// reason in the last message runs the tests, and everything else ends within
+	// StopSeconds.
+	CheckedStopSeconds = 600
+	StopSeconds        = 30
+	// HookSecondsEnv tells Reconc the limit that the installed hook has. Hooks of an earlier
+	// version set none and give a Stop StopSeconds.
+	HookSecondsEnv = "RECONC_HOOK_SECONDS"
+)
 
 // RuntimeEventTimeout returns the host timeout of the route that delivers a
 // Reconc runtime event, the shortest one when several hosts share the event.

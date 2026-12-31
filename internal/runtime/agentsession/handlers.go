@@ -149,7 +149,7 @@ func runSessionStartResolved(root string, payloadBytes []byte, runtimeName strin
 		warnings = append(warnings, warning)
 	}
 	result := Result{ExitCode: 0, Stderr: strings.Join(warnings, "; ")}
-	if note := countedRunNote(root, runtimeName, evaluator); note != "" {
+	if note := startNotes(root, runtimeName, evaluator); note != "" {
 		if result.Stdout, err = contextOutput("SessionStart", note); err != nil {
 			return resultWithEncodingError(result, err)
 		}
@@ -1281,12 +1281,24 @@ var stopFeedbackLineLimits = []int{stopFeedbackLineMaxRunes, 120, 60, 30}
 // the session, prompting the agent to resolve the remaining
 // blocking violations.
 func stopBlockJSONOutput(repoRoot, sessionID string, gaps []EvidenceGap, report *runtime.CheckReport, violations []runtime.Violation) (string, error) {
+	return stopBlockJSONOutputWith(repoRoot, sessionID, gaps, violations, nil, "")
+}
+
+// stopBlockJSONOutputWith adds what Reconc answers to the last message in front, and a note
+// behind everything.
+func stopBlockJSONOutputWith(repoRoot, sessionID string, gaps []EvidenceGap, violations []runtime.Violation, answers []string, note string) (string, error) {
 	record := recordStopBlockAndRepeated(repoRoot, sessionID, violations)
 	if record.encodingErr {
 		return "", record.err
 	}
-	reason := stopReasonForViolations(violations, reportPathForStop(repoRoot, sessionID), record.feedbackID, record.repeated,
-		joinLines(repositoryRunStatusLine(repoRoot), evidenceGapLine(gaps)))
+	around := len(note)
+	for index, answer := range answers[:min(len(answers), 3)] {
+		answers[index] = boundedFeedbackLine(answer, stopFeedbackCommandMaxRunes)
+		around += len(answers[index])
+	}
+	reason := stopReasonWithin(violations, reportPathForStop(repoRoot, sessionID), record.feedbackID, record.repeated,
+		joinLines(repositoryRunStatusLine(repoRoot), evidenceGapLine(gaps)), stopFeedbackReasonMaxBytes-around-around/8)
+	reason = joinLines(append(slices.Clone(answers[:min(len(answers), 3)]), reason, note)...)
 	if record.err != nil {
 		reason += stopBlockDurabilityWarning
 	}
@@ -1305,10 +1317,14 @@ func stopBlockJSONOutput(repoRoot, sessionID string, gaps []EvidenceGap, report 
 // it shortens the violation lines first and, when a report path alone cannot
 // fit, says so instead of showing a shortened path that names no file.
 func stopReasonForViolations(violations []runtime.Violation, reportPath, feedbackID string, repeated bool, repositoryRunStatus string) string {
+	return stopReasonWithin(violations, reportPath, feedbackID, repeated, repositoryRunStatus, stopFeedbackReasonMaxBytes)
+}
+
+func stopReasonWithin(violations []runtime.Violation, reportPath, feedbackID string, repeated bool, repositoryRunStatus string, limit int) string {
 	reason := ""
 	for _, lineLimit := range stopFeedbackLineLimits {
 		reason = renderStopReason(violations, reportPath, feedbackID, repeated, repositoryRunStatus, lineLimit)
-		if encodedJSONStringBytes(reason) <= stopFeedbackReasonMaxBytes {
+		if encodedJSONStringBytes(reason) <= limit {
 			return reason
 		}
 	}

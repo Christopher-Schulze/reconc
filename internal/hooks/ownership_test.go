@@ -71,6 +71,18 @@ func TestReconcCommandOwnedRequiresAnExecutablePosition(t *testing.T) {
 	}
 }
 
+// The limit behind the repository is a number and nothing else.
+func TestOwnershipOfACommandWithALimit(t *testing.T) {
+	for limit, owned := range map[string]bool{"600": true, "30": true, "$(id)": false, "600; id": false, "": false, "123456": false, "6 0": false} {
+		if got := reconcCommandOwned(commandSignature(shellRuntimeCommand(".", "codex-stop", limit), nil)); got != owned {
+			t.Errorf("limit %q: owned %t, want %t", limit, got, owned)
+		}
+	}
+	if !reconcCommandOwned(commandSignature(shellRuntimeCommand(".", "codex-stop"), nil)) {
+		t.Error("the command of an earlier setup is not recognized")
+	}
+}
+
 // TestReconcOwnershipSurvivesEveryGeneratedEntry is the regression guard for
 // the narrowing: losing ownership of a generated entry would duplicate managed
 // hooks on every reinstall, which is worse than the false positive above.

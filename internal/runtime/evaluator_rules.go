@@ -1024,11 +1024,12 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 			return nil, err
 		}
 		detail = strings.TrimSpace(cover.note + " " + detail)
-		if rule.Handoff && violation.FailedCommand != "" {
-			violation.HandoffDigest, err = handoffDigest(*rule)
-			if err != nil {
+		if rule.Handoff {
+			if violation.HandoffDigest, err = handoffDigest(*rule); err != nil {
 				return nil, err
 			}
+		}
+		if rule.Handoff && violation.FailedCommand != "" {
 			// reconc exec leaves the output to the terminal and knows no names.
 			if violation.FailingTests != "" || testresult.NamesFailures(violation.FailedCommand) {
 				detail += HandoffOffer

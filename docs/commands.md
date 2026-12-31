@@ -28,8 +28,8 @@ Generated from `internal/commandmeta`; run `make reference-docs` after changing 
 | `reconc next` | `reconc next [repo] [--all] [evidence flags] [--json]` | show the next open step, or all of them | text, json, file |
 | `reconc done` | `reconc done [repo] [--strict] [--require-clean-git] [--json]` | evidence-complete task-finish gate | text, json |
 | `reconc challenge` | `reconc challenge [repo] [--base REF] [--rule ID] [--budget DURATION] [--build COMMAND] [--detail] [--refresh] [--json]` | ask whether the passing tests notice the change | text, json |
-| `reconc failures` | `reconc failures [repo] [--base REF] [--rule ID \| --command CMD] [--budget DURATION] [--json \| --format text\|json\|markdown]` | compare failing tests with an earlier revision | text, json, markdown |
-| `reconc handoff` | `reconc handoff [repo] [--rule ID] [--contradicts TEST --task WORDS]` | leave checked failing tests open | text |
+| `reconc failures` | `reconc failures [repo] [--base REF] [--rule ID \| --command CMD] [--since] [--flaky] [--event FILE] [--budget DURATION] [--json \| --format text\|json\|markdown]` | compare failing tests with an earlier revision | text, json, markdown |
+| `reconc handoff` | `reconc handoff [repo] [--rule ID] [--flaky \| --contradicts TEST --task WORDS] [--budget DURATION]` | leave checked failing tests open | text |
 | `reconc demo` | `reconc demo [--pace]` | play a short agent session with real decisions | text |
 | `reconc scan` | `reconc scan [--days N] [--host claude,codex] [--project PATH] [--json \| --markdown \| --examples N]` | count finished agent tasks without a passing test, from local logs | text, json, markdown |
 | `reconc proof` | `reconc proof [repo] [--format json\|markdown\|in-toto] [--output PATH] \| reconc proof verify FILE [--repo REPO] [--json]` | export or strictly verify a portable completion proof bundle | text, json, markdown, file |
@@ -1228,14 +1228,18 @@ Compare failing tests of Go, pytest, Vitest, Jest, Bun, or `node --test` with an
 revision in private copies.
 Use `--base HEAD --command 'go test ./...'` for local edits without a policy.
 The tests run with their normal permissions. The default budget is five minutes.
-Exit 0 means no failure or matching failures with no entry observed, 2 means
+`--flaky` repeats every failing test that is no old one eight times on each state,
+`--since` looks for the commit where an old failure began, and `--event FILE` compares
+the reason in a GitHub pull request with the results.
+Exit 0 means no failure, or failures that were there before with no entry observed, 2 means
 a different or incomplete answer, and 1 means an input or runtime error.
 See [Compare failing tests](documentation.md#compare-failing-tests).
 
 ### `reconc handoff [repo] [--rule ID] [--contradicts TEST --task WORDS]`
 
 Hand the failing tests of a rule with `handoff: true` over to a person after the
-checks of `reconc failures`. Exit 0 means that they are open: `done` and `next` then
+checks of `reconc failures`. `--flaky` asks for repeated runs. Under Claude Code and Codex
+the reason in the last message starts the same check. Exit 0 means that they are open: `done` and `next` then
 return 3, never 0. Exit 2 means that the handoff is refused, with the reason. See
 [Leave failed tests open](documentation.md#leave-failed-tests-open).
 

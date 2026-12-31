@@ -459,8 +459,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.claude/settings.json",
       "mode": 420,
-      "size": 8388,
-      "sha256": "8818736f2fe80d9560fec2aa8cf91e8a78da3421dba60ca1643e7b34ea796af9",
+      "size": 8549,
+      "sha256": "767dccce5cc22f547d5160b60d16689aeb80ea2b69ac61722a5d3c2ee24deaa5",
       "ownership": "pack-file"
     },
     {
@@ -480,8 +480,8 @@
     {
       "path": "tools/reconc/harness/template/repo-root-scaffold/.codex/hooks.json",
       "mode": 420,
-      "size": 7868,
-      "sha256": "fae8a9b3915c6572bcbf433cddaf297428b3e086365626899cd4bc89fe7f796a",
+      "size": 7935,
+      "sha256": "49a5c7a921a71372d18d4391bd7f793a5a74bf08bc14d9be0582c32442d818bb",
       "ownership": "pack-file"
     },
     {
@@ -751,6 +751,6 @@
       "ownership": "pack-file"
     }
   ],
-  "total_bytes": 785618,
-  "digest": "ad6e4368edbbdaa9338dddfacefdb8af07ed499206298faffdba098da4a34603"
+  "total_bytes": 785846,
+  "digest": "eeba8461935ee71085841bc75d63de69148de1b0a4cf203624b8408f79ba8e67"
 }

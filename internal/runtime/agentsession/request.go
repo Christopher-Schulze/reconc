@@ -1,7 +1,9 @@
 package agentsession
 
 import (
+	"os"
 	"strings"
+	"time"
 
 	"reconc.dev/reconc/internal/runtime"
 )
@@ -34,6 +36,8 @@ const (
 	HookHandlerMCPAwarePostToolUse   HookHandler = "mcp-aware-post-tool-use"
 	HookHandlerStop                  HookHandler = "stop"
 	HookHandlerSessionEnd            HookHandler = "session-end"
+	HookHandlerClaudeSubagentStart   HookHandler = "claude-subagent-start"
+	HookHandlerClaudeSubagentStop    HookHandler = "claude-subagent-stop"
 	HookHandlerPostCompaction        HookHandler = "post-compaction"
 	HookHandlerAntigravityPreInvoke  HookHandler = "antigravity-pre-invocation"
 	HookHandlerAntigravityPreTool    HookHandler = "antigravity-pre-tool-use"
@@ -56,6 +60,10 @@ type HookRequest struct {
 	ParentSession string
 	Evaluator     *runtime.Evaluator
 	StopCache     *StopDecisionCache
+	// CheckExcuse compares the tests behind a reason in a last message, and AnswerBy is when
+	// the host needs the answer. Without a checker a reason starts nothing.
+	CheckExcuse ExcuseChecker
+	AnswerBy    time.Time
 }
 
 // Run executes the request.
@@ -120,11 +128,15 @@ func (request HookRequest) dispatch() Result {
 	case HookHandlerMCPAwarePostToolUse:
 		return runMCPAfterResolved(root, payload, false, evaluator)
 	case HookHandlerStop:
-		return runStopResolved(root, payload, normalizeRuntimeName(request.RuntimeEvent), evaluator, stopCache)
+		return runStopResolvedClosing(root, payload, normalizeRuntimeName(request.RuntimeEvent), evaluator, stopCache, excuseGate{check: request.CheckExcuse, until: request.AnswerBy}, (*os.File).Close)
+	case HookHandlerClaudeSubagentStart:
+		return runClaudeSubagentStart(root, payload, evaluator)
+	case HookHandlerClaudeSubagentStop:
+		return runClaudeSubagentStop(root, payload, evaluator, stopCache, excuseGate{check: request.CheckExcuse, until: request.AnswerBy})
 	case HookHandlerSessionEnd:
 		return runSessionEndResolved(root, payload)
 	case HookHandlerPostCompaction:
-		return runPostCompactionResolved(root, payload, evaluator)
+		return runPostCompactionResolved(root, payload, normalizeRuntimeName(request.RuntimeEvent), evaluator)
 	case HookHandlerAntigravityPreInvoke:
 		return runAntigravityPreInvocationResolved(root, payload)
 	case HookHandlerAntigravityPreTool:

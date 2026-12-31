@@ -352,9 +352,14 @@ For a red test, `reconc failures . --base HEAD --command 'go test ./...'`
 compares local edits with HEAD. Use the actual project command and baseline.
 Read the diagnostic comparison and execution observation separately. This
 does not pass the gate. Challenge cells retain test names in `failures`.
-When offered, `reconc handoff .` can leave a matching previous failure open.
-For a conflict add `--contradicts TEST --task "four consecutive task words"`.
-Use the full test name. Only a person can judge the conflict. Report every
+With `handoff: true` a failing test that is not part of the task can stay open:
+leave it as it is and give the reason in the last message. Claude Code and Codex
+send that message, and Reconc checks the reason. For a conflict name the test
+and quote the task in the same paragraph. Without such a host use
+`reconc handoff .`, with `--flaky` for a flaky test and `--contradicts TEST
+--task "four consecutive task words"` for a conflict. Use the full test name.
+Only a person can judge the conflict. Tests of earlier work that `status` calls
+`noted:` are information, no task and no proof. Report every
 open point and never describe an open result as done.
 
 - **Claude Code**: strongest integration. `PreToolUse` blocks

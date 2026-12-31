@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	reconbootstrap "reconc.dev/reconc/internal/bootstrap"
+	"reconc.dev/reconc/internal/runtime/agentsession"
 )
 
 type bootstrapRequestFlags struct {
@@ -360,6 +361,9 @@ func runBootstrapRemove(args []string, stdout io.Writer) error {
 	}
 	if report.Status != reconbootstrap.RemovalComplete {
 		return &CLIError{ExitCode: 1, Message: ""}
+	}
+	if err := agentsession.RemoveOpenNotes(report.RepoRoot); err != nil {
+		return bootstrapCLIError("remove", err.Error())
 	}
 	return nil
 }

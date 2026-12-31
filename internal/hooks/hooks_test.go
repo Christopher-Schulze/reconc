@@ -269,7 +269,12 @@ func TestGenerateClaudeCodeIsValidJSON(t *testing.T) {
 			for _, hook := range group.Hooks {
 				// Exec form needs a real executable on Windows; sh runs the
 				// wrapper script with the same process cost on POSIX.
-				if hook.Command != "sh" || len(hook.Args) != 3 || hook.Args[0] != "${CLAUDE_PROJECT_DIR}/tools/reconc/bin/hook" {
+				// The end of a turn also carries the seconds that the host waits.
+				words := 3
+				if len(hook.Args) > 1 && (hook.Args[1] == "claude-stop" || hook.Args[1] == "claude-subagent-stop") {
+					words = 4
+				}
+				if hook.Command != "sh" || len(hook.Args) != words || words == 4 && hook.Args[3] != "600" || hook.Args[0] != "${CLAUDE_PROJECT_DIR}/tools/reconc/bin/hook" {
 					t.Errorf("%s hook is not the sh exec form: %+v", event, hook)
 				}
 				if want := blocking[hook.Args[1]]; (hook.OnFailure == "block") != want {

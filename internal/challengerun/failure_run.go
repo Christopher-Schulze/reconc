@@ -149,6 +149,9 @@ func (c *comparison) run(ctx context.Context, plan runPlan) (out observation, re
 		}
 	}
 	space.environment = setVariable(space.environment, "TMPDIR", tmp)
+	if c.offline {
+		space.environment = takeOffline(space.environment)
+	}
 	if usesPytest(space.command) {
 		space.environment = setVariable(space.environment, "RECONC_ORIGINAL", c.checkout)
 		space.environment = setVariable(space.environment, "RECONC_PRIVATE", versions.root)
@@ -436,7 +439,7 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 			if last := strings.TrimSpace(lines[len(lines)-1]); last != "" && len(last) <= 200 {
 				gap += ": " + last
 			}
-			return testresult.Report{Gaps: []string{gap}}, nil
+			return testresult.Report{Gaps: []string{gap}, Stopped: stoppedAt(run.output)}, nil
 		}
 		report = testresult.Pytest(string(data), run.exitCode)
 	} else if testresult.IsScript(run.output) {
@@ -454,6 +457,9 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 	}
 	if plan.probe && lostMark(run.output) {
 		report.Gaps = append(report.Gaps, "an entry could not be recorded")
+	}
+	if len(report.Cases) == 0 && !run.timedOut && stoppedEarly(python, run.exitCode, report.Gaps) {
+		report.Stopped = stoppedAt(run.output)
 	}
 	switch {
 	case run.timedOut:

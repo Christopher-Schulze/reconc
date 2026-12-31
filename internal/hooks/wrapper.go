@@ -25,7 +25,7 @@ func GenerateWrapper() *Artifact {
 	content.WriteString(`#!/bin/sh
 # Managed by Reconc. Repo-local agent hook wrapper.
 #
-# Usage: tools/reconc/bin/hook <event> [repo]
+# Usage: tools/reconc/bin/hook <event> [repo] [seconds]
 # Reads the agent hook JSON payload from stdin and execs the best available
 # repo-local Reconc binary. The final exec keeps hook processes single-layered
 # so shells do not remain as idle parents after agent events.
@@ -34,6 +34,11 @@ set -eu
 
 event="${1:-}"
 repo="${2:-}"
+# The host stops waiting after so many seconds.
+if [ -n "${3:-}" ]; then
+  RECONC_HOOK_SECONDS="$3"
+  export RECONC_HOOK_SECONDS
+fi
 
 if [ -z "$event" ]; then
   echo "reconc hook wrapper: missing event" >&2

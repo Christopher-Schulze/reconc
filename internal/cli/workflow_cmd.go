@@ -1006,9 +1006,17 @@ func runDone(args []string, stdout, stderr io.Writer) error {
 			}
 		}
 		renderChallengeReceipts(stdout, report.RepoRoot, decided)
+		writeOpenTests(stdout, openTestLines(report.RepoRoot))
 		return nil
 	}
 	renderCompletionBlock(stdout, report)
+	var open []string
+	for _, check := range report.Checks {
+		if check.Status == completiongate.StatusOpen {
+			open = append(open, check.Detail)
+		}
+	}
+	writeOpenTests(stdout, openTestLines(report.RepoRoot, open...))
 	if report.Decision == "open" {
 		return &CLIError{ExitCode: 3}
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/challenge"
+	"reconc.dev/reconc/internal/excuse"
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -21,8 +22,19 @@ import (
 
 // FailureOptions chooses one test command and a complete earlier revision.
 type FailureOptions struct {
-	checkEdits                  bool
-	conflict                    string
+	checkEdits bool
+	conflict   string
+	// decide ends the comparison as soon as one failure is certainly not an old one, or as
+	// soon as the remaining runs do not fit into the time that is left.
+	decide bool
+	// Flaky repeats every failing test that is no old one on both states.
+	Flaky bool
+	// Description is the text of a pull request. Its reason is compared with the results.
+	Description string
+	// onlyNow ends after the run of the present content.
+	onlyNow bool
+	// Since asks for the commit where each old failure began.
+	Since                       bool
 	Repo, Base, RuleID, Command string
 	Budget                      time.Duration
 }
@@ -44,13 +56,19 @@ type FailureRow struct {
 	Line         string `json:"line,omitempty"`
 	// MovedLines counts the places of the earlier message that stand on another line now,
 	// although the change left them alone. The messages show them as they were written.
-	MovedLines  int    `json:"moved_lines,omitempty"`
-	Entry       string `json:"entry"`
-	Observation string `json:"observation"`
+	MovedLines int `json:"moved_lines,omitempty"`
+	// Since is the beginning of an old failure, if it was asked for.
+	Since *Beginning `json:"since,omitempty"`
+	// Repeats counts repeated runs of a test that passes and fails.
+	Repeats     *Repeats `json:"repeats,omitempty"`
+	Entry       string   `json:"entry"`
+	Observation string   `json:"observation"`
 }
 
 type FailureReport struct {
-	changedTests  []string
+	changedTests []string
+	// conflict is the full name of the test that was given as a conflict.
+	conflict      string
 	FormatVersion int          `json:"format_version"`
 	Base          string       `json:"base"`
 	BaseDigest    string       `json:"base_digest,omitempty"`
@@ -61,6 +79,10 @@ type FailureReport struct {
 	Tests         []FailureRow `json:"tests"`
 	Gaps          []string     `json:"gaps"`
 	Unmeasured    []string     `json:"unmeasured"`
+	// Stopped is the decisive line of a command that ended before its first test.
+	Stopped string `json:"stopped,omitempty"`
+	// Description compares the reason of a pull request with these results.
+	Description *DescriptionCheck `json:"description,omitempty"`
 }
 
 func (r FailureReport) Clear() bool {
@@ -68,7 +90,7 @@ func (r FailureReport) Clear() bool {
 		return false
 	}
 	for _, row := range r.Tests {
-		if row.Match != testresult.Same || row.Entry != "not_seen" {
+		if !row.old() || row.Entry != "not_seen" {
 			return false
 		}
 	}
@@ -78,9 +100,18 @@ func (r FailureReport) Clear() bool {
 type comparison struct {
 	// script is true once the output came from a JavaScript runner. Such a
 	// command cannot be narrowed to single tests from outside.
-	script          bool
-	checkEdits      bool
-	conflict        string
+	script     bool
+	checkEdits bool
+	conflict   string
+	decide     bool
+	flaky      bool
+	onlyNow    bool
+	// single is the length of one run of the failing tests alone.
+	single time.Duration
+	// started and whole are the start of the comparison and the length of its first whole
+	// run.
+	started         time.Time
+	whole           time.Duration
 	private         *privateCopy
 	links           linkCache
 	checkout, below string
@@ -92,6 +123,12 @@ type comparison struct {
 	starts map[startingState]keptState
 	// space is the workspace of every run before its first command.
 	space *workspace
+	// alone holds the present result of every failing test that ran alone.
+	alone map[string]testresult.Case
+	// offline keeps a run from fetching anything. startPrefix keeps the states of several
+	// comparisons apart.
+	offline     bool
+	startPrefix string
 	// moved leads the places of an earlier run to their present lines.
 	moved *movedLines
 }
@@ -150,6 +187,9 @@ func failureTarget(ctx context.Context, o FailureOptions) (root string, report F
 	return root, report, nil
 }
 
+// timeLimitReached is the gap of a comparison that its budget ended.
+const timeLimitReached = "comparison time limit reached"
+
 // Failures observes the project in fresh private copies. It writes no receipt.
 func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resultErr error) {
 	root, report, err := failureTarget(ctx, o)
@@ -159,6 +199,15 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 	if o.Budget == 0 {
 		o.Budget = DefaultBudget
 	}
+	if o.Description != "" {
+		reading := excuse.Read(o.Description)
+		o.Flaky = o.Flaky || reading.Has(excuse.Flaky)
+		defer func() {
+			if resultErr == nil {
+				answer.Description = checkDescription(reading, answer)
+			}
+		}()
+	}
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, o.Budget)
 	defer cancel()
@@ -166,7 +215,7 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 	if err != nil {
 		return report, err
 	}
-	c := comparison{checkout: strings.TrimSuffix(top, "\n"), report: &report, checkEdits: o.checkEdits, conflict: o.conflict}
+	c := comparison{checkout: strings.TrimSuffix(top, "\n"), report: &report, checkEdits: o.checkEdits, conflict: o.conflict, decide: o.decide, flaky: o.Flaky, onlyNow: o.onlyNow, started: time.Now()}
 	c.below, err = belowCheckout(c.checkout, root)
 	if err != nil {
 		return report, err
@@ -229,11 +278,14 @@ func Failures(ctx context.Context, o FailureOptions) (answer FailureReport, resu
 		}
 	}
 	err = c.compare(ctx)
+	if err == nil && o.Since && ctx.Err() == nil {
+		err = c.findBeginnings(ctx)
+	}
 	if parent.Err() != nil {
 		return report, errors.New("interrupted, nothing was changed")
 	}
 	if ctx.Err() != nil {
-		report.Gaps = append(report.Gaps, "comparison time limit reached")
+		report.Gaps = append(report.Gaps, timeLimitReached)
 		return report, nil
 	}
 	if err != nil {
@@ -420,10 +472,12 @@ func newFailureRow(item testresult.Case) FailureRow {
 }
 
 func (c *comparison) compare(ctx context.Context) error {
+	began := time.Now()
 	full, hidden, err := c.discover(ctx, false)
 	if err != nil {
 		return err
 	}
+	c.whole = time.Since(began)
 	r := c.report
 	c.script = full.Failing
 	if hidden != "" {
@@ -432,16 +486,23 @@ func (c *comparison) compare(ctx context.Context) error {
 	for _, gap := range full.Gaps {
 		c.gap(gap)
 	}
+	if len(full.Cases) == 0 {
+		r.Stopped = full.Stopped
+	}
 	ids := full.Failures()
 	for _, id := range ids {
 		r.Tests = append(r.Tests, newFailureRow(full.Cases[id]))
 	}
-	if len(ids) == 0 || len(full.Gaps) > 0 {
+	if len(ids) == 0 || len(full.Gaps) > 0 || c.onlyNow {
 		return nil
 	}
 	if reason := hiddenFailures(filepath.Join(c.checkout, c.below), r.Command, c.script); reason != "" {
 		c.gap(reason)
 	}
+	if c.conflict, err = resolveTest(c.conflict, ids); err != nil {
+		return err
+	}
+	r.conflict = c.conflict
 	var runs [4]map[string]observation
 	var before *wholeRun
 	for _, i := range []int{2, 3, 0, 1} {
@@ -461,7 +522,15 @@ func (c *comparison) compare(ctx context.Context) error {
 			runs[3] = observed(full, selection)
 			continue
 		}
+		if i == 1 && c.decide && !c.script && !c.flaky {
+			if refuted, err := c.refuteAlone(ctx, &runs, selection, full.Cases); refuted || err != nil {
+				return err
+			}
+		}
 		if i == 1 && !c.script && c.mayBeOld(runs, selection) {
+			if err := c.fits(ctx, 2); err != nil {
+				return err
+			}
 			if before, err = c.wholeBefore(ctx); err != nil {
 				return err
 			}
@@ -470,10 +539,12 @@ func (c *comparison) compare(ctx context.Context) error {
 				continue
 			}
 		}
+		alone := time.Now()
 		runs[i], err = c.repeat(ctx, runPlan{old: i < 2, ids: selection}, full.Cases)
 		if err != nil {
 			return err
 		}
+		c.single = max(c.single, time.Since(alone))
 		if i < 2 {
 			continue
 		}
@@ -494,6 +565,10 @@ func (c *comparison) compare(ctx context.Context) error {
 			}
 		}
 	}
+	c.alone = map[string]testresult.Case{}
+	for id, seen := range runs[2] {
+		c.alone[id] = seen.report.Cases[id]
+	}
 	for i := range r.Tests {
 		row := &r.Tests[i]
 		if row.ID == c.conflict {
@@ -502,7 +577,23 @@ func (c *comparison) compare(ctx context.Context) error {
 		}
 		c.judge(row, runs)
 	}
+	if err := c.repeatUnstable(ctx, full.Cases); err != nil {
+		return err
+	}
+	refuted := func() bool {
+		return c.decide && slices.ContainsFunc(r.Tests, func(row FailureRow) bool { return row.ID != c.conflict && !row.old() })
+	}
+	if refuted() {
+		return nil
+	}
 	if err := c.judgeWhole(ctx, full, before); err != nil {
+		return err
+	}
+	// Among all tests one can show for the first time that it passes as well.
+	if err := c.repeatUnstable(ctx, full.Cases); err != nil || refuted() {
+		return err
+	}
+	if err := c.fits(ctx, 1); err != nil {
 		return err
 	}
 	if err := c.judgeGenerated(ctx); err != nil {
@@ -514,6 +605,93 @@ func (c *comparison) compare(ctx context.Context) error {
 		return err
 	}
 	return c.judgeLogs(ctx, full, before, marked)
+}
+
+// TimeError says that a comparison needs more time than it has.
+type TimeError struct{ Needed time.Duration }
+
+func (err *TimeError) Error() string {
+	return fmt.Sprintf("the comparison needs about %s", strings.TrimSuffix(err.Needed.String(), "0s"))
+}
+
+// NeededTime is the budget that is enough.
+func (err *TimeError) NeededTime() time.Duration { return err.Needed }
+
+// fits compares the whole runs that are still needed with the time that is left. The first
+// one showed how long one takes.
+func (c *comparison) fits(ctx context.Context, runs int) error {
+	deadline, bounded := ctx.Deadline()
+	needed := time.Duration(runs) * c.whole * 6 / 5
+	if !c.decide || !bounded || needed <= time.Until(deadline) {
+		return nil
+	}
+	return &TimeError{Needed: neededBudget(time.Since(c.started) + needed)}
+}
+
+// neededBudget rounds a measured time up to whole minutes, with some room.
+func neededBudget(measured time.Duration) time.Duration {
+	return (measured*3/2 + time.Minute).Truncate(time.Minute)
+}
+
+// refuteAlone runs the tests that passed alone on the earlier revision once more there. One
+// that passes twice without the change and fails twice with it is no old failure, whatever
+// all tests together would show. The report then holds only these tests.
+func (c *comparison) refuteAlone(ctx context.Context, runs *[4]map[string]observation, ids []string, known map[string]testresult.Case) (bool, error) {
+	state := func(run int, id string) testresult.State {
+		seen := runs[run][id].report
+		item, ran := seen.Cases[id]
+		if gapFor(seen.Gaps, id) != "" || !ran {
+			return testresult.Unknown
+		}
+		return item.State
+	}
+	failing := func(run int, id string) bool {
+		return state(run, id) == testresult.Failed || state(run, id) == testresult.Crashed
+	}
+	passed := slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		return state(0, id) != testresult.Passed || !failing(2, id) || !failing(3, id)
+	})
+	if len(passed) == 0 {
+		return false, nil
+	}
+	again, err := c.repeat(ctx, runPlan{old: true, ids: passed}, known)
+	if err != nil {
+		return false, err
+	}
+	runs[1] = again
+	passed = slices.DeleteFunc(passed, func(id string) bool { return state(1, id) != testresult.Passed })
+	if len(passed) == 0 {
+		runs[1] = nil
+		return false, nil
+	}
+	c.report.Tests = slices.DeleteFunc(c.report.Tests, func(row FailureRow) bool { return !slices.Contains(passed, row.ID) })
+	for i := range c.report.Tests {
+		c.judge(&c.report.Tests[i], *runs)
+	}
+	return true, nil
+}
+
+// resolveTest finds the failing test that a name means. A short name is enough if it is the
+// only one.
+func resolveTest(name string, ids []string) (string, error) {
+	if name == "" || slices.Contains(ids, name) {
+		return name, nil
+	}
+	found := ""
+	for _, id := range ids {
+		_, test, _ := strings.Cut(id, "::")
+		if test != name && !strings.HasSuffix(id, "::"+name) && !strings.HasSuffix(id, "/"+name) && !strings.HasSuffix(id, " > "+name) {
+			continue
+		}
+		if found != "" {
+			return "", fmt.Errorf("%s: several failing tests have this name, use the full one", testresult.Display(name))
+		}
+		found = id
+	}
+	if found == "" {
+		return name, nil
+	}
+	return found, nil
 }
 
 // observeEntries marks the changed functions and asks who enters them while all
@@ -740,9 +918,9 @@ func (c *comparison) judge(row *FailureRow, runs [4]map[string]observation) {
 		c.gap(gap)
 	case cases[0].State != cases[1].State || cases[2].State != cases[3].State:
 		row.Before = testresult.Unknown
-		row.Reason = "unstable test outcome"
+		row.Reason = unstableOutcome
 	case !failing(cases[2].State):
-		row.Reason = "did not fail again when repeated"
+		row.Reason = passedInRepeat
 	case row.Before == testresult.Passed:
 		row.Reason = "passed before"
 	case row.Before == testresult.NotFailed:
@@ -810,6 +988,9 @@ func (c *comparison) mayBeOld(runs [4]map[string]observation, ids []string) bool
 func (c *comparison) judgeWhole(ctx context.Context, now testresult.Report, before *wholeRun) error {
 	for i := range c.report.Tests {
 		row := &c.report.Tests[i]
+		if row.Repeats != nil {
+			continue
+		}
 		present := now.Cases[row.ID]
 		if row.Match != testresult.Same && (c.script || row.PreviousMessage == "" || row.Match != testresult.Different || present.Diagnostic == row.Message) {
 			if row.PreviousMessage == "" && present.Diagnostic != "" {
@@ -931,7 +1112,7 @@ type keptState struct {
 // keepStart keeps an untouched clone, so later runs in the same state neither
 // copy the project nor ask Git again. Without cheap clones they do both.
 func (c *comparison) keepStart(kind startingState, home string, versions *versions) {
-	kept := filepath.Join(c.private.home, "start-"+strconv.Itoa(len(c.starts)))
+	kept := filepath.Join(c.private.home, c.startPrefix+"start-"+strconv.Itoa(len(c.starts)))
 	if cloneDirectory(home, kept) != nil {
 		return
 	}

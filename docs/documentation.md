@@ -3795,6 +3795,33 @@ settings that ask a runner for its full report are added.
   then stands elsewhere, if the change edited the line itself, if equal lines beside a
   change leave open which one it is, if its file is not certain, for example a short name
   that two directories have, or if the file was renamed.
+- **Flaky tests.** A test that gives two answers on one state runs again alone, eight times on each
+  state, if the time allows. `--flaky` does this for every failing test that is no old one. No early
+  result ends these runs, because the two counts are compared. The answer names them, and JSON has
+  them in `repeats`:
+
+  | Seen | Answer |
+  |---|---|
+  | passes and fails before and now, not clearly more often now, with a failure that was there before | flaky before too |
+  | passes and fails now, only passes before | stable before, unstable since your change |
+  | clearly more failures now | clearly more failures than before |
+  | fails every time | no pass in 8 runs |
+
+  "Clearly" is Fisher's exact test with one side at 5 %. Eight runs see both outcomes with a chance of
+  99 % for a test that fails every second time, 94 % for three in ten, 83 % for one in five and 57 % for
+  one in ten. A test that fails rarely can therefore look stable before and unstable now. A test that
+  passed before and fails every time now is never called flaky. If its message varies from run to
+  run, it stays undecided. JavaScript runners repeat the whole command.
+- **Nothing ran.** If the command surely ended before its first test, because it does not exist or the
+  code does not build, the answer says so with the decisive line, `stopped` in JSON. A runner whose
+  output Reconc does not know can have run tests, so there it names only the gap.
+- **Since when.** `--since` looks for the commit where each old failure began and names its short hash,
+  day and subject. It follows the first parents, looks at no more than 64 commits and tests at most
+  eight of them, with the package tools told to stay offline. The commit it names and the one before it then run once more. Commits in which the test cannot start are
+  skipped and named; if they or the limits hide the exact one, the answer gives the range. If the
+  failure came more than once, it names the latest beginning it found. Moved lines are followed, a renamed test is not. An agent is named if the commit
+  message has a co-author line or a trailer of one. No person is named. The search takes time of its
+  own, so give `--budget` if the tests are slow.
 - **Interchangeable** are only the private checkout, the private temporary
   directory, the program counter in the signal line of the Go runtime, and an
   address in a pytest failure that is the identity of an object in reach of
@@ -3879,8 +3906,7 @@ Set `handoff: true` on a blocking `require_command_success` rule to offer
 `reconc handoff .` after a recorded failure on the current content. The
 default is off. Choose `--rule ID` if several eligible rules fail. The
 comparison uses the session start and the failed command. The offer appears
-for commands of a known test runner and wherever the host reported test names. A Codex
-child agent gets no offer, because the session start belongs to its parent.
+for commands of a known test runner and wherever the host reported test names.
 Every failed test must be accounted for. A later refusal on the same content
 ends an earlier acceptance. A changed failing test disqualifies the request. A Go test that only moved to another file of its
 package is unchanged.
@@ -3889,6 +3915,36 @@ The same earlier failure can remain open if the changed functions were not
 entered or if the execution observation is unavailable. The reason remains
 visible. Observed entry, an earlier pass, a different failure or a missing
 or unstable comparison prevents this handoff.
+
+**At the end of a turn no command is needed.** Claude Code and Codex send the last message of the
+agent. At the start of a session and after its context was compacted the agent reads that it may leave
+a failing test that is not part of its task and say why. If a required test fails and the last message
+gives a reason, Reconc checks that reason in the same Stop, with the comparison above:
+
+| The message says | Checked |
+|---|---|
+| failed before, unrelated, or a matter of the environment | same failure at the start of the session, no entry into changed code |
+| flaky | eight runs on each state, see [Compare failing tests](#compare-failing-tests) |
+| could not run | whether the command starts here, and what stops it; this never ends as `open` |
+| contradicts the task | the failing test and at least four words of the task in quotation marks have to stand in the same paragraph |
+
+- **The answer.** A reason that holds ends the turn as `open`. One that does not hold keeps the agent at
+  work, with the reason and the decisive line. The same reason on the same content is checked once.
+- **The message only starts the check.** Test names, results and the verdict come from the runs. The
+  reasons are read by fixed phrases, English and German, so a reason in unusual words is missed and
+  the turn is held as without one.
+- **No recorded run is needed.** Agents often cut the output of a test, and then its result does not
+  count. The check runs the command itself. A pass found this way is no proof: run it once yourself.
+- **Own record first.** If the same command passed on exactly the content of the session start, the
+  answer comes without a run. Such a record can only refute.
+- **Time.** The generated hooks of Claude Code and Codex give the end of a turn and of a child agent ten minutes, and Reconc
+  answers before that. If the comparison does not fit, the answer names
+  `reconc handoff . --budget` with the time it needs. Hooks from an earlier setup have less time;
+  `reconc status .` names them.
+- **Child agents.** A child agent of Claude Code reads the same sentence at its start and is checked the
+  same way. One of Codex is not, because the session start belongs to its parent.
+- **Other hosts** send no last message. There the block names `reconc handoff .`, and `--flaky` asks for
+  the repeated runs.
 
 **A test that the user named is part of the task,** also if it failed before. The handoff is
 refused if a prompt of this session names the function, the class, the parent test or the
@@ -3914,6 +3970,26 @@ rule, command, names and both content identities. An edit or a commit ends it, s
 `reconc handoff` again after a commit. The receipt contains no
 test output. Stop can release the session when no other rule blocks it.
 `done` and `next` return 3 for `open`, with completion `ok: false`.
+**A note stays behind.** A test that was left open, and a required test that a turn leaves red without a
+checked reason, are noted for the repository, with its command, day and commit, and for a checked one
+with what was seen. A new session names at most three of them in one line; `status` and `done` list
+all as `noted:`, `status --json` as `open_tests`.
+
+- **No proof.** A note opens no gate, blocks nothing, and no check of a reason reads it.
+- **Shown where it belongs.** A test that was red before the work: as long as that commit is in the
+  history. One that a turn left red: as long as a file of that turn is here as the turn left it, in the
+  working tree or in a commit since then. On another branch or after the change was discarded the note
+  is hidden, and it comes back with the change.
+- **Ended by a green run** of the required command where the note is shown. The run counts for the content of
+  the files that the rule covers, and for the other changed files if none of these changed. So a
+  repair that is thrown away brings the note back, and a green run on another branch does not end it. If the test has another name
+  or is gone, this is said once.
+- **Where it lies.** With the other private state of this user, one file for all worktrees, at most 100
+  notes. `bootstrap remove` deletes it. It holds names, hashes and counts, no prompt and no test output.
+  A clone and a colleague do not see it.
+- **Limit.** If both sides changed the same file and somebody squashes or rebases outside of a session,
+  the note can be lost. A run through `reconc exec` names no tests, so the note then names the command.
+
 `status` and `proof` retain the open points. A Stop message names as many
 as fit and refers to `done` for the rest. Other blockers still take
 precedence, and `next` shows them beside the open points. Repository run stops with a blocked task. After SessionEnd,
@@ -4274,6 +4350,11 @@ Outputs: `decision`, `violations`, `report-path`, `failures-path`, `statement-pa
   a JSON list with one answer per command. Where no comparison is possible, the
   summary gives the reason. The result of the job stays the same: an old failure
   still fails it. Without a failure nothing more runs.
+- **The reason in the description.** If title or description of the pull request call a failing test
+  older, unrelated, flaky or a matter of the environment, one more line puts this beside the
+  comparison: "The description says: failed before. Compared with the base: TestPrice: passed before.
+  That does not hold." The other answers are "That holds" and "Reconc cannot tell". The line changes no
+  result. Reconc reads the text from the event file, repeats no word of it and gives it to no shell.
 - **Decision.** `block` fails the job. `warn` and `unchecked` fail it only with
   `strict: true`.
 - **Commits.** The action works with the default shallow checkout and fetches one
@@ -5864,6 +5945,7 @@ summarizes the core runtime responsibilities:
 - `internal/commandproof`: staged and worktree content-bound command-success receipts
 - `internal/challenge`: change-matrix types, procedure, result rules, file roles, and content-bound challenge receipts without process or copy handling
 - `internal/challengerun`: base choice, private copy, version placement, build checks, and bounded test runs of one challenge
+- `internal/excuse`: fixed English and German phrases for the reasons that a message gives for a failing test
 - `internal/sessionscan`: read-only classification of finished tasks in Claude Code and Codex logs by their claim and test evidence
 - `internal/cievidence`: offline authenticated CI snapshots bound to independently required checks and an exact Git candidate
 - `internal/completiongate`: final policy, candidate, command-proof, and TASK completion contract

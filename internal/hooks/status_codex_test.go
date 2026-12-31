@@ -81,7 +81,7 @@ func TestCodexActivationRejectsMissingRouteBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drifted := strings.Replace(string(data), "\"timeout\": 30,", "", 1)
+	drifted := strings.Replace(string(data), "\"timeout\": 600,", "", 1)
 	if drifted == string(data) {
 		t.Fatal("generated Codex Stop route had no timeout to remove")
 	}
@@ -89,7 +89,7 @@ func TestCodexActivationRejectsMissingRouteBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := statusForKind(t, repo, KindCodex)
-	if status.State != StateDegraded || !strings.Contains(status.Detail, "timeout must be 30s") {
+	if status.State != StateDegraded || !strings.Contains(status.Detail, "timeout must be 600s") {
 		t.Fatalf("missing Codex route budget status = %+v, want degraded", status)
 	}
 }

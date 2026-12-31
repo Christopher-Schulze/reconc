@@ -185,7 +185,11 @@ run_required() {
 # compare_failures asks for every failed command which of its failing tests
 # failed at the base as well. It explains the result and never changes it.
 compare_failures() {
-  local command code left item token end=$((SECONDS + FAILURE_MINUTES * 60))
+  local command code left item token event=() end=$((SECONDS + FAILURE_MINUTES * 60))
+  # The binary reads the description from the event file. An older release has no such flag.
+  if [ -n "$RECONC_EVENT_PR_BASE" ] && [ -f "${GITHUB_EVENT_PATH:-}" ] && "$reconc" failures --help 2>/dev/null | grep -q -- --event; then
+    event=(--event "$GITHUB_EVENT_PATH")
+  fi
   failures="$work/failures.json"
   printf '[]' > "$failures"
   while IFS= read -r command; do
@@ -199,7 +203,7 @@ compare_failures() {
       printf '::group::Reconc compares the failing tests with the base: %s\n' "$(escape_data "$command")"
       token="reconc-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
       printf '::stop-commands::%s\n' "$token"
-      "$reconc" failures . --base "$base" --command "$command" --budget "${left}s" --json > "$work/item" 2> "$work/error" || code=$?
+      "$reconc" failures . --base "$base" --command "$command" --budget "${left}s" ${event[@]+"${event[@]}"} --json > "$work/item" 2> "$work/error" || code=$?
       printf '\n::%s::\n::endgroup::\n' "$token"
     fi
     if { [ "$code" -eq 0 ] || [ "$code" -eq 2 ]; } && jq -e .tests "$work/item" > /dev/null 2>&1; then
@@ -313,6 +317,7 @@ if [ "$SUMMARY" = true ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       def code: if . == "" then "" else "<code>" + cell + "</code>" end;
       def answer: if .match == "same" and (.moved_lines // 0) > 0 then "same failure, \(.moved_lines) line\(if .moved_lines == 1 then "" else "s" end) moved"
         elif .match == "same" then "failed before too, same message"
+        elif .repeats then .reason | cell
         elif .before == "passed" then "**new**, passed before"
         elif .before == "not_failed" then "**new**, did not fail before"
         elif .match == "different" then "failed before, with another message"
@@ -325,9 +330,11 @@ if [ "$SUMMARY" = true ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       | "\nFailing tests of \(.command | code)\(if .error then "" else ", compared with \(.base[0:12] | code)" end)\n",
         (if .error then "Could not compare: \(.error | cell)"
          elif (.tests | length) == 0 then "Could not compare: \((.gaps[0] // "the command names no failing test") | cell)."
+           + (if .stopped then " The command stopped before the first test: \(.stopped | cell)" else "" end)
          else "| Test | Before this change | Changed code | First line |\n|---|---|---|---|",
            (.tests[:50][] | "| \(.id | code) | \(answer) | \(entry) | \(.line // "" | code) |"),
            (if (.tests | length) > 50 then "\n\(.tests | length - 50) more tests are in the JSON answer." else empty end),
+           (if .description then "\n\(.description.text | cell)" else empty end),
            (.gaps[] | "\nCannot tell: \(cell)."),
            (if (.unmeasured | length) > 0 then "\nNot measured: \(.unmeasured[:10] | map(code) | join(", "))\(if (.unmeasured | length) > 10 then " and \(.unmeasured | length - 10) more" else "" end)." else empty end)
          end)' "$failures" >> "$GITHUB_STEP_SUMMARY"

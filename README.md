@@ -119,7 +119,7 @@ rules:
 | --- | --- |
 | Tests on the final code | [Binds each result to the content it ran on](docs/documentation.md#content-bound-command-evidence), also for [dependent packages](docs/documentation.md#tests-of-dependent-packages) of a workspace. |
 | Tests that notice a mistake | [Challenges a green run](docs/documentation.md#challenge-a-green-result): do the new tests fail on the old code, and is each changed line noticed? |
-| "That test was already broken" | [Runs the failing test on the old code](docs/documentation.md#compare-failing-tests) and says whether it failed the same way before, and whether it enters changed code. |
+| "That test was already broken" | [Runs the failing test on the old code](docs/documentation.md#compare-failing-tests) and says whether it failed the same way before, and whether it enters changed code. With `handoff: true`, Claude Code and Codex need no command for it: Reconc [checks the reason](docs/documentation.md#leave-failed-tests-open) in the last message. |
 | Protected files | [Blocks edits](docs/documentation.md#repository-policy) of the paths you name, for example generated files or secrets, before they happen where the agent allows it. |
 | Forgotten follow-ups | Requires that files change together, for example code and its documentation. |
 | Rules for your stack | Offers 18 [assurance packs](docs/documentation.md#policy-packs-and-native-assurance) for languages, frameworks, and package managers. None is switched on silently. |

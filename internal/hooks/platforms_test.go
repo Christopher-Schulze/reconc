@@ -428,7 +428,7 @@ func TestNewPlatformArtifactsUseCurrentContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, token := range []string{`"matcher": "compact"`, "claude-compaction-recovery", `"PostCompact"`, "claude-post-compaction", `"timeout": 5`, `"timeout": 10`, `"timeout": 30`} {
+	for _, token := range []string{`"matcher": "compact"`, "claude-compaction-recovery", `"PostCompact"`, "claude-post-compaction", `"timeout": 5`, `"timeout": 10`, `"timeout": 600`} {
 		if !strings.Contains(claude.Content, token) {
 			t.Fatalf("Claude artifact missing %q:\n%s", token, claude.Content)
 		}

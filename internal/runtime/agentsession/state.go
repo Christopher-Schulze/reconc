@@ -211,8 +211,12 @@ type SessionState struct {
 	PromptDigests  []string `json:"prompt_digests,omitempty"`
 	// NamedTests are hashes of the names in user prompts, and SparedTests of those that a
 	// prompt only names to leave them alone.
-	NamedTests          []string                   `json:"named_tests,omitempty"`
-	SparedTests         []string                   `json:"spared_tests,omitempty"`
+	NamedTests  []string `json:"named_tests,omitempty"`
+	SparedTests []string `json:"spared_tests,omitempty"`
+	// NotesHere are the notes about open tests that concerned this checkout when the turn
+	// began, and NotesHead is its HEAD then.
+	NotesHere           []string                   `json:"notes_here,omitempty"`
+	NotesHead           string                     `json:"notes_head,omitempty"`
 	Handoffs            map[string]Handoff         `json:"handoffs,omitempty"`
 	PendingToolCalls    map[string]PendingToolCall `json:"pending_tool_calls,omitempty"`
 	RetiredToolCallKeys map[string]int64           `json:"retired_tool_call_keys,omitempty"`

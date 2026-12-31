@@ -272,10 +272,12 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/tools/reconc/bin/hook",
               "claude-stop",
-              "${CLAUDE_PROJECT_DIR}"
+              "${CLAUDE_PROJECT_DIR}",
+              "600"
             ],
             "command": "sh",
-            "timeout": 30,
+            "statusMessage": "reconc: checking the work",
+            "timeout": 600,
             "type": "command"
           }
         ]
@@ -320,10 +322,12 @@
             "args": [
               "${CLAUDE_PROJECT_DIR}/tools/reconc/bin/hook",
               "claude-subagent-stop",
-              "${CLAUDE_PROJECT_DIR}"
+              "${CLAUDE_PROJECT_DIR}",
+              "600"
             ],
             "command": "sh",
-            "timeout": 5,
+            "statusMessage": "reconc: checking the work",
+            "timeout": 600,
             "type": "command"
           }
         ]

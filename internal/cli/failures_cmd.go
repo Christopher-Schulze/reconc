@@ -28,12 +28,22 @@ func runFailures(args []string, stdout io.Writer) error {
 				return fail("choose one output format")
 			}
 			format = "json"
-		case "--base", "--rule", "--command", "--budget", "--format":
+		case "--flaky":
+			o.Flaky = true
+		case "--since":
+			o.Since = true
+		case "--base", "--rule", "--command", "--budget", "--format", "--event":
 			v, ok := nextArgValue(args, &i, arg, argValueNoLeadingDash)
 			if !ok || strings.TrimSpace(v) == "" {
 				return fail(arg + " requires a value")
 			}
 			switch arg {
+			case "--event":
+				text, err := challengerun.PullRequestText(v)
+				if err != nil {
+					return fail(err.Error())
+				}
+				o.Description = text
 			case "--base":
 				o.Base = v
 			case "--rule":
@@ -134,6 +144,17 @@ func renderFailures(w io.Writer, r challengerun.FailureReport, markdown bool) {
 				fmt.Fprintln(w, "  Now:", cell(row.Line))
 			}
 		}
+	}
+	for _, row := range r.Tests {
+		if row.Since != nil {
+			fmt.Fprintf(w, "%s %s\n", cell(row.ID), cell(row.Since.Text()))
+		}
+	}
+	if r.Description != nil {
+		fmt.Fprintln(w, cell(r.Description.Text))
+	}
+	if r.Stopped != "" {
+		fmt.Fprintln(w, "The command stopped before the first test:", cell(r.Stopped))
 	}
 	for _, gap := range r.Gaps {
 		fmt.Fprintln(w, "Cannot tell:", cell(gap))

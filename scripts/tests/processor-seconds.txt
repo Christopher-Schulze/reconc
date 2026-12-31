@@ -1,8 +1,8 @@
 # Processor seconds of the most expensive test packages on an 8-core Mac.
 # scripts/tests/go-test-all.sh names a package that needs half as much again.
 750 internal/challengerun
-250 internal/cli
+330 internal/cli
 50 runtime/agentsession
-40 internal/bootstrap
+47 internal/bootstrap
 35 internal/usercli
 30 internal/hooks

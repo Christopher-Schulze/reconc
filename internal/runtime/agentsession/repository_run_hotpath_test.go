@@ -508,6 +508,7 @@ func TestRepoRunCloseFailurePreservesInterruptRelease(t *testing.T) {
 		"codex",
 		runtime.NewEvaluator(),
 		nil,
+		excuseGate{},
 		func(file *os.File) error {
 			return errors.Join(file.Close(), closeFailure)
 		},

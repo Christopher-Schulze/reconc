@@ -1,6 +1,7 @@
 package challengerun
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,10 +18,19 @@ import (
 // ErrNoHandoff means that the rule of a failure offers no handoff at all.
 var ErrNoHandoff = errors.New("which does not allow a handoff")
 
+// HandoffOptions asks about one outstanding rule. Contradicts and Quote report a test that
+// asks for something else than the task.
+type HandoffOptions struct {
+	Repo, Rule, Contradicts, Quote string
+	// Flaky repeats a test that can pass and fail. NotRun asks why the tests did not run.
+	Flaky, NotRun bool
+	Budget        time.Duration
+}
+
 // Handoff checks one outstanding rule. No agent-supplied command or
 // alternative revision can become the source of the decision.
-func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string, error) {
-	before, err := agentsession.CaptureCompletionState(repo)
+func Handoff(ctx context.Context, o HandoffOptions) (string, error) {
+	before, err := agentsession.CaptureCompletionState(o.Repo)
 	if err != nil {
 		return "", err
 	}
@@ -32,30 +42,12 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 	if id == "" || id != before.SessionID || before.EvidenceOverflow || !before.WorktreeTrusted || !before.SessionReportTrusted {
 		return "", errors.New("need an active session with verified evidence and content")
 	}
-	report, err := runtime.CheckRepoPolicy(root, before.Inputs)
+	selected, command, err := outstandingRule(root, before.Inputs, o.Rule)
 	if err != nil {
 		return "", err
 	}
-	var selected runtime.Violation
-	for _, v := range report.Violations {
-		if !v.IsBlocking() || v.HandoffDigest == "" || v.FailedCommand == "" || rule != "" && v.RuleID != rule {
-			continue
-		}
-		if selected.RuleID != "" {
-			return "", errors.New("several test commands failed, select one with --rule")
-		}
-		selected = v
-	}
-	if selected.RuleID == "" {
-		for _, v := range report.Violations {
-			if v.IsBlocking() && v.FailedCommand != "" && (rule == "" || v.RuleID == rule) {
-				return "", fmt.Errorf("the failed command belongs to rule %s, %w (handoff: true in .reconc.yml, a decision of the user)", v.RuleID, ErrNoHandoff)
-			}
-		}
-		return "", errors.New("no rule with handoff: true has a completed failure on the current content")
-	}
-	if contradicts != "" && !state.ContainsQuote(quote) {
-		return "", fmt.Errorf("%s: quotation unverified, quote only words that stand together in one user prompt, at least four", testresult.Display(contradicts))
+	if o.Contradicts != "" && !state.ContainsQuote(o.Quote) {
+		return "", fmt.Errorf("%s: quotation unverified, quote only words that stand together in one user prompt, at least four", testresult.Display(o.Contradicts))
 	}
 	work, err := agentsession.CaptureWorkContent(root)
 	if err != nil {
@@ -65,26 +57,82 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 	if err != nil {
 		return "", err
 	}
-	r, err := Failures(ctx, FailureOptions{Repo: root, Command: runtime.RunnableCommand(root, selected.FailedCommand), checkEdits: true, conflict: contradicts})
+	h := agentsession.Handoff{Asked: agentsession.AskedOlder, RuleDigest: selected.HandoffDigest, Command: command, Content: digest}
+	if o.Contradicts != "" {
+		h.Asked = agentsession.AskedConflict(o.Contradicts, o.Quote)
+	} else if o.Flaky {
+		h.Asked = agentsession.AskedFlaky
+	} else if o.NotRun {
+		h.Asked = agentsession.AskedNotRun
+	}
+	start, known, err := agentsession.ActiveBaseline(root)
 	if err != nil {
 		return "", err
 	}
+	if known {
+		if h.Start, err = start.Digest(); err != nil {
+			return "", err
+		}
+	}
+	save := func(reason string) error {
+		if h.Start == "" {
+			return nil
+		}
+		failure := h
+		failure.Completed, failure.Refusal = time.Now().UTC(), reason
+		return agentsession.SaveHandoff(root, id, selected.RuleID, failure)
+	}
 	refuse := func(reason string) error {
-		if r.BaseDigest != "" {
-			failure := agentsession.Handoff{RuleDigest: selected.HandoffDigest, Command: selected.FailedCommand, Content: digest, Start: r.BaseDigest, Completed: time.Now().UTC(), Refusal: reason}
-			if err := agentsession.SaveHandoff(root, id, selected.RuleID, failure); err != nil {
-				return fmt.Errorf("%s (save refusal: %w)", reason, err)
-			}
+		if err := save(reason); err != nil {
+			return fmt.Errorf("%s (save refusal: %w)", reason, err)
 		}
 		return errors.New(reason)
+	}
+	if o.Contradicts == "" && !o.Flaky && !o.NotRun && known {
+		// A record of the same run costs nothing. It can only refute.
+		passed, found, err := agentsession.PassedAt(root, start, command)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return "", refuse(fmt.Sprintf("`%s` passed at %s on the state you started from, so your change broke it", testresult.Display(command), passed.Local().Format("15:04")))
+		}
+	}
+	r, err := Failures(ctx, FailureOptions{Repo: root, Command: runtime.RunnableCommand(root, command), checkEdits: true, conflict: o.Contradicts, decide: true, Flaky: o.Flaky, onlyNow: o.NotRun, Budget: o.Budget})
+	if slow := (*TimeError)(nil); errors.As(err, &slow) || err == nil && slices.Contains(r.Gaps, timeLimitReached) {
+		if slow == nil {
+			slow = &TimeError{Needed: neededBudget(2 * cmp.Or(o.Budget, DefaultBudget))}
+		}
+		if err := save(slow.Error()); err != nil {
+			return "", fmt.Errorf("%w (save refusal: %w)", slow, err)
+		}
+		return "", slow
+	}
+	if err != nil {
+		return "", err
+	}
+	if r.Stopped != "" {
+		return "", refuse(fmt.Sprintf("`%s` stops before the first test: %s", testresult.Display(command), r.Stopped))
+	}
+	if o.NotRun {
+		return "", refuse(ranHere(r, command, selected.FailedCommand != ""))
 	}
 	if len(r.Gaps) > 0 {
 		return "", refuse("incomplete evidence: " + testresult.Display(r.Gaps[0]))
 	}
-	if len(r.Tests) == 0 || r.BaseDigest == "" {
+	if h.Start == "" || r.BaseDigest == "" {
 		return "", errors.New("no reproducible failure with a verified session baseline")
 	}
-	h := agentsession.Handoff{RuleDigest: selected.HandoffDigest, Command: selected.FailedCommand, Content: digest, Start: r.BaseDigest, Gaps: slices.Clone(r.Unmeasured)}
+	if len(r.Tests) == 0 {
+		if selected.FailedCommand == "" {
+			return "", refuse(fmt.Sprintf("the tests pass here. Run `%s` once yourself, because only that counts", testresult.Display(command)))
+		}
+		if o.Flaky {
+			return "", refuse(fmt.Sprintf("the tests passed this time. Run `%s` again, because only that counts", testresult.Display(command)))
+		}
+		return "", errors.New("no reproducible failure with a verified session baseline")
+	}
+	h.Gaps = slices.Clone(r.Unmeasured)
 	for _, path := range r.changedTests {
 		if !slices.Contains(h.Gaps, path) {
 			h.Gaps = append(h.Gaps, path)
@@ -99,18 +147,18 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 		}
 		p := agentsession.OpenPoint{Test: row.ID}
 		switch {
-		case row.ID == contradicts:
+		case row.ID == r.conflict:
 			found, p.Conflict = true, true
-		case row.Match != testresult.Same:
+		case !row.old():
 			earlier, now := testresult.Headlines(row.PreviousMessage, row.Message)
-			err := refuse(name + ": " + row.Reason)
+			reason := name + ": " + row.Reason
 			if earlier != "" {
-				err = fmt.Errorf("%w. Earlier: %s", err, earlier)
+				reason += ". Earlier: " + earlier
 			}
 			if now != "" {
-				err = fmt.Errorf("%w. Now: %s", err, now)
+				reason += ". Now: " + now
 			}
-			return "", err
+			return "", refuse(reason)
 		case state.NamesTest(row.ID):
 			return "", refuse(name + ": failed before too, but the user named this test, so it is part of the task. Repair it, or report what stands in the way and end with it open as not finished")
 		case row.Entry == "entered":
@@ -120,6 +168,9 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 		default:
 			p.Observation = "entry unknown: " + row.Observation
 		}
+		if row.Repeats != nil && !p.Conflict {
+			p.Flaky = row.Repeats.Text()
+		}
 		h.Points = append(h.Points, p)
 		points = append(points, row.ID)
 	}
@@ -128,8 +179,8 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 			return "", refuse(testresult.Display(name) + ": previously reported failure missing from the replay")
 		}
 	}
-	if contradicts != "" && !found {
-		return "", fmt.Errorf("%s: no such failing test, use its full name", testresult.Display(contradicts))
+	if o.Contradicts != "" && !found {
+		return "", fmt.Errorf("%s: no such failing test, use its full name", testresult.Display(o.Contradicts))
 	}
 	after, err := agentsession.RecaptureCompletionState(before)
 	if err != nil {
@@ -147,6 +198,67 @@ func Handoff(ctx context.Context, repo, rule, contradicts, quote string) (string
 		return "", errors.New("handoff no longer matches the current session")
 	}
 	return detail, nil
+}
+
+// ranHere answers the reason that the tests could not run.
+func ranHere(r FailureReport, command string, tried bool) string {
+	if len(r.Tests) == 0 && len(r.Gaps) > 0 {
+		return fmt.Sprintf("cannot tell whether a test of `%s` ran: %s", testresult.Display(command), testresult.Display(r.Gaps[0]))
+	}
+	text := fmt.Sprintf("`%s` runs here", testresult.Display(command))
+	if !tried {
+		text += ", and no run of it is recorded for this content"
+	}
+	switch {
+	case len(r.Tests) > 0:
+		text += ". " + testresult.Display(r.Tests[0].ID) + " fails"
+		if more := len(r.Tests) - 1; more > 0 {
+			text += fmt.Sprintf(" and %d more", more)
+		}
+	default:
+		text += ". The tests pass. Run it once yourself, because only that counts"
+	}
+	return text
+}
+
+// outstandingRule finds the one rule that is asked about and its command. Agents often cut
+// the output of a test or run a part, and then no failure of the required command is
+// recorded. The comparison runs it on both states anyway, so it needs no record.
+func outstandingRule(root string, inputs runtime.ExecutionInputs, rule string) (runtime.Violation, string, error) {
+	report, err := runtime.CheckRepoPolicy(root, inputs)
+	if err != nil {
+		return runtime.Violation{}, "", err
+	}
+	var failed, open []runtime.Violation
+	refused := ""
+	for _, v := range report.Violations {
+		switch {
+		case !v.IsBlocking() || rule != "" && v.RuleID != rule:
+		case v.HandoffDigest == "":
+			if v.FailedCommand != "" && refused == "" {
+				refused = v.RuleID
+			}
+		case v.FailedCommand != "":
+			failed = append(failed, v)
+		case len(v.RequiredCommands) > 0:
+			open = append(open, v)
+		}
+	}
+	if len(failed) == 0 {
+		failed = open
+	}
+	switch {
+	case len(failed) > 1:
+		return runtime.Violation{}, "", errors.New("several test commands failed, select one with --rule")
+	case len(failed) == 1:
+		if command := failed[0].FailedCommand; command != "" {
+			return failed[0], command, nil
+		}
+		return failed[0], failed[0].RequiredCommands[0], nil
+	case refused != "":
+		return runtime.Violation{}, "", fmt.Errorf("the failed command belongs to rule %s, %w (handoff: true in .reconc.yml, a decision of the user)", refused, ErrNoHandoff)
+	}
+	return runtime.Violation{}, "", errors.New("no open rule with handoff: true asks for a test on the current content")
 }
 
 // Changed test files stay visible even when the failing function is intact.

@@ -56,10 +56,11 @@ func stopBlockKey(root string, state SessionState, violations []runtime.Violatio
 
 // settleStop decides whether a Stop with the given key is held or released, and
 // records the decision. The same key is held once, and one user turn is held at
-// most maxStopBlocksPerPrompt times.
-func settleStop(root, sessionID, key string) (release bool, err error) {
+// most maxStopBlocksPerPrompt times. answered marks a Stop that has just checked a reason: the
+// agent has not read the answer yet.
+func settleStop(root, sessionID, key string, answered bool) (release bool, err error) {
 	_, err = mutateSessionStateResolved(root, sessionID, func(state SessionState) SessionState {
-		release = state.StopBlockKey == key || state.StopBlocks >= maxStopBlocksPerPrompt
+		release = !answered && state.StopBlockKey == key || state.StopBlocks >= maxStopBlocksPerPrompt
 		if !release {
 			state.StopBlockKey = key
 			state.StopBlocks++
@@ -104,10 +105,12 @@ func runUserPromptResolved(root string, payloadBytes []byte) Result {
 		text = userText(payload.Prompt)
 		windows = quoteDigests(text)
 	}
-	if !state.UserPromptSeen || state.StopBlocks != 0 || text != "" {
+	here, head := notesHere(root)
+	if !state.UserPromptSeen || state.StopBlocks != 0 || text != "" || len(here) != 0 || len(state.NotesHere) != 0 {
 		_, err = mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
 			state.UserPromptSeen, state.StopBlocks = true, 0
 			state.rememberNames(text)
+			state.NotesHere, state.NotesHead = here, head
 			state.PromptDigests = rememberPrompt(state.PromptDigests, windows)
 			return state
 		})

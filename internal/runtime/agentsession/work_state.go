@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -581,6 +582,12 @@ func publishWorktreeResult(root string, state workstate.State, changed []string,
 	}
 	if err != nil {
 		return "", err
+	}
+	if run.outcome == runtime.CommandOutcomeSuccess {
+		if err := noteGreenRun(root, run.command, changed); err != nil {
+			// The note stays and names a test that passes. The next green run ends it.
+			slog.Debug("the note about open tests was not updated", slog.String("error", err.Error()))
+		}
 	}
 	return proof.Identity()
 }

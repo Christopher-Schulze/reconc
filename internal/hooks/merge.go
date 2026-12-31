@@ -650,18 +650,23 @@ func generatedRuntimeShellCommandOwned(command string) bool {
 	}
 	repo := strings.TrimPrefix(body, repoPrefix)[:repoEnd]
 	eventStart := len(repoPrefix) + repoEnd + len(repoSuffix)
-	const eventSuffix = ` "$repo"; fi;`
-	eventEnd := strings.Index(body[eventStart:], eventSuffix)
-	if eventEnd < 0 {
+	call, _, found := strings.Cut(body[eventStart:], `; fi;`)
+	event, limit, named := strings.Cut(call, ` "$repo"`)
+	if !found || !named || !validRuntimeRoute(event) || strings.Contains(repo, `"`) {
 		return false
 	}
-	event := body[eventStart : eventStart+eventEnd]
-	if !validRuntimeRoute(event) || strings.Contains(repo, `"`) {
-		return false
+	// The end of a turn also carries the seconds that the host waits.
+	var more []string
+	if limit != "" {
+		seconds, spaced := strings.CutPrefix(limit, " ")
+		if !spaced || seconds == "" || len(seconds) > 5 || strings.Trim(seconds, "0123456789") != "" {
+			return false
+		}
+		more = append(more, seconds)
 	}
 	// What follows the repository is the template with the route in its places.
 	const anyRoute = "ANY-ROUTE"
-	template := strings.TrimPrefix(shellRuntimeCommand("", anyRoute), repoPrefix)
+	template := strings.TrimPrefix(shellRuntimeCommand("", anyRoute, more...), repoPrefix)
 	if body[len(repoPrefix)+repoEnd:] != strings.ReplaceAll(template, anyRoute, event) {
 		return false
 	}
