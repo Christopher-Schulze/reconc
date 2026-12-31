@@ -1800,7 +1800,8 @@ folding), then additionally strips trailing shell output redirections
 from the recorded side. So a rule authored as `cd x && go test ./...` is
 satisfied by a recorded `... 2>&1` or `... > out.log`. Pipes are
 deliberately not stripped - a pipeline's exit status is the last stage's,
-so `go test ./... | tail` could record success even when the test failed -
+so `go test ./... | tail` could record success even when the test failed;
+only after `set -o pipefail` does a passing pipe prove each of its parts -
 and extra arguments are not stripped by default, so the matched command is
 the same command that succeeded. Rules may opt into token-boundary prefix
 matching via `command_match: prefix` (RECONC-0004); without it,

@@ -307,7 +307,7 @@ func TestBuildDoctorDeepReportReusesGrokCapabilitySnapshot(t *testing.T) {
 					Detail:            "installed Grok hook guide does not advertise blocking Stop decision control",
 				}
 			}
-			report, err := buildDoctorDeepReport(repo)
+			report, err := buildDoctorDeepReport(repo, "test")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -335,7 +335,7 @@ func TestBuildDoctorDeepReportReusesGrokCapabilitySnapshot(t *testing.T) {
 				probeCalls++
 				return grokacp.NativeStopGateProbe{Supported: true}
 			}
-			if _, err := buildDoctorDeepReport(test.repo(t)); err != nil {
+			if _, err := buildDoctorDeepReport(test.repo(t), "test"); err != nil {
 				t.Fatal(err)
 			}
 			if probeCalls != 0 {

@@ -23,7 +23,7 @@ func runHook(args []string, version string, stdout, stderr io.Writer) error {
 	case "generate":
 		return runHookGenerate(args[1:], stdout, stderr)
 	case "install":
-		return runHookInstall(args[1:], stdout, stderr)
+		return runHookInstall(args[1:], version, stdout, stderr)
 	case "uninstall":
 		return runHookUninstall(args[1:], stdout)
 	case "status":

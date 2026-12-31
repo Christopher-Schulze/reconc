@@ -165,6 +165,9 @@ func writeLegacyCIReport(format policyReportFormat, outputPath string, stdout io
 		if note := report.NotChecked(); note != "" {
 			fmt.Fprintln(out, note)
 		}
+		if note := report.LeftBehindNote(); note != "" {
+			fmt.Fprintln(out, note)
+		}
 	} else {
 		fmt.Fprintf(out, "Git:       %s (%d path(s))\n", gitMeta.GitCommand, gitMeta.WritePathCount)
 		renderCheckText(report, out)

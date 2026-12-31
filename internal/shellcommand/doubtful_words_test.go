@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 // mayRun reports that a rule against words refuses the command: it finds them, or
@@ -93,13 +95,21 @@ func TestNestedLoopsStayBounded(t *testing.T) {
 		quoted := strings.ReplaceAll(command, "'", `'\''`)
 		command = "for a in" + list + "; do bash -c '" + quoted + "' $a; done"
 	}
-	started := time.Now()
+	started, err := testtemp.ProcessorTime()
+	if err != nil {
+		t.Skip(err)
+	}
 	Invocations(command, 16)
 	LiteralWriteTargets(command, 16)
 	Invocations(strings.Repeat("pushd sub;", 12_000), 16)
 	LiteralWriteTargets(strings.Repeat("pushd sub;", 6_000), 16)
-	if took := time.Since(started); took > 20*time.Second {
-		t.Fatalf("the analysis took %s", took)
+	ended, err := testtemp.ProcessorTime()
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Log(time.Since(started))
+	if used := ended - started; used > 20*time.Second {
+		t.Fatalf("the analysis used %s of processor time", used)
+	} else {
+		t.Log(used)
+	}
 }

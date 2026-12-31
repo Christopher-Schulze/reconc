@@ -55,6 +55,18 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 		report.NextAction = "cd PROJECT && reconc init"
 		return report, err
 	}
+	var interrupted *Plan
+	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(startedSetupPath))); err == nil {
+		err := withRepositoryTransactionLock(root, func() error {
+			var undoErr error
+			interrupted, undoErr = takeBackInterruptedSetup(root)
+			return undoErr
+		})
+		if err != nil {
+			report.NextAction = err.Error()
+			return report, err
+		}
+	}
 	if handled, err := resumeRecordedSetup(request, report, productVersion); handled {
 		if err != nil && report.NextAction == "" {
 			report.NextAction = err.Error()
@@ -63,7 +75,7 @@ func Initialize(request InitRequest, productVersion string) (*InitReport, error)
 	}
 	completed := report.Changed
 	err = withRepositoryTransactionLock(root, func() error {
-		return initializeLocked(request, report, productVersion)
+		return initializeLocked(request, report, productVersion, interrupted)
 	})
 	report.Changed = report.Changed || completed
 	if err != nil && report.NextAction == "" {
@@ -139,7 +151,7 @@ func olderBuild(running, recorded string) bool {
 	return leftErr == nil && rightErr == nil && semver.Compare(left, right) < 0
 }
 
-func initializeLocked(request InitRequest, result *InitReport, productVersion string) error {
+func initializeLocked(request InitRequest, result *InitReport, productVersion string, interrupted *Plan) error {
 	if err := ensureNoPendingRepositorySync(result.RepoRoot); err != nil {
 		result.Status = InitRefused
 		result.NextAction = err.Error()
@@ -173,6 +185,9 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		return recordedErr
 	}
 	recordedPlan := recorded.Plan
+	if recordedPlan == nil {
+		recordedPlan = interrupted
+	}
 	profile := request.Profile
 	packs := append([]string{}, request.Packs...)
 	hookKinds := append([]string{}, request.Hooks...)
@@ -262,11 +277,12 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 	if err != nil {
 		return err
 	}
-	plan, err := buildPlan(result.RepoRoot, Request{
+	planRequest := Request{
 		RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
 		TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules,
 		KeepPaths: keepPaths, MergeHooks: mergeHooks,
-	}, productVersion, inspection)
+	}
+	plan, err := buildPlan(result.RepoRoot, planRequest, productVersion, inspection)
 	if err != nil {
 		result.Status = InitRefused
 		result.Profile = profile
@@ -289,7 +305,17 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 	for index, action := range plan.Actions {
 		paths[index] = action.Path
 	}
-	removeInterrupted(result.RepoRoot, paths)
+	removeInterrupted(result.RepoRoot, append(paths, startedSetupPath))
+	if err := beginSetup(plan); err != nil {
+		return err
+	}
+	err = writeSetup(request, planRequest, result, productVersion, plan, recorded.Plan, inspection)
+	return errors.Join(err, endSetup(result.RepoRoot))
+}
+
+// writeSetup applies the plan of a setup, takes the entries into files that were there,
+// and verifies the result.
+func writeSetup(request InitRequest, planRequest Request, result *InitReport, productVersion string, plan, recordedPlan *Plan, inspection *Inspection) error {
 	applyReport, err := apply(plan, productVersion, applyOptions{})
 	if err != nil {
 		result.Status, result.Changed = classifyInitApplyFailure(applyReport, err)
@@ -333,11 +359,10 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		}) {
 			result.Notes = append(result.Notes, "Codex hooks were turned off in .codex/config.toml. They are on now, and `reconc hook uninstall codex` turns them off again.")
 		}
-		plan, err = buildPlan(result.RepoRoot, Request{
-			RepoRoot: result.RepoRoot, Profile: profile, Packs: packs, Hooks: hookKinds,
-			TrustExistingWrapper: profile == ProfileMinimal, TestRules: testRules,
-			KeepPaths: keepPaths, MergeHooks: mergeHooks,
-		}, productVersion, inspection)
+		plan, err = buildPlan(result.RepoRoot, planRequest, productVersion, inspection)
+		if err == nil {
+			err = beginSetup(plan)
+		}
 		if err == nil {
 			applyReport, err = apply(plan, productVersion, applyOptions{})
 		}
@@ -397,6 +422,13 @@ func initializeLocked(request InitRequest, result *InitReport, productVersion st
 		}
 	}
 	return nil
+}
+
+// HasRecordedSetup reports a setup that only this checkout records, as older versions of
+// Reconc leave it.
+func HasRecordedSetup(root string) bool {
+	recorded, err := inspectRecordedInitPlan(root)
+	return err == nil && recorded.Plan != nil
 }
 
 func inspectRecordedInitPlan(root string) (recordedInitInspection, error) {

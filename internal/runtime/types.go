@@ -83,8 +83,8 @@ type Violation struct {
 	SourceBlockID     string      `json:"source_block_id,omitempty"`
 	// challengeArgv is the challenge that would answer the violation.
 	challengeArgv []string
-	// leavesChanges is true if a commit leaves files behind that the tests would see.
-	leavesChanges bool
+	// leavesChanges says what helps if a commit leaves files behind that the tests saw.
+	leavesChanges string
 }
 
 // IsBlocking reports whether this violation alone would force a

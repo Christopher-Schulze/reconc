@@ -82,7 +82,7 @@ func (request HookRequest) dispatch() Result {
 	}
 	switch request.Handler {
 	case HookHandlerSessionStart:
-		return runSessionStartResolved(root, payload, normalizeRuntimeName(request.RuntimeEvent))
+		return runSessionStartResolved(root, payload, normalizeRuntimeName(request.RuntimeEvent), evaluator)
 	case HookHandlerUserPrompt:
 		return runUserPromptResolved(root, payload)
 	case HookHandlerPassive:
@@ -124,7 +124,7 @@ func (request HookRequest) dispatch() Result {
 	case HookHandlerSessionEnd:
 		return runSessionEndResolved(root, payload)
 	case HookHandlerPostCompaction:
-		return runPostCompactionResolved(root, payload)
+		return runPostCompactionResolved(root, payload, evaluator)
 	case HookHandlerAntigravityPreInvoke:
 		return runAntigravityPreInvocationResolved(root, payload)
 	case HookHandlerAntigravityPreTool:

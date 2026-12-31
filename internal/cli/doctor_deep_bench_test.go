@@ -27,7 +27,7 @@ func BenchmarkBuildDoctorDeepReport(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		if _, err := buildDoctorDeepReport(repo); err != nil {
+		if _, err := buildDoctorDeepReport(repo, "test"); err != nil {
 			b.Fatal(err)
 		}
 	}

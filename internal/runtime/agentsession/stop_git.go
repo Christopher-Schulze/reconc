@@ -394,6 +394,35 @@ func StagedPaths(status string) (staged, unstaged []string) {
 	return slices.Compact(staged), slices.Compact(unstaged)
 }
 
+// StagedOutsideCommit lists what is staged while a commit of named paths runs. Git gives
+// that commit an index of its own, which holds none of it.
+func StagedOutsideCommit(root string) ([]string, error) {
+	index, found := gitexec.IndexFile(root)
+	if !found || !strings.HasPrefix(filepath.Base(index), "next-index-") {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), boundedWait(gitCommandTimeout))
+	defer cancel()
+	command := gitexec.CommandContext(ctx, root, nil, "diff", "--cached", "--name-only", "--no-renames", "--relative", "-z")
+	command.Env = append(command.Env, "GIT_INDEX_FILE="+filepath.Join(filepath.Dir(index), "index"))
+	output, err := boundedexec.Output(command, maxStopGitOutputBytes)
+	if err != nil {
+		return nil, fmt.Errorf("list what is staged beside this commit: %w", err)
+	}
+	return strings.FieldsFunc(string(output), func(char rune) bool { return char == 0 }), nil
+}
+
+// NamedOnlyPaths lists the files that Git knows only by name, after `git add -N`.
+func NamedOnlyPaths(status string) []string {
+	var named []string
+	for origin, record := range statusRecords(status) {
+		if path, found := strings.CutPrefix(record, " A "); found && !origin {
+			named = append(named, filepath.ToSlash(path))
+		}
+	}
+	return named
+}
+
 // indexedDirtyPaths drops the paths status reports as untracked: Git's index
 // has no entry for them, so listing them would only cost a Git process.
 func indexedDirtyPaths(paths []string, status string) []string {

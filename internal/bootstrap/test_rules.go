@@ -126,6 +126,14 @@ func selectTestRules(request InitRequest, profile Profile, packs []string, inspe
 		report.TestNote = "not required (--no-tests)"
 		return nil, nil, nil
 	}
+	if !explicit && recorded != nil {
+		// The setup that was interrupted had chosen already.
+		if len(recorded.Selection.TestRules) == 0 {
+			report.TestNote = "not required, as the interrupted setup chose"
+		}
+		report.Tests = append(report.Tests, recorded.Selection.TestRules...)
+		return recorded.Selection.TestRules, nil, nil
+	}
 	if !explicit && len(detected.Notes) > 0 {
 		example := detected.Example
 		if example == "" {

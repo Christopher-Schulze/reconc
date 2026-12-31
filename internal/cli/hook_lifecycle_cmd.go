@@ -59,9 +59,9 @@ func runHookGenerate(args []string, stdout, stderr io.Writer) (resultErr error) 
 	return nil
 }
 
-func runHookInstall(args []string, stdout, stderr io.Writer) (resultErr error) {
+func runHookInstall(args []string, version string, stdout, stderr io.Writer) (resultErr error) {
 	if slices.Contains(args, "--outdated") {
-		return runHookRenew(args, stdout, stderr)
+		return runHookRenew(args, version, stdout, stderr)
 	}
 	if len(args) == 0 {
 		return &CLIError{ExitCode: 1, Message: fmt.Sprintf("reconc hook install: missing kind (one of: %v) or --outdated", hooks.InstallableKinds())}

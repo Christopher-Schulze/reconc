@@ -18,7 +18,7 @@ type hookRenewal struct {
 
 // runHookRenew implements `reconc hook install --outdated [repo] [--json]`. It
 // installs every connected hook again that another Reconc version wrote.
-func runHookRenew(args []string, stdout, stderr io.Writer) error {
+func runHookRenew(args []string, version string, stdout, stderr io.Writer) error {
 	repo, repoSet, jsonOut := repositoryRoot("."), false, false
 	for _, argument := range args {
 		switch {
@@ -59,7 +59,21 @@ func runHookRenew(args []string, stdout, stderr io.Writer) error {
 			return &CLIError{ExitCode: 1, Message: "reconc hook install: json encode: " + err.Error()}
 		}
 	} else {
-		writeHookRenewals(stdout, renewals)
+		summary, err := summarizeAgentHooks(repo)
+		if err != nil {
+			return &CLIError{ExitCode: 1, Message: "reconc hook install: " + err.Error()}
+		}
+		// What no renewal repairs.
+		left := summary.broken
+		if note := olderHookBinary(repo, version); note != "" {
+			left = append(left, note)
+		}
+		if len(renewals) > 0 || len(left) == 0 {
+			writeHookRenewals(stdout, renewals)
+		}
+		for _, issue := range left {
+			fmt.Fprintf(stdout, "Not renewed: %s\n", issue)
+		}
 	}
 	for _, renewal := range renewals {
 		for _, edit := range renewal.DroppedUserEdits {

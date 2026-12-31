@@ -105,7 +105,7 @@ func (r *doctorDeepReport) hasFail() bool {
 	return false
 }
 
-func buildDoctorDeepReport(repo string) (*doctorDeepReport, error) {
+func buildDoctorDeepReport(repo, version string) (*doctorDeepReport, error) {
 	discovery, err := ingest.DiscoverPolicyRepo(repo)
 	if err != nil {
 		return nil, err
@@ -122,6 +122,7 @@ func buildDoctorDeepReport(repo string) (*doctorDeepReport, error) {
 			doctorCheckLockfileFreshness(discovery, analysis),
 			doctorCheckMCPPolicy(discovery),
 			doctorCheckAuditSize(discovery),
+			doctorCheckHookBinary(discovery, version),
 			doctorCheckUnknownRefs(discovery, analysis),
 			doctorCheckSessionClaims(discovery),
 			doctorCheckConflictCount(discovery, analysis),
@@ -447,6 +448,17 @@ func doctorCheckLockfileFreshness(discovery ingest.DiscoveryResult, analysis *do
 
 	check.Status = doctorStatusOK
 	check.Detail = "compiled lockfile matches current policy sources"
+	return check
+}
+
+func doctorCheckHookBinary(discovery ingest.DiscoveryResult, version string) doctorCheck {
+	check := doctorCheck{Name: "hook binary", Status: doctorStatusOK, Detail: "no hook runs a binary of this repository that is older than this build"}
+	if !discovery.Discovered {
+		return check
+	}
+	if note := olderHookBinary(discovery.RepoRoot, version); note != "" {
+		check.Status, check.Detail = doctorStatusWarn, note
+	}
 	return check
 }
 

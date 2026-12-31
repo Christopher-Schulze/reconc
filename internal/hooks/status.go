@@ -149,6 +149,9 @@ type statusWrapperInspection struct {
 	// current reports byte identity with the generator; an outdated managed
 	// wrapper may miss resolution or fail-closed behavior of this release.
 	current bool
+	// carriageReturns marks a wrapper of Reconc with CRLF line endings, as a Git that
+	// converts them leaves it. No shell runs that.
+	carriageReturns bool
 }
 
 func inspectStatusWrapper(root string) statusWrapperInspection {
@@ -159,7 +162,10 @@ func inspectStatusWrapper(root string) statusWrapperInspection {
 	if !snapshot.exists {
 		return statusWrapperInspection{safe: true, current: true}
 	}
+	unix := bytes.ReplaceAll(snapshot.body, []byte("\r\n"), []byte("\n"))
 	inspection := statusWrapperInspection{
+		carriageReturns: len(unix) != len(snapshot.body) && wrapperManagedArtifact(unix),
+
 		executable: execfile.ModeIsExecutable(snapshot.info.Mode()),
 		safe:       wrapperManagedArtifact(snapshot.body),
 		current:    string(snapshot.body) == GenerateWrapper().Content,
@@ -179,6 +185,11 @@ func finalizePlatformStatus(root string, platform Platform, wrapper statusWrappe
 		report.Detail = "configuration is complete but tools/reconc/bin/hook differs from the current generator; reinstall the hook"
 		report.outdated = true
 		report.remediation = hookInstallRemediation(platform.Kind, root, true)
+	}
+	if platform.Activation.RequiresWrapper && report.State == StateConfigured && wrapper.carriageReturns {
+		report.State = StateDegraded
+		report.Detail = "tools/reconc/bin/hook has CRLF line endings, so no shell runs it"
+		report.remediation = hostRemediation("write it again:", remediationCommand{Program: "reconc", Args: []string{"init", root}})
 	}
 	if platform.Activation.RequiresWrapper && report.State == StateConfigured && wrapper.binary != nil && wrapper.binary.unrunnable {
 		// Every hook would exit 2 at the wrapper while the artifact looks

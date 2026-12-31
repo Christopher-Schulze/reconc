@@ -570,7 +570,9 @@ durable plan, a private rollback receipt, and the portable
 and hook, and emits exactly one next action. A repository with no
 Reconc control artifact defaults to `minimal`. With a valid receipt init finishes the
 recorded setup: it brings back what is missing and renews what an older version wrote, and
-options add to it. An earlier Reconc setup without a receipt performs no
+options add to it. A first init that was killed is taken back and finished by the next one
+with the same choices; while it writes, `.reconc/bootstrap-started.json` holds its plan, and only
+files with exactly the planned content are taken back. An earlier Reconc setup without a receipt performs no
 repository write until `--profile` is explicit. In a new setup `--hook` replaces the detected
 hooks, `--hook all` selects every one, and `--no-hooks` none. Init refuses the home directory. Existing content is never overwritten:
 init appends one marked block to existing documents and ignore files, merges
@@ -586,7 +588,7 @@ and installs the blocking rule `tests-before-done`. A terminal asks once, with
 yes as the default; without one the rule is installed and the output names the
 undo. `--tests` names the command and `--no-tests` installs no rule. Init never
 runs the tests. In a repository with a recorded setup and no such rule yet, `--tests` adds
-the rule to the policy and leaves every other line. Otherwise an existing policy is never
+the rule to the policy, leaves every other line, and names the files it wrote. Otherwise an existing policy is never
 changed: init names the rule to edit or the lines to add. A policy file edited after init stays with its owner on
 every later init.
 
@@ -661,7 +663,8 @@ preserved, and agent settings that hold other entries keep them without those of
 Reconc. User-owned policy sources, documentation, TASKs, agent instructions
 outside managed blocks, and unrelated files remain. A private transaction
 receipt may remove its own exact lifecycle records but cannot expand portable
-ownership. Local records that stay in `.reconc`, such as the audit log, are named. Drift produces hash-addressed removal candidates, blocks the normal
+ownership. Local records that stay in `.reconc`, such as the audit log, are named. The Git hook of
+Reconc goes too, wherever it came from; a changed one stays and is named. Drift produces hash-addressed removal candidates, blocks the normal
 mutation set, and any partial failure rolls back exact applied mutations.
 
 ### `reconc repo sync plan [repo] [--output PATH [--replace-output]] [--json]`
@@ -848,8 +851,8 @@ with explicit `reconc refresh .` remediation. A session that Stop released
 without proof is an issue too, and so is an installed hook that cannot run in
 this checkout or that the agent skips, because its hooks are turned off or wait for an
 approval. Each issue names the step that helps. Useful as a session-start ping. Text names the connected agents,
-how long ago the last event came, and hooks of another Reconc version, which
-still work. A lockfile that another version wrote is no issue while the policy is
+how long ago the last event came, hooks of another Reconc version, which
+still work, and an older Reconc binary inside the repository that the hooks run (`hook_binary` in JSON). A lockfile that another version wrote is no issue while the policy is
 unchanged. An active `hook pause` has a line of its own, and `hooks_paused_until` in
 JSON. JSON exposes
 `mcp_gateway_scope: "explicit_routes_only"`,
@@ -1402,7 +1405,9 @@ this Reconc writes, for example after an update. It names each renewed file,
 keeps foreign content like a single install does, and never connects a new
 host. The global Kimi Code hooks are not part of a repository. Hosts that ask
 to trust hooks ask again for the changed ones. A hook that cannot be renewed is
-named, the others are renewed all the same, and the command exits 1.
+named, the others are renewed all the same, and the command exits 1. What no renewal repairs
+is listed as `Not renewed`: an older Reconc binary inside the repository that the hooks run,
+and a hook wrapper with CRLF line endings. Both name `reconc init`.
 
 ### `reconc hook install <git-pre-commit|claude-code|codex|github-copilot|cursor|opencode|devin-cli|antigravity|kilo|grok|omp|dsh|pi|zcode|kimi-code> [repo] [--force] [--json] [--output PATH]`
 Write the hook into the repo. Without a policy the hook blocks the agent, and the

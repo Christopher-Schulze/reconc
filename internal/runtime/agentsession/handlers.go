@@ -125,10 +125,10 @@ func RunSessionStart(repoRoot string, payloadBytes []byte) Result {
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook: session root: %s", err)}
 	}
-	return runSessionStartResolved(root.path, payloadBytes, "")
+	return runSessionStartResolved(root.path, payloadBytes, "", runtime.NewEvaluator())
 }
 
-func runSessionStartResolved(root string, payloadBytes []byte, runtimeName string) Result {
+func runSessionStartResolved(root string, payloadBytes []byte, runtimeName string, evaluator *runtime.Evaluator) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {
 		return Result{ExitCode: 2, Stderr: fmt.Sprintf("reconc hook: %s", err)}
@@ -148,7 +148,13 @@ func runSessionStartResolved(root string, payloadBytes []byte, runtimeName strin
 	if warning := retentionWarning(routineRetention(root, payload.SessionID)); warning != "" {
 		warnings = append(warnings, warning)
 	}
-	return Result{ExitCode: 0, Stderr: strings.Join(warnings, "; ")}
+	result := Result{ExitCode: 0, Stderr: strings.Join(warnings, "; ")}
+	if note := countedRunNote(root, runtimeName, evaluator); note != "" {
+		if result.Stdout, err = contextOutput("SessionStart", note); err != nil {
+			return resultWithEncodingError(result, err)
+		}
+	}
+	return result
 }
 
 func runtimeFromPayload(payload *HookPayload) string {
@@ -531,9 +537,16 @@ func runPostToolUseFailureResolved(root string, payloadBytes []byte) Result {
 }
 
 func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
-	binding, bindingErr := finishCommandObservation(root, payload, runtime.CommandOutcomeFailure)
+	outcome := runtime.CommandOutcomeFailure
+	if missingWrapper(payload) {
+		outcome = commandUnfinished
+	}
+	binding, bindingErr := finishCommandObservation(root, payload, outcome)
 	var recordErr error
 	updated, err := mutateSessionStateResolved(root, payload.SessionID, func(state SessionState) SessionState {
+		if outcome == commandUnfinished {
+			return state
+		}
 		updated, err := recordToolFailure(state, payload, binding)
 		recordErr = err
 		return updated
@@ -545,7 +558,7 @@ func runPostToolUseFailureParsed(root string, payload *HookPayload) Result {
 		return resultWithEncodingError(Result{}, recordErr)
 	}
 	result := Result{ExitCode: 0}
-	if binding.observed && !updated.EvidenceOverflow {
+	if binding.observed && outcome == runtime.CommandOutcomeFailure && !updated.EvidenceOverflow {
 		result.Stdout, err = failedRequiredCommandOutput(payload.Command())
 		if err != nil {
 			return resultWithEncodingError(Result{}, err)
@@ -1223,14 +1236,17 @@ func PermissionRequestDenial(reason string) (string, error) {
 // failedRequiredCommandOutput tells the agent that a required command counts
 // for nothing yet. The host already shows the failure itself.
 func failedRequiredCommandOutput(command string) (string, error) {
+	return contextOutput("PostToolUseFailure",
+		"Reconc: the required command `"+boundedFeedbackLine(command, stopFeedbackLineMaxRunes)+"` failed. It counts once it passes on the final content.")
+}
+
+// contextOutput is the response with which Claude Code and Codex show text to the model.
+func contextOutput(event, text string) (string, error) {
 	body, err := json.Marshal(map[string]interface{}{
-		"hookSpecificOutput": map[string]interface{}{
-			"hookEventName":     "PostToolUseFailure",
-			"additionalContext": "Reconc: the required command `" + boundedFeedbackLine(command, stopFeedbackLineMaxRunes) + "` failed. It counts once it passes on the final content.",
-		},
+		"hookSpecificOutput": map[string]interface{}{"hookEventName": event, "additionalContext": text},
 	})
 	if err != nil {
-		return "", fmt.Errorf("marshal post-tool failure response: %w", err)
+		return "", fmt.Errorf("marshal %s response: %w", event, err)
 	}
 	return string(body), nil
 }

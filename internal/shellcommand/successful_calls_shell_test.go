@@ -18,7 +18,7 @@ func randomLine(random *rand.Rand, depth int) string {
 	pick := func(values ...string) string { return values[random.Intn(len(values))] }
 	if depth > 0 && random.Intn(3) > 0 {
 		left, right := randomLine(random, depth-1), randomLine(random, depth-1)
-		switch random.Intn(14) {
+		switch random.Intn(16) {
 		case 0:
 			return "(" + left + ")"
 		case 1:
@@ -33,6 +33,8 @@ func randomLine(random *rand.Rand, depth int) string {
 			return left + " && " + right
 		case 8:
 			return "if " + left + "; then " + right + "; fi"
+		case 9, 10:
+			return "set -o pipefail; " + left + " | " + pick("tail -3", "cat", "head -1", "grep x", right)
 		default:
 			return left + pick("; ", "\n") + right
 		}
@@ -44,9 +46,9 @@ func randomLine(random *rand.Rand, depth int) string {
 	case 1:
 		return "cd missing 2>/dev/null"
 	case 2:
-		return pick("set -e", "set -eu", "set +e", "set -o pipefail", "set -o errexit", "set -n")
+		return pick("set -e", "set -eu", "set +e", "set -o pipefail", "set +o pipefail", "set -euo pipefail", "set -o errexit", "set -n")
 	case 3:
-		return pick("export CI=1", "export OTHER=1", "OTHER=1", "true", "false", "exit 0", "trap 'exit 0' EXIT")
+		return pick("export CI=1", "export OTHER=1", "OTHER=1", "x=1", "x=$(false)", "path=1", "true", "false", "exit 0", "trap 'exit 0' EXIT")
 	case 4:
 		return pick("time ", "nice ", "env CI=1 ", "command ", "CI=1 ", "exec ") + script
 	case 5:

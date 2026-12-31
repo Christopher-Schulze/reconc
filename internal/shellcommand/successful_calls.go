@@ -103,6 +103,8 @@ type callWalk struct {
 	lost bool
 	// stops is true after set -e: a script that goes on had no failing command.
 	stops bool
+	// pipefail is true after set -o pipefail: a pipeline passes only if every part did.
+	pipefail bool
 }
 
 // statements follows commands in sequence. The last one gives the result, and nobody
@@ -115,12 +117,18 @@ func (walk *callWalk) statements(statements []*syntax.Stmt) {
 	last := len(statements) - 1
 	for _, statement := range statements[:last] {
 		calls, steps, directory := len(walk.calls), len(walk.steps), walk.directory
+		stops, pipefail := walk.stops, walk.pipefail
 		walk.statement(statement)
 		walk.calls = walk.calls[:calls]
 		for index := steps; index < len(walk.steps); index++ {
 			walk.steps[index].unheard = true
 		}
-		if _, plain := statement.Cmd.(*syntax.CallExpr); !plain || !walk.stops {
+		_, plain := statement.Cmd.(*syntax.CallExpr)
+		if !plain {
+			// An option behind && was set only if everything before it succeeded.
+			walk.stops, walk.pipefail = walk.stops && stops, walk.pipefail && pipefail
+		}
+		if !plain || !walk.stops {
 			walk.lost = walk.lost || walk.directory != directory
 		}
 	}
@@ -139,12 +147,16 @@ func (walk *callWalk) statement(statement *syntax.Stmt) {
 			walk.statement(command.Y)
 			return
 		}
+		if walk.pipefail && command.Op != syntax.OrStmt && !changesItsShell(command.Y) {
+			walk.pipeline(command)
+			return
+		}
 		// zsh runs the last part of a pipeline in the shell itself. After || it is
 		// unknown which side ran.
 		walk.lost = command.Op != syntax.Pipe && command.Op != syntax.PipeAll || changesItsShell(command.Y)
 		walk.steps = append(walk.steps, chainStep{steady: steady(statement)})
 	case *syntax.Subshell:
-		inner := callWalk{source: walk.source, directory: walk.directory, steps: walk.steps}
+		inner := callWalk{source: walk.source, directory: walk.directory, steps: walk.steps, pipefail: walk.pipefail}
 		inner.statements(command.Stmts)
 		walk.calls, walk.steps = append(walk.calls, inner.calls...), inner.steps
 		if inner.lost || slices.ContainsFunc(statement.Redirs, unsteadyRedirect) {
@@ -165,10 +177,27 @@ func (walk *callWalk) statement(statement *syntax.Stmt) {
 		walk.lost = command.Variant.Value != "export" || !harmlessVariables(command.Args)
 	case *syntax.CallExpr:
 		walk.steps = append(walk.steps, chainStep{steady: steady(statement)})
-		walk.call(command, statement.End().Offset())
+		end := statement.End().Offset()
+		if statement.Semicolon.IsValid() {
+			end = statement.Semicolon.Offset()
+		}
+		walk.call(command, end)
 	default:
 		walk.lost = true
 	}
+}
+
+// pipeline follows a pipeline after set -o pipefail. Its parts run in shells of their own.
+// Only a pass is sure: grep without a match and head, which stops reading, end it with a
+// failure of their own.
+func (walk *callWalk) pipeline(command *syntax.BinaryCmd) {
+	inner := callWalk{source: walk.source, directory: walk.directory, steps: walk.steps, pipefail: true}
+	inner.statement(command.X)
+	walk.calls, walk.steps = append(walk.calls, inner.calls...), inner.steps
+	if inner.lost {
+		walk.steps = append(walk.steps, chainStep{})
+	}
+	walk.steps = append(walk.steps, chainStep{steady: steady(command.Y)})
 }
 
 func (walk *callWalk) call(call *syntax.CallExpr, end uint) {
@@ -185,13 +214,16 @@ func (walk *callWalk) call(call *syntax.CallExpr, end uint) {
 		words = append(words, value)
 	}
 	if len(words) == 0 {
-		walk.lost = true
+		if walk.lost = !harmlessNames(call.Assigns); !walk.lost {
+			walk.steps = walk.steps[:len(walk.steps)-1]
+		}
 		return
 	}
 	if (activatesEnvironment(words) || harmlessShellOptions(words)) && len(call.Assigns) == 0 {
 		walk.steps = walk.steps[:len(walk.steps)-1]
 		if words[0] == "set" {
-			walk.stops = (walk.stops || stopsAtFailure(words, "-")) && !stopsAtFailure(words, "+")
+			walk.stops = (walk.stops || setsOption(words, "-", "e", "errexit")) && !setsOption(words, "+", "e", "errexit")
+			walk.pipefail = (walk.pipefail || setsOption(words, "-", "", "pipefail")) && !setsOption(words, "+", "", "pipefail")
 		}
 		return
 	}
@@ -249,6 +281,36 @@ func harmlessVariables(assignments []*syntax.Assign) bool {
 	})
 }
 
+// harmlessNames reports assignments in a step of their own that no program can see as a
+// setting: by custom those have names in capitals, and the shell hands a variable on if it
+// was exported before. zsh ties some lower-case names to them.
+func harmlessNames(assignments []*syntax.Assign) bool {
+	return len(assignments) > 0 && !slices.ContainsFunc(assignments, func(assignment *syntax.Assign) bool {
+		if assignment.Name == nil || assignment.Naked || assignment.Index != nil || assignment.Array != nil {
+			return true
+		}
+		name := assignment.Name.Value
+		if slices.Contains(tiedNames, name) || specialVariable(name) || strings.HasSuffix(name, "_proxy") ||
+			len(name) > 1 && name != strings.ToLower(name) && !slices.Contains(testEnvironment, name) {
+			return true
+		}
+		runs := false
+		if assignment.Value != nil {
+			syntax.Walk(assignment.Value, func(node syntax.Node) bool {
+				switch node.(type) {
+				case *syntax.CmdSubst, *syntax.ProcSubst, *syntax.ArithmExp:
+					runs = true
+				}
+				return !runs
+			})
+		}
+		return runs
+	})
+}
+
+// tiedNames are the other lower-case variables that change what zsh runs.
+var tiedNames = []string{"aliases", "galiases", "saliases", "functions", "commands", "builtins"}
+
 // harmlessShellOptions recognizes set -e and its companions. They end a script early or
 // print it, but a script that succeeds ran to its end.
 func harmlessShellOptions(words []string) bool {
@@ -269,11 +331,12 @@ func harmlessShellOptions(words []string) bool {
 	return true
 }
 
-// stopsAtFailure reports whether set turns errexit on (sign -) or off (sign +).
-func stopsAtFailure(words []string, sign string) bool {
+// setsOption reports whether set turns an option on (sign -) or off (sign +), by its
+// letter, if it has one, or by its name.
+func setsOption(words []string, sign, letter, name string) bool {
 	for index, word := range words[1:] {
-		if options, found := strings.CutPrefix(word, sign); found && (strings.Contains(options, "e") ||
-			strings.Contains(options, "o") && index+2 < len(words) && words[index+2] == "errexit") {
+		if options, found := strings.CutPrefix(word, sign); found && (letter != "" && strings.Contains(options, letter) ||
+			strings.Contains(options, "o") && index+2 < len(words) && words[index+2] == name) {
 			return true
 		}
 	}

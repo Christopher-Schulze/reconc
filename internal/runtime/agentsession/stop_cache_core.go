@@ -360,7 +360,7 @@ func runStopPolicyCheckLockedAttempt(
 		inputs.Challenges = newChallengeSource(repoRoot, state, claims, gitSnapshot, scanCache)
 	}
 	if len(scopedWritePaths)+len(inputs.CommittedWrites) > 0 {
-		if err := bindCommandResults(repoRoot, &inputs, state.CommandResults, scope.judgedAt(state), gitSnapshot, scanCache); err != nil {
+		if err := bindCommandResults(repoRoot, &inputs, state, scope.judgedAt(state), gitSnapshot, scanCache); err != nil {
 			return stopPolicyCheckResult{}, fmt.Errorf("bind command results to content: %w", err)
 		}
 	}

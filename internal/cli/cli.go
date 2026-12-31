@@ -86,7 +86,7 @@ func dispatch(argv []string, version string, stdout, stderr io.Writer) error {
 	case "init":
 		return runInit(argv[1:], version, stdout, stderr)
 	case "status":
-		return runStatus(argv[1:], stdout, stderr)
+		return runStatus(argv[1:], version, stdout, stderr)
 	case "ci":
 		return runCI(argv[1:], version, stdout, stderr)
 	case "impact":

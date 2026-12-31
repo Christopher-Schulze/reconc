@@ -1004,7 +1004,7 @@ func evalRequireCommand(ctx *evalContext, rule *policy.Rule, defaultMode policy.
 		default:
 			violation := coverViolation(rule, defaultMode, triggered, cover)
 			if detail := scope.unstagedDetail(); detail != "" {
-				violation.leavesChanges = true
+				violation.leavesChanges = scope.advice
 				violation.Explanation += " " + detail
 				boundViolationText(violation)
 			}

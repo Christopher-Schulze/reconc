@@ -85,6 +85,10 @@ type ExecutionInputs struct {
 	// Unstaged are the paths that a commit leaves behind: their content in the worktree is
 	// not the one that is committed. The commands ran with it.
 	Unstaged []string `json:"-"`
+	// NamedOnly are those of them that Git knows only by name, after `git add -N`.
+	NamedOnly []string `json:"-"`
+	// StagedOutside are those of them that are staged, but not in a commit of named paths.
+	StagedOutside []string `json:"-"`
 
 	// ReadsUnknown is true if nothing recorded what was read, as in a commit that no
 	// agent session makes. Rules about reading then ask for nothing.
@@ -155,6 +159,8 @@ func (e ExecutionInputs) MergedWith(other ExecutionInputs) ExecutionInputs {
 		GitPaths:       e.GitPaths,
 		OtherRevision:  e.OtherRevision,
 		Unstaged:       e.Unstaged,
+		NamedOnly:      e.NamedOnly,
+		StagedOutside:  e.StagedOutside,
 		ReadsUnknown:   e.ReadsUnknown,
 		Challenges:     e.Challenges,
 	}

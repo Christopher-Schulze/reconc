@@ -597,15 +597,15 @@ func sortByCompletion(results []runtime.CommandResult) {
 //
 // verified is the time of the passing Stop that judged exactly the present
 // content, or zero. Its evidence stays good after the receipt has expired.
-func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded []CommandResult, verified time.Time, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) error {
+func bindCommandResults(root string, inputs *runtime.ExecutionInputs, state SessionState, verified time.Time, snapshot stopPolicyGitSnapshot, scanCache *stopPolicyScanCache) error {
 	var proofs []commandreceipt.WorktreeProof
 	var err error
 	if snapshot.StatusOK {
-		if proofs, err = commandproof.LoadWorktreeProofs(root, time.Now()); err != nil {
+		if proofs, err = loadProofsOf(root, state.origins); err != nil {
 			return err
 		}
 	}
-	for index, result := range settledCommandResults(recorded) {
+	for index, result := range settledCommandResults(state.CommandResults) {
 		if result.ContentBound && index < len(inputs.CommandResults) {
 			// The receipt carries this result. Without it only a passing Stop on the
 			// present content can vouch for a success, and a later failure stands.
@@ -657,6 +657,25 @@ func bindCommandResults(root string, inputs *runtime.ExecutionInputs, recorded [
 	}
 	sortByCompletion(inputs.CommandResults)
 	return nil
+}
+
+// loadProofsOf returns the receipts of a checkout and of those its work came from, in
+// order of completion. A receipt names the content of a run, so the same comparison
+// decides about all of them: a commit that brought anything else makes it stale.
+func loadProofsOf(root string, origins []string) ([]commandreceipt.WorktreeProof, error) {
+	now := time.Now()
+	proofs, err := commandproof.LoadWorktreeProofs(root, now)
+	if err != nil || len(origins) == 0 {
+		return proofs, err
+	}
+	for _, origin := range origins {
+		// Without them the work stays unproven.
+		if others, err := commandproof.LoadWorktreeProofs(origin, now); err == nil {
+			proofs = append(proofs, others...)
+		}
+	}
+	slices.SortStableFunc(proofs, func(a, b commandreceipt.WorktreeProof) int { return a.CompletedAt.Compare(b.CompletedAt) })
+	return proofs, nil
 }
 
 // hasReceipt reports whether a receipt holds a recorded result, or a later one of the
@@ -776,6 +795,10 @@ func CommitCommandResults(root, commit string, recorded []runtime.CommandResult)
 }
 
 // worktreeProofGeneration identifies the receipts an evaluation could read.
-func worktreeProofGeneration(root string) string {
-	return receiptGeneration(commandproof.WorktreeProofDir(root), commandproof.MaxReceiptFiles)
+func worktreeProofGeneration(root string, origins []string) string {
+	generation := receiptGeneration(commandproof.WorktreeProofDir(root), commandproof.MaxReceiptFiles)
+	for _, origin := range origins {
+		generation += "\n" + receiptGeneration(commandproof.WorktreeProofDir(origin), commandproof.MaxReceiptFiles)
+	}
+	return generation
 }

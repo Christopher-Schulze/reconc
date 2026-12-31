@@ -90,7 +90,7 @@ func runDoctor(args []string, version string, stdout, stderr io.Writer) (resultE
 	}
 
 	if deep {
-		report, err := buildDoctorDeepReport(repo)
+		report, err := buildDoctorDeepReport(repo, version)
 		if err != nil {
 			return &CLIError{ExitCode: 1, Message: "reconc doctor: " + err.Error()}
 		}
@@ -134,7 +134,13 @@ func runDoctor(args []string, version string, stdout, stderr io.Writer) (resultE
 		return nil
 	}
 
-	return renderDoctorText(result, out)
+	if err := renderDoctorText(result, out); err != nil || !result.Discovered {
+		return err
+	}
+	if note := olderHookBinary(result.RepoRoot, version); note != "" {
+		fmt.Fprintf(out, "  Note: %s.\n", note)
+	}
+	return nil
 }
 
 func renderGlobalDoctorText(stdout io.Writer, report *usercli.GlobalDiagnostic) {
@@ -161,7 +167,7 @@ func renderGlobalDoctorText(stdout io.Writer, report *usercli.GlobalDiagnostic) 
 //
 // One-line policy health summary. Returns exit 0 always (it's a
 // diagnostic, not an enforcement command).
-func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
+func runStatus(args []string, version string, stdout, stderr io.Writer) (resultErr error) {
 	repo := repositoryRoot(".")
 	repoSet := false
 	jsonOut := false
@@ -249,6 +255,10 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		issues = append(issues, agents.broken...)
 	}
 
+	olderBinary := ""
+	if discovery.Discovered {
+		olderBinary = olderHookBinary(discovery.RepoRoot, version)
+	}
 	pausedUntil := ""
 	if pause, err := agentsession.ReadHookPauseStatus(discovery.RepoRoot, time.Now()); discovery.Discovered && err == nil && pause.Active {
 		pausedUntil = pause.ExpiresAt
@@ -276,6 +286,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 		}
 		if len(openPoints) > 0 {
 			payload["open"] = openPoints
+		}
+		if olderBinary != "" {
+			payload["hook_binary"] = olderBinary
 		}
 		if pausedUntil != "" {
 			payload["hooks_paused_until"] = pausedUntil
@@ -308,6 +321,9 @@ func runStatus(args []string, stdout, stderr io.Writer) (resultErr error) {
 	}
 	if discovery.Discovered {
 		parts = append(parts, agents.parts()...)
+	}
+	if olderBinary != "" {
+		parts = append(parts, olderBinary)
 	}
 	fmt.Fprintf(out, "[%s] %s\n", icon, strings.Join(parts, ", "))
 	if pausedUntil != "" {

@@ -190,6 +190,7 @@ func apply(plan *Plan, productVersion string, options applyOptions) (*Report, er
 			report.RolledBack = rolledBack
 			return report, joinApplyRollbackError(fmt.Errorf("compile bootstrap policy: %w", err), rollbackErr)
 		}
+		afterSetupStep()
 		lockRecord, err := captureCreatedRecord(lockPath)
 		if err != nil {
 			rolledBack, rollbackErr := rollbackCreated(plan.RepoRoot, created, createdDirs)
@@ -267,7 +268,7 @@ func apply(plan *Plan, productVersion string, options applyOptions) (*Report, er
 			return report, joinApplyRollbackError(extendErr, rollbackErr)
 		}
 		report.receiptExtended = extended != previousReceipt
-	case receipt != nil:
+	default:
 		repositoryReceipt, receiptErr := BuildRepositoryReceipt(plan, receipt, 1, plan.PlanDigest)
 		if receiptErr != nil {
 			rolledBack, rollbackErr := rollbackCreated(plan.RepoRoot, created, createdDirs)
@@ -522,7 +523,11 @@ type publicationHooks struct {
 }
 
 func publishArtifact(root string, artifact desiredArtifact, relative, expectedSHA, planDigest string) (createdRecord, []createdDirectory, error) {
-	return publishArtifactWithHooks(root, artifact, relative, expectedSHA, planDigest, publicationHooks{})
+	record, dirs, err := publishArtifactWithHooks(root, artifact, relative, expectedSHA, planDigest, publicationHooks{})
+	if err == nil {
+		afterSetupStep()
+	}
+	return record, dirs, err
 }
 
 func publishArtifactWithHooks(root string, artifact desiredArtifact, relative, expectedSHA, planDigest string, hooks publicationHooks) (createdRecord, []createdDirectory, error) {

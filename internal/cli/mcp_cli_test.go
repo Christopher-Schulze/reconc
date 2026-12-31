@@ -65,7 +65,7 @@ func TestMCPContractIsVisibleInWhyDoctorAndHookStatus(t *testing.T) {
 	}
 
 	var policyStatusOut bytes.Buffer
-	if err := runStatus([]string{repo, "--json"}, &policyStatusOut, &bytes.Buffer{}); err != nil {
+	if err := runStatus([]string{repo, "--json"}, "test", &policyStatusOut, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	var policyStatus struct {

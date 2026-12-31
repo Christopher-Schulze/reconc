@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -23,10 +24,15 @@ func BuildRepositoryReceipt(plan *Plan, privateReceipt *InstallReceipt, generati
 	if err := ValidatePlan(plan); err != nil {
 		return nil, err
 	}
-	if privateReceipt == nil {
-		return nil, fmt.Errorf("repository receipt requires exact private transaction ownership evidence")
-	}
-	if err := validateInstallReceipt(plan, privateReceipt); err != nil {
+	// Without a file to create there is no private receipt. The files that are there have
+	// exactly the content of this build then, so they are taken over.
+	adopts := privateReceipt == nil
+	if adopts {
+		if plan.CompileRequired || slices.ContainsFunc(plan.Actions, func(action Action) bool { return action.State != ActionUnchanged }) {
+			return nil, fmt.Errorf("repository receipt requires exact private transaction ownership evidence")
+		}
+		privateReceipt = &InstallReceipt{}
+	} else if err := validateInstallReceipt(plan, privateReceipt); err != nil {
 		return nil, err
 	}
 	if generation == 0 || !validSHA256(appliedPlanDigest) {
@@ -65,6 +71,9 @@ func BuildRepositoryReceipt(plan *Plan, privateReceipt *InstallReceipt, generati
 	for _, action := range plan.Actions {
 		entry, owned := privateByPath[action.Path]
 		start, end := managedMarkersForComponent(action.Component, action.Path)
+		if adopts && action.State == ActionUnchanged {
+			entry, owned = InstallReceiptEntry{Ownership: "file", BlockStart: start, BlockEnd: end}, true
+		}
 		if owned && start != "" && entry.BlockStart == start && entry.BlockEnd == end {
 			body, readErr := readRepositoryRegularFile(plan.RepoRoot, action.Path)
 			if readErr != nil {

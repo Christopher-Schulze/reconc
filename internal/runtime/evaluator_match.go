@@ -286,14 +286,22 @@ type contentScope struct {
 	submodules *submoduleFinder
 	// unstaged are the relevant paths that a commit leaves behind. Every run saw them.
 	unstaged []string
+	// advice says how these paths get into the commit or out of the way.
+	advice string
 }
 
 // contentScope returns what decides whether a run still counts for a rule.
 func (ctx *evalContext) contentScope(rule *policy.Rule, inputs ExecutionInputs) (contentScope, error) {
 	scope := contentScope{matchers: ctx.matchers, patterns: rule.WhenPaths, ruleScope: rule.ScopePaths, submodules: ctx.submoduleFinder()}
 	var err error
-	scope.unstaged, err = scope.relevant(inputs.Unstaged)
-	return scope, err
+	if scope.unstaged, err = scope.relevant(inputs.Unstaged); err != nil {
+		return scope, err
+	}
+	scope.unstaged = append(scope.unstaged, scope.neededBehind(inputs.Unstaged, scope.unstaged)...)
+	if len(scope.unstaged) > 0 {
+		scope.advice = scope.leftBehindAdvice(inputs)
+	}
+	return scope, nil
 }
 
 // unstagedDetail says why no run counts for a commit that leaves files of the rule
@@ -302,7 +310,7 @@ func (scope contentScope) unstagedDetail() string {
 	if len(scope.unstaged) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("A run counts for this commit only without the changes that are not staged: %s.", boundedPathList(scope.unstaged))
+	return fmt.Sprintf("A run counts for this commit only without the changes that it leaves out: %s.", boundedPathList(scope.unstaged))
 }
 
 func (scope contentScope) current(content *ContentBinding) (bool, error) {
@@ -460,7 +468,7 @@ const maxStalePathsShown = 8
 func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []string, scope contentScope, minimumEpoch uint64, match policy.CommandMatch, violation *Violation) (string, error) {
 	if detail := scope.unstagedDetail(); detail != "" {
 		if violation != nil {
-			violation.leavesChanges = true
+			violation.leavesChanges = scope.advice
 		}
 		return detail, nil
 	}
@@ -485,8 +493,13 @@ func missingSuccessDetail(ctx *evalContext, inputs ExecutionInputs, expected []s
 				strings.HasPrefix(result.normalized, "cd ") && matches(elsewhere) {
 				return fmt.Sprintf("%s passed, but not in the directory the rule expects.", quote(result.raw)), nil
 			}
+			if result.outcome == CommandOutcomeFailure && result.epoch >= minimumEpoch && strings.Contains(result.normalized, " | ") && slices.ContainsFunc(chainParts(result.normalized), func(part chainPart) bool {
+				return singleCommandMatchesExpected(part.command, normalizedExpected, match)
+			}) {
+				return fmt.Sprintf("%s ended with a failure, but behind a pipe that can be one of the filter. Run the tests without the pipe.", quote(result.raw)), nil
+			}
 			if tested, _, piped := strings.Cut(result.normalized, " | "); piped && result.epoch >= minimumEpoch && matches(tested) {
-				return fmt.Sprintf("%s ran, but the pipe hides whether it passed.", quote(result.raw)), nil
+				return fmt.Sprintf("%s ran, but the pipe hides whether it passed. A shorter output that counts: `set -o pipefail; %s 2>&1 | tail -20`.", quote(result.raw), stripTrailingRedirects(tested)), nil
 			}
 			if result.outcome == CommandOutcomeSuccess && result.epoch >= minimumEpoch && slices.ContainsFunc(chainParts(result.normalized), func(part chainPart) bool {
 				return part.enclosed && singleCommandMatchesExpected(part.command, normalizedExpected, match)

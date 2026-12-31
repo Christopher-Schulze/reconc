@@ -11,6 +11,7 @@ import (
 
 	"reconc.dev/reconc/buildprovenance"
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/semver"
 )
 
 // WrapperBinaryStatus describes the current wrapper's actual resolver order.
@@ -72,6 +73,36 @@ func inspectWrapperBinary(root string) WrapperBinaryStatus {
 		status.unrunnable = true
 	}
 	return status
+}
+
+// OlderRepositoryBinary returns the binary inside the repository that its hooks run, if it
+// is a release older than running. Two builds without a release version are not compared.
+func OlderRepositoryBinary(root, running string) (path, version string, older bool) {
+	own, err := semver.Parse(running)
+	if err != nil {
+		return "", "", false
+	}
+	resolved, err := existingRepoRoot(root)
+	if err != nil {
+		return "", "", false
+	}
+	found, source, err := resolveWrapperBinary(resolved)
+	if err != nil || source != "direct-target" && source != "repository" {
+		return "", "", false
+	}
+	provenance, err := binaryProvenance(found)
+	if err != nil {
+		return "", "", false
+	}
+	theirs, err := semver.Parse(provenance.Version)
+	if err != nil || semver.Compare(theirs, own) >= 0 {
+		return "", "", false
+	}
+	relative, err := filepath.Rel(resolved, found)
+	if err != nil {
+		return "", "", false
+	}
+	return filepath.ToSlash(relative), provenance.Version, true
 }
 
 var inspectedBinary struct {

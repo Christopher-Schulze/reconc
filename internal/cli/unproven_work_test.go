@@ -147,9 +147,14 @@ func TestAWorktreeWithoutASessionStartIsJudged(t *testing.T) {
 }
 
 func TestUntestedWorkOfAWorktreeStaysUntestedWhereItIsMerged(t *testing.T) {
-	for _, removed := range []bool{false, true} {
-		t.Run(fmt.Sprint("removed ", removed), func(t *testing.T) {
+	for _, one := range []struct {
+		spelling string
+		removed  bool
+	}{{"resolved", false}, {"resolved", true}, {"link", false}, {"link", true}, {"letter case", true}} {
+		removed := one.removed
+		t.Run(fmt.Sprint(one.spelling, ", removed ", removed), func(t *testing.T) {
 			lab := newContentLab(t)
+			lab.repo = otherSpelling(t, lab.repo, one.spelling)
 			lab.newSession("one")
 			back := lab.worktree()
 			lab.bash("ls", nil)
@@ -167,6 +172,159 @@ func TestUntestedWorkOfAWorktreeStaysUntestedWhereItIsMerged(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What passed in a worktree is tested, wherever it arrives.
+func TestTestedWorkOfAWorktreeCountsWhereItIsMerged(t *testing.T) {
+	for _, one := range []struct {
+		name, before, merge string
+		stop, tested        bool
+	}{
+		{"fast-forward", "", "git merge -q f", true, true},
+		{"without a Stop there", "", "git merge -q f", false, true},
+		{"worktree removed", "", "git merge -q f && git worktree remove --force .claude/worktrees/f && git branch -q -D f", true, true},
+		{"worktree removed without a Stop there", "", "git merge -q f && git worktree remove --force .claude/worktrees/f && git branch -q -D f", false, true},
+		{"without a Stop there, beside another file", "echo more >> notes.md && git commit -qam notes", "git merge -q -m merged f", false, true},
+		{"without a Stop there, beside a file of the rule", "echo more >> src/b.txt && git commit -qnam other", "git merge -q -m merged f", false, false},
+		{"without a Stop there, another content afterwards", "", "git merge -q f && echo other > src/a.txt && git commit -qnam other", false, false},
+		{"a merge beside another file", "echo more >> notes.md && git commit -qam notes", "git merge -q -m merged f", true, true},
+		{"a merge beside a file of the rule", "echo more >> src/b.txt && git commit -qnam other", "git merge -q -m merged f", true, false},
+		{"another content afterwards", "", "git merge -q f && echo other > src/a.txt && git commit -qnam other", true, false},
+	} {
+		t.Run(one.name, func(t *testing.T) {
+			lab := newContentLab(t)
+			lab.newSession("one")
+			back := lab.worktree()
+			lab.bash("ls", nil)
+			lab.edit("src/a.txt", "tested\n")
+			lab.bash(contentCheck, nil)
+			lab.sh("git commit -qnam tested")
+			if one.stop {
+				lab.expect(true)
+			}
+			back()
+			if one.before != "" {
+				lab.sh(one.before)
+			}
+			lab.sh(one.merge)
+			lab.expect(one.tested)
+		})
+	}
+}
+
+// A pull that rebases tested work asks for a new run only if it brings a file of the rule
+// before a passing Stop judged the work.
+func TestTestedWorkSurvivesAPullWithRebase(t *testing.T) {
+	for _, remote := range []string{"notes.md", "src/b.txt"} {
+		for _, cleared := range []bool{false, true} {
+			for _, stop := range []bool{false, true} {
+				t.Run(fmt.Sprint(remote, ", cleared ", cleared, ", stop ", stop), func(t *testing.T) {
+					lab := newContentLab(t)
+					lab.newSession("one", "git checkout -q -B other base && echo theirs > "+remote+" && git commit -qam theirs && git checkout -q work")
+					// The commit is older than the Stop after it, so its date is the real one.
+					t.Setenv("GIT_COMMITTER_DATE", "")
+					lab.edit("src/a.txt", "tested\n")
+					lab.bash(contentCheck, nil)
+					lab.bash("git commit -qam tested", nil)
+					if stop {
+						lab.expect(true)
+					}
+					if cleared {
+						if _, stderr, code := lab.hook("claude-session-end", "SessionEnd", map[string]any{"reason": "clear"}); code != 0 {
+							t.Fatalf("session end: %d %s", code, stderr)
+						}
+						lab.startAs("two", "clear")
+					}
+					lab.bash("git pull -q --rebase . other", nil)
+					lab.expect(remote == "notes.md" || stop)
+				})
+			}
+		}
+	}
+}
+
+// The agent learns which form of a run counts before it writes the first one, and that
+// form counts.
+func TestASessionStartNamesTheRunThatCounts(t *testing.T) {
+	rule := func(id, mode, command string) string {
+		return "  - id: " + id + "\n    kind: require_command_success\n    mode: " + mode + "\n    when_paths: [\"src/**\"]\n    commands: [\"" + command + "\"]\n    message: run it\n"
+	}
+	const form = "set -o pipefail; sh check.sh 2>&1 | tail -20"
+	for _, test := range []struct {
+		name, rules string
+		noted       bool
+	}{
+		{"blocking", rule("one", "block", contentCheck) + rule("two", "block", "make lint"), true},
+		{"only a warning", rule("one", "warn", contentCheck), false},
+		{"a pipe of its own", rule("one", "block", "sh check.sh | cat"), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lab := newContentLabWithPolicy(t, "rules:\n"+test.rules)
+			want := "Reconc reads the exit status of `sh check.sh`. A plain pipe hides it. To shorten the output write `" + form + "`."
+			for _, hook := range []struct {
+				route, source string
+			}{
+				{"claude-session-start", "startup"}, {"claude-session-start", "clear"}, {"claude-compaction-recovery", "compact"},
+				{"codex-session-start", "startup"}, {"codex-compaction-recovery", "compact"},
+			} {
+				lab.session = "note-" + strings.Split(hook.route, "-")[0]
+				stdout, stderr, code := lab.hook(hook.route, "SessionStart", map[string]any{"source": hook.source})
+				if code != 0 || stderr != "" {
+					t.Fatalf("%s: %d %s", hook.route, code, stderr)
+				}
+				var output struct {
+					Hook struct {
+						Event   string `json:"hookEventName"`
+						Context string `json:"additionalContext"`
+					} `json:"hookSpecificOutput"`
+				}
+				if stdout != "" {
+					if err := json.Unmarshal([]byte(stdout), &output); err != nil {
+						t.Fatal(err)
+					}
+				}
+				count := strings.Count(output.Hook.Context, "Reconc reads the exit status")
+				if test.noted && (count != 1 || !strings.Contains(output.Hook.Context, want) || output.Hook.Event != "SessionStart") || !test.noted && count != 0 {
+					t.Errorf("%s with %s: %s", hook.route, hook.source, stdout)
+				}
+			}
+		})
+	}
+	lab := newContentLab(t)
+	lab.edit("src/a.txt", "edited\n")
+	lab.hostRun(hostCall{command: "sh check.sh 2>&1 | tail -20"})
+	lab.expect(false)
+	lab.expectAdvice(form)
+	lab.hostRun(hostCall{command: form})
+	lab.expect(true)
+	lab.hostRun(hostCall{command: "set -o pipefail; sh check.sh | grep FAIL", failed: true})
+	lab.expect(true)
+}
+
+// otherSpelling names a directory without symbolic links, through one, or with the
+// other letter case where the file system finds it so.
+func otherSpelling(t *testing.T, directory, spelling string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch spelling {
+	case "link":
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(filepath.Dir(resolved), link); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(link, filepath.Base(resolved))
+	case "letter case":
+		parent := filepath.Dir(resolved)
+		other := filepath.Join(filepath.Dir(parent), strings.ToUpper(filepath.Base(parent)), filepath.Base(resolved))
+		if _, err := os.Stat(other); err != nil {
+			t.Skip("this file system tells letter cases apart")
+		}
+		return other
+	}
+	return resolved
 }
 
 // Closing the agent or clearing the conversation proves nothing.
@@ -288,7 +446,8 @@ func TestAStopNamesTheWorktreeItIsAbout(t *testing.T) {
 	lab := newContentLab(t)
 	lab.newSession("one")
 	back := lab.worktree()
-	worktree := lab.repo
+	// The advice names the resolved path, also if TMPDIR leads over a link.
+	worktree := otherSpelling(t, lab.repo, "resolved")
 	lab.bash("ls", nil)
 	lab.edit("src/a.txt", "edited\n")
 	back()

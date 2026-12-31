@@ -14,6 +14,7 @@ import (
 	reconbootstrap "reconc.dev/reconc/internal/bootstrap"
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/hooks"
+	"reconc.dev/reconc/internal/ingest"
 	"reconc.dev/reconc/internal/stackdetect"
 )
 
@@ -152,6 +153,7 @@ func runInitOperation(options initCLIOptions, version string, stdout, stderr io.
 	if report != nil {
 		if len(addedTests) > 0 {
 			report.Changed = true
+			report.Notes = append([]string{"Added the test rule. Written: .reconc.yml, " + ingest.LockfilePath + "."}, report.Notes...)
 			if len(report.Tests) == 0 {
 				report.Tests = addedTests
 			}

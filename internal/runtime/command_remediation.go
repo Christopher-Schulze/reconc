@@ -27,8 +27,8 @@ func attachCommitRemediation(report *CheckReport, everythingStaged bool) {
 		}
 		previous := violation.RecommendedAction
 		violation.RecommendedAction = commandRecommendedAction(violation.RequiredCommands, report.RepoRoot, everythingStaged)
-		if violation.leavesChanges {
-			violation.RecommendedAction = "Stage these changes, or put them aside with `git stash push --keep-index --include-untracked`. Then " +
+		if violation.leavesChanges != "" {
+			violation.RecommendedAction = violation.leavesChanges + " Then " +
 				strings.ToLower(violation.RecommendedAction[:1]) + violation.RecommendedAction[1:]
 		}
 		boundViolationText(violation)

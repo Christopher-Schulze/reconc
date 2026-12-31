@@ -25,7 +25,7 @@ func TestHookInstallPartialFailureIsExplicit(t *testing.T) {
 
 	t.Run("json", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
-		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedTarget(t), "--json"}, &stdout, &stderr)
+		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedTarget(t), "--json"}, "test", &stdout, &stderr)
 		if err == nil {
 			t.Fatal("partial install unexpectedly succeeded")
 		}
@@ -43,7 +43,7 @@ func TestHookInstallPartialFailureIsExplicit(t *testing.T) {
 
 	t.Run("text", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
-		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedTarget(t)}, &stdout, &stderr)
+		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedTarget(t)}, "test", &stdout, &stderr)
 		if err == nil {
 			t.Fatal("partial install unexpectedly succeeded")
 		}
@@ -71,7 +71,7 @@ func TestHookInstallWrapperSetupPartialFailureIsExplicit(t *testing.T) {
 
 	t.Run("json", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
-		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedWrapperTarget(t), "--json"}, &stdout, &stderr)
+		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedWrapperTarget(t), "--json"}, "test", &stdout, &stderr)
 		if err == nil {
 			t.Fatal("wrapper setup failure unexpectedly succeeded")
 		}
@@ -87,7 +87,7 @@ func TestHookInstallWrapperSetupPartialFailureIsExplicit(t *testing.T) {
 
 	t.Run("text", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
-		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedWrapperTarget(t)}, &stdout, &stderr)
+		err := runHookInstall([]string{hooks.KindClaudeCode, makeBlockedWrapperTarget(t)}, "test", &stdout, &stderr)
 		if err == nil {
 			t.Fatal("wrapper setup failure unexpectedly succeeded")
 		}
@@ -107,7 +107,7 @@ func TestHookInstallWrapperSetupPartialFailureIsExplicit(t *testing.T) {
 
 func TestHookInstallSuccessIsExplicitInJSON(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if err := runHookInstall([]string{hooks.KindClaudeCode, makeHookRepoWithHostBinary(t), "--json"}, &stdout, &stderr); err != nil {
+	if err := runHookInstall([]string{hooks.KindClaudeCode, makeHookRepoWithHostBinary(t), "--json"}, "test", &stdout, &stderr); err != nil {
 		t.Fatalf("successful install: %v", err)
 	}
 	var response map[string]interface{}
@@ -127,7 +127,7 @@ func TestHookInstallSuccessIsExplicitInJSON(t *testing.T) {
 
 func TestHookInstallSuccessReportsDirectTargetInText(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if err := runHookInstall([]string{hooks.KindClaudeCode, makeHookRepoWithHostBinary(t)}, &stdout, &stderr); err != nil {
+	if err := runHookInstall([]string{hooks.KindClaudeCode, makeHookRepoWithHostBinary(t)}, "test", &stdout, &stderr); err != nil {
 		t.Fatalf("successful install: %v", err)
 	}
 	want := "Direct:  " + hooks.WrapperTargetPath + " (created)"

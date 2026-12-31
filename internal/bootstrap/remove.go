@@ -197,6 +197,7 @@ func removeLegacyReceipt(plan *Plan) (*RemovalReport, error) {
 	report.Removed = removeString(report.Removed, receiptRelative)
 	report.Status = RemovalComplete
 	report.NextAction = "Bootstrap-owned files and managed blocks were removed. Review the repository diff, then remove any intentionally preserved shared hook wrapper manually only after all hook platforms are gone."
+	removeSeparateGitHook(plan.RepoRoot, report)
 	sort.Strings(report.Removed)
 	sort.Strings(report.Updated)
 	return report, nil
@@ -301,6 +302,7 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt) (*RemovalRepo
 	report.Removed = removeString(report.Removed, recordedPlanPath(plan))
 	report.Status = RemovalComplete
 	report.NextAction = "Portable receipt-owned files and managed blocks were removed. User-owned policy, documentation, TASK, and unrelated repository bytes were preserved."
+	removeSeparateGitHook(plan.RepoRoot, report)
 	dropBootstrapReceipts(plan.RepoRoot)
 	for _, relative := range report.Removed {
 		removeEmptyParents(plan.RepoRoot, relative)
@@ -475,6 +477,26 @@ func appendHostHookRemovals(owned map[string]bool, root string, report *RemovalR
 				relative: change.Path, path: target, before: body, after: change.After, mode: mode, remove: change.Remove, identity: info,
 			}, "", nil)
 		}
+	}
+}
+
+// removeSeparateGitHook removes the Git hook that the receipt does not list, because
+// `reconc hook install` wrote it later or because it belongs to the main checkout of a linked
+// worktree. Without a policy it would refuse every commit. The hook that it had replaced
+// comes back. One that somebody changed stays and is named.
+func removeSeparateGitHook(root string, report *RemovalReport) {
+	status, err := hooks.InspectPlatform(root, hooks.KindGitPreCommit)
+	if err != nil || !status.Installed || status.State == hooks.StateShadowed {
+		return
+	}
+	removed, err := hooks.Uninstall(hooks.KindGitPreCommit, root)
+	if err != nil {
+		report.Preserved = append(report.Preserved, status.TargetPath+": the Git hook of Reconc was changed")
+		report.NextAction += " The changed Git hook still runs `reconc ci` at every commit. Remove it with `rm " + quoteBootstrapArgument(status.TargetPath) + "`."
+		return
+	}
+	if removed.Action == "removed" {
+		report.Removed = append(report.Removed, removed.TargetPath)
 	}
 }
 

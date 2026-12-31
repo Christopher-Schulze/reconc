@@ -15,6 +15,8 @@ type hostCall struct {
 	input    map[string]any
 	response map[string]any
 	failed   bool
+	// message replaces what the host reports about a failure.
+	message string
 }
 
 func (lab *contentLab) hostRun(call hostCall) {
@@ -35,6 +37,9 @@ func (lab *contentLab) hostRun(call hostCall) {
 	if call.failed {
 		event, name = "claude-post-tool-use-failure", "PostToolUseFailure"
 		fields["error"] = "Exit code 1"
+		if call.message != "" {
+			fields["error"] = call.message
+		}
 	} else {
 		response := map[string]any{"stdout": "", "stderr": "", "interrupted": false}
 		for key, value := range call.response {
@@ -51,6 +56,32 @@ func (lab *contentLab) expectAdvice(want string) {
 	lab.t.Helper()
 	if text, _ := lab.doneText(); !strings.Contains(text, want) {
 		lab.t.Errorf("advice lacks %q:\n%s", want, text)
+	}
+}
+
+// macOS has no timeout. A run whose wrapper is missing never started the tests.
+func TestAMissingWrapperIsNoResult(t *testing.T) {
+	for _, test := range []struct {
+		message string
+		counts  bool
+	}{
+		{"Exit code 127\n(eval):1: command not found: timeout", false},
+		{"Exit code 127\nbash: timeout: command not found", false},
+		{"Exit code 127\nsh: 1: timeout: not found", false},
+		{"Exit code 127\nsh: 1: helper: not found", true},
+		{"Exit code 1\nbash: timeout: command not found", true},
+		{"Exit code 124", true},
+	} {
+		lab := newContentLab(t)
+		lab.newSession("one")
+		lab.edit("src/a.txt", "edited\n")
+		lab.hostRun(hostCall{command: "timeout 60 " + contentCheck, failed: true, message: test.message})
+		lab.expect(false)
+		lab.hostRun(hostCall{command: contentCheck})
+		lab.hostRun(hostCall{command: "timeout 60 " + contentCheck, failed: true, message: test.message})
+		if text, done := lab.doneText(); done == test.counts {
+			t.Errorf("%q after a passing run, done %t:\n%s", test.message, done, text)
+		}
 	}
 }
 

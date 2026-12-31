@@ -144,7 +144,7 @@ func captureCompletionState(repoRoot string, scanCache *stopPolicyScanCache) (Co
 	}
 	scope := newSessionScope(root, answering.SessionID)
 	scoped := scope.apply(answering, gitSnapshot, scanCache)
-	state.judgedAt = scope.judgedAt(answering)
+	state.judgedAt, state.origins = scope.judgedAt(answering), scoped.origins
 	inputs, err := completionExecutionInputs(
 		root, state, gitAvailable, gitSnapshot, dirtyPaths, worktreeMatchesIndex, capturedAt, scanCache,
 	)
@@ -305,7 +305,7 @@ func completionExecutionInputs(
 			inputs.WriteEpochs[path] = nextEpoch
 		}
 	}
-	if err := bindCommandResults(root, &inputs, state.CommandResults, state.judgedAt, gitSnapshot, scanCache); err != nil {
+	if err := bindCommandResults(root, &inputs, state, state.judgedAt, gitSnapshot, scanCache); err != nil {
 		return runtime.ExecutionInputs{}, fmt.Errorf("bind command results to content: %w", err)
 	}
 	if len(inputs.WritePaths) == 0 || !worktreeMatchesIndex {

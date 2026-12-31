@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"reconc.dev/reconc/internal/boundedio"
+	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/tasklifecycle"
 )
 
@@ -22,7 +23,7 @@ const (
 	maxTaskOverviewBytes         = 64 * 1024
 )
 
-func runPostCompactionResolved(root string, payloadBytes []byte) Result {
+func runPostCompactionResolved(root string, payloadBytes []byte, evaluator *runtime.Evaluator) Result {
 	payload, err := ParsePayload(payloadBytes)
 	if err != nil {
 		return Result{ExitCode: 0, Stderr: fmt.Sprintf("reconc hook (compaction, warn): %s", err)}
@@ -67,6 +68,7 @@ func runPostCompactionResolved(root string, payloadBytes []byte) Result {
 		lines = append(lines, "Repository run: disabled.")
 	}
 	lines = append(lines, "Re-run relevant verification before claiming the task is done.")
+	lines = append(lines, countedRunNote(root, state.Runtime, evaluator))
 	context := compactionRecoveryEnvelope(strings.Join(dedupeContextLines(lines), "\n"))
 	body, err := postCompactionJSONOutput(context)
 	if err != nil {

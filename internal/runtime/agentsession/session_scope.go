@@ -15,6 +15,7 @@ import (
 
 	"reconc.dev/reconc/internal/boundedio"
 	"reconc.dev/reconc/internal/commandreceipt"
+	"reconc.dev/reconc/internal/pathidentity"
 	"reconc.dev/reconc/internal/privatefs"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/workstate"
@@ -135,6 +136,8 @@ type sessionScope struct {
 	// committed holds what commits made here changed, up to committedAt.
 	committed   map[string]struct{}
 	committedAt string
+	// origins are the checkouts from which unverified work of the session arrived.
+	origins map[string]struct{}
 }
 
 func newSessionScope(root, sessionID string) *sessionScope {
@@ -171,6 +174,7 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 			clean = append(clean, path)
 		}
 	}
+	scope.origins = map[string]struct{}{}
 	committed := append(scope.writtenHere(clean), undone...)
 	own := pathSet(withoutForeignWrites(scope.root, scope.sessionID, slices.Concat(unreported, committed)))
 	if len(own) == 0 {
@@ -192,7 +196,7 @@ func (scope *sessionScope) apply(state SessionState, snapshot stopPolicyGitSnaps
 		state.WriteEpochs[path] = epoch
 	}
 	state.committedPaths = append(state.committedPaths, committed...)
-	state.gitPaths = unreported
+	state.gitPaths, state.origins = unreported, slices.Sorted(maps.Keys(scope.origins))
 	state.WritePaths = sortedUniqueExact(append(append([]string{}, state.WritePaths...), unreported...))
 	return state
 }
@@ -223,7 +227,7 @@ func (scope *sessionScope) writtenHere(paths []string) []string {
 		}
 		arrived = pathSet(between)
 	}
-	var elsewhere map[string]struct{}
+	var elsewhere map[string][]string
 	start := scope.baseline.start()
 	for _, path := range rest {
 		if _, commits := arrived[path]; !commits {
@@ -238,8 +242,12 @@ func (scope *sessionScope) writtenHere(paths []string) []string {
 			if elsewhere == nil {
 				elsewhere = unverifiedElsewhere(scope.root, scope.sessionID)
 			}
-			if _, own := elsewhere[path]; !own {
+			checkouts, own := elsewhere[path]
+			if !own {
 				continue
+			}
+			for _, checkout := range checkouts {
+				scope.origins[checkout] = struct{}{}
 			}
 		}
 		here = append(here, path)
@@ -252,9 +260,9 @@ const maxProjectDirs = 4096
 
 // unverifiedElsewhere lists what the session wrote in other checkouts and no passing
 // Stop judged, such as the branch of an agent's worktree. The worktree may be gone, and
-// then no Stop can judge the work there anymore.
-func unverifiedElsewhere(root, sessionID string) map[string]struct{} {
-	unverified := map[string]struct{}{}
+// then no Stop can judge the work there anymore. Every path comes with its checkouts.
+func unverifiedElsewhere(root, sessionID string) map[string][]string {
+	unverified := map[string][]string{}
 	statePath := sessionStatePath(root, sessionID)
 	projects := filepath.Dir(projectDir(root))
 	inProject, err := filepath.Rel(projectDir(root), statePath)
@@ -278,7 +286,7 @@ func unverifiedElsewhere(root, sessionID string) map[string]struct{} {
 			continue
 		}
 		for _, path := range unverifiedIn(checkout, sessionID, other) {
-			unverified[path] = struct{}{}
+			unverified[path] = append(unverified[path], checkout)
 		}
 	}
 	return unverified
@@ -313,13 +321,20 @@ func unverifiedIn(checkout, sessionID, statePath string) []string {
 	if complete, err := loadCompleteSessionEvidence(checkout, state); err == nil {
 		state = complete
 	}
+	resolver := pathidentity.NewProspectiveResolver()
 	var open []string
 	for _, path := range state.WritePaths {
 		if state.WriteEpochs[path] <= state.VerifiedEpoch {
 			continue
 		}
 		if filepath.IsAbs(path) {
-			relative, err := filepath.Rel(checkout, path)
+			// The checkout is recorded without links, but a host reports paths as it
+			// was started, for example below /tmp on macOS.
+			resolved, err := resolver.Resolve(path)
+			if err != nil {
+				continue
+			}
+			relative, err := filepath.Rel(checkout, resolved)
 			if err != nil {
 				continue
 			}

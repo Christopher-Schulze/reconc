@@ -1089,7 +1089,9 @@ normal mutation set and emits hash-addressed review candidates. The private
 receipt may remove only its own exact lifecycle records. Settings of an agent
 that also hold other entries stay, without the entries of Reconc, and hooks that
 were installed after the setup go as well: left behind, they would call the
-removed wrapper. Every removal target
+removed wrapper. The Git hook goes in the same way, also from a linked worktree, and a
+hook that it had replaced comes back. One that somebody changed stays, and the output names
+the command that removes it. Every removal target
 retains its validated file identity and bytes through an immediate
 pre-removal recheck; replacement, symlink, type, or content drift fails closed
 and multi-target rollback preserves the replacement.
@@ -1122,7 +1124,8 @@ it and records the file as owned by the user. Neither is a file that already has
 content of this build, for example after `reconc hook install --outdated .`: it is
 `unchanged`, and the receipt records it. CRLF line endings of a checkout count for nothing,
 except in the hook wrapper, which `tools/reconc/bin/.gitattributes` keeps with LF because
-`sh` does not run it otherwise.
+`sh` does not run it otherwise. `reconc status` calls such a wrapper broken, and
+`reconc init` writes it again.
 
 Every product, hook-inspection, harness-build, and publication-audit Git
 subprocess uses the shared Git execution boundary. It reads the configuration of
@@ -2033,7 +2036,9 @@ the result.
 Every step is also available by itself. `refresh` performs registered lockfile migrations and
 recompiles current policy. `reconc hook install --outdated .`
 renews every connected hook that another version wrote, also in a repository without a
-receipt. To review the changes first, run `reconc repo sync plan .
+receipt. It does not renew a Reconc binary inside the repository, which the hooks run before
+the installed one. If that is older than the running build, `refresh`, `status`, `doctor`
+and this command say so and name `reconc init`. To review the changes first, run `reconc repo sync plan .
 --output PATH`, read every action and the exact digest, then run `reconc repo
 sync apply --plan PATH --digest SHA256`. Resolve each reviewed blocking action
 with `reconc repo sync resolve --plan PATH --digest SHA256 --path RELATIVE
@@ -3554,12 +3559,19 @@ Violations name `reconc exec <repo> --staged --shell -- '<command>'`, and
 persisted staged decisions retain it in their executable Next action. The gate
 needs a readable Git status.
 
-A commit may leave other changes and untracked files behind. They matter where a rule
-asks about them:
+A commit may leave other changes and untracked files behind. Where no rule asks about them,
+the line after `commit checked` names at most five, because the tests ran with them. They
+matter where a rule asks about them:
 
 - A run counts only if none of them is a file of the rule, because the run saw it and the
-  commit does not contain it. The refusal names these files. The rest of a file that is
-  staged in part is such a change.
+  commit does not contain it. The refusal names these files and says how each gets into the
+  commit or out of the way: a submodule needs a commit of its own, Git cannot stash a file
+  after `git add -N`, and `git commit PATH` leaves out what is staged besides. The rest of a
+  file that is staged in part is such a change.
+- A nested Git repository that holds a file of the rule is such a change as well, because
+  Git commits none of its files. One with a manifest of its own that no manifest of the
+  root names is another project and only named.
+- A file that a Go file of the rule embeds with `//go:embed` is such a change too.
 - A blocking rule that reads files itself, `require_script`, `require_assurance`,
   `require_fresh_file`, or `require_evidence`, needs a worktree that equals the index, and
   so does a composite with such a check. If a file is staged in part, that goes for
@@ -3596,14 +3608,26 @@ A chain joined by `&&` succeeds only when each of its commands did, so
 inside the chain when the rule names that directory. Of commands in sequence, on lines
 of their own or behind `;`, the last one counts, because the shell reports its result;
 a `cd` in front of it leaves open where it ran, unless `set -e` stands before that. A command before
-`||`, in the background, or in a pipe never counts this way, and neither does
+`||`, in the background, or in a plain pipe never counts this way, and neither does
 one after a shell builtin that can change what runs or what is reported, such
 as `trap`, `hash`, or `export` of another variable than `CI` and its like. `set -e`
-and its companions change nothing. Neither do comments, a variable such as `CI` in
+and its companions change nothing. Neither do braces around the command, an assignment of
+its own to a lower-case name (`x=1; go test ./...`), comments, a variable such as `CI` in
 front of the command, the activation of `.venv` or `venv`, and programs that only start
 the command and pass its result on, such as `time`, `nice`, and `timeout 300`. Files that
 the chain changes count as changed during the run. A failed chain does not
 tell which command failed, so it ends only an earlier success of the same chain.
+An assignment to a name in capitals, such as `GOFLAGS=...;`, can select tests if that
+variable was exported before, so a command behind it does not count.
+
+After `set -o pipefail` a pipe passes only if each of its parts did, so
+`set -o pipefail; go test ./... 2>&1 | tail -20` proves the tests. Only the pass is sure:
+`grep` without a match and `head`, which stops reading, end such a pipe with a failure of
+their own, so its failure proves nothing and ends no earlier success. In Claude Code and
+Codex, a session starts with one line that names this form for the first required command
+of a blocking rule, and so does the packet after a compaction. The line is left out on
+Windows, where the shell may not know `pipefail`. The message for a run behind a plain
+pipe names the form too.
 
 The content is observed before and after the whole command line. Tests that ran
 between two steps which can exchange files, as in
@@ -4393,6 +4417,9 @@ the foreground and in the background.
 | `tool_response.interrupted` is true | `unfinished` |
 | `tool_response.hiddenRunFailure` or `returnCodeInterpretation` is set | `failure` |
 
+A run whose wrapper is not installed, such as `timeout` on macOS, ends with exit code 127
+before the tests start. It is `unfinished` as well.
+
 These are the Claude Code fields; they are read from every host that uses the
 same tool contract. Some hosts say it only in their text: a Kimi Code answer that
 starts with a running `task_id`, an Antigravity result without its line about the
@@ -4451,7 +4478,11 @@ A test of the committed content satisfies it. Other rule kinds do not look at
 committed paths; the commit gate and range CI cover them. Commits pulled or
 merged from elsewhere are not session changes unless a recorded write touches
 the same path, or the session wrote the path in another checkout of the project and
-no Stop passed there. A session whose committed work was never judged keeps its state
+no Stop passed there. A test that passed in that checkout proves such work where it is
+merged, if every file of the rule has the content of that run; after a merge with other
+changes to them the test runs again. What a shell command writes and commits in another
+worktree while the session stays in this one (`cd ../other && ...`) is not known to be
+work of the session, so a merge of it asks for nothing here. A session whose committed work was never judged keeps its state
 when it ends, and `reconc done` and `reconc proof` report that work until another
 session starts.
 
@@ -4513,6 +4544,11 @@ was recorded on exactly the staged content does so as well. Later relevant chang
 invalidate a success, and
 candidate changes invalidate staged proof. Presence-only command rules
 retain their existing ordering semantics.
+
+A shell command counts as reading a file for `require_read` only if a reader such as `cat`,
+`head`, or `sed -n 1,50p` surely ran and showed the file. A reader behind `||`, in the body
+of a condition, a loop, or a function, with its output in `/dev/null`, or with a filter that
+may show nothing, as in `sed -n /text/p`, proves no read.
 
 Glob patterns are configuration text and trim surrounding whitespace before
 matching. Repository path evidence is normalized to slash separators but never

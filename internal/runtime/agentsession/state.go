@@ -254,6 +254,9 @@ type SessionState struct {
 	committedPaths []string
 	// gitPaths are changes no host reported. Git names them.
 	gitPaths []string
+	// origins are other checkouts from which unverified work of the session arrived in
+	// commits. Their receipts can prove it here.
+	origins []string
 	// judgedAt is when a passing Stop judged exactly the present content, or zero.
 	judgedAt time.Time
 }

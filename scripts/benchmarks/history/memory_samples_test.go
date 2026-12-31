@@ -176,7 +176,7 @@ func TestFixedMemorySamplesKeepTheMedianPeakOfRepeatedProcesses(t *testing.T) {
 	for name, body := range map[string]string{
 		"go.mod": "module memory.example/fixture\n\ngo 1.26\n",
 		"memory_test.go": `package fixture
-import ("crypto/sha256"; "errors"; "io/fs"; "os"; "strconv"; "testing")
+import ("crypto/sha256"; "encoding/binary"; "errors"; "io/fs"; "os"; "strconv"; "testing")
 var digest [32]byte
 var processIndex = -1
 func BenchmarkTransient(b *testing.B) {
@@ -190,7 +190,11 @@ func BenchmarkTransient(b *testing.B) {
   if err != nil { b.Fatal(err) }
   if processIndex < spikes {
    data := make([]byte, 512<<20)
-   for index := range data { data[index] = byte(index) }
+   state := uint64(88172645463325252)
+   for index := 0; index < len(data); index += 8 {
+    state ^= state << 13; state ^= state >> 7; state ^= state << 17
+    binary.LittleEndian.PutUint64(data[index:], state)
+   }
    digest = sha256.Sum256(data[:64])
   }
  }
@@ -219,11 +223,11 @@ func BenchmarkTransient(b *testing.B) {
 			if err := applyMemorySamples(context.Background(), binary, ".", parameters, timed, 0, diagnostics); err != nil {
 				t.Fatal(err)
 			}
-			// A spiking process allocates 512 MiB, a quiet one a few MiB; under
-			// memory pressure the platform may keep part of the allocation
-			// compressed, so the boundary lies halfway.
+			// A spiking process fills 512 MiB with bytes that no system can compress,
+			// a quiet one uses a few MiB. Under memory pressure a part of the spike may
+			// be swapped out, so the boundary lies far below it.
 			kept := timed["BenchmarkTransient"][0].PeakRSSBytes
-			if (kept >= 256<<20) != scenario.charged {
+			if (kept >= 64<<20) != scenario.charged {
 				t.Fatalf("kept peak %d, charged=%t", kept, scenario.charged)
 			}
 			// Every process peak stays visible in the separate diagnostics
@@ -238,7 +242,7 @@ func BenchmarkTransient(b *testing.B) {
 				t.Fatalf("process peaks = %v", peaks)
 			}
 			for index, peak := range peaks {
-				if (index < scenario.spikes) != (peak >= 256<<20) {
+				if (index < scenario.spikes) != (peak >= 64<<20) {
 					t.Fatalf("process %d peak %d with %d spiking processes", index, peak, scenario.spikes)
 				}
 			}

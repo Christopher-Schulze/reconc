@@ -88,6 +88,9 @@ func runCompileCommand(command string, args []string, version string, stdout, st
 		content, compiled.SourceCount, compiled.LockfilePath, compiled.RepoRoot)
 	fmt.Fprintf(out, "Default mode:  %s\n", compiled.DefaultMode)
 	fmt.Fprintf(out, "Source digest: %s\n", compiled.SourceDigest)
+	if note := olderHookBinary(compiled.RepoRoot, version); note != "" {
+		fmt.Fprintf(out, "Note: %s.\n", note)
+	}
 	if warnings := ingest.NotableWarnings(compiled.Warnings); len(warnings) > 0 {
 		fmt.Fprintf(out, "Warnings (%d):\n", len(warnings))
 		for _, w := range warnings {

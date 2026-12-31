@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reconc.dev/reconc/internal/lazyregexp"
 	"reconc.dev/reconc/internal/runtime"
 )
 
@@ -38,6 +39,33 @@ func hostCommandOutcome(payload *HookPayload) string {
 		return commandUnfinished
 	}
 	return runtime.CommandOutcomeSuccess
+}
+
+// wrapperNotFound is what a shell says when a program that only starts another one is not
+// installed, such as timeout on macOS.
+var wrapperNotFound = lazyregexp.New(`(?m)(?:command not found: |(?:^|[:\s]))(g?timeout|g?stdbuf|caffeinate|g?nice|g?nohup|g?time|g?env|rtk)(?:$|: (?:command )?not found)`)
+
+// missingWrapper reports a command whose wrapper does not exist. The program behind it
+// never started, so the run says nothing about the tests.
+func missingWrapper(payload *HookPayload) bool {
+	if payload == nil || !payload.IsCommandTool() {
+		return false
+	}
+	text := payload.Error
+	for _, field := range []string{"stderr", "output", "stdout"} {
+		if part, ok := payload.ToolResponse[field].(string); ok {
+			text += "\n" + part
+		}
+	}
+	if code := payload.ExitCode(); code != nil && *code != 127 || code == nil && !strings.Contains(text, "127") {
+		return false
+	}
+	for line := range strings.Lines(text) {
+		if found := wrapperNotFound.FindStringSubmatch(strings.TrimSpace(line)); found != nil && strings.Contains(line, "not found") {
+			return strings.Contains(payload.Command(), found[1])
+		}
+	}
+	return false
 }
 
 // truthy accepts what a host may send for a set marker: true, a non-empty

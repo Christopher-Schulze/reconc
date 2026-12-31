@@ -48,6 +48,10 @@ func prepareCIEvaluation(repo string, staged bool, base, head string, inputs run
 			if result.inputs.Unstaged, err = changesLeftBehind(result.candidate); err != nil {
 				return result, 2, err
 			}
+			result.inputs.NamedOnly = agentsession.NamedOnlyPaths(result.candidate.GitStatus)
+			if result.inputs.StagedOutside, err = agentsession.StagedOutsideCommit(result.candidate.RepoRoot); err != nil {
+				return result, 2, err
+			}
 		}
 	}
 	// The candidate already contains its session evidence and current staged
