@@ -72,7 +72,7 @@ func (one question) ask(program, store string, arguments []string) int {
 	outInfo, outErr := os.Stdout.Stat()
 	errInfo, errErr := os.Stderr.Stat()
 	together := outErr == nil && errErr == nil && os.SameFile(outInfo, errInfo)
-	kept := filepath.Join(store, fmt.Sprintf("answer-%s-%t", key, together))
+	kept := filepath.Join(store, fmt.Sprintf("answer-%s-%s-%t", key, identity(program), together))
 	var found answer
 	if body, err := readFile(kept); err == nil && json.Unmarshal(body, &found) == nil &&
 		(!found.Program || unpack(kept+"-program", output) == nil) {
@@ -103,9 +103,20 @@ func (one question) ask(program, store string, arguments []string) int {
 	_, _ = os.Stdout.Write(found.Stdout)
 	_, _ = os.Stderr.Write(found.Stderr)
 	note(store, "first", arguments)
-	// A run that changed its project is no computation.
-	if again, _, err := one.key(arguments); err == nil && again == key && found.Exit >= 0 && one.lasting(found, output) &&
-		len(found.Stdout)+len(found.Stderr) < maxAnswer && time.Since(started) < maxAnswerTime {
+	again, _, err := one.key(arguments)
+	switch {
+	case err != nil || again != key:
+		// A run that changed its project is no computation.
+		note(store, "not kept: the project changed", arguments)
+	case found.Exit < 0 || len(found.Stdout)+len(found.Stderr) >= maxAnswer || time.Since(started) >= maxAnswerTime:
+		note(store, "not kept: too long", arguments)
+	case !one.lasting(found, output):
+		said := found.Stdout
+		if len(said) > 300 {
+			said = said[:300]
+		}
+		note(store, fmt.Sprintf("not kept: %q", said), arguments)
+	default:
 		if _, err := os.Lstat(output); err == nil && output != "" {
 			if pack(output, kept+"-program") != nil {
 				return found.Exit
@@ -120,6 +131,20 @@ func (one question) ask(program, store string, arguments []string) int {
 		}
 	}
 	return found.Exit
+}
+
+// identity tells one version of a program from the next one.
+func identity(program string) string {
+	path, err := filepath.EvalSymlinks(program)
+	if err != nil {
+		return "unknown"
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "unknown"
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q %d %d", path, info.Size(), info.ModTime().UnixNano()))
+	return hex.EncodeToString(sum[:4])
 }
 
 // failedItself tells that the project is the reason for a failure: its tests ran and failed, or
@@ -167,7 +192,7 @@ func onlyOwnLines(output string) bool {
 		own := ownLine.FindStringSubmatch(line)
 		switch {
 		case own != nil:
-			if strings.Contains(own[1], "import") || strings.Contains(own[1], "package ") && strings.Contains(own[1], " is not in ") || strings.Contains(own[1], "module") || strings.Contains(own[1], "open ") {
+			if strings.Contains(strings.TrimSuffix(own[1], " imported and not used"), "import") || strings.Contains(own[1], "package ") && strings.Contains(own[1], " is not in ") || strings.Contains(own[1], "module") || strings.Contains(own[1], "open ") {
 				return false
 			}
 			found = true

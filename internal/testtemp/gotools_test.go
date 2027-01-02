@@ -510,15 +510,13 @@ func TestABuildThatFailsNamesTheProject(t *testing.T) {
 		lab.expect("first", 1, "undefined: missing", call...)
 		lab.expect("answer", 1, "undefined: missing", call...)
 	}
-	for name, body := range map[string]string{
-		"a package that is not there": "package lab\n\nimport \"lab/none\"\n\nfunc Price() int { return none.One }\n",
-		"an unused import":            "package lab\n\nimport \"fmt\"\n\nfunc Price() int { return 1 }\n",
-	} {
-		lab.write("price.go", body)
-		for range 2 {
-			lab.expect("first", 1, "", "test", "./...")
-		}
-		t.Log(name)
+	lab.write("price.go", "package lab\n\nimport \"fmt\"\n\nfunc Price() int { return 1 }\n")
+	lab.expect("first", 1, "imported and not used", "test", "./...")
+	lab.expect("answer", 1, "imported and not used", "test", "./...")
+	// Why a package cannot be loaded lies elsewhere.
+	lab.write("price.go", "package lab\n\nimport \"lab/none\"\n\nfunc Price() int { return none.One }\n")
+	for range 2 {
+		lab.expect("first", 1, "", "test", "./...")
 	}
 }
 
@@ -546,6 +544,10 @@ func TestOnlyAScriptThatComputesHasAnAnswer(t *testing.T) {
 	node("first", 0, "", "--test", "--test-name-pattern=price")
 	lab.write("price.mjs", "export const price = 2;\n")
 	node("first", 1, "price 2", "--test")
+	node("answer", 1, "price 2", "--test")
+	for _, name := range []string{"MANPATH", "TERM_PROGRAM_VERSION", "CLAUDE_PID"} {
+		t.Setenv(name, "another terminal")
+	}
 	node("answer", 1, "price 2", "--test")
 	// Another terminal finds the same programs by another path, and another node is another question.
 	path := os.Getenv("PATH")
@@ -636,7 +638,7 @@ func TestOnlyAnObservedPytestThatComputesHasAnAnswer(t *testing.T) {
 	// Every run of Reconc has a new copy of the project and a new log.
 	anew := func() {
 		t.Helper()
-		if err := errors.Join(os.RemoveAll(log), os.RemoveAll(filepath.Join(lab.project, "__pycache__"))); err != nil {
+		if err := errors.Join(os.RemoveAll(log), os.RemoveAll(filepath.Join(lab.project, "__pycache__")), os.RemoveAll(filepath.Join(lab.project, ".pytest_cache"))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -679,8 +681,8 @@ func TestOnlyAnObservedPytestThatComputesHasAnAnswer(t *testing.T) {
 	if _, _, how := lab.run(python, "-m", "pytest", "--cov", "-p", "no:cacheprovider"); how != "real: argument --cov" {
 		t.Errorf("an unknown argument: %s", how)
 	}
-	if _, _, how := lab.run(python, "-m", "pytest", "-q"); how != "real: the cache of pytest" {
-		t.Errorf("a run that keeps its failures: %s", how)
+	if _, _, how := lab.run(python, "-m", "pytest", "-q", "--lf"); how != "real: argument --lf" {
+		t.Errorf("a run that asks for the last one: %s", how)
 	}
 	lab.write("price.py", good)
 	for name, tc := range map[string]struct{ body, how string }{
@@ -729,10 +731,71 @@ func TestOnlyAnObservedPytestThatComputesHasAnAnswer(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(lab.project, "__pycache__"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	lab.expectFrom(python, "real: compiled __pycache__", 0, "1 passed", "-m", "pytest", "-q", "-p", "no:cacheprovider")
+	lab.expectFrom(python, "real: left behind __pycache__", 0, "1 passed", "-m", "pytest", "-q", "-p", "no:cacheprovider")
+	// Without the observer only what pytest says counts.
+	for _, name := range []string{"PYTHONPATH", "RECONC_CASE_LOG", "RECONC_CASE_IDS", "RECONC_CASE_OPTIONS", "PYTEST_ADDOPTS"} {
+		t.Setenv(name, "")
+	}
+	lab.write("price.py", bad)
+	for _, how := range []string{"first", "answer", "real: left behind .pytest_cache"} {
+		anew()
+		if how != "first" && how != "answer" {
+			if err := os.Mkdir(filepath.Join(lab.project, ".pytest_cache"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lab.expectFrom(python, how, 1, "assert 2 == 1", "-m", "pytest", "-q")
+	}
 	if _, _, how := lab.run(python, "-c", "pass"); how != "real: command" {
 		t.Errorf("another program: %s", how)
 	}
+}
+
+// Reconc asks its own scripts in a new directory each time.
+func TestAHelperAnswersTheSameQuestionOnce(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip(err)
+	}
+	lab := newAnswersLab(t)
+	t.Setenv("RECONC_RESOLVE_FROM", lab.project)
+	ask := func(how, script, question, want string) {
+		t.Helper()
+		directory := t.TempDir()
+		place := func(name string) string { return filepath.Join(directory, name) }
+		if err := errors.Join(os.WriteFile(place("behavior.cjs"), []byte(script), 0o600), os.WriteFile(place("question.json"), []byte(question), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		_, output, got := lab.run("node", place("behavior.cjs"), place("question.json"), place("answer.json"))
+		answer, err := os.ReadFile(place("answer.json"))
+		if got != how || string(answer) != want {
+			t.Errorf("%s, answer %q, want %s, %q: %v %s", got, answer, how, want, err, output)
+		}
+	}
+	const script = "const fs = require('fs'); const [, , q, a] = process.argv; fs.writeFileSync(a, fs.readFileSync(q, 'utf8') + '!');"
+	ask("first", script, "one", "one!")
+	ask("answer", script, "one", "one!")
+	ask("first", script, "two", "two!")
+	ask("first", script+" // other", "one", "one!")
+	ask("first", "console.log(1);"+script, "one", "one!")
+	ask("first", "console.log(1);"+script, "one", "one!")
+	if err := os.MkdirAll(filepath.Join(lab.project, "node_modules", "typescript"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lab.write("node_modules/typescript/package.json", "{}")
+	ask("first", script, "one", "one!")
+	ask("answer", script, "one", "one!")
+
+	// Another version of the program is another question.
+	node := filepath.Join(strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0], "..", "..", "go-program", "node")
+	real, err := os.Readlink(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "node")
+	if err := errors.Join(os.WriteFile(other, []byte("#!/bin/sh\nexec '"+real+"' \"$@\"\n"), 0o755), os.Remove(node), os.Symlink(other, node)); err != nil {
+		t.Fatal(err)
+	}
+	ask("first", script, "one", "one!")
 }
 
 // The code of a module in the project itself is read like the rest.
@@ -769,7 +832,7 @@ func TestOldStoresAndAnswersGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Programs count by their size, here without any content on the disk.
-	large := map[string]time.Duration{"link-old": 3 * time.Hour, "link-middle": 2 * time.Hour, "link-new": time.Hour}
+	large := map[string]time.Duration{"answer-a-program": 5 * time.Hour, "link-old": 3 * time.Hour, "link-middle": 2 * time.Hour, "link-new": time.Hour}
 	for name, age := range large {
 		path, used := filepath.Join(lab.store, name), time.Now().Add(-age)
 		if err := errors.Join(os.WriteFile(path, nil, 0o600), os.Truncate(path, 150<<20), os.Chtimes(path, used, used)); err != nil {
@@ -783,7 +846,7 @@ func TestOldStoresAndAnswersGo(t *testing.T) {
 	if output, err := exec.Command(stand, "trim", lab.store).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, output)
 	}
-	for name, kept := range map[string]bool{"link-old": false, "link-middle": true, "link-new": true, "answer-small": true} {
+	for name, kept := range map[string]bool{"answer-a-program": true, "link-old": false, "link-middle": false, "link-new": true, "answer-small": true} {
 		if exists(filepath.Join(lab.store, name)) != kept {
 			t.Errorf("%s is kept: %t, want %t", name, !kept, kept)
 		}

@@ -335,7 +335,8 @@ Hundreds of tests run real `go test`, Jest, Vitest or pytest commands in project
   which Reconc notes who enters a function write files and always run. A failure of `go` is kept only
   when the tests themselves ran and failed, or when every message is about a line of the project. Any
   other one can also mean a full disk or a build cache that somebody empties. For pytest the log of
-  Reconc's observer is a part of the answer, and addresses of objects are others each time.
+  Reconc's observer is a part of the answer, and addresses of objects are others each time. The
+  scripts with which Reconc reads a Python or TypeScript file answer an equal question once.
 - **Links.** A stand-in for the linker links the same inputs once. What is linked still runs every time.
 - **Places.** A project lies in the same directory in every run, so the build cache knows its packages.
 - **Small commands.** The `go` command gets one processor, collects no garbage below 512 MiB and does not vet

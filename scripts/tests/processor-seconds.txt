@@ -2,10 +2,10 @@
 # scripts/tests/go-test-all.sh names a package that needs half as much again.
 900 internal/challengerun
 400 internal/cli
-100 tests/evidence-suite
-70 runtime/agentsession
-65 benchmarks/completion-study
-55 internal/bootstrap
+75 tests/evidence-suite
+60 runtime/agentsession
+60 benchmarks/completion-study
+50 internal/bootstrap
 45 internal/testtemp
 40 internal/usercli
 30 internal/hooks

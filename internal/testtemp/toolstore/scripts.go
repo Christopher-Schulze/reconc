@@ -83,7 +83,7 @@ func scriptEnvironment(key io.Writer) {
 	entries := slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
 		// These change from one terminal to the next and no runner asks for them.
-		return slices.Contains([]string{"_", "PATH", "OLDPWD", "SHLVL", "TMPDIR", "TERM_SESSION_ID", "WINDOWID", "SSH_AUTH_SOCK", "SECURITYSESSIONID", "GO", "GOFLAGS", "MAKE", "MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEFILES", "MAKE_TERMOUT", "MAKE_TERMERR", "MAKEOVERRIDES"}, name) || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "ITERM_")
+		return slices.Contains([]string{"_", "PATH", "OLDPWD", "SHLVL", "TMPDIR", "MANPATH", "INFOPATH", "TERMINFO", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "WINDOWID", "SSH_AUTH_SOCK", "SECURITYSESSIONID", "GO", "GOFLAGS", "MAKE", "MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEFILES", "MAKE_TERMOUT", "MAKE_TERMERR", "MAKEOVERRIDES"}, name) || strings.HasPrefix(name, "CLAUDE_") || strings.HasPrefix(name, "ITERM_")
 	})
 	slices.Sort(entries)
 	fmt.Fprintf(key, "%q\n", entries)

@@ -14,6 +14,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/flate"
 	"crypto/sha256"
 	"encoding/hex"
@@ -53,6 +54,18 @@ func main() {
 			fmt.Fprintln(os.Stderr, "toolstore: no store beside", program)
 			os.Exit(1)
 		}
+		if name != "go" {
+			if _, _, isHelper, _ := helperKey(os.Args[1:]); isHelper {
+				program := filepath.Join(installed, "node")
+				if name == "python" {
+					program = pytestPython(installed)
+				}
+				os.Exit(question{key: func(arguments []string) (string, string, error) {
+					key, output, _, err := helperKey(arguments)
+					return key, output, err
+				}, lasting: helperAnswered}.ask(program, tools[0], os.Args[1:]))
+			}
+		}
 		if name == "node" {
 			os.Exit(question{key: func(arguments []string) (string, string, error) {
 				key, err := scriptKey(arguments)
@@ -60,12 +73,6 @@ func main() {
 			}, lasting: func(found answer, _ string) bool { return found.Exit == 0 || failedItself("node", found) }}.ask(filepath.Join(installed, "node"), tools[0], os.Args[1:]))
 		}
 		if name == "python" {
-			// The environment of pytest finds itself by the path of its program.
-			interpreter, err := os.Readlink(filepath.Join(installed, "pytest-python"))
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
 			before := beforePytest()
 			os.Exit(question{key: func(arguments []string) (string, string, error) {
 				key, log, err := pytestKey(arguments)
@@ -73,7 +80,7 @@ func main() {
 					err = before
 				}
 				return key, log, err
-			}, lasting: pytestAnswered, renew: newAddresses()}.ask(interpreter, tools[0], os.Args[1:]))
+			}, lasting: pytestAnswered, renew: newAddresses()}.ask(pytestPython(installed), tools[0], os.Args[1:]))
 		}
 		// On Linux go takes the place of its program file, where every link to it is resolved, and
 		// would use the real linker.
@@ -106,6 +113,16 @@ func main() {
 		_ = keep(kept, output)
 	}
 	os.Exit(code)
+}
+
+// pytestPython returns the Python of pytest. Its environment finds itself by the path of the program.
+func pytestPython(installed string) string {
+	interpreter, err := os.Readlink(filepath.Join(installed, "pytest-python"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	return interpreter
 }
 
 // spent is the processor time of the real program, for the log.
@@ -277,7 +294,16 @@ func trim(store string) error {
 			kept = append(kept, info)
 		}
 	}
-	slices.SortFunc(kept, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	// A program of go test -c saves the compiler as well, so a link goes before it.
+	linked := func(info fs.FileInfo) int {
+		if strings.HasPrefix(info.Name(), "link-") {
+			return 1
+		}
+		return 0
+	}
+	slices.SortFunc(kept, func(a, b fs.FileInfo) int {
+		return cmp.Or(linked(a)-linked(b), b.ModTime().Compare(a.ModTime()))
+	})
 	size := int64(0)
 	for _, info := range kept {
 		program := info.Size() > maxAnswerFile

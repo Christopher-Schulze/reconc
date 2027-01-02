@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// pytestKey covers a run of pytest in which Reconc only observes the results, for a project that
-// only computes. output is the log of the observer, the one file that such a run writes.
+// pytestKey covers a run of pytest for a project that only computes. Reconc can observe the
+// results. Then output is the log of its observer, the one file that such a run writes.
 func pytestKey(arguments []string) (digest, output string, err error) {
 	if len(arguments) < 2 || arguments[0] != "-m" || arguments[1] != "pytest" {
 		return "", "", real("command")
@@ -26,9 +26,6 @@ func pytestKey(arguments []string) (digest, output string, err error) {
 		return "", "", err
 	}
 	log := os.Getenv("RECONC_CASE_LOG")
-	if log == "" || !filepath.IsAbs(log) {
-		return "", "", real("no observer")
-	}
 	root, err := os.Getwd()
 	if err != nil {
 		return "", "", err
@@ -36,6 +33,17 @@ func pytestKey(arguments []string) (digest, output string, err error) {
 	key := sha256.New()
 	fmt.Fprintf(key, "pytest 1 %q %q\n", arguments, root)
 	scriptEnvironment(key)
+	for _, place := range filepath.SplitList(os.Getenv("PYTHONPATH")) {
+		if filepath.IsAbs(place) && (log == "" || place != filepath.Dir(log)) {
+			return "", "", real("PYTHONPATH", place)
+		}
+	}
+	if log == "" {
+		if err := pythonTree(key, root); err != nil {
+			return "", "", err
+		}
+		return hex.EncodeToString(key.Sum(nil)[:20]), "", nil
+	}
 	// What Reconc loads into Python lies beside its log.
 	beside, err := os.Open(filepath.Dir(log))
 	if err != nil {
@@ -71,23 +79,27 @@ func pytestKey(arguments []string) (digest, output string, err error) {
 }
 
 // beforePytest returns an error for what a run finds and also leaves behind, so the key cannot
-// tell: a log, to which the observer would append, and files that Python compiled. It takes those
-// for a source that changed within the same second and has the same size.
+// tell: a log, to which the observer would append, what pytest remembers, and files that Python
+// compiled. It takes those for a source that changed within the same second and has the same size.
 func beforePytest() error {
-	if _, err := os.Lstat(os.Getenv("RECONC_CASE_LOG")); err == nil {
-		return real("a log that exists")
+	if log := os.Getenv("RECONC_CASE_LOG"); log != "" {
+		if _, err := os.Lstat(log); err == nil {
+			return real("a log that exists")
+		}
 	}
 	return filepath.WalkDir(".", func(name string, entry fs.DirEntry, err error) error {
-		if err == nil && entry.IsDir() && entry.Name() == "__pycache__" {
-			return real("compiled", filepath.ToSlash(name))
+		if err == nil && entry.IsDir() && leftByPython(entry.Name()) {
+			return real("left behind", filepath.ToSlash(name))
 		}
 		return err
 	})
 }
 
-// pytestArguments accepts what selects tests and nothing that keeps something for a later run.
+// leftByPython names the directories that Python and pytest write beside the sources.
+func leftByPython(name string) bool { return name == "__pycache__" || name == ".pytest_cache" }
+
+// pytestArguments accepts what selects tests and nothing that asks for an earlier run.
 func pytestArguments(arguments []string) error {
-	keepsNothing := false
 	for index := 0; index < len(arguments); index++ {
 		argument := arguments[index]
 		switch {
@@ -96,14 +108,10 @@ func pytestArguments(arguments []string) error {
 			index++
 		case argument == "-p" && index+1 < len(arguments) && arguments[index+1] == "no:cacheprovider":
 			index++
-			keepsNothing = true
 		case !strings.HasPrefix(argument, "-") && filepath.IsLocal(strings.Split(argument, "::")[0]):
 		default:
 			return real("argument", argument)
 		}
-	}
-	if !keepsNothing {
-		return real("the cache of pytest")
 	}
 	return nil
 }
@@ -130,8 +138,7 @@ func pythonTree(key interface{ Write([]byte) (int, error) }, root string) error 
 		}
 		relative = filepath.ToSlash(relative)
 		if entry.IsDir() {
-			// Python writes its compiled files beside the sources.
-			if relative == ".git" || relative == ".reconc" || entry.Name() == "__pycache__" {
+			if relative == ".git" || relative == ".reconc" || leftByPython(entry.Name()) {
 				return fs.SkipDir
 			}
 			fmt.Fprintf(key, "directory %q\n", relative)
@@ -220,6 +227,12 @@ func pytestAnswered(found answer, log string) bool {
 	if !slices.Contains([]int{0, 1, 5}, found.Exit) {
 		return false
 	}
-	body, err := readFile(log)
-	return err == nil && !strings.Contains(string(found.Stdout)+string(found.Stderr)+string(body), " id=") && (found.Exit != 1 || failedItself("python", found))
+	var body []byte
+	if log != "" {
+		var err error
+		if body, err = readFile(log); err != nil {
+			return false
+		}
+	}
+	return !strings.Contains(string(found.Stdout)+string(found.Stderr)+string(body), " id=") && (found.Exit != 1 || failedItself("python", found))
 }
