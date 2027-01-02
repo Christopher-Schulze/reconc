@@ -3,7 +3,7 @@
 // those artifacts as Reconc output after an upgrade. For each stable release
 // tag in HEAD's history from firstRecordedRelease on it exports the tagged
 // source, runs that release's generators, and stores only SHA-256 digests: of
-// every artifact and, for JSON hosts, of every generated hook entry per event
+// every artifact and of the wrapper and, for JSON hosts, of every generated hook entry per event
 // and of the owned top-level `reconc` value. With --check it fails when the
 // registry differs from what those generators produce. With --check-releases
 // it runs no generator and fails when the registry does not name exactly those
@@ -60,6 +60,8 @@ func main() {
 		}
 		artifacts[platform.Kind] = artifact.Content
 	}
+	wrapper := hooks.GenerateWrapper()
+	artifacts[wrapper.Kind] = wrapper.Content
 	if err := json.NewEncoder(os.Stdout).Encode(artifacts); err != nil {
 		os.Exit(1)
 	}
@@ -291,7 +293,7 @@ func extract(archive io.Reader, directory string) (resultErr error) {
 // target today. A kind the current generators do not know fails, so a future
 // rename is mapped instead of silently never matching.
 func currentKinds(artifacts map[string]string) (map[string]string, error) {
-	known := map[string]bool{}
+	known := map[string]bool{hooks.GenerateWrapper().Kind: true}
 	for _, platform := range hooks.Platforms() {
 		known[platform.Kind] = true
 	}

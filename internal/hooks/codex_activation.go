@@ -14,7 +14,7 @@ import (
 const (
 	codexActivationPath          = ".codex/config.toml"
 	codexActivationRestorePrefix = "# reconc-restore-base64: "
-	codexFeaturesHeader          = "[features]"
+	CodexFeaturesHeader          = "[features]"
 )
 
 type codexActivationPlan struct {
@@ -67,10 +67,7 @@ func RenderCodexActivation(existing string, force bool) (string, error) {
 	if cleaned != "" && !strings.HasSuffix(cleaned, "\n") {
 		separator = "\n"
 	}
-	if strings.TrimSpace(cleaned) != "" {
-		separator += "\n"
-	}
-	return cleaned + separator + codexActivationBlock(codexFeaturesHeader+"\nhooks = true"), nil
+	return cleaned + separator + codexActivationBlock(CodexFeaturesHeader+"\nhooks = true"), nil
 }
 
 // CodexHooksSwitchedOff reports whether config.toml turns the hooks off.
@@ -110,7 +107,7 @@ func RemoveCodexActivation(content string) (string, bool, error) {
 		replacement = string(decoded)
 	}
 	if block.header && replacement == "" && startsWithTOMLKey([]byte(content[block.span.end:])) {
-		replacement = codexFeaturesHeader + "\n"
+		replacement = CodexFeaturesHeader + "\n"
 	}
 	return content[:block.span.start] + replacement + content[block.span.end:], true, nil
 }
@@ -118,7 +115,7 @@ func RemoveCodexActivation(content string) (string, bool, error) {
 // NewCodexActivation distinguishes an installed file from a block added to
 // a pre-existing, possibly empty configuration.
 func NewCodexActivation() string {
-	return codexActivationBlock(codexFeaturesHeader + "\nhooks = true\n# File created by Reconc.")
+	return codexActivationBlock(CodexFeaturesHeader + "\nhooks = true\n# File created by Reconc.")
 }
 
 func codexActivationBlock(body string) string {

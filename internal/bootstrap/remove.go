@@ -52,7 +52,7 @@ func Remove(plan *Plan) (*RemovalReport, error) {
 		portable, portableErr := LoadRepositoryReceipt(plan.RepoRoot)
 		switch {
 		case portableErr == nil:
-			report, portableErr = removePortableReceipt(plan, portable, nil)
+			report, portableErr = removePortableReceipt(plan, portable, setupOrigin{})
 			return portableErr
 		case !errors.Is(portableErr, os.ErrNotExist):
 			report = newRemovalReport()
@@ -105,17 +105,7 @@ func RemoveSetup(repoRoot string) (*RemovalReport, error) {
 		if err != nil {
 			return err
 		}
-		// Only the matching local transaction can distinguish a new file
-		// from an empty file that already belonged to the user.
-		created := make(map[string]string)
-		if recorded, err := inspectRecordedInitPlan(root); err == nil && recorded.Plan != nil && recorded.Plan.PlanDigest == receipt.PlanDigest {
-			for _, action := range recorded.Plan.Actions {
-				if action.State == ActionCreate {
-					created[action.Path] = action.DesiredSHA256
-				}
-			}
-		}
-		report, err = removePortableReceipt(&Plan{RepoRoot: root, PlanDigest: receipt.PlanDigest}, receipt, created)
+		report, err = removePortableReceipt(&Plan{RepoRoot: root, PlanDigest: receipt.PlanDigest}, receipt, readSetupOrigin(root, receipt))
 		return err
 	})
 	return report, err
@@ -213,7 +203,7 @@ func removeLegacyReceipt(plan *Plan) (*RemovalReport, error) {
 	return report, nil
 }
 
-func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt, created map[string]string) (*RemovalReport, error) {
+func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt, origin setupOrigin) (*RemovalReport, error) {
 	report := newRemovalReport()
 	report.RepoRoot = plan.RepoRoot
 	report.PlanDigest = plan.PlanDigest
@@ -258,17 +248,18 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt, created map[s
 	}
 	for _, block := range receipt.ManagedBlocks {
 		mutation, candidate, preserved, err := planPortableBlockRemoval(plan.RepoRoot, block)
-		if digest := created[block.Path]; mutation != nil && digest != "" &&
-			(block.Component == "ignore-policy" || block.Component == "agent-doc" || block.Component == "documentation") &&
-			bytesSHA256(mutation.before) == digest && contentIdentity(block.Component, mutation.before) == block.WholeFileSHA256 {
-			mutation.remove = true
+		if mutation != nil && !mutation.remove {
+			origin.restore(block, mutation)
 		}
 		appendPortableRemovalResult(report, &mutations, block.Path, mutation, preserved, err)
 		if candidate != nil {
 			candidates = append(candidates, *candidate)
 		}
 	}
-	appendHostHookRemovals(owned, plan.RepoRoot, report, &mutations)
+	for _, block := range receipt.ManagedBlocks {
+		owned[block.Path] = true
+	}
+	appendHostHookRemovals(owned, plan.RepoRoot, receipt, origin, report, &mutations)
 	mutations = append(mutations, wrapper...)
 	if len(plan.Actions) > 0 {
 		appendPrivateLifecycleRemoval(plan, report, &mutations)
@@ -318,6 +309,7 @@ func removePortableReceipt(plan *Plan, receipt *RepositoryReceipt, created map[s
 	report.Status = RemovalComplete
 	report.NextAction = "Portable receipt-owned files and managed blocks were removed. User-owned policy, documentation, TASK, and unrelated repository bytes were preserved."
 	removeSeparateGitHook(plan.RepoRoot, report)
+	removeSeparateWrapper(plan.RepoRoot, report)
 	dropBootstrapReceipts(plan.RepoRoot)
 	for _, relative := range report.Removed {
 		removeEmptyParents(plan.RepoRoot, relative)
@@ -464,7 +456,7 @@ func appendPortableRemovalResult(
 // not own: settings that belong to the user, and hooks installed after the setup.
 // Left behind, they call the removed wrapper, and a host that blocks on a failed
 // hook refuses every tool.
-func appendHostHookRemovals(owned map[string]bool, root string, report *RemovalReport, mutations *[]removalMutation) {
+func appendHostHookRemovals(owned map[string]bool, root string, receipt *RepositoryReceipt, origin setupOrigin, report *RemovalReport, mutations *[]removalMutation) {
 	for _, platform := range hooks.RepositoryAgentPlatforms() {
 		changes, err := hooks.PlanArtifactRemoval(platform.Kind, root)
 		if err != nil && !owned[platform.TargetPath] {
@@ -473,6 +465,15 @@ func appendHostHookRemovals(owned map[string]bool, root string, report *RemovalR
 			}
 			appendPortableRemovalResult(report, mutations, platform.TargetPath, nil, "", err)
 			continue
+		}
+		if platform.Kind == hooks.KindCodex {
+			activation, err := hooks.PlanCodexActivationRemoval(root)
+			if err != nil && !owned[codexConfigPath] {
+				appendPortableRemovalResult(report, mutations, codexConfigPath, nil, "", err)
+			}
+			if activation != nil {
+				changes = append(changes, *activation)
+			}
 		}
 		for _, change := range changes {
 			if owned[change.Path] {
@@ -488,9 +489,23 @@ func appendHostHookRemovals(owned map[string]bool, root string, report *RemovalR
 				appendPortableRemovalResult(report, mutations, change.Path, nil, "", err)
 				continue
 			}
-			appendPortableRemovalResult(report, mutations, change.Path, &removalMutation{
+			mutation := &removalMutation{
 				relative: change.Path, path: target, before: body, after: change.After, mode: mode, remove: change.Remove, identity: info,
-			}, "", nil)
+			}
+			if change.Path == codexConfigPath && !change.Remove {
+				origin.restore(ManagedBlock{
+					Component: codexActivationComponent, Path: change.Path, BlockStart: hooks.CodexActivationBlockStart,
+				}, mutation)
+				if origin.separated && len(mutation.after) == 0 && strings.HasPrefix(string(body), hooks.CodexFeaturesHeader) {
+					// An earlier release wrote these bytes alone. Its records do not name the file.
+					mutation.remove = true
+				}
+			} else if hooks.SaysNothing(change.After) && hooks.WrittenByReconc(platform.Kind, body) && !containsString(receipt.UserOwnedPaths, change.Path) {
+				// The installation wrote the whole file. Settings that were there before
+				// the setup are listed as the user's.
+				mutation.remove, mutation.after = true, nil
+			}
+			appendPortableRemovalResult(report, mutations, change.Path, mutation, "", nil)
 		}
 	}
 }
@@ -512,6 +527,33 @@ func removeSeparateGitHook(root string, report *RemovalReport) {
 	}
 	if removed.Action == "removed" {
 		report.Removed = append(report.Removed, removed.TargetPath)
+	}
+}
+
+// removeSeparateWrapper removes the wrapper that `reconc hook install` wrote after the setup,
+// once no hook calls it. One that somebody changed stays.
+func removeSeparateWrapper(root string, report *RemovalReport) {
+	if used, err := wrapperInUse(root); err != nil || used {
+		return
+	}
+	attributes := hooks.GenerateWrapperAttributes()
+	for _, file := range []struct {
+		path  string
+		exact func([]byte) bool
+	}{
+		{hooks.WrapperPath, func(body []byte) bool { return hooks.WrittenByReconc("hook-wrapper", body) }},
+		{attributes.TargetPath, func(body []byte) bool { return string(body) == attributes.Content }},
+	} {
+		body, err := readRepositoryRegularFile(root, file.path)
+		if err != nil {
+			continue
+		}
+		if !file.exact(body) {
+			return
+		}
+		if removed, err := removeUnchangedFile(root, ManagedFile{Path: file.path, SHA256: bytesSHA256(body)}); err == nil && removed {
+			report.Removed = append(report.Removed, file.path)
+		}
 	}
 }
 

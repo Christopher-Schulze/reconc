@@ -33,7 +33,7 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 		artifacts = append(artifacts, textArtifact("policy", ".reconc.yml", 0o644, renderPolicy(selection.Packs, profile.Tasks, selection.TestRules)))
 	}
 	if profile.AgentDoc {
-		content, err := renderManagedDocument(root, "AGENTS.md", "Repository instructions", agentBlockStart, agentBlockEnd, renderAgentBlock())
+		content, err := renderManagedDocument(root, "AGENTS.md", agentDocumentTitle, agentBlockStart, agentBlockEnd, renderAgentBlock())
 		if err != nil {
 			return nil, err
 		}
@@ -46,7 +46,7 @@ func buildDesiredArtifacts(root string, selection Selection, productVersion stri
 		)
 	}
 	if profile.Docs {
-		content, err := renderManagedDocument(root, "docs/documentation.md", "Repository documentation", docsBlockStart, docsBlockEnd, renderDocumentationBlock())
+		content, err := renderManagedDocument(root, "docs/documentation.md", documentationTitle, docsBlockStart, docsBlockEnd, renderDocumentationBlock())
 		if err != nil {
 			return nil, err
 		}
@@ -228,17 +228,24 @@ func renderManagedFile(root, relative, start, end, block string) (string, error)
 	return existing[:startIndex] + body + existing[afterLineEnd(existing, endIndex+len(end)):], nil
 }
 
+const (
+	agentDocumentTitle = "Repository instructions"
+	documentationTitle = "Repository documentation"
+)
+
+func documentHead(title string) string { return "# " + title + "\n\n" }
+
 func renderManagedDocument(root, relative, title, start, end, block string) (string, error) {
 	path := filepath.Join(root, filepath.FromSlash(relative))
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return "# " + title + "\n\n" + managedBlock(start, end, block), nil
+		return documentHead(title) + managedBlock(start, end, block), nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("inspect %s for managed bootstrap document: %w", relative, err)
 	}
 	if !info.Mode().IsRegular() {
-		return "# " + title + "\n\n" + managedBlock(start, end, block), nil
+		return documentHead(title) + managedBlock(start, end, block), nil
 	}
 	return renderManagedFile(root, relative, start, end, block)
 }

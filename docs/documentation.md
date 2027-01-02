@@ -1084,9 +1084,13 @@ plan instead. It removes exact owned files and generated
 artifacts, strips exact marker-owned blocks while preserving every outside
 byte, and never deletes user-owned policy, docs, TASKs, or unrelated files
 merely because an older private receipt once created them. When removing the repository setup,
-Reconc removes a generated `.gitignore`, `AGENTS.md` or `docs/documentation.md` only if the
-matching local plan and receipt prove creation and the entire file is still exact.
-Without that proof it keeps the file. A document without a final newline receives the
+Reconc removes a generated `.gitignore`, `AGENTS.md`, `docs/documentation.md` or
+`.codex/config.toml` only if a valid local plan and receipt prove creation and nothing outside of the
+block differs from what the setup wrote. The plan of the first setup stays through an upgrade, so
+the proof does too. Without it, as in a clone, the file stays.
+Setups by release 0.14.0 and earlier put a blank line before the block and, in the Codex
+configuration, an empty `[features]` table. The removal takes both back if the local plan or the receipt names such a
+release. It leaves a table that holds anything else. A document without a final newline receives the
 block at the top. Ignore rules stay last so they take effect. When Reconc adds a missing
 line ending to `.gitignore`, it records the hash of the preceding bytes in the block
 and takes the separator back only when those bytes still match. A generated Codex
@@ -1098,7 +1102,9 @@ normal mutation set and emits hash-addressed review candidates. The private
 receipt alone can remove only its own exact lifecycle records. Settings of an agent
 that also hold other entries stay, without the entries of Reconc, and hooks that
 were installed after the setup go as well: left behind, they would call the
-removed wrapper. The Git hook goes in the same way, also from a linked worktree, and a
+removed wrapper. This includes the entry in `.codex/config.toml`, a settings file that holds exactly what
+`reconc hook install` writes and that the receipt does not list as the user's, and the wrapper once no
+hook calls it. A changed wrapper stays. The Git hook goes in the same way, also from a linked worktree, and a
 hook that it had replaced comes back. One that somebody changed stays, and the output names
 the command that removes it. Every removal target
 retains its validated file identity and bytes through an immediate

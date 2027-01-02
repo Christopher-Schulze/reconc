@@ -145,6 +145,29 @@ func PlanArtifactRemoval(kind, root string) ([]ArtifactChange, error) {
 	return changes, nil
 }
 
+// PlanCodexActivationRemoval returns the change Uninstall would make to the Codex
+// configuration, or nil if it holds no entry of Reconc. It writes nothing.
+func PlanCodexActivationRemoval(root string) (*ArtifactChange, error) {
+	mutation, _, err := planCodexActivationRemoval(root)
+	if err != nil || mutation == nil {
+		return nil, err
+	}
+	return &ArtifactChange{Path: mutation.display, After: mutation.after, Remove: mutation.remove}, nil
+}
+
+// WrittenByReconc reports whether data is exactly what this build or a published release
+// generates for a hook kind or the wrapper.
+func WrittenByReconc(kind string, data []byte) bool {
+	artifact := GenerateWrapper()
+	if kind != artifact.Kind {
+		var err error
+		if artifact, err = Generate(kind); err != nil {
+			return false
+		}
+	}
+	return matchesGeneratedContent(data, artifact.Content, strings.HasSuffix(artifact.TargetPath, ".json")) || legacyGeneratedArtifact(kind, data)
+}
+
 func planPlatformUninstall(root string, definition platformDefinition) ([]uninstallMutation, string, string, int, error) {
 	target, display, err := uninstallTarget(root, definition)
 	if err != nil {

@@ -272,7 +272,7 @@ func findCodexActivationBlock(data []byte) (codexActivationBlockRange, bool, err
 		}
 		block.restores = append(block.restores, strings.TrimPrefix(comment.text, codexActivationRestorePrefix))
 	}
-	block.header = bytes.HasPrefix(data[starts[0].end:ends[0].start], []byte(codexFeaturesHeader+"\n"))
+	block.header = bytes.HasPrefix(data[starts[0].end:ends[0].start], []byte(CodexFeaturesHeader+"\n"))
 	return block, true, nil
 }
 
