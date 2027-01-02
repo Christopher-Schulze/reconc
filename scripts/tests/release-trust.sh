@@ -467,7 +467,7 @@ require_text "$ci_workflow" './scripts/tests/go-test-all.sh "$TEST_PARALLELISM" 
 # shellcheck disable=SC2016 # Match the workflow expression literally.
 require_text "$ci_workflow" "EVERYTHING: \${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}"
 # shellcheck disable=SC2016 # Match the workflow shell expression literally.
-require_text "$ci_workflow" '(cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)'
+require_text "$ci_workflow" '(cd harness/template && CGO_ENABLED=0 GOFLAGS=-trimpath go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)'
 root_go_version=$(sed -n 's/^go //p' "$root/go.mod")
 template_go_version=$(sed -n 's/^go //p' "$root/harness/template/go.mod")
 [ "$root_go_version" = "1.27" ] \

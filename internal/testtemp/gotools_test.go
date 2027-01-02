@@ -39,6 +39,10 @@ func newToolsLab(t *testing.T) *toolsLab {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if err := quietGo(home); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv(RealToolsEnv, "")
 	t.Setenv("CGO_ENABLED", "0")
 	real, err := exec.LookPath("go")
@@ -145,6 +149,27 @@ func TestAKeptLinkIsTheProgramOfTheRealLinker(t *testing.T) {
 	command.Dir = lab.project
 	if output, err := command.CombinedOutput(); err == nil || !strings.Contains(string(output), "linked again") {
 		t.Errorf("a changed package got an old program: %v %s", err, output)
+	}
+}
+
+// Go has to find the stand-in for its linker on every system.
+func TestGoUsesTheStandInOfItsLinker(t *testing.T) {
+	newToolsLab(t)
+	if mode, err := exec.Command("go", "env", "GOTELEMETRY").Output(); err != nil || strings.TrimSpace(string(mode)) != "off" {
+		t.Errorf("go collects statistics in a home of a test: %s %v", mode, err)
+	}
+	output, err := exec.Command("go", "env", "GOROOT", "GOTOOLDIR").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	root, err := filepath.EvalSymlinks(filepath.Join(filepath.Dir(strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0]), "..", "go-program"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, place := range strings.Fields(string(output)) {
+		if found, err := filepath.EvalSymlinks(place); err != nil || found != root && !strings.HasPrefix(found, root+string(filepath.Separator)) {
+			t.Errorf("go uses %s, want %s: %v", found, root, err)
+		}
 	}
 }
 

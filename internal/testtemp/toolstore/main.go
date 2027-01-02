@@ -59,6 +59,12 @@ func main() {
 				return key, "", err
 			}))
 		}
+		// On Linux go takes the place of its program file, where every link to it is resolved, and
+		// would use the real linker.
+		if err := os.Setenv("GOROOT", installed); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		os.Exit(goCommand(filepath.Join(installed, "bin", "go"), tools[0], os.Args[1:]))
 	}
 	directory := filepath.Dir(os.Args[0])

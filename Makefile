@@ -113,7 +113,7 @@ test-fast: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory reference-docs-check
 	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=1,CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=1 $(PKG))
-	(cd harness/template && CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 ./...)
+	(cd harness/template && CGO_ENABLED=0 GOFLAGS=-trimpath $(GO) test -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 ./...)
 
 # The commit gate keeps every functional test and the publication audit and
 # lets Go reuse cached results of unchanged packages. Staticcheck, govulncheck,
@@ -123,7 +123,7 @@ test: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory publication-audit
 	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=1,CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=1 $(PKG))
-	(cd harness/template && CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 ./...)
+	(cd harness/template && CGO_ENABLED=0 GOFLAGS=-trimpath $(GO) test -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 ./...)
 
 GOVULNCHECK_VERSION := latest
 
@@ -141,7 +141,7 @@ release-check: check-test-parallelism
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) $(PKG)
 	(cd harness/template && $(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...)
 	GO="$(GO)" RECONC_TEST_GO_RUN="$$(date +%s)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -count=1 -timeout $(TEST_TIMEOUT) -parallel=1
-	(cd harness/template && CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 -count=1 ./...)
+	(cd harness/template && CGO_ENABLED=0 GOFLAGS=-trimpath $(GO) test -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 -count=1 ./...)
 	TEST_PARALLELISM="$(TEST_PARALLELISM)" ./scripts/tests/release-trust.sh
 	$(MAKE) --no-print-directory self-host
 

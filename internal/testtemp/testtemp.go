@@ -180,6 +180,9 @@ func PrivateHome() (cleanup func() error, err error) {
 			return cleanup, fmt.Errorf("set private test home: %w", err)
 		}
 	}
+	if err := quietGo(home); err != nil {
+		return cleanup, err
+	}
 	// Exported locations would lead out of the private home.
 	for _, name := range []string{"RECONC_HOME", "RECONC_CLAUDE_STATE_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIMI_CODE_HOME"} {
 		if err := os.Unsetenv(name); err != nil {
@@ -187,6 +190,24 @@ func PrivateHome() (cleanup func() error, err error) {
 		}
 	}
 	return cleanup, nil
+}
+
+// quietGo turns the usage statistics of the go command off in home, the new home directory of a
+// test, which is set already. In a new home go starts a process for them that can still write
+// while the test removes the directory. Settings outside of home belong to a person and stay.
+func quietGo(home string) error {
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return fmt.Errorf("find the settings of Go: %w", err)
+	}
+	if relative, err := filepath.Rel(home, config); err != nil || !filepath.IsLocal(relative) {
+		return nil
+	}
+	directory := filepath.Join(config, "go", "telemetry")
+	if err := errors.Join(os.MkdirAll(directory, 0o700), os.WriteFile(filepath.Join(directory, "mode"), []byte("off 2026-01-01\n"), 0o600)); err != nil {
+		return fmt.Errorf("turn the statistics of Go off: %w", err)
+	}
+	return nil
 }
 
 // PinGoLocations keeps the module cache, the build cache and the environment

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -136,5 +137,25 @@ func TestOnlyGoTestStartsARoot(t *testing.T) {
 	}
 	if err := compactLog("", t.TempDir()); err != nil {
 		t.Error(err)
+	}
+}
+
+// The settings of the person who runs the tests are no part of a test.
+func TestGoKeepsTheStatisticsOfAPerson(t *testing.T) {
+	home, person := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", person)
+	if err := quietGo(home); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "darwin" {
+		// Here the settings lie below the home directory in any case.
+		t.Setenv("HOME", person)
+		if err := quietGo(home); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entries, err := os.ReadDir(person); err != nil || len(entries) != 0 {
+		t.Errorf("settings of the person: %v %v", entries, err)
 	}
 }

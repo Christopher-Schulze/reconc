@@ -86,7 +86,7 @@ func TestMacOSWorkflowRouting(t *testing.T) {
 		}
 		checkout = checkout || step.With["ref"] == "${{ github.sha }}"
 		tests = tests || step.Run == `./scripts/tests/go-test-all.sh "$TEST_PARALLELISM" -vet=off -count=1
-(cd harness/template && go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)
+(cd harness/template && CGO_ENABLED=0 GOFLAGS=-trimpath go test -p="$TEST_PARALLELISM" -vet=off -count=1 ./...)
 `
 		selfHost = selfHost || step.Run == "make self-host"
 	}
