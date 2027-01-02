@@ -40,7 +40,7 @@ func main() {
 		}
 		return
 	}
-	if name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); name == "go" || name == "node" {
+	if name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); name == "go" || name == "node" || name == "python" {
 		// The caller names the program as it likes, so its own place tells where the rest is.
 		program, err := os.Executable()
 		if err != nil {
@@ -54,10 +54,26 @@ func main() {
 			os.Exit(1)
 		}
 		if name == "node" {
-			os.Exit(repeat(filepath.Join(installed, "node"), tools[0], os.Args[1:], func(arguments []string) (string, string, error) {
+			os.Exit(question{key: func(arguments []string) (string, string, error) {
 				key, err := scriptKey(arguments)
 				return key, "", err
-			}))
+			}, lasting: func(found answer, _ string) bool { return found.Exit == 0 || failedItself("node", found) }}.ask(filepath.Join(installed, "node"), tools[0], os.Args[1:]))
+		}
+		if name == "python" {
+			// The environment of pytest finds itself by the path of its program.
+			interpreter, err := os.Readlink(filepath.Join(installed, "pytest-python"))
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			before := beforePytest()
+			os.Exit(question{key: func(arguments []string) (string, string, error) {
+				key, log, err := pytestKey(arguments)
+				if err == nil {
+					err = before
+				}
+				return key, log, err
+			}, lasting: pytestAnswered, renew: newAddresses()}.ask(interpreter, tools[0], os.Args[1:]))
 		}
 		// On Linux go takes the place of its program file, where every link to it is resolved, and
 		// would use the real linker.

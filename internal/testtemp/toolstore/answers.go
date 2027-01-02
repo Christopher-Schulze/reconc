@@ -26,7 +26,8 @@ import (
 type answer struct {
 	Exit   int
 	Stdout []byte
-	// Program tells that `go test -c` wrote one. It lies beside the answer.
+	// Program tells that the call wrote a file: the program of `go test -c`, or the log of the
+	// observer in pytest. It lies beside the answer.
 	Program bool
 	// Stderr is empty when the caller reads both in one place. Stdout holds them in order then.
 	Stderr []byte
@@ -45,13 +46,24 @@ const (
 // no clock, files, processes, network, goroutines or packages from elsewhere. What a project
 // imports and does is read from its source in every call. Everything else runs.
 func goCommand(program, store string, arguments []string) int {
-	return repeat(program, store, arguments, callKey)
+	return question{key: callKey, lasting: func(found answer, _ string) bool { return found.Exit == 0 || failedItself("go", found) }}.ask(program, store, arguments)
 }
 
-// repeat gives the kept answer of a call, or runs it and keeps what it says.
-func repeat(program, store string, arguments []string, callKey func([]string) (key, output string, err error)) int {
+// question is a kind of call that can have an answer.
+type question struct {
+	// key covers everything that decides about the answer, or returns an error if that cannot be
+	// told. output is the file that the call writes.
+	key func(arguments []string) (key, output string, err error)
+	// lasting tells that the next run would say the same.
+	lasting func(found answer, output string) bool
+	// renew gives a text what is another one in every run. It is nil when there is no such thing.
+	renew func(text []byte) []byte
+}
+
+// ask gives the kept answer of a call, or runs it and keeps what it says.
+func (one question) ask(program, store string, arguments []string) int {
 	passOn := func() int { return run(program, arguments, os.Stdout, os.Stderr) }
-	key, output, err := callKey(arguments)
+	key, output, err := one.key(arguments)
 	if err != nil {
 		code := passOn()
 		note(store, "real: "+err.Error(), arguments)
@@ -67,6 +79,15 @@ func repeat(program, store string, arguments []string, callKey func([]string) (k
 		note(store, "answer", arguments)
 		now := time.Now()
 		_ = os.Chtimes(kept, now, now)
+		if one.renew != nil {
+			found.Stdout, found.Stderr = one.renew(found.Stdout), one.renew(found.Stderr)
+			if found.Program {
+				if body, err := readFile(output); err != nil || os.WriteFile(output, one.renew(body), 0o600) != nil {
+					fmt.Fprintln(os.Stderr, "toolstore: cannot write", output)
+					return 1
+				}
+			}
+		}
 		_, _ = os.Stdout.Write(found.Stdout)
 		_, _ = os.Stderr.Write(found.Stderr)
 		return found.Exit
@@ -83,9 +104,9 @@ func repeat(program, store string, arguments []string, callKey func([]string) (k
 	_, _ = os.Stderr.Write(found.Stderr)
 	note(store, "first", arguments)
 	// A run that changed its project is no computation.
-	if again, _, err := callKey(arguments); err == nil && again == key && found.Exit >= 0 && (found.Exit == 0 || failedItself(filepath.Base(program), found)) &&
+	if again, _, err := one.key(arguments); err == nil && again == key && found.Exit >= 0 && one.lasting(found, output) &&
 		len(found.Stdout)+len(found.Stderr) < maxAnswer && time.Since(started) < maxAnswerTime {
-		if output != "" && found.Exit == 0 {
+		if _, err := os.Lstat(output); err == nil && output != "" {
 			if pack(output, kept+"-program") != nil {
 				return found.Exit
 			}

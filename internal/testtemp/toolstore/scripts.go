@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -62,13 +63,7 @@ func scriptKey(arguments []string) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(key, "%q\n", directory)
-	entries := slices.DeleteFunc(os.Environ(), func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		// These change from one terminal to the next and no runner asks for them.
-		return slices.Contains([]string{"_", "PATH", "OLDPWD", "SHLVL", "TMPDIR", "TERM_SESSION_ID", "WINDOWID", "SSH_AUTH_SOCK", "SECURITYSESSIONID", "GO", "GOFLAGS", "MAKE", "MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEFILES", "MAKE_TERMOUT", "MAKE_TERMERR", "MAKEOVERRIDES"}, name) || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "ITERM_")
-	})
-	slices.Sort(entries)
-	fmt.Fprintf(key, "%q\n", entries)
+	scriptEnvironment(key)
 	// Of all that PATH names, these are the programs that a runner starts.
 	for _, name := range []string{"node", "npm", "npx", "sh"} {
 		program, err := exec.LookPath(name)
@@ -81,6 +76,17 @@ func scriptKey(arguments []string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(key.Sum(nil)[:20]), nil
+}
+
+// scriptEnvironment adds the settings that a runner or a project can read.
+func scriptEnvironment(key io.Writer) {
+	entries := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		// These change from one terminal to the next and no runner asks for them.
+		return slices.Contains([]string{"_", "PATH", "OLDPWD", "SHLVL", "TMPDIR", "TERM_SESSION_ID", "WINDOWID", "SSH_AUTH_SOCK", "SECURITYSESSIONID", "GO", "GOFLAGS", "MAKE", "MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEFILES", "MAKE_TERMOUT", "MAKE_TERMERR", "MAKEOVERRIDES"}, name) || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "ITERM_")
+	})
+	slices.Sort(entries)
+	fmt.Fprintf(key, "%q\n", entries)
 }
 
 // acts are words of a script that could do more than compute, or the same in another way next

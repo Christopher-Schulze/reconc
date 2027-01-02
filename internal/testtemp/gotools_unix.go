@@ -45,6 +45,9 @@ func toolstoreSource() (files map[string][]byte, digest [sha256.Size]byte, err e
 // RealToolsEnv turns the stand-in for the linker off when it is set.
 const RealToolsEnv = "RECONC_TEST_REAL_GO_TOOLS"
 
+// pytestEnv names the Python that has pytest.
+const pytestEnv = "RECONC_TEST_PYTEST"
+
 // reuseGoTools puts a Go installation before the one of the machine that is the same except
 // for its linker, which does not link the same inputs twice, see toolstore. The programs lie
 // in the cache directory of the user. Without an installation of the usual form everything
@@ -88,7 +91,11 @@ func reuseGoTools(root string) error {
 		linkEntries(filepath.Join(installed, tools), ownTools, "link")); err != nil {
 		return err
 	}
-	for name, target := range map[string]string{"link": stand, "real": filepath.Join(installed, tools), "store": store} {
+	// The stand-in lies here itself: without the store everything runs for real.
+	if err := placeFile(stand, filepath.Join(ownTools, "link")); err != nil {
+		return err
+	}
+	for name, target := range map[string]string{"real": filepath.Join(installed, tools), "store": store} {
 		if err := os.Symlink(target, filepath.Join(ownTools, name)); err != nil {
 			return err
 		}
@@ -108,6 +115,12 @@ func reuseGoTools(root string) error {
 			if err := errors.Join(os.Symlink(node, filepath.Join(own, "node")), placeFile(stand, filepath.Join(answers, "node"))); err != nil {
 				return err
 			}
+		}
+	}
+	if python := os.Getenv(pytestEnv); filepath.IsAbs(python) && exists(python) {
+		place := filepath.Join(root, "go-answers", "pytest", "python")
+		if err := errors.Join(os.Mkdir(filepath.Dir(place), 0o700), placeFile(stand, place), os.Symlink(python, filepath.Join(own, "pytest-python")), os.Setenv(pytestEnv, place)); err != nil {
+			return err
 		}
 	}
 	return os.Setenv("PATH", answers+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -136,7 +149,7 @@ var usedStore string
 
 // boundStore lets the store drop what is too much, so it never grows for longer than one package.
 func boundStore() error {
-	if usedStore == "" {
+	if usedStore == "" || !exists(filepath.Join(usedStore, "toolstore")) {
 		return nil
 	}
 	if output, err := boundedexec.CombinedOutput(exec.Command(filepath.Join(usedStore, "toolstore"), "trim", usedStore), maxTestOutput); err != nil {

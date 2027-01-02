@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func newToolsLab(t *testing.T) *toolsLab {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
-	for _, name := range []string{"GOPATH", "GOCACHE", "GOENV", "HOME", "XDG_CACHE_HOME", "PATH", RealToolsEnv} {
+	for _, name := range []string{"GOPATH", "GOCACHE", "GOENV", "HOME", "XDG_CACHE_HOME", "PATH", RealToolsEnv, pytestEnv} {
 		t.Setenv(name, os.Getenv(name))
 	}
 	if err := PinGoLocations(); err != nil {
@@ -213,6 +214,28 @@ func TestADamagedStoreOnlyCostsTheLink(t *testing.T) {
 			t.Fatal(err)
 		}
 		lab.build("go")
+	}
+}
+
+// Somebody can empty the caches of the user at any time.
+func TestAStoreThatVanishesOnlyCostsTheAnswers(t *testing.T) {
+	lab := newAnswersLab(t)
+	lab.expect("first", 0, "ok", "test", "./...")
+	if err := os.RemoveAll(filepath.Dir(lab.store)); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		command := exec.Command("go", "test", "./...")
+		command.Dir = lab.project
+		if output, err := command.CombinedOutput(); err != nil || !strings.HasPrefix(string(output), "ok") {
+			t.Fatalf("%v: %s", err, output)
+		}
+	}
+	before := usedStore
+	usedStore = lab.store
+	defer func() { usedStore = before }()
+	if err := boundStore(); err != nil {
+		t.Errorf("the missing store is an error: %v", err)
 	}
 }
 
@@ -578,6 +601,138 @@ func TestAProjectFileIsPartOfTheQuestion(t *testing.T) {
 	lab.write("rate.txt", "2")
 	lab.expect("first", 1, "rate 2", "test", "./...")
 	lab.expect("answer", 1, "rate 2", "test", "./...")
+}
+
+// Reconc reads the results of pytest from the log of its observer, so the log is a part of the
+// answer. Everything that writes more or can be another one next time runs.
+func TestOnlyAnObservedPytestThatComputesHasAnAnswer(t *testing.T) {
+	if os.Getenv(pytestEnv) == "" {
+		t.Skip("no pytest: set " + pytestEnv + " to a python that has it")
+	}
+	lab := newAnswersLab(t)
+	python := os.Getenv(pytestEnv)
+	for _, name := range []string{"go.mod", "price.go", "price_test.go"} {
+		if err := os.Remove(filepath.Join(lab.project, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observer, err := os.ReadFile(filepath.Join("..", "challengerun", "reconc_cases.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	log := filepath.Join(home, "cases.jsonl")
+	beside := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(home, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	beside("reconc_cases.py", string(observer))
+	const options = "-p reconc_cases -vv --color=no --assert=rewrite"
+	for name, value := range map[string]string{"PYTHONPATH": home, "RECONC_CASE_LOG": log, "RECONC_CASE_IDS": "[]", "RECONC_CASE_OPTIONS": options, "PYTEST_ADDOPTS": options} {
+		t.Setenv(name, value)
+	}
+	// Every run of Reconc has a new copy of the project and a new log.
+	anew := func() {
+		t.Helper()
+		if err := errors.Join(os.RemoveAll(log), os.RemoveAll(filepath.Join(lab.project, "__pycache__"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pytest := func(how string, code int, text string, more ...string) {
+		t.Helper()
+		anew()
+		lab.expectFrom(python, how, code, text, append([]string{"-m", "pytest", "-q", "-p", "no:cacheprovider"}, more...)...)
+		if body, err := os.ReadFile(log); err != nil || !strings.Contains(string(body), "test_price.py") {
+			t.Errorf("%s: the log is %q, %v", how, body, err)
+		}
+	}
+	const good, bad = "def price():\n    return 1\n", "def price():\n    return 2\n"
+	const test = "import price\n\ndef test_price():\n    assert price.price() == 1\n"
+	lab.write("price.py", good)
+	lab.write("test_price.py", test)
+	pytest("first", 0, "1 passed")
+	first, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pytest("answer", 0, "1 passed")
+	if again, err := os.ReadFile(log); err != nil || string(again) != string(first) {
+		t.Errorf("the log of the answer is %q, want %q: %v", again, first, err)
+	}
+	lab.write("price.py", bad)
+	pytest("first", 1, "assert 2 == 1")
+	pytest("answer", 1, "assert 2 == 1")
+	anew()
+	lab.expectFrom(python, "first", 5, "deselected", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-k", "other")
+	t.Setenv("RECONC_CASE_IDS", "[\"test_price.py::test_price\"]")
+	pytest("first", 1, "assert 2 == 1")
+	t.Setenv("RECONC_CASE_IDS", "[]")
+	beside("reconc_cases.py", string(observer)+"\n# another observer\n")
+	pytest("first", 1, "assert 2 == 1")
+	beside("reconc_entry.py", "def running(text):\n    pass\n\ndef lost():\n    return False\n")
+	pytest("real: marks", 1, "assert 2 == 1")
+	if err := os.Remove(filepath.Join(home, "reconc_entry.py")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, how := lab.run(python, "-m", "pytest", "--cov", "-p", "no:cacheprovider"); how != "real: argument --cov" {
+		t.Errorf("an unknown argument: %s", how)
+	}
+	if _, _, how := lab.run(python, "-m", "pytest", "-q"); how != "real: the cache of pytest" {
+		t.Errorf("a run that keeps its failures: %s", how)
+	}
+	lab.write("price.py", good)
+	for name, tc := range map[string]struct{ body, how string }{
+		"a file":               {"import price\n\ndef test_price():\n    open('test_price.py').close()\n", "real: python test_price.py open"},
+		"a clock":              {"import time\n\ndef test_price():\n    time.time()\n", "real: python test_price.py time"},
+		"a fixture with files": {"def test_price(tmp_path):\n    pass\n", "real: python test_price.py tmp_path"},
+		"the order of a set":   {"def test_price():\n    print({'a', 'b'})\n", "real: python test_price.py {'a', 'b'}"},
+		"a module elsewhere":   {"import http.client\n\ndef test_price():\n    pass\n", "real: module http.client"},
+		"a later import":       {"import price; import http\n\ndef test_price():\n    pass\n", "real: module http"},
+		"an import by name":    {"from http import client\n\ndef test_price():\n    pass\n", "real: module http"},
+	} {
+		lab.write("test_price.py", tc.body)
+		pytest(tc.how, 0, "1 passed")
+		t.Log(name)
+	}
+	// An address is another one in every run, and the same one within a run.
+	lab.write("test_price.py", "class Price:\n    pass\n\ndef test_price():\n    assert not Price()\n")
+	places := map[string]bool{}
+	for _, how := range []string{"first", "answer", "answer"} {
+		anew()
+		code, body, got := lab.run(python, "-m", "pytest", "-q", "-p", "no:cacheprovider")
+		if code != 1 || got != how {
+			t.Fatalf("exit %d, %s, want %s:\n%s", code, got, how, body)
+		}
+		found := map[string]bool{}
+		for _, place := range regexp.MustCompile(`0x[0-9a-f]+`).FindAllString(body, -1) {
+			found[place] = true
+		}
+		if len(found) != 1 {
+			t.Fatalf("%s: addresses %v in %s", how, found, body)
+		}
+		for place := range found {
+			if places[place] {
+				t.Errorf("%s: the address %s again", how, place)
+			}
+			places[place] = true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// The log belongs to one run, and so do the files that Python compiles.
+	lab.write("test_price.py", test)
+	pytest("first", 0, "1 passed")
+	pytest("answer", 0, "1 passed")
+	lab.expectFrom(python, "real: a log that exists", 0, "1 passed", "-m", "pytest", "-q", "-p", "no:cacheprovider")
+	anew()
+	if err := os.Mkdir(filepath.Join(lab.project, "__pycache__"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lab.expectFrom(python, "real: compiled __pycache__", 0, "1 passed", "-m", "pytest", "-q", "-p", "no:cacheprovider")
+	if _, _, how := lab.run(python, "-c", "pass"); how != "real: command" {
+		t.Errorf("another program: %s", how)
+	}
 }
 
 // The code of a module in the project itself is read like the rest.

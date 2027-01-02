@@ -322,27 +322,30 @@ processor time in total and leave less of a development machine free;
 `FUZZ_PARALLEL` limits the fuzz workers. The GitHub workflows set numbers of
 their own, because nobody else works on those runners.
 
-Hundreds of tests run real `go test`, Jest or Vitest commands in projects of a few lines.
+Hundreds of tests run real `go test`, Jest, Vitest or pytest commands in projects of a few lines.
 `internal/testtemp` keeps the costs of that small:
 
-- **Answers.** Stand-ins for `go` and `node` on the PATH of the tests (`internal/testtemp/toolstore`) run a
+- **Answers.** Stand-ins for `go`, `node` and the Python of pytest (`internal/testtemp/toolstore`) run a
   call once and repeat its exit code and output after that, if nothing but the project decides them.
   That is read from the source in every call: a project qualifies only without a clock, the
-  environment, files other than named ones of its own, processes, the network, goroutines, timers, chance, or packages from elsewhere. `go vet`,
-  `go test -c` and `tsc` run nothing of a project and need no such limit. The key covers every file, the
-  arguments, the directory, the settings that the tools read and their version, so any change in what
-  Reconc hands over is another call. The runs in which Reconc notes who enters a function write files and
-  always run. A failure of `go` is kept only when the tests themselves ran and failed. A build that
-  fails can also mean a full disk or a build cache that somebody empties, so it runs again.
+  environment, files other than named ones of its own, processes, the network, goroutines, timers,
+  chance, or packages from elsewhere. `go vet`, `go test -c` and `tsc` run nothing of a project and
+  need no such limit. The key covers every file, the arguments, the directory, the settings that the
+  tools read and their version, so any change in what Reconc hands over is another call. The runs in
+  which Reconc notes who enters a function write files and always run. A failure of `go` is kept only
+  when the tests themselves ran and failed, or when every message is about a line of the project. Any
+  other one can also mean a full disk or a build cache that somebody empties. For pytest the log of
+  Reconc's observer is a part of the answer, and addresses of objects are others each time.
 - **Links.** A stand-in for the linker links the same inputs once. What is linked still runs every time.
 - **Places.** A project lies in the same directory in every run, so the build cache knows its packages.
 - **Small commands.** The `go` command gets one processor, collects no garbage below 512 MiB and does not vet
   the projects first. The central tests of the comparison and of the handoff keep the settings that everybody has.
 - **Shared starts.** The tests of `internal/cli` copy a repository with its first session, which is made once
-  for each policy, those of `internal/bootstrap` copy a finished setup of their profile, and cases that do not disturb each other share one comparison.
+  for each policy, those of `internal/bootstrap` copy a finished setup of their profile, and cases
+  that do not disturb each other share one comparison.
 
-What is kept lies in `reconc-test-links` in the cache directory of the user, at most 512 MiB after the daily cleaning and no
-longer than four days after its last use. `RECONC_TEST_REAL_GO_TOOLS=1` turns the stand-ins off. A file named
+What is kept lies in `reconc-test-links` in the cache directory of the user, programs for at most 384 MiB and nothing
+longer than four days after its last use. Without it the tests run everything for real. `RECONC_TEST_REAL_GO_TOOLS=1` turns the stand-ins off. A file named
 `log` in the store collects why a call runs. `make release-check` numbers its run, so nothing from an
 earlier one counts there.
 
