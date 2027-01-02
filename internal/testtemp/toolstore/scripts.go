@@ -82,6 +82,17 @@ func scriptKey(arguments []string) (string, error) {
 func scriptEnvironment(key io.Writer) {
 	entries := slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
+		// A runner of CI says in these which run it is. Vitest asks whether it is one, and where.
+		if strings.HasPrefix(name, "GITHUB_") {
+			return name != "GITHUB_ACTIONS" && name != "GITHUB_WORKSPACE"
+		}
+		if strings.HasPrefix(name, "RUNNER_") || strings.HasPrefix(name, "ACTIONS_") || strings.HasPrefix(name, "SYSTEMD_") || slices.Contains([]string{"INVOCATION_ID", "JOURNAL_STREAM", "ImageVersion"}, name) {
+			return true
+		}
+		// The tests and their scripts read these and hand them to no project.
+		if slices.Contains([]string{"RECONC_TEST_OTHER", "RECONC_TEST_SOURCE", "RECONC_TEST_USAGE", "RECONC_TEST_PART"}, name) {
+			return true
+		}
 		// These change from one terminal to the next and no runner asks for them.
 		return slices.Contains([]string{"_", "PATH", "OLDPWD", "SHLVL", "TMPDIR", "MANPATH", "INFOPATH", "TERMINFO", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "WINDOWID", "SSH_AUTH_SOCK", "SECURITYSESSIONID", "GO", "GOFLAGS", "MAKE", "MAKEFLAGS", "MAKELEVEL", "MFLAGS", "MAKEFILES", "MAKE_TERMOUT", "MAKE_TERMERR", "MAKEOVERRIDES"}, name) || strings.HasPrefix(name, "CLAUDE_") || strings.HasPrefix(name, "ITERM_")
 	})

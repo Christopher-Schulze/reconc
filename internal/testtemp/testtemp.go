@@ -52,6 +52,9 @@ func UseShortRoot() (cleanup func() error, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("name the temporary root: %w", err)
 	}
+	if part := os.Getenv(partEnv); part != "" {
+		name += "-" + part
+	}
 	if parent == "" {
 		parent = os.TempDir()
 	}
@@ -81,6 +84,10 @@ func UseShortRoot() (cleanup func() error, err error) {
 	packageRoot = root
 	return func() error { return errors.Join(recordUsage(), compactLog(log, root), boundStore(), release()) }, nil
 }
+
+// partEnv names the part of a package that runs in several processes at the same time, so each
+// part has the same root in every run.
+const partEnv = "RECONC_TEST_PART"
 
 // packageRoot is the root of this process. It is empty without one.
 var packageRoot string

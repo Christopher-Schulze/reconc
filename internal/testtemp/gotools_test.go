@@ -545,7 +545,7 @@ func TestOnlyAScriptThatComputesHasAnAnswer(t *testing.T) {
 	lab.write("price.mjs", "export const price = 2;\n")
 	node("first", 1, "price 2", "--test")
 	node("answer", 1, "price 2", "--test")
-	for _, name := range []string{"MANPATH", "TERM_PROGRAM_VERSION", "CLAUDE_PID"} {
+	for _, name := range []string{"MANPATH", "TERM_PROGRAM_VERSION", "CLAUDE_PID", "GITHUB_RUN_ID", "GITHUB_SHA", "GITHUB_OUTPUT", "RUNNER_TEMP", "ACTIONS_ID", "RECONC_TEST_OTHER", "RECONC_TEST_SOURCE"} {
 		t.Setenv(name, "another terminal")
 	}
 	node("answer", 1, "price 2", "--test")
@@ -563,6 +563,8 @@ func TestOnlyAScriptThatComputesHasAnAnswer(t *testing.T) {
 	t.Setenv("PATH", path)
 	lab.write("price.mjs", price)
 	t.Setenv("FORCE_COLOR", "1")
+	node("first", 0, "pass", "--test")
+	t.Setenv("GITHUB_ACTIONS", "another reporter")
 	node("first", 0, "pass", "--test")
 	t.Setenv("FORCE_COLOR", "")
 	for name, tc := range map[string]struct{ file, body, how string }{

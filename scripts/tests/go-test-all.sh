@@ -131,8 +131,8 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-"$go" test -p=1 "$@" -run "$pattern" -skip "$source_tests" "$slow" >"$logs/1" 2>&1 & jobs+=("$!")
-"$go" test -p=1 "$@" -skip "$pattern|$source_tests" "$slow" >"$logs/2" 2>&1 & jobs+=("$!")
+RECONC_TEST_PART=first "$go" test -p=1 "$@" -run "$pattern" -skip "$source_tests" "$slow" >"$logs/1" 2>&1 & jobs+=("$!")
+RECONC_TEST_PART=second "$go" test -p=1 "$@" -skip "$pattern|$source_tests" "$slow" >"$logs/2" 2>&1 & jobs+=("$!")
 status=0
 "$go" test -p="$((parallelism - 2))" "$@" -skip "$other_tests" "${others[@]}" || status=1
 "$go" test -p="$((parallelism - 2))" "$@" -skip "$source_tests" "${programs[@]}" || status=1
