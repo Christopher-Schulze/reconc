@@ -141,8 +141,9 @@ func (c *comparison) repeatUnstable(ctx context.Context, known map[string]testre
 	failures := [2]map[string][]testresult.Case{{}, {}}
 	unclear := map[string]bool{}
 	for state, old := range []bool{true, false} {
+		programs := startedPrograms{}
 		for range flakyRuns {
-			seen, err := c.repeat(ctx, runPlan{old: old, ids: ids}, known)
+			seen, err := c.repeat(ctx, runPlan{old: old, ids: ids, programs: programs}, known)
 			if err != nil {
 				return err
 			}

@@ -48,6 +48,9 @@ type runPlan struct {
 	// bare leaves out every file that the present code can have made.
 	bare      bool
 	ids, skip []string
+	// programs lets later runs of the same tests on the same state start what the first one
+	// built.
+	programs startedPrograms
 }
 
 func (c *comparison) python() bool { return usesPytest(c.report.Command) }
@@ -418,7 +421,7 @@ func (space *workspace) observeCases(ctx context.Context, plan runPlan) (testres
 		space.links.trim()
 		env = space.links.use(env, command)
 	}
-	run, err := space.executeWith(ctx, command, env, maxLabelOutput)
+	run, err := space.runCommand(ctx, command, env, plan)
 	if err != nil {
 		return testresult.Report{}, err
 	}

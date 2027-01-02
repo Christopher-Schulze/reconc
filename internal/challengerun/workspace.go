@@ -324,6 +324,10 @@ type execution struct {
 	output   string
 	// truncated is true when the output was longer than its limit.
 	truncated bool
+	// ended says how the process ended if that was no success.
+	ended string
+	// held is true if another process kept the output open until the wait for it was over.
+	held bool
 }
 
 func (space *workspace) execute(ctx context.Context, text string) (execution, error) {
@@ -359,6 +363,9 @@ func (space *workspace) executeCommand(ctx context.Context, build func(context.C
 	}
 	if err := errors.Join(cleanupErr, processgroup.End(command.Process.Pid)); err != nil {
 		return result, err
+	}
+	if runErr != nil {
+		result.ended, result.held = runErr.Error(), errors.Is(runErr, exec.ErrWaitDelay)
 	}
 	var exit *exec.ExitError
 	if errors.As(runErr, &exit) {

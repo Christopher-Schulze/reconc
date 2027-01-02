@@ -30,7 +30,7 @@ func configureOwned(cmd *exec.Cmd, killGrace time.Duration) {
 		}
 		return nil
 	}
-	cmd.WaitDelay = max(killGrace, outputWait)
+	cmd.WaitDelay = max(cmd.WaitDelay, killGrace, outputWait)
 }
 
 const shellPath = "/bin/sh"

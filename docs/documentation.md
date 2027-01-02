@@ -3860,6 +3860,16 @@ settings that ask a runner for its full report are added.
   one in ten. A test that fails rarely can therefore look stable before and unstable now. A test that
   passed before and fails every time now is never called flaky. If its message varies from run to
   run, it stays undecided. JavaScript runners repeat the whole command.
+
+  A command that is one plain `go test` builds the test once on each state. The first of the eight
+  runs notes how Go starts every test program, and the other seven start the same programs in the
+  same way: with the same arguments and environment, in a new process, a new copy of the checkout and
+  a new temporary directory, as many at once as Go would start. What they print and how they end is
+  read as from `go test`. Any other command runs completely every time: one with a pipe, a
+  redirection, an assignment or a second command, and one with `-cover`, `-p`, `-exec`, `-bench` or
+  another flag that does more than choose and run tests, also when `GOFLAGS` has it. The same holds
+  when Go builds for another system, on Windows, if a package does not build, and if less than 4 GB
+  of disk space are free.
 - **Nothing ran.** If the command surely ended before its first test, because it does not exist or the
   code does not build, the answer says so with the decisive line, `stopped` in JSON. A runner whose
   output Reconc does not know can have run tests, so there it names only the gap.

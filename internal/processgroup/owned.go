@@ -11,7 +11,8 @@ import (
 
 // outputWait is the least time an ended command gets until its output is closed.
 // A process that starts at the same moment holds that output for a while on a
-// busy machine, which is no failure of the command.
+// busy machine, which is no failure of the command. A command can ask for more with its
+// WaitDelay.
 const outputWait = 2 * time.Second
 
 // RunOwned runs a command created with exec.CommandContext(ctx, ...). When ctx
