@@ -15,6 +15,7 @@ import (
 	"reconc.dev/reconc/internal/commandproof"
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/ingest"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 const syncTestVersion = "0.9.0"
@@ -2034,15 +2035,45 @@ func TestSyncPlanRejectsTraversalEvenWithRecomputedDigest(t *testing.T) {
 	}
 }
 
+// madeSyncFixtures holds the finished setup of each place and profile. A setup names its directory, so
+// the tests have theirs in the same place one after the other, and start from a copy.
+var madeSyncFixtures = map[string]string{}
+
 func initializeSyncFixture(t *testing.T, profile ProfileName) (string, *RepositoryReceipt) {
 	t.Helper()
-	repo := t.TempDir()
-	t.Setenv("RECONC_HOME", t.TempDir())
-	report, err := Initialize(InitRequest{
-		RepoRoot: repo, Profile: profile, NoHooks: true,
-	}, syncTestVersion)
-	if err != nil || report.Status != InitComplete {
-		t.Fatalf("initialize sync fixture: %+v err=%v", report, err)
+	// A test that needs two setups has the second one beside the first.
+	place := filepath.Join(os.TempDir(), "sync-fixture")
+	if _, err := os.Lstat(place); err == nil {
+		place += "-beside"
+	}
+	repo, home := filepath.Join(place, "repo"), filepath.Join(place, "home")
+	t.Setenv("RECONC_HOME", home)
+	if err := os.Mkdir(place, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(place); err != nil {
+			t.Errorf("remove the setup of the test: %v", err)
+		}
+	})
+	if made := madeSyncFixtures[place+string(profile)]; made != "" {
+		testtemp.CopyTree(t, made, place)
+	} else {
+		if err := errors.Join(os.Mkdir(repo, 0o700), os.Mkdir(home, 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		report, err := Initialize(InitRequest{
+			RepoRoot: repo, Profile: profile, NoHooks: true,
+		}, syncTestVersion)
+		if err != nil || report.Status != InitComplete {
+			t.Fatalf("initialize sync fixture: %+v err=%v", report, err)
+		}
+		// It outlives the test, and the root of the package takes it away.
+		if made, err = os.MkdirTemp("", "made-sync-fixture-"); err != nil {
+			t.Fatal(err)
+		}
+		testtemp.CopyTree(t, place, made)
+		madeSyncFixtures[place+string(profile)] = made
 	}
 	receipt, err := LoadRepositoryReceipt(repo)
 	if err != nil {

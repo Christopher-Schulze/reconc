@@ -85,15 +85,16 @@ GitHub CI runs Linux checks automatically. Select `macos_checks: true` when
 manually starting CI to run the complete macOS tests and self-hosting checks.
 They run only on explicit manual selection, never as part of a release.
 `make release-check` first checks that the hook registry names every release.
-It adds tidy, `make vet`, `make lint` (Staticcheck),
-Govulncheck, uncached root and portable-template race suites, the
-release-trust contract, and self-hosting; it runs only before a release.
+It adds tidy, `make lint` (Staticcheck), Govulncheck, every test of both
+modules again, the release-trust contract, and self-hosting; it runs only
+before a release. Vet and the race suites run in the release workflow;
+`make vet` runs vet alone.
 `make publication-audit` reruns the boundary scan on its own. `make test-langchain` builds the Go gateway and fixture, invokes them
 through LangChain's official pinned MCP adapter with no model or service, and
 denies runtime network access. Its Python environment is external test
 infrastructure, never a shipped Reconc dependency.
-The test, release-check, and coverage targets run at most two test processes
-with two tests each by default to keep an 8 GB development machine responsive.
+The test, release-check, and coverage targets use at most two processors by
+default to keep an 8 GB development machine responsive.
 The GitHub workflows set their own numbers. Set `TEST_PARALLELISM` to a
 different positive integer when the host has enough capacity. `make coverage`
 instruments every package in each module, writes separate root and template

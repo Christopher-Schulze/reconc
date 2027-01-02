@@ -177,7 +177,7 @@ internal/
   tasklifecycle/  typed TASK profiles + recoverable state transactions
   templates/      bundled rule-shape templates (embed.FS) + user overlays
   testresult/     Go and pytest case identities, outcomes and diagnostic comparison
-  testtemp/       test-only: short private TMPDIR on macOS so go test's cache lookup stays cheap
+  testtemp/       test-only: one short private TMPDIR per package, and small costs around the go commands of tests
   tui/            dependency-free terminal dashboard
   usercli/        atomic running-build install + exact bare-command PATH verification
   workstate/      repository content a command ran on, and its comparison

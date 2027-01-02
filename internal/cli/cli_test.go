@@ -18,6 +18,7 @@ import (
 	"reconc.dev/reconc/internal/policy"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestRunEmptyArgvPrintsUsage(t *testing.T) {
@@ -316,8 +317,14 @@ func TestRunCompileUnknownFlag(t *testing.T) {
 // reconc check tests.
 func makeCheckRepo(t *testing.T, rulesYAML string) string {
 	t.Helper()
-	t.Setenv("RECONC_HOME", t.TempDir())
-	repo := t.TempDir()
+	t.Setenv("RECONC_HOME", testtemp.Dir(t))
+	repo := testtemp.Dir(t)
+	fillCheckRepo(t, repo, rulesYAML)
+	return repo
+}
+
+func fillCheckRepo(t *testing.T, repo, rulesYAML string) {
+	t.Helper()
 	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("# test\n"), 0o644); err != nil {
 		t.Fatalf("write AGENTS.md: %v", err)
 	}
@@ -332,7 +339,6 @@ func makeCheckRepo(t *testing.T, rulesYAML string) string {
 	if err := Run([]string{"compile", repo}, "0.1.0-test", &stdout, &stderr); err != nil {
 		t.Fatalf("compile via CLI: %v\nstderr: %s", err, stderr.String())
 	}
-	return repo
 }
 
 func runCommandWithOutputFile(t *testing.T, version string, argv []string) (string, string) {

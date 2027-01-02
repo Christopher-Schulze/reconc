@@ -20,6 +20,7 @@ import (
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestEvaluateMinimalReportAndDigest(t *testing.T) {
@@ -558,9 +559,7 @@ func terminalTaskOverview() string {
 func addCompletionGitlink(t *testing.T, repo, mount, content string) {
 	t.Helper()
 	child := t.TempDir()
-	gitCompletion(t, child, "init")
-	gitCompletion(t, child, "config", "user.name", "reconc-test")
-	gitCompletion(t, child, "config", "user.email", "reconc-test@example.com")
+	testtemp.InitGit(t, child)
 	if mount == "docs" {
 		writeCompletionFile(t, child, "tasks.md", content)
 		writeCompletionFile(t, child, "tasks/.gitkeep", "")
@@ -587,9 +586,7 @@ func writeCompletionFile(t *testing.T, repo, relative, body string) {
 
 func initCompletionGit(t *testing.T, repo string) {
 	t.Helper()
-	gitCompletion(t, repo, "init")
-	gitCompletion(t, repo, "config", "user.name", "reconc-test")
-	gitCompletion(t, repo, "config", "user.email", "reconc-test@example.com")
+	testtemp.InitGit(t, repo)
 	gitCompletion(t, repo, "add", "-A")
 	gitCompletion(t, repo, "commit", "-m", "fixture")
 }

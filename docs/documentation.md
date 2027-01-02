@@ -312,23 +312,52 @@ and runs cached normal tests in both modules for a short edit-feedback loop.
 `make test` is the commit gate: formatting, the real-repository publication
 audit, and cached normal tests in both modules. `make release-check` is the
 separate pre-release gate, run only when a release is made: the release names of
-the hook registry, tidy, vet,
-Staticcheck, Govulncheck, uncached race suites in both modules, the
-release-trust failure-path checks, and self-hosting. All local targets run at
-most two test processes with two tests each by default. More of them take more
+the hook registry, tidy, Staticcheck, Govulncheck, every test of both modules again, the
+release-trust failure-path checks, and self-hosting. Vet and the race detector run in the
+release workflow. All local targets use at most two processors by default: two packages at a
+time, and the tests of each one after another. More of them take more
 processor time in total and leave less of a development machine free;
 `TEST_PARALLELISM` accepts a different positive integer. `make fuzz` and
 `make bench` need no such setting: they run one package at a time, and
 `FUZZ_PARALLEL` limits the fuzz workers. The GitHub workflows set numbers of
-their own, because nobody else works on those runners. Programs that a test
-starts get one processor, because the `go` command wastes time with several of
-them in small modules. The tests of `internal/cli` change the environment of their process and
+their own, because nobody else works on those runners.
+
+Hundreds of tests run real `go test`, Jest or Vitest commands in projects of a few lines.
+`internal/testtemp` keeps the costs of that small:
+
+- **Answers.** Stand-ins for `go` and `node` on the PATH of the tests (`internal/testtemp/toolstore`) run a
+  call once and repeat its exit code and output after that, if nothing but the project decides them.
+  That is read from the source in every call: a project qualifies only without a clock, the
+  environment, files other than named ones of its own, processes, the network, goroutines, timers, chance, or packages from elsewhere. `go vet`,
+  `go test -c` and `tsc` run nothing of a project and need no such limit. The key covers every file, the
+  arguments, the directory, the settings that the tools read and their version, so any change in what
+  Reconc hands over is another call. The runs in which Reconc notes who enters a function write files and
+  always run. A failure of `go` is kept only when the tests themselves ran and failed. A build that
+  fails can also mean a full disk or a build cache that somebody empties, so it runs again.
+- **Links.** A stand-in for the linker links the same inputs once. What is linked still runs every time.
+- **Places.** A project lies in the same directory in every run, so the build cache knows its packages.
+- **Small commands.** The `go` command gets one processor, collects no garbage below 512 MiB and does not vet
+  the projects first. The central tests of the comparison and of the handoff keep the settings that everybody has.
+- **Shared starts.** The tests of `internal/cli` copy a repository with its first session, which is made once
+  for each policy, those of `internal/bootstrap` copy a finished setup of their profile, and cases that do not disturb each other share one comparison.
+
+What is kept lies in `reconc-test-links` in the cache directory of the user, at most 512 MiB after the daily cleaning and no
+longer than four days after its last use. `RECONC_TEST_REAL_GO_TOOLS=1` turns the stand-ins off. A file named
+`log` in the store collects why a call runs. `make release-check` numbers its run, so nothing from an
+earlier one counts there.
+
+The tests are built with the settings of a release, `-trimpath` and without cgo, so a package is
+compiled once for its tests and for the programs that tests build. Some tests need TypeScript, pytest,
+Vitest and Jest. `scripts/tests/fetch-test-tools.sh` keeps them in `reconc-test-tools` in the same cache
+directory, and `make test` finds them there. Without them those tests skip, and `make test` says so.
+The tests of `internal/cli` change the environment of their process and
 run one after another, so with four or more processes `test-fast` and `test`
 run that package in two processes that together select each test once.
 At the end both targets print the processor time of all tests and the ten most expensive packages.
 A package that needs half as much again as `scripts/tests/processor-seconds.txt` expects is named, which
 does not fail the run. A process that outlives its tests does. What an aborted run left below
 `/private/tmp` is removed at the next start.
+
 Unchanged packages answer from the Go test cache. `internal/testtemp` keeps that
 fast: it takes accesses to the private temporary directory and repeated accesses
 out of the record that `go test` replays, and also directories outside of the module, entries of the
@@ -7969,8 +7998,12 @@ prove that each rule can fail. Each line runs a rule's expression only after a
 cheap necessary-condition check for it; an oracle test proves the filtered scan
 reports exactly what the unfiltered expressions report, Unicode case folding
 included. Changed paths of all post-boundary commits come from one
-`git diff-tree --stdin` process, and up to four workers scan historical blobs
-while the next one is read.
+`git diff-tree --stdin` process, and two workers scan historical blobs
+while the next one is read. A line of a blob that had no finding is not scanned again in
+another version. `make publication-audit` keeps the last commit whose history had no finding in
+`.build/publication-audit.txt` and starts there the next time. That counts only for the same audit
+program with the same rules and while `HEAD` still contains the commit. CI, which starts from a
+fresh checkout, and `make release-check` audit the whole history.
 
 The sole allowlist exception is history-scoped, owner-labelled, and bounded at
 commit `520dd9348c1d35acb581768c8979c29fbc025c2a`. Legacy public session trailers

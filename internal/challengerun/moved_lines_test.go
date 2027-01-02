@@ -158,62 +158,91 @@ func TestFollowedPlaces(t *testing.T) {
 // lineCase is one change of a project with an old failure.
 type lineCase struct {
 	name   string
+	base   files
 	change files
 	match  testresult.Match
 	moved  int
 }
 
-func (p *project) expectMoved(t *testing.T, command string, test lineCase) {
+// expectMovedLines gives each case a directory of its own and compares all of them in one go,
+// because a runner starts as long for one test file as for ten.
+func expectMovedLines(t *testing.T, command string, project files, prepare func(root string), cases []lineCase) {
 	t.Helper()
-	p.write(test.change)
+	place := func(index int) string { return fmt.Sprintf("case%02d/", index) }
+	base, change := files{}, files{}
+	for name, body := range project {
+		base[name] = body
+	}
+	for index, test := range cases {
+		for name, body := range test.base {
+			base[place(index)+name] = body
+		}
+		for name, body := range test.change {
+			change[place(index)+name] = body
+		}
+	}
+	p := newProject(t, command, base)
+	if prepare != nil {
+		prepare(p.root)
+	}
+	p.write(change)
 	report := p.compare(t, command)
-	for _, row := range report.Tests {
-		if !strings.Contains(row.ID, "Old") && !strings.Contains(row.ID, "old") {
+	for index, test := range cases {
+		var rows []FailureRow
+		for _, row := range report.Tests {
+			if strings.Contains(strings.ToLower(row.ID), strings.TrimSuffix(place(index), "/")) && (strings.Contains(row.ID, "Old") || strings.Contains(row.ID, "old")) {
+				rows = append(rows, row)
+			}
+		}
+		if len(rows) != 1 {
+			t.Errorf("%s: %d rows of the old failure: %+v", test.name, len(rows), report)
 			continue
 		}
+		row := rows[0]
 		if row.Match != test.match || row.MovedLines != test.moved && test.match == testresult.Same {
 			t.Errorf("%s: %s, %d moved (%s), want %s, %d\nbefore: %s\nnow: %s", test.name, row.Match, row.MovedLines, row.Reason, test.match, test.moved, row.PreviousMessage, row.Message)
 		}
 		if test.moved > 0 && test.match == testresult.Same && row.PreviousMessage == row.Message {
 			t.Errorf("%s: the answer hides that the line moved: %s", test.name, row.Message)
 		}
-		return
 	}
-	t.Errorf("%s: the old failure is missing: %+v", test.name, report)
 }
 
 func TestMovedLinesInGo(t *testing.T) {
-	const command = "go test ./..."
 	const helper = "package shop\n\nfunc Price() int { return 1 }\n\nfunc Must(ok bool) {\n\tif !ok {\n\t\tpanic(\"not ok\")\n\t}\n}\n"
 	const extra = "func TestOther(t *testing.T) {\n\tif Price() == 0 {\n\t\tt.Fatal(\"price\")\n\t}\n}\n\n"
 	const old = "func TestOld(t *testing.T) {\n\tif Price() == 1 || Price() == 2 {\n\t\tt.Fatal(\"service missing\")\n\t}\n}\n"
 	const calls = "func TestOld(t *testing.T) {\n\tMust(false)\n}\n"
 	const head = "package shop\n\nimport \"testing\"\n\n"
-	for _, group := range []struct {
-		base  files
-		cases []lineCase
+	two := strings.Replace(helper, "func Price() int { return 1 }", "// Price is two.\nfunc Price() int {\n\treturn 2\n}", 1)
+	// These only differ in their test file, so each is a file of one package with names of its own.
+	var cases []lineCase
+	for index, test := range []struct {
+		name, tests string
+		match       testresult.Match
+		moved       int
 	}{
-		{files{"go.mod": "module m.test\n\ngo 1.27\n", "shop.go": helper, "shop_test.go": head + extra + old}, []lineCase{
-			{"an import above", files{"shop_test.go": "package shop\n\nimport (\n\t\"testing\"\n)\n\n" + extra + old}, testresult.Same, 1},
-			{"a test above", files{"shop_test.go": head + extra + strings.Replace(extra, "Other", "New", 1) + old}, testresult.Same, 1},
-			{"a test removed above", files{"shop_test.go": head + old}, testresult.Same, 1},
-			{"a test below", files{"shop_test.go": head + extra + old + "\n" + strings.Replace(extra, "Other", "New", 1)}, testresult.Same, 0},
-			{"the failing line edited", files{"shop_test.go": "// One more line.\n" + head + extra + strings.Replace(old, "t.Fatal(", "t.Fatal( ", 1)}, testresult.Different, 0},
-			{"another line with the same text", files{"shop_test.go": head + extra + strings.Replace(old, "\tif Price() == 1 ||", "\tif Price() == 1 {\n\t\tt.Fatal(\"service missing\")\n\t}\n\tif Price() == 1 ||", 1)}, testresult.Different, 0},
-			{"another value", files{"shop_test.go": head + "import \"os\"\n\n" + extra + strings.Replace(old, "missing", "gone", 1) + "\nvar _ = os.Args\n"}, testresult.Different, 0},
-		}},
-		{files{"go.mod": "module m.test\n\ngo 1.27\n", "shop.go": helper, "shop_test.go": head + extra + calls}, []lineCase{
-			{"a changed function above a helper", files{"shop.go": strings.Replace(helper, "func Price() int { return 1 }", "// Price is two.\nfunc Price() int {\n\treturn 2\n}", 1)}, testresult.Same, 1},
-			{"both files", files{"shop.go": strings.Replace(helper, "func Price() int { return 1 }", "// Price is two.\nfunc Price() int {\n\treturn 2\n}", 1), "shop_test.go": head + calls}, testresult.Same, 2},
-			{"one more frame", files{"shop.go": strings.Replace(helper, "\tif !ok {\n\t\tpanic(\"not ok\")\n\t}\n", "\tmust(ok)\n", 1) + "\nfunc must(ok bool) {\n\tif !ok {\n\t\tpanic(\"not ok\")\n\t}\n}\n"}, testresult.Different, 0},
-		}},
+		{"an import above", "package shop\n\nimport (\n\t\"testing\"\n)\n\n" + extra + old, testresult.Same, 1},
+		{"a test above", head + extra + strings.Replace(extra, "Other", "New", 1) + old, testresult.Same, 1},
+		{"a test removed above", head + old, testresult.Same, 1},
+		{"a test below", head + extra + old + "\n" + strings.Replace(extra, "Other", "New", 1), testresult.Same, 0},
+		{"the failing line edited", "// One more line.\n" + head + extra + strings.Replace(old, "t.Fatal(", "t.Fatal( ", 1), testresult.Different, 0},
+		{"another line with the same text", head + extra + strings.Replace(old, "\tif Price() == 1 ||", "\tif Price() == 1 {\n\t\tt.Fatal(\"service missing\")\n\t}\n\tif Price() == 1 ||", 1), testresult.Different, 0},
+		{"another value", head + "import \"fmt\"\n\n" + extra + strings.Replace(old, "missing", "gone", 1) + "\nvar _ = fmt.Sprint\n", testresult.Different, 0},
 	} {
-		p := newProject(t, command, group.base)
-		for _, test := range group.cases {
-			p.write(group.base)
-			p.expectMoved(t, command, test)
+		own := func(text string) string {
+			return strings.NewReplacer("TestOther", fmt.Sprintf("TestCase%02dOther", index), "TestNew", fmt.Sprintf("TestCase%02dNew", index), "TestOld", fmt.Sprintf("TestCase%02dOld", index)).Replace(text)
 		}
+		file := fmt.Sprintf("../shop/case%02d_test.go", index)
+		cases = append(cases, lineCase{test.name, files{file: own(head + extra + old)}, files{file: own(test.tests)}, test.match, test.moved})
 	}
+	// A panic ends its package, and these change the code as well.
+	panics := files{"shop.go": helper, "shop_test.go": head + extra + calls}
+	cases = append(cases,
+		lineCase{"a changed function above a helper", panics, files{"shop.go": two}, testresult.Same, 1},
+		lineCase{"both files", panics, files{"shop.go": two, "shop_test.go": head + calls}, testresult.Same, 2},
+		lineCase{"one more frame", panics, files{"shop.go": strings.Replace(helper, "\tif !ok {\n\t\tpanic(\"not ok\")\n\t}\n", "\tmust(ok)\n", 1) + "\nfunc must(ok bool) {\n\tif !ok {\n\t\tpanic(\"not ok\")\n\t}\n}\n"}, testresult.Different, 0})
+	expectMovedLines(t, "go test ./...", files{"go.mod": "module m.test\n\ngo 1.27\n", "shop/shop.go": helper}, nil, cases)
 }
 
 func TestMovedLinesInPytest(t *testing.T) {
@@ -221,23 +250,19 @@ func TestMovedLinesInPytest(t *testing.T) {
 	if python == "" {
 		t.Skip("no pytest: set RECONC_TEST_PYTEST to a python that has it")
 	}
-	command := python + " -m pytest"
 	const shop = "def price():\n    return 1\n\n\ndef must(ok):\n    if not ok:\n        raise ValueError(\"not ok\")\n"
-	const head, other = "from shop import must, price\n\n\n", "def test_other():\n    assert price() != 0\n\n\n"
+	const head, other = "from .shop import must, price\n\n\n", "def test_other():\n    assert price() != 0\n\n\n"
 	const old = "def test_old():\n    must(price() == 0)\n"
-	base := files{"shop.py": shop, "test_shop.py": head + other + old}
-	p := newProject(t, command, base)
-	for _, test := range []lineCase{
-		{"an import above", files{"test_shop.py": "import os\n" + head + other + old + "\n\nNAME = os.name\n"}, testresult.Same, 1},
-		{"a test above", files{"test_shop.py": head + other + strings.Replace(other, "other", "new", 1) + old}, testresult.Same, 1},
-		{"a test removed above", files{"test_shop.py": head + old}, testresult.Same, 1},
-		{"a changed function above a helper", files{"shop.py": strings.Replace(shop, "    return 1\n", "    # two\n    return 2\n", 1)}, testresult.Same, 1},
-		{"both files", files{"shop.py": strings.Replace(shop, "    return 1\n", "    # two\n    return 2\n", 1), "test_shop.py": head + old}, testresult.Same, 2},
-		{"the failing line edited", files{"test_shop.py": "# One more line.\n" + head + other + "def test_old():\n    must(0 == price())\n"}, testresult.Different, 0},
-	} {
-		p.write(base)
-		p.expectMoved(t, command, test)
-	}
+	base := files{"__init__.py": "", "shop.py": shop, "test_shop.py": head + other + old}
+	two := strings.Replace(shop, "    return 1\n", "    # two\n    return 2\n", 1)
+	expectMovedLines(t, python+" -m pytest", nil, nil, []lineCase{
+		{"an import above", base, files{"test_shop.py": "import os\n" + head + other + old + "\n\nNAME = os.name\n"}, testresult.Same, 1},
+		{"a test above", base, files{"test_shop.py": head + other + strings.Replace(other, "other", "new", 1) + old}, testresult.Same, 1},
+		{"a test removed above", base, files{"test_shop.py": head + old}, testresult.Same, 1},
+		{"a changed function above a helper", base, files{"shop.py": two}, testresult.Same, 1},
+		{"both files", base, files{"shop.py": two, "test_shop.py": head + old}, testresult.Same, 2},
+		{"the failing line edited", base, files{"test_shop.py": "# One more line.\n" + head + other + "def test_old():\n    must(0 == price())\n"}, testresult.Different, 0},
+	})
 }
 
 func TestMovedLinesInScripts(t *testing.T) {
@@ -260,23 +285,36 @@ func TestMovedLinesInScripts(t *testing.T) {
 				source, tail = "shop.js", "module.exports = { price, must };\n"
 			}
 			shop := runner.export + "function price() {\n  return 1;\n}\n\n" + runner.export + "function must(ok) {\n  if (!ok) {\n    throw new Error('not ok');\n  }\n}\n" + tail
-			const other = "\ntest('other', () => {\n  must(price() !== 0);\n});\n"
-			const old = "\ntest('old', () => {\n  must(price() === 0);\n});\n"
-			base := files{source: shop, runner.file: runner.head + other + old, "package.json": "{\"private\":true,\"scripts\":{\"test\":\"jest\"}}\n", ".gitignore": "node_modules\n"}
-			p := newProject(t, runner.command, base)
-			if err := os.Symlink(packages, filepath.Join(p.root, "node_modules")); err != nil {
-				t.Fatal(err)
-			}
 			changed := strings.Replace(shop, "  return 1;\n", "  // two\n  return 2;\n", 1)
-			for _, test := range []lineCase{
-				{"a test above", files{runner.file: runner.head + other + strings.Replace(other, "other", "new", 1) + old}, testresult.Same, 1},
-				{"a test removed above", files{runner.file: runner.head + old}, testresult.Same, 1},
-				{"both files", files{source: changed, runner.file: "// one more line\n" + runner.head + other + old}, testresult.Same, 2},
-				{"the failing line edited", files{runner.file: "// One more line.\n" + runner.head + other + strings.Replace(old, "price() === 0", "0 === price()", 1)}, testresult.Different, 0},
+			var cases []lineCase
+			for index, test := range []struct {
+				name   string
+				change func(other, old string) files
+				match  testresult.Match
+				moved  int
+			}{
+				{"a test above", func(other, old string) files {
+					return files{runner.file: runner.head + other + strings.Replace(other, "other", "new", 1) + old}
+				}, testresult.Same, 1},
+				{"a test removed above", func(_, old string) files { return files{runner.file: runner.head + old} }, testresult.Same, 1},
+				{"both files", func(other, old string) files {
+					return files{source: changed, runner.file: "// one more line\n" + runner.head + other + old}
+				}, testresult.Same, 2},
+				{"the failing line edited", func(other, old string) files {
+					return files{runner.file: "// One more line.\n" + runner.head + other + strings.Replace(old, "price() === 0", "0 === price()", 1)}
+				}, testresult.Different, 0},
 			} {
-				p.write(base)
-				p.expectMoved(t, runner.command, test)
+				// These runners name a test by its title alone.
+				title := fmt.Sprintf("case%02d ", index)
+				other := "\ntest('" + title + "other', () => {\n  must(price() !== 0);\n});\n"
+				old := "\ntest('" + title + "old', () => {\n  must(price() === 0);\n});\n"
+				cases = append(cases, lineCase{test.name, files{source: shop, runner.file: runner.head + other + old}, test.change(other, old), test.match, test.moved})
 			}
+			expectMovedLines(t, runner.command, files{"package.json": "{\"private\":true,\"scripts\":{\"test\":\"jest\"},\"jest\":{\"maxWorkers\":2}}\n", ".gitignore": "node_modules\n"}, func(root string) {
+				if err := os.Symlink(packages, filepath.Join(root, "node_modules")); err != nil {
+					t.Fatal(err)
+				}
+			}, cases)
 		})
 	}
 }

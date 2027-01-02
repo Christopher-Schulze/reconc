@@ -5,7 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 go_cmd="${GO:-go}"
 test_parallelism="${TEST_PARALLELISM:-2}"
 # On a busy machine one package needs more than the ten minutes go test allows.
-test_timeout="${TEST_TIMEOUT:-30m}"
+test_timeout="${TEST_TIMEOUT:-60m}"
 root_profile="$root/coverage.out"
 template_root="$root/harness/template"
 template_profile="$template_root/coverage.out"

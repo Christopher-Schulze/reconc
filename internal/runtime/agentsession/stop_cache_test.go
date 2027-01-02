@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func mustStopPolicyEvidenceHash(state SessionState) string {
@@ -521,9 +522,7 @@ func TestStopScopeWritePathsToUncommittedUsesFingerprintSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	git("init", "--quiet")
-	git("config", "user.email", "t@t")
-	git("config", "user.name", "t")
+	testtemp.InitGit(t, repo)
 	write("clean.go", "package x\n")
 	write("dirty.go", "package x\n")
 	git("add", "clean.go", "dirty.go")
@@ -827,9 +826,7 @@ func TestCaptureCompletionStateBindsDirtySubmoduleContent(t *testing.T) {
 		}
 	}
 	child := t.TempDir()
-	git(child, "init", "--quiet")
-	git(child, "config", "user.name", "reconc-test")
-	git(child, "config", "user.email", "reconc-test@example.com")
+	testtemp.InitGit(t, child)
 	if err := os.WriteFile(filepath.Join(child, "state.txt"), []byte("committed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -838,9 +835,6 @@ func TestCaptureCompletionStateBindsDirtySubmoduleContent(t *testing.T) {
 
 	counterPath := filepath.Join(t.TempDir(), "counter")
 	repo := setupStopScriptPolicyRepo(t, counterPath, 0, "")
-	git(repo, "init", "--quiet")
-	git(repo, "config", "user.name", "reconc-test")
-	git(repo, "config", "user.email", "reconc-test@example.com")
 	git(repo, "add", "-A")
 	git(repo, "commit", "-m", "fixture", "--quiet")
 	git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", child, "modules/child")
@@ -1135,9 +1129,7 @@ func setupStopBenchmarkRepo(tb testing.TB) string {
 			tb.Fatal(err)
 		}
 	}
-	git("init", "--quiet")
-	git("config", "user.email", "bench@reconc.dev")
-	git("config", "user.name", "reconc benchmark")
+	testtemp.InitGit(tb, repo)
 	write("AGENTS.md", "# Benchmark\n")
 	write("policies/rules.yml", "rules: []\n")
 	write("src/a.go", "package src\n")
@@ -1589,9 +1581,7 @@ func TestCaptureCompletionStateUsesGitCandidatePathsForTemplatedInputs(t *testin
 			t.Fatalf("git %v: %v\n%s", args, err, output)
 		}
 	}
-	git("init", "--quiet")
-	git("config", "user.email", "test@reconc.dev")
-	git("config", "user.name", "reconc test")
+	testtemp.InitGit(t, repo)
 	writePolicyLock(t, repo, `{"rules":[{"id":"evidence","kind":"require_evidence","when_paths":["docs/tasks/{task}.md"],"evidence":[{"file":"reports/{task}.json","must_exist":true}]}]}`)
 	for path, body := range map[string]string{
 		".gitignore":        "reports/\n",
@@ -1647,9 +1637,7 @@ func TestCaptureCompletionStateBindsDynamicAssuranceAuthority(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, output)
 		}
 	}
-	git("init", "--quiet")
-	git("config", "user.email", "test@reconc.dev")
-	git("config", "user.name", "reconc test")
+	testtemp.InitGit(t, repo)
 	writePolicyLock(t, repo, `{"rules":[{"id":"layout","kind":"require_assurance","when_paths":["**"],"assurance":[{"id":"layout","type":"repository_layout","allow_hidden_entries":true}]}]}`)
 	for path, body := range map[string]string{
 		".gitignore":  "ignored-root\n",

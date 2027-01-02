@@ -67,10 +67,12 @@ func TestSimulatedFlakyTests(t *testing.T) {
 	}
 }
 
-// flakyTest fails in the runs that a pattern names: one for the earlier state and one for the
-// present one. The count lives outside of the private copies.
-func flakyTest(directory, body string) files {
-	return files{"go.mod": "module m.test\n\ngo 1.27\n", "shop_test.go": fmt.Sprintf(`package shop
+// flakyTests is a package with one test for each body. A test fails in the runs that a pattern
+// names: one for the earlier state and one for the present one. The count lives outside of the
+// private copies.
+func flakyTests(directory string, bodies []string) files {
+	var tests strings.Builder
+	fmt.Fprintf(&tests, `package shop
 
 import (
 	"os"
@@ -82,27 +84,25 @@ import (
 var _ = time.Now
 
 func fails(t *testing.T) bool {
-	state := State()
-	pattern, _ := os.ReadFile(%[1]q + "/" + state)
-	name := %[1]q + "/count-" + state
-	count, _ := os.ReadFile(name)
-	if err := os.WriteFile(name, append(count, '.'), 0o600); err != nil {
+	name := %q + "/" + t.Name() + "-" + State()
+	pattern, _ := os.ReadFile(name)
+	count, _ := os.ReadFile(name + "-count")
+	if err := os.WriteFile(name+"-count", append(count, '.'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(pattern))[len(count)%%len(strings.TrimSpace(string(pattern)))] == 'F'
 }
-
-func TestSometimes(t *testing.T) {
-	if fails(t) {
-		%[2]s
+`, directory)
+	for index, body := range bodies {
+		fmt.Fprintf(&tests, "\nfunc TestSometimes%d(t *testing.T) {\n\tif fails(t) {\n\t\t%s\n\t}\n}\n", index, body)
 	}
-}
-`, directory, body)}
+	return files{"go.mod": "module m.test\n\ngo 1.27\n", "shop_test.go": tests.String(), "state.go": "package shop\n\nfunc State() string { return \"before\" }\n"}
 }
 
+// All cases are tests of one package, so one comparison repeats them together.
 func TestAFlakyTestIsRepeated(t *testing.T) {
 	const command = "go test ./..."
-	for _, test := range []struct {
+	tests := []struct {
 		name, before, now, body string
 		kind                    FlakyKind
 		clear                   bool
@@ -113,28 +113,29 @@ func TestAFlakyTestIsRepeated(t *testing.T) {
 		{"every time", "FP", "F", `t.Fatal("lost")`, AlwaysFails, false},
 		{"another failure", "FP", "FP", `t.Fatal("lost", State())`, OtherFailure, false},
 		{"a message that varies", "FP", "FP", `t.Fatal("lost", time.Now().UnixNano())`, MessageVaries, false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			directory := t.TempDir()
-			project := flakyTest(directory, test.body)
-			project["state.go"] = "package shop\n\nfunc State() string { return \"before\" }\n"
-			p := newProject(t, command, project)
-			p.write(files{"state.go": "package shop\n\nfunc State() string { return \"now\" }\n"})
-			for state, pattern := range map[string]string{"before": test.before, "now": test.now} {
-				if err := os.WriteFile(filepath.Join(directory, state), []byte(pattern), 0o600); err != nil {
-					t.Fatal(err)
-				}
+	}
+	directory := t.TempDir()
+	var bodies []string
+	for index, test := range tests {
+		bodies = append(bodies, test.body)
+		for state, pattern := range map[string]string{"before": test.before, "now": test.now} {
+			if err := os.WriteFile(filepath.Join(directory, fmt.Sprintf("TestSometimes%d-%s", index, state)), []byte(pattern), 0o600); err != nil {
+				t.Fatal(err)
 			}
-			report, err := Failures(t.Context(), FailureOptions{Repo: p.root, Base: "HEAD", Command: command, Flaky: true})
-			if err != nil || len(report.Tests) != 1 || report.Tests[0].Repeats == nil {
-				t.Fatalf("%+v %v", report, err)
-			}
-			row := report.Tests[0]
-			if row.Repeats.Kind != test.kind || row.old() != test.clear {
-				t.Errorf("%+v: %s", row.Repeats, row.Reason)
-			}
-			t.Log(row.Reason)
-		})
+		}
+	}
+	p := newProject(t, command, flakyTests(directory, bodies))
+	p.write(files{"state.go": "package shop\n\nfunc State() string { return \"now\" }\n"})
+	report, err := Failures(t.Context(), FailureOptions{Repo: p.root, Base: "HEAD", Command: command, Flaky: true})
+	if err != nil || len(report.Tests) != len(tests) {
+		t.Fatalf("%+v %v", report, err)
+	}
+	for index, test := range tests {
+		row := only(t, report, fmt.Sprintf("TestSometimes%d", index))
+		if row.Repeats == nil || row.Repeats.Kind != test.kind || row.old() != test.clear {
+			t.Errorf("%s: %+v: %s", test.name, row.Repeats, row.Reason)
+		}
+		t.Log(test.name+":", row.Reason)
 	}
 }
 

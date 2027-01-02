@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 // countGitIndexListings counts `git ls-files` processes.
@@ -52,9 +54,7 @@ func countGitCalls(t *testing.T, subcommands ...string) func() int {
 // keeps its bytes; a changed index is listed again.
 func TestStopIndexListingIsReusedOnlyForAnUnchangedIndex(t *testing.T) {
 	repo := t.TempDir()
-	runGitGuardTestCommand(t, "-C", repo, "init", "--quiet")
-	runGitGuardTestCommand(t, "-C", repo, "config", "user.email", "test@example.invalid")
-	runGitGuardTestCommand(t, "-C", repo, "config", "user.name", "test")
+	testtemp.InitGit(t, repo)
 	tracked := filepath.Join(repo, "tracked.txt")
 	if err := os.WriteFile(tracked, []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)

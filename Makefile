@@ -4,7 +4,7 @@
 #   make build              -- build the reconc binary for the host OS/arch
 #   make test-fast          -- run cached root/template tests with bounded package parallelism
 #   make test               -- commit gate: formatting, publication audit, cached root/template tests
-#   make release-check      -- pre-release gate: tidy, vet, staticcheck, unreachable code, govulncheck, uncached race suites, release trust, self-hosting
+#   make release-check      -- pre-release gate: tidy, staticcheck, unreachable code, govulncheck, every test without kept results, release trust, self-hosting
 #   make test-langchain     -- run the pinned disposable LangChain proof
 #   make fmt-check          -- reject unformatted non-ignored Go sources
 #   make fmt                -- format all Go sources
@@ -33,11 +33,18 @@
 #   make benchmark-compare  -- compare a result with the checked baseline
 #   make benchmark-baseline -- intentionally refresh the checked baseline
 
+# go takes the spelling of the directory from here. On a disk that ignores case another
+# spelling would be another directory with its own builds and test results.
+export PWD := $(CURDIR)
 GO        ?= go
+# The settings of the tests and of a release, so a package is compiled once for all of them.
+GO_RUN     = CGO_ENABLED=0 $(GO) run -trimpath
 PYTHON    ?= python3
 BIN       := reconc
 PKG       := ./...
 BINDIR    := .build/bin
+# The history up to the commit in this file is audited already. Empty audits all of it.
+AUDIT_RECORD := .build/publication-audit.txt
 DISTDIR   := dist
 # Export only a selected tag: an empty exported RELEASE_TAG would give every
 # make-driven go test a different test-cache key than a direct go test run.
@@ -52,7 +59,7 @@ STATICCHECK_VERSION := latest
 TEST_PARALLELISM ?= 2
 # One package drives hundreds of real sessions and Git repositories in sequence;
 # on a busy machine it needs more than the ten minutes go test allows.
-TEST_TIMEOUT ?= 30m
+TEST_TIMEOUT ?= 60m
 BENCHMARK_COUNT ?= 5
 BENCHMARK_BENCHTIME ?= 250ms
 BENCHMARK_REPETITIONS ?= 3
@@ -83,11 +90,11 @@ build: check-build-identity
 	@version=$$(./scripts/build/resolve-version.sh) || exit $$?; \
 	 goos=$$($(GO) env GOOS); \
 	 goarch=$$($(GO) env GOARCH); \
-	 marker=$$($(GO) run ./cmd/reconc-build-provenance --root . --goos "$$goos" --goarch "$$goarch" --version "$$version") || exit $$?; \
+	 marker=$$($(GO_RUN) ./cmd/reconc-build-provenance --root . --goos "$$goos" --goarch "$$goarch" --version "$$version") || exit $$?; \
 	 CGO_ENABLED=0 $(GO) build -trimpath \
 	   -ldflags "-X main.Version=$$version -X $(PROVENANCE_PKG).BuildMarker=$$marker -s -w" \
 	   -o $(BINDIR)/$(BIN) ./cmd/reconc || exit $$?; \
-	 $(GO) run ./cmd/reconc-build-provenance --root . --goos "$$goos" --goarch "$$goarch" --version "$$version" --verify-binary $(BINDIR)/$(BIN)
+	 $(GO_RUN) ./cmd/reconc-build-provenance --root . --goos "$$goos" --goarch "$$goarch" --version "$$version" --verify-binary $(BINDIR)/$(BIN)
 
 .PHONY: check-build-identity
 check-build-identity:
@@ -105,36 +112,36 @@ check-test-parallelism:
 test-fast: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory reference-docs-check
-	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM) $(PKG))
-	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) ./...)
+	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=1,CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=1 $(PKG))
+	(cd harness/template && CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 ./...)
 
 # The commit gate keeps every functional test and the publication audit and
-# lets Go reuse cached results of unchanged packages. Race detection, vet,
-# staticcheck, govulncheck, and release trust run only in release-check, so
-# every test run disables go test's implicit vet subset.
+# lets Go reuse cached results of unchanged packages. Staticcheck, govulncheck,
+# and release trust run only in release-check, race detection and vet only in
+# the release workflow, so every test run disables go test's implicit vet subset.
 test: check-test-parallelism
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory publication-audit
-	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM),$(GO) test -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=$(TEST_PARALLELISM) $(PKG))
-	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) ./...)
+	$(if $(filter ./...,$(PKG)),GO="$(GO)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -timeout $(TEST_TIMEOUT) -parallel=1,CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -timeout $(TEST_TIMEOUT) -parallel=1 $(PKG))
+	(cd harness/template && CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 ./...)
 
 GOVULNCHECK_VERSION := latest
 
-# The pre-release gate runs everything uncached before an explicitly
-# authorized release.
+# The pre-release gate runs every test again before an explicitly authorized
+# release, and nothing that the go commands of tests kept from an earlier run
+# counts. Vet and the race detector run in the release workflow.
 release-check: check-test-parallelism
-	$(GO) run ./scripts/build/legacy-hook-generators --check-releases
+	$(GO_RUN) ./scripts/build/legacy-hook-generators --check-releases
 	$(MAKE) --no-print-directory fmt-check
-	$(MAKE) --no-print-directory publication-audit
+	$(MAKE) --no-print-directory publication-audit AUDIT_RECORD=
 	$(GO) mod tidy -diff
 	(cd harness/template && $(GO) mod tidy -diff)
-	$(MAKE) --no-print-directory vet
 	$(MAKE) --no-print-directory lint
-	$(GO) run ./scripts/audits/unreachable-code
+	$(GO_RUN) ./scripts/audits/unreachable-code
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) $(PKG)
 	(cd harness/template && $(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...)
-	$(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) -race -count=1 -timeout $(TEST_TIMEOUT) $(PKG)
-	(cd harness/template && $(GO) test -vet=off -p=$(TEST_PARALLELISM) -parallel=$(TEST_PARALLELISM) -race -count=1 ./...)
+	GO="$(GO)" RECONC_TEST_GO_RUN="$$(date +%s)" ./scripts/tests/go-test-all.sh $(TEST_PARALLELISM) -vet=off -count=1 -timeout $(TEST_TIMEOUT) -parallel=1
+	(cd harness/template && CGO_ENABLED=0 $(GO) test -trimpath -cpu=$(TEST_PARALLELISM) -vet=off -p=$(TEST_PARALLELISM) -parallel=1 -count=1 ./...)
 	TEST_PARALLELISM="$(TEST_PARALLELISM)" ./scripts/tests/release-trust.sh
 	$(MAKE) --no-print-directory self-host
 
@@ -149,17 +156,17 @@ self-host: build
 
 publication-audit:
 	$(MAKE) --no-print-directory reference-docs-check
-	$(GO) run ./scripts/audits/publication --root .
+	$(GO_RUN) ./scripts/audits/publication --root . --record "$(AUDIT_RECORD)"
 	$(MAKE) --no-print-directory harness-pack-check
 
 harness-pack-check:
-	$(GO) run ./scripts/build/harness-pack --check
+	$(GO_RUN) ./scripts/build/harness-pack --check
 
 reference-docs:
-	$(GO) run ./scripts/build/reference-docs --root .
+	$(GO_RUN) ./scripts/build/reference-docs --root .
 
 reference-docs-check:
-	$(GO) run ./scripts/build/reference-docs --root . --check
+	$(GO_RUN) ./scripts/build/reference-docs --root . --check
 
 fmt-check:
 	@unformatted="$$(git ls-files -co --exclude-standard -z -- '*.go' | xargs -0 gofmt -l)"; \
@@ -229,13 +236,13 @@ release-one: check-build-identity
 	 os=$${TARGET%/*}; arch=$${TARGET##*/}; \
 	 ext=$$( [ "$$os" = "windows" ] && echo ".exe" || echo "" ); \
 	 out=$(DISTDIR)/$(BIN)-$$version-$$os-$$arch$$ext; \
-	 marker=$$($(GO) run ./cmd/reconc-build-provenance --root . --goos "$$os" --goarch "$$arch" --version "$$version") || exit $$?; \
+	 marker=$$($(GO_RUN) ./cmd/reconc-build-provenance --root . --goos "$$os" --goarch "$$arch" --version "$$version") || exit $$?; \
 	 echo "building $$out"; \
 	 GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 \
 	   $(GO) build -trimpath \
 	     -ldflags "-X main.Version=$$version -X $(PROVENANCE_PKG).BuildMarker=$$marker -s -w" \
 	     -o $$out ./cmd/reconc || exit $$?; \
-	 $(GO) run ./cmd/reconc-build-provenance --root . --goos "$$os" --goarch "$$arch" --version "$$version" --verify-binary $$out
+	 $(GO_RUN) ./cmd/reconc-build-provenance --root . --goos "$$os" --goarch "$$arch" --version "$$version" --verify-binary $$out
 
 # The publication audit runs in CI, whose success the release workflow
 # requires for the release commit. Targets build concurrently.

@@ -118,3 +118,23 @@ func TestPrivateHomeReplacesEveryLocationOfTheUser(t *testing.T) {
 		t.Fatalf("the private home remains: %v", err)
 	}
 }
+
+// A run with -count=1 has no test log and is a run of go test all the same.
+func TestOnlyGoTestStartsARoot(t *testing.T) {
+	for _, test := range []struct {
+		arguments []string
+		want      bool
+	}{
+		{[]string{"-test.paniconexit0", "-test.testlogfile=/tmp/testlog.txt"}, true},
+		{[]string{"-test.paniconexit0", "-test.count=1", "-test.timeout=10m0s"}, true},
+		{[]string{"-test.run=^TestHelperProcess$"}, false},
+		{nil, false},
+	} {
+		if got := startedByGoTest(test.arguments); got != test.want {
+			t.Errorf("startedByGoTest(%q) = %t", test.arguments, got)
+		}
+	}
+	if err := compactLog("", t.TempDir()); err != nil {
+		t.Error(err)
+	}
+}

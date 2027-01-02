@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestHandoffOpen(t *testing.T) {
+	testtemp.WithVet(t)
 	for _, tc := range []struct {
 		name, edit, quote string
 		wantOpen          bool

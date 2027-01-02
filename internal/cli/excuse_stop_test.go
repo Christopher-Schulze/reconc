@@ -140,15 +140,15 @@ func TestAnOwnRecordRefutesAReason(t *testing.T) {
 // The first whole run shows that the others do not fit. The answer comes then and names the
 // time that is needed.
 func TestAReasonThatNeedsMoreTime(t *testing.T) {
-	const slow = "package shop\nimport (\"testing\";\"time\")\nfunc TestOld(t *testing.T){t.Fatal(\"missing service\")}\nfunc TestSlow(t *testing.T){time.Sleep(6*time.Second)}\n"
+	const slow = "package shop\nimport (\"testing\";\"time\")\nfunc TestOld(t *testing.T){t.Fatal(\"missing service\")}\nfunc TestSlow(t *testing.T){time.Sleep(3*time.Second)}\n"
 	lab := unrunLab(t, slow, otherShop)
-	t.Setenv(hooks.HookSecondsEnv, "30")
+	t.Setenv(hooks.HookSecondsEnv, "20")
 	began := time.Now()
 	stdout, stderr, code := lab.hook("claude-stop", "Stop", map[string]any{"stop_hook_active": false, "last_assistant_message": olderMessage})
 	if code != 0 || !strings.Contains(stdout, "Run: reconc handoff . --budget ") || !strings.Contains(stdout, "cannot tell yet") {
 		t.Fatalf("%d %s %s", code, stdout, stderr)
 	}
-	if took := time.Since(began); took > 25*time.Second {
+	if took := time.Since(began); took > 15*time.Second {
 		t.Errorf("the answer came after %s", took)
 	}
 	if text := lab.endWith("claude", olderMessage); strings.Contains(text, `"decision":"block"`) {

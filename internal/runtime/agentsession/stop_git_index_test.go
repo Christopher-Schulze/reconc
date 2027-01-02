@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 // An untracked path has no index entry, so Stop asks Git's index only about
@@ -16,9 +18,7 @@ func TestGitDirtyFilesListsIndexEntriesOnlyForTrackedPaths(t *testing.T) {
 		t.Skip("the counting Git wrapper is a POSIX shell script")
 	}
 	repo := t.TempDir()
-	runGitGuardTestCommand(t, "-C", repo, "init", "--quiet")
-	runGitGuardTestCommand(t, "-C", repo, "config", "user.email", "test@example.invalid")
-	runGitGuardTestCommand(t, "-C", repo, "config", "user.name", "test")
+	testtemp.InitGit(t, repo)
 	if err := os.WriteFile(filepath.Join(repo, "tracked.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

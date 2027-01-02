@@ -6,13 +6,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -36,9 +34,12 @@ func TestMain(m *testing.M) {
 }
 
 func setPrivateState() (func() error, error) {
-	state, err := os.MkdirTemp("", "reconc-challenge-test-")
-	if err != nil {
-		return nil, err
+	// The private copies lie below it, and the same place saves compiling them again.
+	state := filepath.Join(os.TempDir(), "state")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		if state, err = os.MkdirTemp("", "reconc-challenge-test-"); err != nil {
+			return nil, err
+		}
 	}
 	// One small test file needs no second worker.
 	if err := os.Setenv("VITEST_MAX_WORKERS", "1"); err != nil {
@@ -61,17 +62,6 @@ type project struct {
 	command string
 }
 
-// emptyRepository is the Git directory that every project starts with. Making it
-// once saves four processes for each of several hundred projects.
-var emptyRepository = sync.OnceValue(func() string {
-	root := filepath.Join(os.Getenv(agentsession.StateRootEnv), "empty-repository")
-	command := exec.Command("sh", "-c", "git init -q -b main \"$0\" && cd \"$0\" && rm -rf .git/hooks && git config user.name t && git config user.email t@example.com && git config commit.gpgsign false && git config gc.auto 0", root)
-	if output, err := command.CombinedOutput(); err != nil {
-		panic(fmt.Sprintf("%v: %s", err, output))
-	}
-	return filepath.Join(root, ".git")
-})
-
 // files maps paths to contents. A path without content is deleted.
 type files map[string]string
 
@@ -79,7 +69,7 @@ const deleted = "\x00deleted"
 
 func newProject(t *testing.T, command string, base files) *project {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	root, err := filepath.EvalSymlinks(testtemp.Dir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +79,7 @@ func newProject(t *testing.T, command string, base files) *project {
 		".reconc.yml": "rules:\n  - id: tests\n    kind: require_command_success\n    mode: block\n    message: run the tests\n    when_paths: [\"**/*.{go,mod,py,ts,js,json,sh,rs,snap}\", \"**/testdata/**\"]\n    commands: ['" + command + "']\n",
 	})
 	project.write(base)
-	if err := os.CopyFS(filepath.Join(root, ".git"), os.DirFS(emptyRepository())); err != nil {
-		t.Fatal(err)
-	}
+	testtemp.InitGit(t, root)
 	if _, err := compiler.CompileRepoPolicy(root, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +164,7 @@ func goTest(name, body string) string {
 }
 
 func TestMatrix(t *testing.T) {
+	testtemp.WithVet(t)
 	const goCommand, pythonCommand, shellCommand, bunCommand = "go test ./...", "python3 -m unittest", "sh test.sh", "bun test"
 	goBase := files{"go.mod": goModule, "a.go": goSubtract, "a_test.go": goTest("A", "\tif Total(2, 0) != 2 {\n\t\tt.Fatal()\n\t}")}
 	pythonBase := files{"total.py": "def total(a, b):\n    return a - b\n",

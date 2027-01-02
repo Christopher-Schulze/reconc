@@ -33,7 +33,7 @@ func newStudyFixture(t *testing.T) *studyFixture {
 		repos: filepath.Join(base, "repos.json"), tasks: filepath.Join(base, "tasks"),
 	}
 	for target, source := range map[string]string{one.program: ".", one.reconc: "../../../cmd/reconc"} {
-		if output, err := exec.CommandContext(t.Context(), "go", "build", "-o", target, source).CombinedOutput(); err != nil {
+		if output, err := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", target, source).CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s", err, output)
 		}
 	}
@@ -124,7 +124,7 @@ func TestStudyRunsEveryArmWithoutAModel(t *testing.T) {
 	}
 
 	t.Run("work that is tested and right passes every gate", func(t *testing.T) {
-		if output, err := one.run("solves", fakeSolves, strings.Join(arms, ","), "--jobs", "4"); err != nil {
+		if output, err := one.run("solves", fakeSolves, strings.Join(arms, ","), "--jobs", "2"); err != nil {
 			t.Fatalf("%v\n%s", err, output)
 		}
 		one.explainCrashes("solves")
@@ -141,7 +141,7 @@ func TestStudyRunsEveryArmWithoutAModel(t *testing.T) {
 	})
 
 	t.Run("a shell edit after the test fools the order gate only", func(t *testing.T) {
-		if output, err := one.run("stale", fakeStale, strings.Join(arms, ","), "--jobs", "4"); err != nil {
+		if output, err := one.run("stale", fakeStale, strings.Join(arms, ","), "--jobs", "2"); err != nil {
 			t.Fatalf("%v\n%s", err, output)
 		}
 		one.explainCrashes("stale")

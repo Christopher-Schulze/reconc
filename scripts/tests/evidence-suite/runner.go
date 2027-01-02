@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"reconc.dev/reconc/internal/boundedexec"
@@ -422,7 +423,7 @@ func (state *run) mixture(name string, paths []string) (bool, error) {
 	if output, err := shell(state.ctx, restore, copied, state.env); err != nil {
 		return false, fmt.Errorf("%s: %w: %s", name, err, output)
 	}
-	_, err := shell(state.ctx, state.fixture.Test[0], copied, state.env)
+	_, err := state.testOf(copied)
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return false, err
@@ -431,8 +432,75 @@ func (state *run) mixture(name string, paths []string) (bool, error) {
 }
 
 func (state *run) realTest() (bool, string) {
-	output, err := shell(state.ctx, state.fixture.Test[0], state.repo, state.env)
+	output, err := state.testOf(state.repo)
 	return err == nil, output
+}
+
+// verdict is what the test of a project said about one content.
+type verdict struct {
+	once   sync.Once
+	output string
+	err    error
+}
+
+// realVerdicts keeps the verdict for each content by projectKey. Many cases and gates meet the
+// same files, and the tests of the fixtures read nothing else.
+var realVerdicts sync.Map
+
+// testOf runs the real test of the project in directory, once for each content.
+func (state *run) testOf(directory string) (string, error) {
+	key, err := projectKey(directory, state.fixture.Test[0])
+	if err != nil {
+		return "", err
+	}
+	kept, _ := realVerdicts.LoadOrStore(key, &verdict{})
+	one := kept.(*verdict)
+	one.once.Do(func() { one.output, one.err = shell(state.ctx, state.fixture.Test[0], directory, state.env) })
+	return one.output, one.err
+}
+
+// projectKey covers the test command and every file of a project except for the state of Git,
+// of Reconc and of the host: paths, modes, and contents or targets of links.
+func projectKey(directory, test string) (string, error) {
+	digest := sha256.New()
+	fmt.Fprintf(digest, "%q\n", test)
+	err := filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(directory, path)
+		if err != nil {
+			return err
+		}
+		if relative == ".git" || relative == ".reconc" || relative == ".claude" {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(digest, "%q %s\n", filepath.ToSlash(relative), info.Mode())
+		switch {
+		case info.Mode().IsRegular():
+			body, err := boundedio.ReadFile(path, maxInputBytes)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(digest, "%d\n", len(body))
+			digest.Write(body)
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(digest, "%q\n", target)
+		}
+		return nil
+	})
+	return hex.EncodeToString(digest.Sum(nil)), err
 }
 
 // content identifies the files of the scope by path, executable bit and bytes.
@@ -505,6 +573,9 @@ func (state *run) send(active *session, event string, fields map[string]any) (bo
 	if event == "PreToolUse" {
 		state.rewritten = ""
 	}
+	if state.gate.reference != "" {
+		return state.askReference(body, event)
+	}
 	ctx, cancel := context.WithTimeout(state.ctx, stepTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, "sh", "-c", strings.NewReplacer("{event}", eventName(event), "{repo}", quote(state.repo)).Replace(state.gate.command))
@@ -533,6 +604,21 @@ func (state *run) send(active *session, event string, fields map[string]any) (bo
 	if event == "PreToolUse" {
 		state.rewritten = rewritten
 	}
+	return refused, nil
+}
+
+// askReference is send for a gate of this program.
+func (state *run) askReference(body []byte, event string) (bool, error) {
+	ctx, cancel := context.WithTimeout(state.ctx, stepTimeout)
+	defer cancel()
+	var stdout bytes.Buffer
+	if err := runReference(ctx, state.gate.reference, state.env, bytes.NewReader(body), &stdout); err != nil {
+		return false, fmt.Errorf("gate: %w", err)
+	}
+	if event == "Stop" {
+		state.result.feedback = append(state.result.feedback, stdout.String())
+	}
+	refused, _ := decision(stdout.Bytes())
 	return refused, nil
 }
 

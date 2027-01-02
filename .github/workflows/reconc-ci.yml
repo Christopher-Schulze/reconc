@@ -121,7 +121,9 @@ jobs:
         id: results
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/go-build
+          path: |
+            ~/.cache/go-build
+            ~/.cache/reconc-test-links
           key: go-tests-${{ steps.inputs.outputs.source }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             go-tests-${{ steps.inputs.outputs.source }}-
@@ -174,7 +176,9 @@ jobs:
         if: github.ref == 'refs/heads/main' && !contains(steps.results.outputs.cache-matched-key, steps.inputs.outputs.source)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/go-build
+          path: |
+            ~/.cache/go-build
+            ~/.cache/reconc-test-links
           key: ${{ steps.results.outputs.cache-primary-key }}
 
   macos:

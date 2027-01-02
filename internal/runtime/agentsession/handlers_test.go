@@ -3,7 +3,6 @@ package agentsession
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,6 +10,7 @@ import (
 
 	"reconc.dev/reconc/internal/compiler"
 	"reconc.dev/reconc/internal/runtime"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 // setupPolicyRepo creates a compiled repo with one deny_write rule on
@@ -989,20 +989,16 @@ func TestRepositoryRunBlockJSON(t *testing.T) {
 
 func gitInitHelper(t *testing.T, repo string) {
 	t.Helper()
-	cmd := exec.Command("git", "-C", repo, "init", "--quiet")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v\n%s", err, out)
+	// The first commit holds only this file, whatever else lies in repo, so it is the same one
+	// for every test. With it rev-parse HEAD works.
+	one := t.TempDir()
+	for _, directory := range []string{one, repo} {
+		if err := os.WriteFile(filepath.Join(directory, "initial"), []byte("init\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// Create initial commit so rev-parse HEAD works.
-	cmd = exec.Command("git", "-C", repo, "config", "user.email", "test@test")
-	_ = cmd.Run()
-	cmd = exec.Command("git", "-C", repo, "config", "user.name", "test")
-	_ = cmd.Run()
-	os.WriteFile(filepath.Join(repo, "initial"), []byte("init\n"), 0o644)
-	cmd = exec.Command("git", "-C", repo, "add", "initial")
-	_ = cmd.Run()
-	cmd = exec.Command("git", "-C", repo, "commit", "-m", "init", "--quiet")
-	_ = cmd.Run()
+	testtemp.CommitFirst(t, one, "init")
+	testtemp.CopyTree(t, filepath.Join(one, ".git"), filepath.Join(repo, ".git"))
 }
 
 func writeTaskFixture(t *testing.T, repo string) {

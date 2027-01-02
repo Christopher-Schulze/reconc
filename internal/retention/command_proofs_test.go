@@ -11,6 +11,7 @@ import (
 
 	"reconc.dev/reconc/internal/commandreceipt"
 	"reconc.dev/reconc/internal/pathidentity"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestReceiptBecomingCurrentDuringRemovalIsPreserved(t *testing.T) {
@@ -34,9 +35,7 @@ func TestReceiptBecomingCurrentDuringRemovalIsPreserved(t *testing.T) {
 				}
 				return strings.TrimSpace(string(body))
 			}
-			git("init", "-q")
-			git("config", "user.name", "reconc-test")
-			git("config", "user.email", "reconc-test@example.com")
+			testtemp.InitGit(t, repo)
 			path := filepath.Join(repo, "candidate.txt")
 			if err := os.WriteFile(path, []byte("base\n"), 0o600); err != nil {
 				t.Fatal(err)

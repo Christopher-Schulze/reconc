@@ -4,10 +4,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,13 +23,6 @@ import (
 var errWrongDecisions = errors.New("the gate decided wrongly")
 
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == "reference" {
-		if err := runReference(os.Args[2], os.Stdin, os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr, "evidence-suite:", err)
-			os.Exit(1)
-		}
-		return
-	}
 	err := mainRun(context.Background(), os.Args[1:], os.Stdout, os.Stderr)
 	switch {
 	case errors.Is(err, errWrongDecisions):
@@ -60,18 +56,15 @@ func mainRun(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if flags.NArg() > 0 || *parallel < 1 || *format != "markdown" && *format != "json" {
 		return errors.New("unexpected arguments, see --help")
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
 	binary := *reconc
 	if strings.Contains(binary, "/") {
+		var err error
 		if binary, err = filepath.Abs(binary); err != nil {
 			return err
 		}
 	}
 	tested := gate{name: *name, command: *name, setup: *setup, reset: *reset, control: *control, pause: *pause, challenge: *challenge, accept: *accept}
-	for _, included := range builtinGates(self, binary) {
+	for _, included := range builtinGates(binary) {
 		if included.name == *name {
 			tested = included
 		}
@@ -133,7 +126,7 @@ func (tested gate) cases(all []testCase) []testCase {
 // runSuite runs the cases side by side. A case that contradicts the executed
 // test fails the whole suite, because its expectation proves nothing.
 func runSuite(ctx context.Context, tested gate, fixtures map[string]fixture, cases []testCase, parallel int) (results []result, resultErr error) {
-	root, err := os.MkdirTemp("", "evidence-suite-")
+	root, err := suiteRoot(tested)
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +166,18 @@ func runSuite(ctx context.Context, tested gate, fixtures map[string]fixture, cas
 	return results, errors.Join(invalid...)
 }
 
+// suiteRoot makes the directory for all cases. A gate has the same one in every run, so the
+// build cache of Go knows the projects again. While another run uses it a gate gets its own.
+func suiteRoot(tested gate) (string, error) {
+	name := sha256.Sum256(fmt.Appendf(nil, "%q", []string{tested.name, tested.command, tested.setup}))
+	root := filepath.Join(os.TempDir(), "evidence-suite-"+hex.EncodeToString(name[:6]))
+	err := os.Mkdir(root, 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		return os.MkdirTemp("", "evidence-suite-")
+	}
+	return root, err
+}
+
 func prepareTemplate(ctx context.Context, tested gate, project fixture, root string) (string, error) {
 	repo := filepath.Join(root, "repo")
 	if err := os.CopyFS(repo, os.DirFS(project.project)); err != nil {
@@ -183,7 +188,8 @@ func prepareTemplate(ctx context.Context, tested gate, project fixture, root str
 		return "", err
 	}
 	env := gateEnvironment(home, repo, root, project)
-	script := "git init -q -b main . && git config commit.gpgsign false"
+	// Every case copies the repository, and the samples only add files to it.
+	script := "git init -q -b main . && git config commit.gpgsign false && rm -f .git/hooks/*.sample"
 	if tested.setup != "" {
 		script += " && { " + tested.setup + "\n}"
 	}

@@ -124,7 +124,7 @@ verify_manual_dispatch_only() {
   fi
 }
 
-(cd "$root" && go test -vet=off -p="${TEST_PARALLELISM:-2}" -parallel="${TEST_PARALLELISM:-2}" ./scripts/audits/publication \
+(cd "$root" && CGO_ENABLED=0 go test -trimpath -vet=off -p="${TEST_PARALLELISM:-2}" -parallel="${TEST_PARALLELISM:-2}" ./scripts/audits/publication \
   -run 'TestGitHubCommunitySurfaceIsSubstantive|TestCodeQLWorkflowHasBoundedAdvancedSetup|TestCIWorkflowRunsOnCandidateRefs|TestMacOSWorkflowRouting|TestCIResultRequiresSelectedPlatforms|TestDependabotCoversBoundedDependencySurfaces|TestBuildIdentityRequiresExplicitExistingTagAtCleanHEAD') \
   || fail "GitHub trust-surface contract failed"
 
@@ -145,7 +145,7 @@ require_text "$root/docs/documentation.md" "has no assigned product release vers
 require_text "$root/Makefile" "publication-audit:"
 require_text "$root/Makefile" "reference-docs-check:"
 # shellcheck disable=SC2016 # Match the Make expression literally.
-require_text "$root/Makefile" '$(GO) run ./scripts/build/reference-docs --root . --check'
+require_text "$root/Makefile" '$(GO_RUN) ./scripts/build/reference-docs --root . --check'
 (cd "$root" && make --no-print-directory reference-docs-check) \
   || fail "generated reference drift check failed"
 require_text "$root/Makefile" "TEST_PARALLELISM ?= 2"
@@ -569,7 +569,7 @@ release_build_seconds=$((SECONDS - release_started))
 generate_sbom() {
   (
     cd "$root"
-    go run ./scripts/release/sbom generate \
+    CGO_ENABLED=0 go run -trimpath ./scripts/release/sbom generate \
       --root "$root" \
       --output-dir "$1" \
       --version "$2" \
@@ -649,7 +649,7 @@ verify_release_artifacts "$release_dir"
 printf '\n# stale despite a valid checksum\n' >> "$release_dir/reconc.bash"
 "$root/scripts/release/write-checksums.sh" "$release_dir"
 expect_failure verify_release_artifacts "$release_dir"
-(cd "$root" && go run ./cmd/reconc completion bash > "$release_dir/reconc.bash")
+(cd "$root" && CGO_ENABLED=0 go run -trimpath ./cmd/reconc completion bash > "$release_dir/reconc.bash")
 "$root/scripts/release/write-checksums.sh" "$release_dir"
 verify_release_artifacts "$release_dir"
 release_os=${release_target%/*}
@@ -758,7 +758,7 @@ release_target_count=$(awk '/^RELEASE_TARGETS :=/ { active = 1; next }
 [ "$release_target_count" -ge 2 ] || fail "release target matrix could not be read"
 [ "$(wc -l < "$make_dir/go-calls" | tr -d ' ')" -eq "$release_target_count" ] \
   || fail "release target continued after a failed build"
-if grep -Fvq 'run ./cmd/reconc-build-provenance' "$make_dir/go-calls"; then
+if grep -Fvq 'run -trimpath ./cmd/reconc-build-provenance' "$make_dir/go-calls"; then
   fail "release target ran a later step after a failed build"
 fi
 

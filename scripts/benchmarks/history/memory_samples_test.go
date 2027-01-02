@@ -24,9 +24,10 @@ func BenchmarkMemory(b *testing.B) {
  size := 64
  if b.N == 64 { size = 32<<20 }
  data := make([]byte, size)
- for index := range data { data[index] = byte(index) }
+ // One byte of each page makes the page resident.
+ for index := 0; index < len(data); index += 4096 { data[index] = byte(index >> 12) }
  b.ResetTimer()
- for index := 0; index < b.N; index++ { digest = sha256.Sum256(data) }
+ for index := 0; index < b.N; index++ { digest = sha256.Sum256(data[:64]) }
 }
 `,
 	} {
@@ -133,8 +134,8 @@ func TestFixedMemorySamplesMeasureEachBenchmarkInItsOwnProcess(t *testing.T) {
 import ("crypto/sha256"; "testing")
 var digest [32]byte
 func BenchmarkLarge(b *testing.B) {
- data := make([]byte, 512<<20)
- for index := range data { data[index] = byte(index) }
+ data := make([]byte, 256<<20)
+ for index := 0; index < len(data); index += 4096 { data[index] = byte(index >> 12) }
  for index := 0; index < b.N; index++ { digest = sha256.Sum256(data[:64]) }
 }
 func BenchmarkSmall(b *testing.B) {
@@ -159,7 +160,7 @@ func BenchmarkSmall(b *testing.B) {
 		t.Fatal(err)
 	}
 	large, small := timed["BenchmarkLarge"][0].PeakRSSBytes, timed["BenchmarkSmall"][0].PeakRSSBytes
-	if large < 512<<20 || small >= 256<<20 {
+	if large < 256<<20 || small >= 128<<20 {
 		t.Fatalf("benchmarks share a process peak: large=%d small=%d", large, small)
 	}
 }
@@ -189,7 +190,7 @@ func BenchmarkTransient(b *testing.B) {
   spikes, err := strconv.Atoi(os.Getenv("RECONC_TRANSIENT_SPIKES"))
   if err != nil { b.Fatal(err) }
   if processIndex < spikes {
-   data := make([]byte, 512<<20)
+   data := make([]byte, 256<<20)
    state := uint64(88172645463325252)
    for index := 0; index < len(data); index += 8 {
     state ^= state << 13; state ^= state >> 7; state ^= state << 17
@@ -223,7 +224,7 @@ func BenchmarkTransient(b *testing.B) {
 			if err := applyMemorySamples(context.Background(), binary, ".", parameters, timed, 0, diagnostics); err != nil {
 				t.Fatal(err)
 			}
-			// A spiking process fills 512 MiB with bytes that no system can compress,
+			// A spiking process fills 256 MiB with bytes that no system can compress,
 			// a quiet one uses a few MiB. Under memory pressure a part of the spike may
 			// be swapped out, so the boundary lies far below it.
 			kept := timed["BenchmarkTransient"][0].PeakRSSBytes

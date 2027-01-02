@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"reconc.dev/reconc/internal/compiler"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestTerminalTaskCompletionRequiresCommittedControlPlaneWhenConfigured(t *testing.T) {
@@ -130,9 +131,7 @@ func sessionGit(t *testing.T, repo string, args ...string) {
 func addSessionGitlink(t *testing.T, repo, mount, content string, taskRoot bool) {
 	t.Helper()
 	child := t.TempDir()
-	sessionGit(t, child, "init", "--quiet")
-	sessionGit(t, child, "config", "user.name", "reconc-test")
-	sessionGit(t, child, "config", "user.email", "reconc-test@example.com")
+	testtemp.InitGit(t, child)
 	if taskRoot {
 		if err := os.MkdirAll(filepath.Join(child, "tasks"), 0o755); err != nil {
 			t.Fatal(err)

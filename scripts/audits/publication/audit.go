@@ -36,13 +36,18 @@ type auditOptions struct {
 	Root            string
 	HistoryBoundary string
 	MaxFileBytes    int64
+	// Record names a file that keeps the last commit whose history had no finding. What is
+	// reachable from it never changes, so the next audit starts there. Empty audits everything.
+	Record string
 }
 
 type auditReport struct {
 	TrackedFiles           int
 	AuditedCommits         int
 	AuditedHistoricalBlobs int
-	Findings               []auditFinding
+	// Since is the commit of an earlier audit that covers the history up to it.
+	Since    string
+	Findings []auditFinding
 }
 
 type auditFinding struct {
@@ -296,7 +301,12 @@ func auditRepository(ctx context.Context, options auditOptions) (auditReport, er
 	for _, path := range paths {
 		report.Findings = append(report.Findings, auditTrackedPath(root, path, options.MaxFileBytes)...)
 	}
-	historyFindings, commitCount, blobCount, err := auditPostBoundaryHistory(ctx, root, options.HistoryBoundary, options.MaxFileBytes)
+	record, err := openAuditRecord(ctx, root, options)
+	if err != nil {
+		return auditReport{}, err
+	}
+	report.Since = record.since
+	historyFindings, commitCount, blobCount, err := auditPostBoundaryHistory(ctx, root, options.HistoryBoundary, record.since, options.MaxFileBytes)
 	if err != nil {
 		return auditReport{}, err
 	}
@@ -304,6 +314,11 @@ func auditRepository(ctx context.Context, options auditOptions) (auditReport, er
 	report.AuditedHistoricalBlobs = blobCount
 	report.Findings = append(report.Findings, historyFindings...)
 	report.Findings = uniqueSortedFindings(report.Findings)
+	if len(historyFindings) == 0 {
+		if err := record.save(); err != nil {
+			return auditReport{}, err
+		}
+	}
 	return report, nil
 }
 
@@ -437,6 +452,27 @@ func auditText(path, body string) []auditFinding {
 }
 
 func auditBytes(path string, text []byte) []auditFinding {
+	return auditLines(path, text, nil)
+}
+
+// cleanLines holds lines without a finding. Most blobs of a history are another version of a
+// file with mostly the same lines, and what a line contains never depends on where it is.
+type cleanLines struct {
+	seen map[string]struct{}
+	size int
+}
+
+// maxCleanLineBytes bounds the memory of cleanLines. Lines beyond it are scanned every time.
+const maxCleanLineBytes = 64 << 20
+
+func (clean *cleanLines) add(line []byte) {
+	if clean.size+len(line) <= maxCleanLineBytes {
+		clean.size += len(line)
+		clean.seen[string(line)] = struct{}{}
+	}
+}
+
+func auditLines(path string, text []byte, clean *cleanLines) []auditFinding {
 	findings := []auditFinding{}
 	lower := make([]byte, 0, 256)
 	for lineNumber := 1; ; lineNumber++ {
@@ -445,8 +481,18 @@ func auditBytes(path string, text []byte) []auditFinding {
 		if end >= 0 {
 			line = bytes.TrimSuffix(text[:end], []byte{'\r'})
 		}
-		lower = asciiLower(lower[:0], line)
-		findings = appendLineFindings(findings, path, lineNumber, line, lower)
+		known := false
+		if clean != nil {
+			_, known = clean.seen[string(line)]
+		}
+		if !known {
+			lower = asciiLower(lower[:0], line)
+			before := len(findings)
+			findings = appendLineFindings(findings, path, lineNumber, line, lower)
+			if clean != nil && len(findings) == before {
+				clean.add(line)
+			}
+		}
 		if end < 0 {
 			return findings
 		}
@@ -493,12 +539,17 @@ func isWordByte(value byte) bool {
 	return 'a' <= value && value <= 'z' || '0' <= value && value <= '9'
 }
 
-func auditPostBoundaryHistory(ctx context.Context, root, boundary string, maxBytes int64) ([]auditFinding, int, int, error) {
+// auditPostBoundaryHistory audits what lies between the boundary and HEAD, without what is
+// reachable from since when an earlier audit covers that.
+func auditPostBoundaryHistory(ctx context.Context, root, boundary, since string, maxBytes int64) ([]auditFinding, int, int, error) {
 	if _, err := gitOutput(ctx, root, "cat-file", "-e", boundary+"^{commit}"); err != nil {
 		return nil, 0, 0, fmt.Errorf("legacy history boundary is unavailable; fetch full history: %w", err)
 	}
 	if _, err := gitOutput(ctx, root, "merge-base", "--is-ancestor", boundary, "HEAD"); err != nil {
 		return nil, 0, 0, fmt.Errorf("legacy history boundary is not an ancestor of HEAD: %w", err)
+	}
+	if since != "" {
+		boundary = since
 	}
 	body, err := gitOutput(ctx, root, "log", "-z", "--format=%H%x00%B", boundary+"..HEAD")
 	if err != nil {
@@ -666,8 +717,9 @@ func auditGitBlobBatch(ctx context.Context, root string, objects []gitObjectMeta
 	var group sync.WaitGroup
 	for worker := range workers {
 		group.Go(func() {
+			clean := &cleanLines{seen: map[string]struct{}{}}
 			for blob := range blobs {
-				scanned[worker] = append(scanned[worker], auditBytes("history/blob/"+blob.id, blob.body)...)
+				scanned[worker] = append(scanned[worker], auditLines("history/blob/"+blob.id, blob.body, clean)...)
 			}
 		})
 	}
@@ -717,7 +769,7 @@ func auditGitBlobBatch(ctx context.Context, root string, objects []gitObjectMeta
 	return findings, nil
 }
 
-const maxBlobScanWorkers = 4
+const maxBlobScanWorkers = 2
 
 type gitBlob struct {
 	id   string

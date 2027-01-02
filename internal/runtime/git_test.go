@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	rerrors "reconc.dev/reconc/internal/errors"
+
+	"reconc.dev/reconc/internal/testtemp"
 )
 
-// initGitRepo creates a fresh temp dir, runs `git init`, sets a
+// initGitRepo creates a fresh temp dir with an empty repository and a
 // minimal user identity (so commits work), and returns the repo path.
 // Tests that need a working git repo use this helper.
 func initGitRepo(t *testing.T) string {
@@ -21,19 +23,7 @@ func initGitRepo(t *testing.T) string {
 		t.Skip("git not installed; skipping git-integration test")
 	}
 	repo := t.TempDir()
-	cmds := [][]string{
-		{"init", "--quiet", "-b", "main"},
-		{"config", "user.email", "test@example.com"},
-		{"config", "user.name", "Test"},
-		{"config", "commit.gpgsign", "false"},
-	}
-	for _, args := range cmds {
-		c := exec.Command("git", args...)
-		c.Dir = repo
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v\n%s", args, err, out)
-		}
-	}
+	testtemp.InitGit(t, repo)
 	return repo
 }
 
@@ -238,9 +228,7 @@ func TestCollectGitWritePathsRenameTriggersSourcePolicy(t *testing.T) {
 	withRECONCHome(t)
 	repo := makeRepo(t, "# project\n", "", "rules:\n  - id: protected-source\n    kind: deny_write\n    paths: ['protected/**']\n    mode: block\n    message: source path is protected\n")
 	runGit := func(args ...string) { gitRun(t, repo, args...) }
-	runGit("init", "--quiet", "-b", "main")
-	runGit("config", "user.email", "test@example.com")
-	runGit("config", "user.name", "Test")
+	testtemp.InitGit(t, repo)
 	oldPath, newPath := "protected/source.txt", "allowed/destination.txt"
 	gitWrite(t, repo, oldPath, "original\n")
 	runGit("add", ".")

@@ -74,7 +74,8 @@ func TestScriptEntriesBelongToTheirTest(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			base := files{"package.json": "{\"private\":true}\n", ".gitignore": "node_modules\n"}
+			// Two workers show what several do. One for each core mostly starts Jest again and again.
+			base := files{"package.json": "{\"private\":true,\"jest\":{\"maxWorkers\":2}}\n", ".gitignore": "node_modules\n"}
 			for name, body := range tc.source {
 				base[name] = body
 			}

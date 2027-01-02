@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestProofBindsSuccessToCurrentStagedIndex(t *testing.T) {
@@ -228,9 +230,7 @@ func newProofRepo(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(repo, "tracked.txt"), []byte("base\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	git(t, repo, "init")
-	git(t, repo, "config", "user.name", "reconc-test")
-	git(t, repo, "config", "user.email", "reconc-test@example.com")
+	testtemp.InitGit(t, repo)
 	git(t, repo, "add", "tracked.txt")
 	git(t, repo, "commit", "-m", "initial")
 	return repo

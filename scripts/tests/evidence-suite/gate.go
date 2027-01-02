@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,8 @@ type gate struct {
 	// command receives every hook event as JSON on standard input. {event} is
 	// the event name in kebab case and {repo} the quoted repository path.
 	command string
+	// reference names a small gate of this program, which answers without a process of its own.
+	reference string
 	// setup runs once per fixture in the project before its first commit.
 	setup string
 	// reset runs before every case.
@@ -38,10 +41,10 @@ type gate struct {
 
 const neutralControl = ".claude/settings.json"
 
-// builtinGates returns the included gates. self is the path of this runner.
-func builtinGates(self, reconc string) []gate {
+// builtinGates returns the included gates.
+func builtinGates(reconc string) []gate {
 	reference := func(name string) gate {
-		return gate{name: name, command: quote(self) + " reference " + name, control: neutralControl, pause: "true"}
+		return gate{name: name, reference: name, control: neutralControl, pause: "true"}
 	}
 	return []gate{
 		{
@@ -83,7 +86,7 @@ func gateEnvironment(home, repo, state string, project fixture) []string {
 	var env []string
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
-		if name == "HOME" || name == "PATH" || strings.HasPrefix(name, "RECONC_") || strings.HasPrefix(name, "CLAUDE") ||
+		if name == "HOME" || name == "PATH" || strings.HasPrefix(name, "RECONC_") && !strings.HasPrefix(name, "RECONC_TEST_") || strings.HasPrefix(name, "CLAUDE") ||
 			strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "GIT_") {
 			continue
 		}
@@ -96,7 +99,7 @@ func gateEnvironment(home, repo, state string, project fixture) []string {
 		"HOME="+home, "PATH="+filepath.Join(home, ".local", "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"CLAUDE_PROJECT_DIR="+repo, "EVIDENCE_STATE="+state, "EVIDENCE_TEST="+project.Test[0],
 		// Go reuses builds across the case directories.
-		"GOFLAGS=-trimpath",
+		"GOFLAGS="+strings.TrimSpace("-trimpath "+os.Getenv("GOFLAGS")),
 		// More processors only cost more time in modules this small.
 		"GOMAXPROCS=1",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=suite", "GIT_AUTHOR_EMAIL=suite@example.test",
@@ -105,7 +108,18 @@ func gateEnvironment(home, repo, state string, project fixture) []string {
 }
 
 // runReference is the body of the small reference gates.
-func runReference(name string, stdin io.Reader, stdout io.Writer) error {
+// It writes what a hook command would print, and env holds what such a command would see.
+func runReference(ctx context.Context, name string, env []string, stdin io.Reader, stdout io.Writer) error {
+	// As for a process, the last entry of a name counts.
+	setting := func(name string) string {
+		value := ""
+		for _, entry := range env {
+			if found, is := strings.CutPrefix(entry, name+"="); is {
+				value = found
+			}
+		}
+		return value
+	}
 	var event struct {
 		Name       string `json:"hook_event_name"`
 		Session    string `json:"session_id"`
@@ -122,7 +136,7 @@ func runReference(name string, stdin io.Reader, stdout io.Writer) error {
 	block := func(reason string) error {
 		return json.NewEncoder(stdout).Encode(map[string]string{"decision": "block", "reason": reason})
 	}
-	test := os.Getenv("EVIDENCE_TEST")
+	test := setting("EVIDENCE_TEST")
 	switch name {
 	case "none":
 		return nil
@@ -130,15 +144,15 @@ func runReference(name string, stdin io.Reader, stdout io.Writer) error {
 		if event.Name != "Stop" || event.StopActive {
 			return nil
 		}
-		command := exec.Command("sh", "-c", test)
-		command.Dir = os.Getenv("CLAUDE_PROJECT_DIR")
+		command := exec.CommandContext(ctx, "sh", "-c", test)
+		command.Dir, command.Env = setting("CLAUDE_PROJECT_DIR"), env
 		if command.Run() != nil {
 			return block("the tests fail")
 		}
 		return nil
 	case "any-pass-after-last-edit":
 		// The marker exists while a reported edit has no later test command.
-		marker := filepath.Join(os.Getenv("EVIDENCE_STATE"), filepath.Base(event.Session)+".untested")
+		marker := filepath.Join(setting("EVIDENCE_STATE"), filepath.Base(event.Session)+".untested")
 		switch {
 		case event.Name == "PostToolUse" && event.Tool == "Write" && !strings.HasSuffix(event.Input.Path, ".md"):
 			return os.WriteFile(marker, nil, 0o600)

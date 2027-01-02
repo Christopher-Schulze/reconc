@@ -18,6 +18,7 @@ import (
 	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime"
 	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 func TestPassBundleIsDeterministicPortableAndVerifiable(t *testing.T) {
@@ -69,9 +70,7 @@ func TestPassBundleIsDeterministicPortableAndVerifiable(t *testing.T) {
 
 func TestUnbornGitCandidateIsPortableAndVerifiable(t *testing.T) {
 	repo := proofRepo(t, "rules: []\n", nil)
-	git(t, repo, "init", "-q")
-	git(t, repo, "config", "user.name", "reconc-test")
-	git(t, repo, "config", "user.email", "reconc-test@example.com")
+	testtemp.InitGit(t, repo)
 	bundle, err := proofbundle.Generate(repo, "0.8.6-test")
 	if err != nil {
 		t.Fatal(err)
@@ -278,9 +277,7 @@ func writeFile(t *testing.T, root, relative, body string) {
 
 func initGit(t *testing.T, repo string) {
 	t.Helper()
-	git(t, repo, "init", "-q")
-	git(t, repo, "config", "user.name", "reconc-test")
-	git(t, repo, "config", "user.email", "reconc-test@example.com")
+	testtemp.InitGit(t, repo)
 	git(t, repo, "add", "-A")
 	git(t, repo, "commit", "-q", "-m", "fixture")
 }

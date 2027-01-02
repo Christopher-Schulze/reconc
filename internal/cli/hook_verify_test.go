@@ -62,11 +62,7 @@ func TestHookVerifyOfflineCoversSharedMatrixWithoutLiveClaims(t *testing.T) {
 func TestManagedCLIHookVerifyCompletesMatrixWithoutChangingBinary(t *testing.T) {
 	// The fixture must remain a development build even inside a release job.
 	t.Setenv("RELEASE_TAG", "invalid-ambient-release-tag")
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve test source")
-	}
-	moduleRoot := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	moduleRoot := filepath.Join(cliSourceDirectory, "..", "..")
 	buildDirectory := t.TempDir()
 	executable := filepath.Join(buildDirectory, "reconc")
 	if runtime.GOOS == "windows" {

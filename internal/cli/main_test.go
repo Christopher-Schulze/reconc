@@ -185,15 +185,10 @@ func stageDSHVerificationWorker(staged string) (string, error) {
 		if info, err := os.Stat(worker); err == nil && info.Mode().IsRegular() {
 			return
 		}
-		_, source, _, ok := runtime.Caller(0)
-		if !ok {
-			stagedDSHVerificationWorkerErr = fmt.Errorf("resolve the DSH verification worker source")
-			return
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		build := exec.CommandContext(ctx, "go", "build", "-o", worker, "./cmd/reconc")
-		build.Dir, build.Env = filepath.Clean(filepath.Join(filepath.Dir(source), "..", "..")), testtemp.BuildEnvironment()
+		build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", worker, "./cmd/reconc")
+		build.Dir, build.Env = filepath.Join(cliSourceDirectory, "..", ".."), testtemp.BuildEnvironment()
 		if output, err := build.CombinedOutput(); err != nil {
 			stagedDSHVerificationWorkerErr = fmt.Errorf("build the DSH verification worker: %w: %s", err, output)
 		}

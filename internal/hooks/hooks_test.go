@@ -46,11 +46,7 @@ func TestGenerateGitPreCommitContainsReconcCI(t *testing.T) {
 }
 
 func TestRepositoryHookWrapperMatchesGenerator(t *testing.T) {
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	moduleRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	moduleRoot := filepath.Join("..", "..")
 	data, err := os.ReadFile(filepath.Join(moduleRoot, "bin", "hook"))
 	if err != nil {
 		t.Fatal(err)
@@ -1459,11 +1455,7 @@ func TestSyncRepoRootScaffoldRejectsMissingPath(t *testing.T) {
 }
 
 func TestTemplateRepoRootScaffoldHooksMatchGenerator(t *testing.T) {
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	moduleRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	moduleRoot := filepath.Join("..", "..")
 	scaffoldRoot := filepath.Join(moduleRoot, "harness", "template", "repo-root-scaffold")
 	if info, err := os.Stat(scaffoldRoot); err != nil || !info.IsDir() {
 		t.Fatalf("template repo-root-scaffold missing at %s: %v", scaffoldRoot, err)

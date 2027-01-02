@@ -238,6 +238,7 @@ func TestChallengeReceiptBecomesVoid(t *testing.T) {
 			}
 		}
 	}
+	accepted := supported(t).keep()
 	for name, change := range map[string]func(*testing.T, *contentLab){
 		"file": func(_ *testing.T, lab *contentLab) {
 			lab.edit("src/total.sh", "echo $(( $1 + $2 ))\n")
@@ -264,7 +265,8 @@ func TestChallengeReceiptBecomesVoid(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			lab := supported(t)
+			// Each change meets the same accepted challenge, which needs to be made once.
+			lab := accepted.again(t)
 			change(t, lab)
 			lab.expectChallenge("block", missing)
 		})

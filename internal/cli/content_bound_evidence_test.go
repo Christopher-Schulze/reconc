@@ -8,14 +8,45 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"testing"
 
 	"reconc.dev/reconc/internal/commandproof"
+	"reconc.dev/reconc/internal/retention"
 	"reconc.dev/reconc/internal/runtime/agentsession"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 const contentCheck = "sh check.sh"
+
+// A lab with its first session is the same for every test with the same policy. It is made
+// once and copied after that, always to the same place, because what Reconc stores names it.
+// The tests of this package run one after another. A test with two labs takes two places.
+var (
+	madeLabs   = map[string]string{}
+	usedPlaces [8]bool
+)
+
+func labPlace(t *testing.T) string {
+	t.Helper()
+	for index, used := range usedPlaces {
+		if used {
+			continue
+		}
+		place := filepath.Join(os.TempDir(), fmt.Sprintf("lab-%d", index))
+		usedPlaces[index] = true
+		t.Cleanup(func() {
+			if err := retention.RemoveTree(place); err != nil {
+				t.Errorf("remove the lab: %v", err)
+			}
+			usedPlaces[index] = false
+		})
+		return place
+	}
+	t.Fatal("no place for another lab")
+	return ""
+}
 
 // contentLab drives one real Git repository through the hook and CLI entry
 // points a host uses.
@@ -45,19 +76,36 @@ func newContentLabWithPolicy(t *testing.T, rules string) *contentLab {
 	if goruntime.GOOS == "windows" {
 		t.Skip("drives POSIX shell commands")
 	}
-	repo := makeCheckRepo(t, rules)
-	t.Setenv(agentsession.StateRootEnv, filepath.Join(t.TempDir(), "state"))
-	lab := &contentLab{t: t, repo: repo, session: "one"}
+	place := labPlace(t)
+	for name, directory := range map[string]string{"RECONC_HOME": "home", agentsession.StateRootEnv: "state"} {
+		t.Setenv(name, filepath.Join(place, directory))
+	}
+	lab := &contentLab{t: t, repo: filepath.Join(place, "repo"), session: "one"}
+	if made := madeLabs[place+rules]; made != "" {
+		copyTree(t, made, place)
+		return lab
+	}
+	for _, directory := range []string{lab.repo, os.Getenv("RECONC_HOME")} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fillCheckRepo(t, lab.repo, rules)
 	lab.write(".gitignore", ".reconc/\n")
 	lab.write("check.sh", "#!/bin/sh\nexit 0\n")
-	if err := os.Chmod(filepath.Join(repo, "check.sh"), 0o755); err != nil {
+	if err := os.Chmod(filepath.Join(lab.repo, "check.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	lab.write("src/a.txt", "a\n")
 	lab.write("src/b.txt", "b\n")
 	lab.write("notes.md", "n\n")
-	lab.sh("git init -q && printf '[user]\\n\\tname = t\\n\\temail = t@example.com\\n[commit]\\n\\tgpgsign = false\\n' >> .git/config && git add -A && git commit -qm base")
+	testtemp.CommitFirst(t, lab.repo, "base")
 	lab.start()
+	if !t.Failed() {
+		made := filepath.Join(os.TempDir(), fmt.Sprintf("made-lab-%d", len(madeLabs)))
+		copyTree(t, place, made)
+		madeLabs[place+rules] = made
+	}
 	return lab
 }
 
@@ -425,5 +473,46 @@ func TestForbiddenReceiptFromAnotherSessionDoesNotBlock(t *testing.T) {
 	lab.start()
 	if text, done := lab.doneText(); !done {
 		t.Fatalf("a command of another session violated this one:\n%s", text)
+	}
+}
+
+// keptLab is a lab at one moment: its repository and everything that Reconc stored for it.
+type keptLab struct {
+	lab   contentLab
+	kept  string
+	parts []string
+}
+
+func (lab *contentLab) keep() *keptLab {
+	lab.t.Helper()
+	kept := &keptLab{lab: *lab, kept: testtemp.Dir(lab.t), parts: []string{lab.repo, os.Getenv(agentsession.StateRootEnv), os.Getenv("RECONC_HOME")}}
+	for index, part := range kept.parts {
+		copyTree(lab.t, part, filepath.Join(kept.kept, strconv.Itoa(index)))
+	}
+	return kept
+}
+
+// again brings the moment back in the same places.
+func (kept *keptLab) again(t *testing.T) *contentLab {
+	t.Helper()
+	for index, part := range kept.parts {
+		if err := retention.RemoveTree(part); err != nil {
+			t.Fatal(err)
+		}
+		copyTree(t, filepath.Join(kept.kept, strconv.Itoa(index)), part)
+	}
+	lab := kept.lab
+	lab.t = t
+	return &lab
+}
+
+// copyTree keeps modes and times, which private state and Git look at.
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	if _, err := os.Stat(from); os.IsNotExist(err) {
+		return
+	}
+	if output, err := exec.Command("cp", "-Rp", from, to).CombinedOutput(); err != nil {
+		t.Fatalf("copy %s: %v\n%s", from, err, output)
 	}
 }

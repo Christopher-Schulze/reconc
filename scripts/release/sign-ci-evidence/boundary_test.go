@@ -117,7 +117,7 @@ func buildBoundaryBinary(t *testing.T, root, target string) string {
 		name += ".exe"
 	}
 	path := filepath.Join(t.TempDir(), name)
-	boundaryProcess(t, root, "go", "build", "-o", path, target)
+	boundaryProcess(t, root, "go", "build", "-trimpath", "-o", path, target)
 	return path
 }
 

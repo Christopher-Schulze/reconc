@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -17,11 +16,7 @@ type taskIndexFixture struct {
 }
 
 func TestLogbookParserMatchesTemplateAuditFixtures(t *testing.T) {
-	_, sourceFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("locate parser parity test")
-	}
-	fixtureRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", "..", "harness", "template", "audits", "testdata", "task-index"))
+	fixtureRoot := filepath.Clean(filepath.Join("..", "..", "harness", "template", "audits", "testdata", "task-index"))
 	casesData, err := os.ReadFile(filepath.Join(fixtureRoot, "cases.json"))
 	if err != nil {
 		t.Fatal(err)

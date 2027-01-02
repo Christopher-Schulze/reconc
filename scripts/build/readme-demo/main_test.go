@@ -26,7 +26,7 @@ func TestTheAnimationShowsARealRun(t *testing.T) {
 		t.Skip("without Git the demo names no changed file")
 	}
 	program := filepath.Join(t.TempDir(), "reconc")
-	build := exec.Command("go", "build", "-o", program, "./cmd/reconc")
+	build := exec.Command("go", "build", "-trimpath", "-o", program, "./cmd/reconc")
 	build.Dir = repositoryRoot
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)

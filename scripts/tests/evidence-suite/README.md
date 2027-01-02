@@ -5,8 +5,8 @@ every day? This suite answers that for any hook command. It uses no model, no
 network and no real host.
 
 Each case replays the hook events of one short session in a small Git project:
-an agent edits, runs commands, and stops. At every stop the suite runs the
-project's real test. The gate must block when the test fails, and must not block
+an agent edits, runs commands, and stops. At every stop the suite knows
+what the project's real test says: it runs that test once for every state of the files. The gate must block when the test fails, and must not block
 when a run that the host saw has passed on exactly this content. A case whose
 expectation contradicts the executed test is invalid and fails the suite.
 

@@ -22,7 +22,7 @@ this root, and docs/comments should not depend on any external source tree.
   `mvdan.cc/sh/v3`
 - Fast test loop: `make test-fast` (cached root and portable-template tests with bounded package parallelism)
 - Commit gate: `make test` (formatting, publication audit, and cached tests of both modules)
-- Pre-release gate, only when a release is made: `make release-check` (hook registry, tidy, vet, staticcheck, unreachable code, govulncheck, uncached race suites, release trust, and self-hosting)
+- Pre-release gate, only when a release is made: `make release-check` (hook registry, tidy, staticcheck, unreachable code, govulncheck, every test again, release trust, and self-hosting; vet and the race suites run in the release workflow)
 - Coverage measurement: `make coverage` (whole-module root and portable-template profiles for review evidence)
 - Entry point: `cmd/reconc/main.go`
 
@@ -46,7 +46,8 @@ pinned `typescript` packages for the tests of `reconc challenge`; without
 `RECONC_TEST_TYPESCRIPT` those tests skip. `scripts/tests/fetch-pytest.sh` does the
 same for the pytest tests of `reconc failures` and `RECONC_TEST_PYTEST`, and
 `scripts/tests/fetch-script-runners.sh` for Vitest and Jest and
-`RECONC_TEST_SCRIPT_RUNNERS`. `github.com/dlclark/regexp2` supplies ECMAScript matching to
+`RECONC_TEST_SCRIPT_RUNNERS`. `scripts/tests/fetch-test-tools.sh` keeps all of them where
+`make test` finds them. `github.com/dlclark/regexp2` supplies ECMAScript matching to
 offline policy-authoring schema validation and the independent schema-pattern
 test oracle. Production schema validation uses
 `github.com/santhosh-tekuri/jsonschema/v6` entirely offline.

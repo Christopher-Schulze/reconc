@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"reconc.dev/reconc/internal/runtime/agentsession"
@@ -59,11 +58,7 @@ func BenchmarkHookRuntimeTransport(b *testing.B) {
 	if testing.Short() {
 		b.Skip("process benchmark disabled in short mode")
 	}
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		b.Fatal("resolve benchmark source")
-	}
-	moduleRoot := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	moduleRoot := filepath.Join(cliSourceDirectory, "..", "..")
 	binary := filepath.Join(b.TempDir(), "reconc")
 	build := exec.Command("go", "build", "-o", binary, "./cmd/reconc")
 	build.Dir = moduleRoot

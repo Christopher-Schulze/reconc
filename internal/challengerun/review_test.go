@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"reconc.dev/reconc/internal/testresult"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
 type wantRow struct {
@@ -47,6 +48,7 @@ func expectRows(t *testing.T, report FailureReport, clear bool, gaps string, wan
 }
 
 func TestReviewedGoFailures(t *testing.T) {
+	testtemp.WithVet(t)
 	const module = "module m.test\n\ngo 1.27\n"
 	const head = "package shop\nimport \"testing\"\n"
 	const cost, changed = "package shop\nfunc V() int { return 1 }\n", "package shop\nfunc V() int { return 2 }\n"

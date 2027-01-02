@@ -8,7 +8,7 @@ import (
 )
 
 func TestCompactTestLogKeepsEveryInput(t *testing.T) {
-	const root = "/private/tmp/reconc-go-test-1"
+	const root = "/private/tmp/reconc-go-test-internal-x-0"
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

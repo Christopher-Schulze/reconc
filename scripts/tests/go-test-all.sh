@@ -23,10 +23,30 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+# go takes the spelling of the directory from here. On a disk that ignores case another
+# spelling would be another directory with its own builds and results.
+PWD=$(/bin/pwd -P)
+export PWD
 [ "$#" -ge 1 ] || { printf 'usage: go-test-all.sh PARALLELISM [go test flags...]\n' >&2; exit 1; }
 parallelism=$1
 shift
 go=${GO:-go}
+# The tests and the programs that they build take the same settings as a release, so every
+# package is compiled once for all of them and not once for each.
+export CGO_ENABLED=0
+# A test process that takes every core of the machine mostly wakes threads that find nothing to do.
+set -- -trimpath -cpu="$parallelism" "$@"
+# Without these packages some tests skip.
+if [ -z "${RECONC_TEST_TYPESCRIPT:-}${RECONC_TEST_PYTEST:-}${RECONC_TEST_SCRIPT_RUNNERS:-}" ]; then
+  if tools=$(./scripts/tests/fetch-test-tools.sh --place); then
+    RECONC_TEST_TYPESCRIPT=$(cat "$tools/typescript.txt")
+    RECONC_TEST_PYTEST=$(cat "$tools/pytest.txt")
+    RECONC_TEST_SCRIPT_RUNNERS=$(cat "$tools/script-runners.txt")
+    export RECONC_TEST_TYPESCRIPT RECONC_TEST_PYTEST RECONC_TEST_SCRIPT_RUNNERS
+  else
+    printf 'go-test-all: the tests with TypeScript, pytest, Vitest and Jest skip; scripts/tests/fetch-test-tools.sh fetches what they need\n' >&2
+  fi
+fi
 slow=reconc.dev/reconc/internal/cli
 # About half of the time of that package.
 pattern='^Test[A-H]'
@@ -38,12 +58,15 @@ source_tests="^${RECONC_TEST_SOURCE:-none}\$"
 builds_program() { grep -Fqx -- "${1#reconc.dev/reconc/}" <<<"$building"; }
 
 roots=/private/tmp/reconc-go-test-
-# A root carries the number of its test process.
+# The lock beside a root holds the number of its test process.
+abandoned() {
+  local owner=''
+  [ ! -f "$1.lock" ] || owner=$(head -c 20 "$1.lock")
+  case $owner in ''|*[!0-9]*) return 1 ;; esac
+  ! kill -0 "$owner" 2>/dev/null
+}
 for root in "$roots"*; do
-  owner=${root#"$roots"}
-  case $owner in *-*) owner=${owner%%-*} ;; *) continue ;; esac
-  case $owner in ''|*[!0-9]*) continue ;; esac
-  if [ -d "$root" ] && ! kill -0 "$owner" 2>/dev/null; then
+  if [ -d "$root" ] && abandoned "$root"; then
     chmod -R u+w "$root" && rm -rf -- "$root"
   fi
 done
@@ -68,20 +91,21 @@ report() {
     scripts/tests/processor-seconds.txt "$usage"
   # Another checkout can be testing at the same time. Only a process whose test
   # program is gone was left behind.
-  local left=0 line owner
+  local left=0 line root
   while IFS= read -r line; do
-    owner=${line#*"$roots"}
-    owner=${owner%%-*}
-    case $owner in ''|*[!0-9]*) continue ;; esac
-    kill -0 "$owner" 2>/dev/null && continue
+    root=${line#*"$roots"}
+    root=$roots${root%%[!a-zA-Z0-9_-]*}
+    abandoned "$root" || continue
     printf 'go-test-all: this process outlived its test: %s\n' "$line" >&2
     left=1
-  done < <(pgrep -fl -- "$roots[0-9]+-" || true)
+  done < <(pgrep -fl -- "$roots[a-zA-Z0-9_-]+-[0-9]+" || true)
   return "$left"
 }
 
 if [ "$parallelism" -lt 4 ]; then
   status=0
+  # So many processors in all: one for each package that runs or is compiled.
+  export GOMAXPROCS=1
   "$go" test -p="$parallelism" "$@" ./... || status=1
   report || status=1
   exit "$status"

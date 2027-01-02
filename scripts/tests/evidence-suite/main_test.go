@@ -11,17 +11,11 @@ import (
 	"testing"
 
 	"reconc.dev/reconc/internal/cli"
+	"reconc.dev/reconc/internal/testtemp"
 )
 
-// TestMain lets the test binary stand in for the programs the suite starts:
-// the reference gates and, under the name reconc, the CLI of this source tree.
+// TestMain lets the test binary stand in, under the name reconc, for the CLI of this source tree.
 func TestMain(m *testing.M) {
-	if len(os.Args) == 3 && os.Args[1] == "reference" {
-		if err := runReference(os.Args[2], os.Stdin, os.Stdout); err != nil {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
 	if filepath.Base(os.Args[0]) == "reconc" {
 		if err := cli.Run(os.Args[1:], "test", os.Stdout, os.Stderr); err != nil {
 			if err.Error() != "" {
@@ -31,7 +25,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(testtemp.Main(m))
 }
 
 func suiteReports(t *testing.T, names ...string) map[string]report {
@@ -43,7 +37,9 @@ func suiteReports(t *testing.T, names ...string) map[string]report {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reconc := filepath.Join(t.TempDir(), "reconc")
+	// testtemp repeats the answer of a go command that has the same place and asks for a run.
+	reconc := filepath.Join(testtemp.Dir(t), "reconc")
+	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -count=1"))
 	if err := os.Link(self, reconc); err != nil {
 		if err := os.Symlink(self, reconc); err != nil {
 			t.Fatal(err)
@@ -58,9 +54,9 @@ func suiteReports(t *testing.T, names ...string) map[string]report {
 		t.Fatal(err)
 	}
 	reports := map[string]report{}
-	for _, tested := range builtinGates(self, reconc) {
+	for _, tested := range builtinGates(reconc) {
 		if slices.Contains(names, tested.name) {
-			results, err := runSuite(context.Background(), tested, fixtures, tested.cases(cases), runtime.NumCPU())
+			results, err := runSuite(context.Background(), tested, fixtures, tested.cases(cases), min(2, runtime.NumCPU()))
 			if err != nil {
 				t.Fatalf("%s: %v", tested.name, err)
 			}
@@ -201,11 +197,7 @@ func TestCaseWithAWrongExpectationIsInvalid(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("drives POSIX shell commands")
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	none := builtinGates(self, "")[1]
+	none := builtinGates("")[1]
 	for _, test := range []struct {
 		name  string
 		steps []step
@@ -242,6 +234,65 @@ func TestReportIsDeterministicAndCountsBothErrors(t *testing.T) {
 	second, err := buildReport(gate{name: "example"}, results).json()
 	if err != nil || !bytes.Equal(first, second) || bytes.Contains(first, []byte("timing")) {
 		t.Fatalf("report changed between runs: %v\n%s", err, first)
+	}
+}
+
+// Everything that a test can read belongs to the key of its verdict.
+func TestEveryFileDecidesAboutAVerdict(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, body string, mode os.FileMode) {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func(test string) string {
+		t.Helper()
+		key, err := projectKey(root, test)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	write("a.go", "one", 0o644)
+	first := key("test")
+	for _, ignored := range []string{".git/HEAD", ".reconc/state", ".claude/settings.json"} {
+		write(ignored, "x", 0o600)
+	}
+	if key("test") != first {
+		t.Error("the state of a tool is another content")
+	}
+	seen := map[string]string{first: "the first state", key("other"): "another test"}
+	for _, change := range []struct {
+		name string
+		make func()
+	}{
+		{"another body", func() { write("a.go", "two", 0o644) }},
+		{"another mode", func() { write("a.go", "two", 0o755) }},
+		{"an ignored file", func() { write("local/service", "down", 0o644) }},
+		{"another name", func() {
+			if err := os.Rename(filepath.Join(root, "a.go"), filepath.Join(root, "b.go")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"an empty directory", func() {
+			if err := os.Mkdir(filepath.Join(root, "empty"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		change.make()
+		if before, known := seen[key("test")]; known {
+			t.Errorf("%s has the key of %s", change.name, before)
+		}
+		seen[key("test")] = change.name
 	}
 }
 

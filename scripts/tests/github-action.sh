@@ -9,7 +9,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 lab="$(mktemp -d "${TMPDIR:-/tmp}/reconc-action-test.XXXXXX")"
 trap 'rm -rf "${lab:?}"' EXIT
 binary="${1:-$lab/built}"
-[ -n "${1:-}" ] || (cd "$root" && go build -o "$binary" ./cmd/reconc)
+[ -n "${1:-}" ] || (cd "$root" && CGO_ENABLED=0 go build -trimpath -o "$binary" ./cmd/reconc)
 
 case "$(uname -s)" in Darwin) os=darwin ;; *) os=linux ;; esac
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; *) arch=arm64 ;; esac
